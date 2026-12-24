@@ -1711,7 +1711,8 @@ public:
     {
         visit_expr(*x.m_arg);
         if (ASRUtils::is_array(ASRUtils::expr_type(x.m_arg))) {
-            src = "first(" + src + ")";
+            src = "(isempty(" + src + ") ? 0 : length(first(" + src + ")))";
+            return;
         }
         src = "length(" + src + ")";
     }

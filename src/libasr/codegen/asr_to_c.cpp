@@ -2197,6 +2197,34 @@ R"(    // Initialise Numpy
         
         return mapping;
     }
+    // The element length of the character array `x` of type `type`, whose C
+    // expression is `arg`, for a length that is not in the type.
+    std::string string_array_len(ASR::expr_t* x, ASR::ttype_t* type,
+            const std::string& arg) {
+        ASR::dimension_t* dims = nullptr;
+        size_t n_dims = ASRUtils::extract_dimensions_from_ttype(type, dims);
+        if (ASRUtils::extract_physical_type(type) ==
+                ASR::array_physical_typeType::UnboundedPointerArray) {
+            // An assumed-size array is a pointer to its elements, and its
+            // size is not known
+            return "_lfortran_str_array_len(" + arg + ", 1)";
+        }
+        if (ASRUtils::is_fixed_size_array(dims, n_dims) &&
+                ASR::is_a<ASR::StructInstanceMember_t>(*x)) {
+            // Such a component holds its elements without a descriptor
+            return "_lfortran_str_array_len(" + arg + ", " + std::to_string(
+                ASRUtils::get_fixed_size_of_array(type)) + ")";
+        }
+        std::string len = "_lfortran_str_array_len(" + arg + "->data, "
+            + c_utils_functions->get_array_size() + "(" + arg + "->dims, "
+            + std::to_string(n_dims) + "))";
+        if (ASRUtils::is_allocatable(type) || ASRUtils::is_pointer(type)) {
+            // The descriptor can be NULL before the first allocation
+            len = "(" + arg + " == NULL ? 0 : " + len + ")";
+        }
+        return len;
+    }
+
     void visit_StringLen(const ASR::StringLen_t &x) {
         headers.insert("inttypes.h");
         std::string ret_type = CUtils::get_c_type_from_ttype_t(x.m_type);
@@ -2246,11 +2274,8 @@ R"(    // Initialise Numpy
         this->visit_expr(*x.m_arg);
         std::string arg = std::move(src);
         ASR::ttype_t* type = ASRUtils::expr_type(x.m_arg);
-        if (ASRUtils::is_array(type) && ASRUtils::is_allocatable(type)) {
-            // An allocatable array that was never allocated can be NULL
-            src = "((" + ret_type + ")(" + arg + " == NULL ? 0 : _lfortran_str_array_len("
-                + arg + "->data, " + c_utils_functions->get_array_size() + "(" + arg
-                + "->dims, " + std::to_string(ASRUtils::extract_n_dims_from_ttype(type)) + "))))";
+        if (ASRUtils::is_array(type)) {
+            src = "((" + ret_type + ")" + string_array_len(x.m_arg, type, arg) + ")";
             last_expr_precedence = 2;
             return;
         }
