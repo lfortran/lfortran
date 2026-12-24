@@ -27470,6 +27470,45 @@ public:
         return fn ? fn->getFunctionType() : nullptr;
     }
 
+#if LLVM_VERSION_MAJOR < 15
+    static bool is_function_pointer_type(llvm::Type* type) {
+        return type->isPointerTy() &&
+            type->getPointerElementType()->isFunctionTy();
+    }
+#endif
+
+    // Casts a procedure actual argument to the parameter type of the LLVM
+    // function that is called. The two differ if the interface body that the
+    // caller sees describes the dummy procedure only by EXTERNAL, while the
+    // callee was declared from its definition, where the dummy has an explicit
+    // interface.
+    llvm::Value* cast_procedure_arg_to_callee_param(llvm::Value* val,
+            ASR::symbol_t* callee, size_t arg_idx) {
+#if LLVM_VERSION_MAJOR < 15
+        if (!ASR::is_a<ASR::Function_t>(*callee)) {
+            return val;
+        }
+        llvm::FunctionType* fn_type = get_callee_llvm_function_type(
+            ASRUtils::get_FunctionType(ASR::down_cast<ASR::Function_t>(callee)),
+            callee, false);
+        size_t param_idx = arg_idx + hidden_sret_param_offset(fn_type, callee);
+        if (fn_type && param_idx < fn_type->getNumParams()) {
+            llvm::Type* param_type = fn_type->getParamType(
+                checked_integer_cast<unsigned>(param_idx));
+            // Procedure pointers are passed by reference and never need this.
+            if (val->getType() != param_type &&
+                    is_function_pointer_type(val->getType()) &&
+                    is_function_pointer_type(param_type)) {
+                val = builder->CreateBitCast(val, param_type);
+            }
+        }
+#else
+        (void)callee;
+        (void)arg_idx;
+#endif
+        return val;
+    }
+
     // Extract field POLYMORPHIC_BOX_DATA_FIELD (i8*) from a polymorphic/type(*)
     // box pointer, returning null if the box pointer itself is null.
     llvm::Value* extract_box_data_ptr_or_null(llvm::StructType* box_struct_ty,
@@ -34706,6 +34745,13 @@ public:
                     builder->CreateStore(tmp, target);
                     tmp = target;
                 }
+                // A dummy procedure that is known only by its name (EXTERNAL
+                // or an interface body) is a Function, not a Variable.
+                if (!ASR::is_a<ASR::Variable_t>(*symbol_get_past_external(x.m_name)) &&
+                        ASR::is_a<ASR::FunctionType_t>(*ASRUtils::type_get_past_pointer(
+                            expr_type(x.m_args[i].m_value)))) {
+                    tmp = cast_procedure_arg_to_callee_param(tmp, func_subrout, i);
+                }
                 args.push_back(tmp);
                 continue;
             }
@@ -36546,6 +36592,12 @@ public:
                         }
                     }
                 }
+            }
+
+            if (orig_arg && !call_through_variable &&
+                    ASR::is_a<ASR::FunctionType_t>(
+                        *ASRUtils::type_get_past_pointer(orig_arg->m_type))) {
+                tmp = cast_procedure_arg_to_callee_param(tmp, func_subrout, i);
             }
 
             // A VALUE dummy passed by value receives the value that the
