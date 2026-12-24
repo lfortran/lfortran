@@ -29436,9 +29436,16 @@ public:
     // component, the unit defining the derived type), or null.
     const std::map<std::string, ASR::ttype_t*>* declaring_implicit_types(
             ASR::symbol_t* sym) {
-        for (SymbolTable* s = ASRUtils::symbol_parent_symtab(
-                    ASRUtils::symbol_get_past_external(sym));
-                s != nullptr; s = s->parent) {
+        return enclosing_implicit_types(ASRUtils::symbol_parent_symtab(
+            ASRUtils::symbol_get_past_external(sym)));
+    }
+
+    // The implicit typing rules that apply in `scope`: those of the nearest
+    // enclosing scoping unit that has them, or null. A statement function and
+    // an ASSOCIATE construct have a symbol table but no rules of their own.
+    const std::map<std::string, ASR::ttype_t*>* enclosing_implicit_types(
+            SymbolTable* scope) {
+        for (SymbolTable* s = scope; s != nullptr; s = s->parent) {
             if (s->asr_owner == nullptr) continue;
             auto it = implicit_mapping.find(get_hash(s->asr_owner));
             if (it != implicit_mapping.end() && !it->second.empty()) {
@@ -32542,7 +32549,10 @@ public:
                 }
 
                 std::string var_name_first_letter = to_lower(std::string(1, var_name[0]));
-                implicit_dictionary = implicit_mapping[get_hash(current_scope->asr_owner)];
+                const std::map<std::string, ASR::ttype_t*>* implicit_types =
+                    enclosing_implicit_types(current_scope);
+                implicit_dictionary = implicit_types ? *implicit_types
+                    : std::map<std::string, ASR::ttype_t*>();
                 if ( (!external_sym || is_subrout) && compiler_options.implicit_typing &&
                      implicit_dictionary.find(var_name_first_letter) != implicit_dictionary.end() &&
                      implicit_dictionary[var_name_first_letter] != nullptr ) {
