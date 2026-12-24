@@ -1611,6 +1611,7 @@ RUN(NAME array_constructor_char_len_04 LABELS gfortran llvm EXTRA_ARGS --realloc
 RUN(NAME array_constant_char_assumed_len_01 LABELS gfortran llvm) # constant array assigned to an explicit-shape character(len=*) dummy
 RUN(NAME array_constructor_22 LABELS gfortran llvm) # [pts%x] with pts not starting at 1 (#17259)
 RUN(NAME array_constructor_23 LABELS gfortran llvm) # [integer(ip) :: ...] with 1200 values: no long-lived GLR split
+RUN(NAME array_constructor_implied_do_size_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME array_constructor_24 LABELS gfortran llvm c cpp) # array constants assigned and passed as arguments (#16286)
 RUN(NAME array_constructor_25 LABELS gfortran llvm c cpp) # array constructors of variables, arrays and implied-do loops (#16286)
 RUN(NAME array_constructor_26 LABELS gfortran cpp) # array constructors and expressions in DO WHILE conditions (#16286)

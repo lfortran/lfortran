@@ -854,6 +854,49 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         return false;
     }
 
+    static bool has_array_item(ASR::ImpliedDoLoop_t* idl) {
+        for( size_t i = 0; i < idl->n_values; i++ ) {
+            if( ASR::is_a<ASR::ImpliedDoLoop_t>(*idl->m_values[i])
+                    ? has_array_item(ASR::down_cast<ASR::ImpliedDoLoop_t>(idl->m_values[i]))
+                    : ASRUtils::is_array(ASRUtils::expr_type(idl->m_values[i])) ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Replaces each implied-do loop with an array item in the constructor
+    // `x`, which is left to array_struct_temporary, by a temporary. That
+    // pass evaluates an array item once, in front of the loop, where the
+    // variable of the loop is not defined.
+    void replace_loops_with_array_items(ASR::ArrayConstructor_t* x) {
+        for( size_t i = 0; i < x->n_args; i++ ) {
+            if( ASR::is_a<ASR::ArrayConstructor_t>(*x->m_args[i]) ) {
+                replace_loops_with_array_items(
+                    ASR::down_cast<ASR::ArrayConstructor_t>(x->m_args[i]));
+                continue;
+            }
+            if( !ASR::is_a<ASR::ImpliedDoLoop_t>(*x->m_args[i]) ||
+                    !has_array_item(ASR::down_cast<ASR::ImpliedDoLoop_t>(x->m_args[i])) ) {
+                continue;
+            }
+            Vec<ASR::expr_t*> args;
+            args.reserve(al, 1);
+            args.push_back(al, x->m_args[i]);
+            ASR::expr_t* loop = ASRUtils::EXPR(ASR::make_ArrayConstructor_t(al,
+                x->m_args[i]->base.loc, args.p, args.size(), x->m_type, nullptr,
+                x->m_storage_format, x->m_struct_var));
+            ASR::expr_t** current_expr_copy = current_expr;
+            bool allocate_target_copy = allocate_target;
+            current_expr = &(x->m_args[i]);
+            // The target of an assignment gets the size of `x`
+            allocate_target = false;
+            replace_ArrayConstructor(ASR::down_cast<ASR::ArrayConstructor_t>(loop));
+            allocate_target = allocate_target_copy;
+            current_expr = current_expr_copy;
+        }
+    }
+
     void replace_ArrayConstructor(ASR::ArrayConstructor_t* x) {
         // The statements that evaluate a constructor are put in front of
         // the FORALL, where its indices are not defined. A constructor that
@@ -868,8 +911,10 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         // would expand these into invalid do-loops (e.g. lbound(expr, ...) or
         // ArrayItem on an expression). The downstream passes
         // (array_struct_temporary + array_op) handle these cases properly.
+        // Only its implied-do loops with array items are evaluated here.
         for( size_t i = 0; i < x->n_args; i++ ) {
             if( should_defer_array_constructor_arg(x->m_args[i]) ) {
+                replace_loops_with_array_items(x);
                 return;
             }
         }
