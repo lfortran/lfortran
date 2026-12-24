@@ -1,0 +1,5 @@
+code generation error: pointer association with an inherited component of an array of derived type is not supported yet if the size of the type is not a multiple of the size of the component
+  --> tests/errors/pointer_inherited_component_02.f90:11:10
+   |
+11 |     z => waves(3:1:-1)%amplitude
+   |          ^^^^^^^^^^^^^^^^^^^^^^^ 

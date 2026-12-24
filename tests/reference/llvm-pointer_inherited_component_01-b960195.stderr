@@ -1,0 +1,5 @@
+code generation error: pointer association with an inherited character component of an array of derived type is not supported yet
+  --> tests/errors/pointer_inherited_component_01.f90:11:15
+   |
+11 |     labels => grove%label
+   |               ^^^^^^^^^^^ 
