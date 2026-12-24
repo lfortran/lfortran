@@ -7,126 +7,6 @@
                     (SymbolTable
                         4
                         {
-                            __libasr_forall_count:
-                                (Variable
-                                    4
-                                    __libasr_forall_count
-                                    []
-                                    Local
-                                    ()
-                                    ()
-                                    Default
-                                    (Integer 4)
-                                    ()
-                                    Source
-                                    Public
-                                    Required
-                                    .false.
-                                    .false.
-                                    .false.
-                                    ()
-                                    .false.
-                                    .false.
-                                    .false.
-                                    NotMethod
-                                    ()
-                                    []
-                                    ()
-                                ),
-                            __libasr_forall_index:
-                                (Variable
-                                    4
-                                    __libasr_forall_index
-                                    []
-                                    Local
-                                    ()
-                                    ()
-                                    Default
-                                    (Allocatable
-                                        (Array
-                                            (Integer 4)
-                                            [(()
-                                            ())]
-                                            DescriptorArray
-                                            Global
-                                        )
-                                    )
-                                    ()
-                                    Source
-                                    Public
-                                    Required
-                                    .false.
-                                    .false.
-                                    .false.
-                                    ()
-                                    .false.
-                                    .false.
-                                    .false.
-                                    NotMethod
-                                    ()
-                                    []
-                                    ()
-                                ),
-                            __libasr_forall_position:
-                                (Variable
-                                    4
-                                    __libasr_forall_position
-                                    []
-                                    Local
-                                    ()
-                                    ()
-                                    Default
-                                    (Integer 4)
-                                    ()
-                                    Source
-                                    Public
-                                    Required
-                                    .false.
-                                    .false.
-                                    .false.
-                                    ()
-                                    .false.
-                                    .false.
-                                    .false.
-                                    NotMethod
-                                    ()
-                                    []
-                                    ()
-                                ),
-                            __libasr_forall_rhs:
-                                (Variable
-                                    4
-                                    __libasr_forall_rhs
-                                    []
-                                    Local
-                                    ()
-                                    ()
-                                    Default
-                                    (Allocatable
-                                        (Array
-                                            (Real 4)
-                                            [(()
-                                            ())]
-                                            DescriptorArray
-                                            Global
-                                        )
-                                    )
-                                    ()
-                                    Source
-                                    Public
-                                    Required
-                                    .false.
-                                    .false.
-                                    .false.
-                                    ()
-                                    .false.
-                                    .false.
-                                    .false.
-                                    NotMethod
-                                    ()
-                                    []
-                                    ()
-                                ),
                             a:
                                 (Variable
                                     4
@@ -271,6 +151,126 @@
                                     ()
                                     Default
                                     (Integer 4)
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
+                            libasr_forall_count:
+                                (Variable
+                                    4
+                                    libasr_forall_count
+                                    []
+                                    Local
+                                    ()
+                                    ()
+                                    Default
+                                    (Integer 4)
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
+                            libasr_forall_index:
+                                (Variable
+                                    4
+                                    libasr_forall_index
+                                    []
+                                    Local
+                                    ()
+                                    ()
+                                    Default
+                                    (Allocatable
+                                        (Array
+                                            (Integer 4)
+                                            [(()
+                                            ())]
+                                            DescriptorArray
+                                            Global
+                                        )
+                                    )
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
+                            libasr_forall_position:
+                                (Variable
+                                    4
+                                    libasr_forall_position
+                                    []
+                                    Local
+                                    ()
+                                    ()
+                                    Default
+                                    (Integer 4)
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
+                            libasr_forall_rhs:
+                                (Variable
+                                    4
+                                    libasr_forall_rhs
+                                    []
+                                    Local
+                                    ()
+                                    ()
+                                    Default
+                                    (Allocatable
+                                        (Array
+                                            (Real 4)
+                                            [(()
+                                            ())]
+                                            DescriptorArray
+                                            Global
+                                        )
+                                    )
                                     ()
                                     Source
                                     Public
@@ -515,7 +515,7 @@
                         )]
                     )
                     (Assignment
-                        (Var 4 __libasr_forall_count)
+                        (Var 4 libasr_forall_count)
                         (IntegerConstant 0 (Integer 4) Decimal)
                         ()
                         .false.
@@ -535,9 +535,9 @@
                         )
                         (IntegerConstant 1 (Integer 4) Decimal))
                         [(Assignment
-                            (Var 4 __libasr_forall_count)
+                            (Var 4 libasr_forall_count)
                             (IntegerBinOp
-                                (Var 4 __libasr_forall_count)
+                                (Var 4 libasr_forall_count)
                                 Add
                                 (IntegerConstant 1 (Integer 4) Decimal)
                                 (Integer 4)
@@ -552,9 +552,9 @@
                         []
                     )
                     (Allocate
-                        [((Var 4 __libasr_forall_rhs)
+                        [((Var 4 libasr_forall_rhs)
                         [((IntegerConstant 1 (Integer 4) Decimal)
-                        (Var 4 __libasr_forall_count))]
+                        (Var 4 libasr_forall_count))]
                         []
                         ()
                         ()
@@ -564,9 +564,9 @@
                         ()
                     )
                     (Allocate
-                        [((Var 4 __libasr_forall_index)
+                        [((Var 4 libasr_forall_index)
                         [((IntegerConstant 1 (Integer 4) Decimal)
-                        (Var 4 __libasr_forall_count))]
+                        (Var 4 libasr_forall_count))]
                         []
                         ()
                         ()
@@ -576,7 +576,7 @@
                         ()
                     )
                     (Assignment
-                        (Var 4 __libasr_forall_position)
+                        (Var 4 libasr_forall_position)
                         (IntegerConstant 0 (Integer 4) Decimal)
                         ()
                         .false.
@@ -596,9 +596,9 @@
                         )
                         (IntegerConstant 1 (Integer 4) Decimal))
                         [(Assignment
-                            (Var 4 __libasr_forall_position)
+                            (Var 4 libasr_forall_position)
                             (IntegerBinOp
-                                (Var 4 __libasr_forall_position)
+                                (Var 4 libasr_forall_position)
                                 Add
                                 (IntegerConstant 1 (Integer 4) Decimal)
                                 (Integer 4)
@@ -612,9 +612,9 @@
                         )
                         (Assignment
                             (ArrayItem
-                                (Var 4 __libasr_forall_index)
+                                (Var 4 libasr_forall_index)
                                 [(()
-                                (Var 4 __libasr_forall_position)
+                                (Var 4 libasr_forall_position)
                                 ())]
                                 (Integer 4)
                                 ColMajor
@@ -630,9 +630,9 @@
                         )
                         (Assignment
                             (ArrayItem
-                                (Var 4 __libasr_forall_rhs)
+                                (Var 4 libasr_forall_rhs)
                                 [(()
-                                (Var 4 __libasr_forall_position)
+                                (Var 4 libasr_forall_position)
                                 ())]
                                 (Real 4)
                                 ColMajor
@@ -676,16 +676,16 @@
                     )
                     (DoLoop
                         ()
-                        ((Var 4 __libasr_forall_position)
+                        ((Var 4 libasr_forall_position)
                         (IntegerConstant 1 (Integer 4) Decimal)
-                        (Var 4 __libasr_forall_count)
+                        (Var 4 libasr_forall_count)
                         (IntegerConstant 1 (Integer 4) Decimal))
                         [(Assignment
                             (Var 4 i)
                             (ArrayItem
-                                (Var 4 __libasr_forall_index)
+                                (Var 4 libasr_forall_index)
                                 [(()
-                                (Var 4 __libasr_forall_position)
+                                (Var 4 libasr_forall_position)
                                 ())]
                                 (Integer 4)
                                 ColMajor
@@ -710,9 +710,9 @@
                                 .false.
                             )
                             (ArrayItem
-                                (Var 4 __libasr_forall_rhs)
+                                (Var 4 libasr_forall_rhs)
                                 [(()
-                                (Var 4 __libasr_forall_position)
+                                (Var 4 libasr_forall_position)
                                 ())]
                                 (Real 4)
                                 ColMajor
@@ -728,8 +728,8 @@
                         []
                     )
                     (ExplicitDeallocate
-                        [(Var 4 __libasr_forall_rhs)
-                        (Var 4 __libasr_forall_index)]
+                        [(Var 4 libasr_forall_rhs)
+                        (Var 4 libasr_forall_index)]
                         ()
                         ()
                     )]

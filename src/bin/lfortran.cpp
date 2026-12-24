@@ -6046,6 +6046,8 @@ int main_app(int argc, char *argv[]) {
         std::cerr << "The backend must be one of: llvm, c, cpp, x86, wasm, fortran, mlir, lean." << std::endl;
         return 1;
     }
+    compiler_options.po.forall_single_loop = backend == Backend::wasm
+        || backend == Backend::mlir || opts.show_mlir || opts.show_llvm_from_mlir;
 
 #ifdef WITH_LSP
     if (server) {

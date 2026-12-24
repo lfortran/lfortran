@@ -10,6 +10,7 @@
 #include <libasr/string_utils.h>
 #include <libasr/pass/replace_init_expr.h>
 #include <libasr/pass/global_init.h>
+#include <libasr/pass/replace_for_all.h>
 #include <libasr/pass/unused_functions.h>
 #include <libasr/pass/nested_vars.h>
 #include <libasr/pass/intrinsic_array_function_registry.h>
@@ -2288,6 +2289,8 @@ Result<std::string> asr_to_cpp(Allocator &al, ASR::TranslationUnit_t &asr,
     pass_replace_init_expr(al, asr, co.po);
     pass_global_init(al, asr, co.po);
     pass_global_init_wire(al, asr, co.po);
+    co.po.forall_automatic_arrays = true;
+    pass_replace_for_all(al, asr, co.po);
     pass_unused_functions(al, asr, co.po);
     // Internal procedures reach the variables of their host through a
     // frame, which the visitor lowers.
