@@ -28,7 +28,7 @@ program coarrays_104
     end do
 
     allocate(c[*])
-    remote = c[1]
+    remote = c[mod(this_image(),num_images())+1]
     if (remote%x /= 7 .or. any(remote%y /= [3, 4])) error stop
     allocate(d(2)[*])
     if (c%x /= 7 .or. c%in%r /= 2.5 .or. any(c%y /= [3, 4])) error stop

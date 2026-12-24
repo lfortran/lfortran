@@ -2,7 +2,7 @@
   :symtab (SymbolTable
     :id 0
     :symbols {
-      "events" (Module
+      "iso_fortran_env" (Module
         :symtab (SymbolTable
           :id 1
           :symbols {
@@ -10,9 +10,9 @@
               :symtab (SymbolTable
                 :id 2
                 :symbols {
-                  "count" (Variable
+                  "__m1" (Variable
                     :parent_symtab 2
-                    :name "count"
+                    :name "__m1"
                     :dependencies []
                     :intent :Local
                     :symbolic_value nil
@@ -23,7 +23,7 @@
                     )
                     :type_declaration nil
                     :abi :Source
-                    :access :Public
+                    :access :Private
                     :presence :Required
                     :value_attr false
                     :target_attr false
@@ -52,7 +52,7 @@
               )
               :dependencies []
               :members [
-                "count"
+                "__m1"
               ]
               :member_functions []
               :abi :Source
@@ -68,11 +68,11 @@
             )
           }
         )
-        :name "events"
+        :name "iso_fortran_env"
         :parent_module nil
         :dependencies []
         :loaded_from_mod false
-        :intrinsic false
+        :intrinsic true
         :has_submodules false
         :host_only_object false
         :global_init nil
@@ -131,7 +131,7 @@
               :parent_symtab 3
               :name "event_type"
               :external (SymbolRef 1 "event_type")
-              :module_name "events"
+              :module_name "iso_fortran_env"
               :scope_names []
               :original_name "event_type"
               :access :Public
@@ -194,7 +194,7 @@
         )
         :name "main"
         :dependencies [
-          "events"
+          "iso_fortran_env"
         ]
         :body [
           (EventPost

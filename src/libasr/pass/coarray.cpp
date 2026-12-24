@@ -838,12 +838,6 @@ class PRIFInterface {
         // the left one does not determine the result (--logical-short-circuit).
         bool logical_short_circuit = false;
 
-        // Whether the program has to set the global of
-        // get_initial_image_index_var at startup: a non-coindexed EVENT POST
-        // in this translation unit reads it. Under separate compilation one
-        // in another translation unit can, so the program always sets it.
-        bool needs_initial_image_index = false;
-
         PRIFInterface(Allocator &al_, ASR::TranslationUnit_t &unit_,
                 bool separate_compilation_)
             : al(al_), unit(unit_),
@@ -6824,19 +6818,6 @@ class CoarrayComponentRetypeVisitor : public ASR::BaseWalkVisitor<CoarrayCompone
         }
 };
 
-// Whether the translation unit has an EVENT POST whose event variable is not
-// coindexed, which posts to the executing image.
-class LocalEventPostFinder : public ASR::BaseWalkVisitor<LocalEventPostFinder> {
-    public:
-        bool found = false;
-
-        void visit_EventPost(const ASR::EventPost_t &x) {
-            if (!ASR::is_a<ASR::CoarrayRef_t>(*x.m_event_var)) {
-                found = true;
-            }
-        }
-};
-
 // CoarrayInitVisitor traverses the AST and inserts initialization
 // code for coarrays in each scope (Program, Function, Module).
 // It emits a call to prif_allocate_coarray. It also ensures the
@@ -6876,9 +6857,7 @@ class CoarrayInitVisitor : public ASR::BaseWalkVisitor<CoarrayInitVisitor> {
 
             // Insert prif_init() call first
             prif.emit_prif_init_call(loc, new_body);
-            if (prif.needs_initial_image_index) {
-                prif.emit_initial_image_index_init(loc, new_body);
-            }
+            prif.emit_initial_image_index_init(loc, new_body);
 
             // Allocate coarrays for all used modules first
             for (auto &item : prif.get_global_scope()->get_scope()) {
@@ -6954,15 +6933,6 @@ void pass_replace_coarray(Allocator &al, ASR::TranslationUnit_t &unit,
 
         CoarrayComponentRetypeVisitor retype_v(prif);
         retype_v.visit_TranslationUnit(unit);
-
-        // Before Phase 2, which writes the program's startup
-        if (po.separate_compilation) {
-            prif.needs_initial_image_index = true;
-        } else {
-            LocalEventPostFinder finder;
-            finder.visit_TranslationUnit(unit);
-            prif.needs_initial_image_index = finder.found;
-        }
 
         // Phase 2: Create allocation calls for coarrays
         CoarrayInitVisitor init_v(al, prif);
