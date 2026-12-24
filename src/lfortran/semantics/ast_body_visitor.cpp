@@ -9419,6 +9419,43 @@ public:
         tmp = nullptr;
     }
 
+    // A dummy argument that is not declared as a procedure, but referenced as
+    // one, becomes a procedure when the statements of the master function are
+    // visited. Do the same in the procedure and its entry points, which pass
+    // the dummy argument to the master function.
+    void sync_entry_dummy_procedures(const std::string &parent_function_name,
+                                     const std::string &master_function_name) {
+        ASR::Function_t* master_func = ASR::down_cast<ASR::Function_t>(
+            current_scope->resolve_symbol(master_function_name));
+        std::vector<std::string> wrapper_names = {parent_function_name};
+        for (auto &it: entry_functions[parent_function_name]) {
+            wrapper_names.push_back(it.first);
+        }
+        SymbolTable* old_scope = current_scope;
+        for (auto &wrapper_name: wrapper_names) {
+            ASR::Function_t* wrapper_func = ASR::down_cast<ASR::Function_t>(
+                master_func->m_symtab->parent->get_symbol(wrapper_name));
+            for (size_t i = 0; i < wrapper_func->n_args; i++) {
+                ASR::symbol_t* arg = ASR::down_cast<ASR::Var_t>(
+                    wrapper_func->m_args[i])->m_v;
+                std::string arg_name = ASRUtils::symbol_name(arg);
+                ASR::symbol_t* master_arg =
+                    master_func->m_symtab->get_symbol(arg_name);
+                if (!ASR::is_a<ASR::Variable_t>(*arg) || master_arg == nullptr
+                        || !ASR::is_a<ASR::Function_t>(*master_arg)) {
+                    continue;
+                }
+                ASR::expr_t* return_var =
+                    ASR::down_cast<ASR::Function_t>(master_arg)->m_return_var;
+                current_scope = wrapper_func->m_symtab;
+                replace_variable_with_opaque_procedure(arg_name, arg,
+                    return_var ? ASRUtils::expr_type(return_var) : nullptr,
+                    arg->base.loc);
+            }
+        }
+        current_scope = old_scope;
+    }
+
     void sync_entry_function_arg_types(std::string parent_function_name,
                                        std::string master_function_name) {
         ASR::symbol_t* master_sym = current_scope->resolve_symbol(master_function_name);
@@ -9445,7 +9482,9 @@ public:
         if (func_type_args.empty()) return;
 
         for (auto &wrapper_name: wrapper_names) {
-            ASR::symbol_t* wrapper_sym = current_scope->resolve_symbol(wrapper_name);
+            // In the scope of a function its name is the result variable.
+            ASR::symbol_t* wrapper_sym =
+                master_func->m_symtab->parent->get_symbol(wrapper_name);
             if (!wrapper_sym) continue;
             ASR::Function_t* wrapper_func = ASR::down_cast<ASR::Function_t>(wrapper_sym);
 
@@ -9795,6 +9834,9 @@ public:
                                 ASR::presenceType::Required, false);
                             sym = ASR::down_cast<ASR::symbol_t>(var_asr);
                             entry_function->m_symtab->add_or_overwrite_symbol(sym_name, sym);
+                        } else if (ASR::is_a<ASR::Variable_t>(*sym)) {
+                            // Declared here, but a dummy argument only of another entry point
+                            ASR::down_cast<ASR::Variable_t>(sym)->m_intent = ASR::intentType::Local;
                         }
                         arg = ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym));
                     } else {
@@ -10330,13 +10372,15 @@ public:
                 For all template functions, create a subroutine call to master function and add it to the body
                 of the subroutine.
             */
+            // populate master function
+            populate_master_function(x, x.base.base.loc, master_function_name);
+            sync_entry_dummy_procedures(v->m_name, master_function_name);
+
             int label = 1;
             add_subroutine_call(x.base.base.loc, v->m_name, v->m_name, label++);
             for (auto &it: entry_functions[v->m_name]) {
                 add_subroutine_call(x.base.base.loc, it.first, v->m_name, label++);
             }
-            // populate master function
-            populate_master_function(x, x.base.base.loc, master_function_name);
 
             // Sync argument types from master function to entry functions
             sync_entry_function_arg_types(v->m_name, master_function_name);
@@ -10442,13 +10486,15 @@ public:
                 For all template functions, create a subroutine call to master function and add it to the body
                 of the subroutine.
             */
+            // populate master function
+            populate_master_function(x, x.base.base.loc, master_function_name);
+            sync_entry_dummy_procedures(v->m_name, master_function_name);
+
             int label = 1;
             add_subroutine_call(x.base.base.loc, v->m_name, v->m_name, label++);
             for (auto &it: entry_functions[v->m_name]) {
                 add_subroutine_call(x.base.base.loc, it.first, v->m_name, label++);
             }
-            // populate master function
-            populate_master_function(x, x.base.base.loc, master_function_name);
 
             // Sync argument types from master function to entry functions
             sync_entry_function_arg_types(v->m_name, master_function_name);
