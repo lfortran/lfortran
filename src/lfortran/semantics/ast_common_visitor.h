@@ -35078,6 +35078,12 @@ public:
                 }
                 tmp = create_ArrayRef(x.base.base.loc, x.m_args, x.n_args,
                                       x.m_subargs, x.n_subargs, v_expr, v, f2);
+                if (v_expr && x.n_subargs == 0 &&
+                        ASRUtils::is_array(ASRUtils::symbol_type(v)) &&
+                        has_element_of_component_of_array(v_expr)) {
+                    check_element_of_component_of_array(ASRUtils::EXPR(tmp),
+                        x.base.base.loc);
+                }
                 break;
             }
 
@@ -39130,6 +39136,59 @@ public:
 
     }
 
+    // Whether the reference `component(args)` has only subscripts, no
+    // subscript triplets, so that it selects elements of the component.
+    static bool has_only_subscripts(const AST::struct_member_t& component) {
+        for( size_t i = 0; i < component.n_args; i++ ) {
+            if( component.m_args[i].m_step != nullptr ) {
+                return false;
+            }
+        }
+        return component.n_args > 0;
+    }
+
+    // `component` is an array component of an array, as `b` in `w(:)%b(2)`.
+    // One element of it out of every element of the array is shaped like that
+    // array. Any other reference to it is a second part of nonzero rank, or
+    // goes through an allocatable or pointer component (F2018 C919, C921).
+    void check_element_of_component_of_array(ASR::expr_t* component,
+            const Location& loc) {
+        if( ASR::is_a<ASR::ArrayItem_t>(*component) ) {
+            ASR::ArrayItem_t* item = ASR::down_cast<ASR::ArrayItem_t>(component);
+            if( ASRUtils::struct_base_lending_shape(item) != nullptr ) {
+                ASR::ttype_t* declared_type = ASRUtils::symbol_type(
+                    ASR::down_cast<ASR::StructInstanceMember_t>(item->m_v)->m_m);
+                if( !ASRUtils::is_allocatable_or_pointer(declared_type) &&
+                        ASRUtils::extract_n_dims_from_ttype(declared_type) ==
+                            static_cast<int>(item->n_args) ) {
+                    return;
+                }
+            }
+        }
+        diag.add(Diagnostic(
+            "The expression with derived types contains two or more arrays.",
+            Level::Error, Stage::Semantic, {Label("", {loc})}));
+        throw SemanticAbort();
+    }
+
+    // Whether `e` goes through one element of an array component of an array,
+    // as `w(:)%b(2)` and `w(:)%b(2)%c`.
+    static bool has_element_of_component_of_array(ASR::expr_t* e) {
+        while( true ) {
+            if( ASR::is_a<ASR::StructInstanceMember_t>(*e) ) {
+                e = ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_v;
+            } else if( ASR::is_a<ASR::ArrayItem_t>(*e) ) {
+                ASR::ArrayItem_t* item = ASR::down_cast<ASR::ArrayItem_t>(e);
+                if( ASRUtils::struct_base_lending_shape(item) != nullptr ) {
+                    return true;
+                }
+                e = item->m_v;
+            } else {
+                return false;
+            }
+        }
+    }
+
     void visit_NameUtil(AST::struct_member_t* x_m_member, size_t x_n_member,
                         char* x_m_id, const Location& loc, size_t x_member_count,
                         bool may_be_procedure=false) {
@@ -39175,12 +39234,15 @@ public:
                 ASR::ttype_t* tmp2_mem_type = tmp2->m_type;
                 ASR::symbol_t* tmp2_m_m_ext = ASRUtils::import_struct_instance_member(al,
                                                     tmp2->m_m, current_scope);
+                bool is_element_of_component = false;
                 if( is_tmp_array ) {
                     ASR::symbol_t* mem_sym =
                         ASRUtils::symbol_get_past_external(tmp2_m_m_ext);
                     bool member_declared_array = ASR::is_a<ASR::Variable_t>(*mem_sym) &&
                         ASRUtils::is_array(ASR::down_cast<ASR::Variable_t>(mem_sym)->m_type);
-                    if (member_declared_array) {
+                    is_element_of_component = member_declared_array &&
+                        has_only_subscripts(x_m_member[i]);
+                    if (member_declared_array && !is_element_of_component) {
                         diag.add(Diagnostic(
                             "The expression with derived types contains two or more arrays.", Level::Error, Stage::Semantic, {Label("", {loc})}));
                         throw SemanticAbort();
@@ -39226,7 +39288,9 @@ public:
                     al, loc, ASRUtils::EXPR(tmp), tmp2_m_m_ext, tmp2_mem_type, value);
                 make_ArrayItem_from_struct_m_args(
                     x_m_member[i].m_args, x_m_member[i].n_args, ASRUtils::EXPR(tmp), tmp, loc);
-                if( ASR::is_a<ASR::ArraySection_t>(*ASRUtils::EXPR(tmp)) ||
+                if( is_element_of_component ) {
+                    check_element_of_component_of_array(ASRUtils::EXPR(tmp), loc);
+                } else if( ASR::is_a<ASR::ArraySection_t>(*ASRUtils::EXPR(tmp)) ||
                     (ASR::is_a<ASR::ArrayItem_t>(*ASRUtils::EXPR(tmp)) &&
                      ASRUtils::is_array_indexed_with_array_indices(
                          ASR::down_cast<ASR::ArrayItem_t>(ASRUtils::EXPR(tmp)))) ) {
@@ -39253,12 +39317,16 @@ public:
             ASR::ttype_t* tmp2_mem_type = tmp2->m_type;
             ASR::symbol_t* tmp2_m_m_ext = ASRUtils::import_struct_instance_member(al, tmp2->m_m,
                                             current_scope);
+            bool is_element_of_component = false;
             if( is_tmp_array ) {
                 ASR::symbol_t* mem_sym =
                     ASRUtils::symbol_get_past_external(tmp2_m_m_ext);
                 bool member_declared_array = ASR::is_a<ASR::Variable_t>(*mem_sym) &&
                     ASRUtils::is_array(ASR::down_cast<ASR::Variable_t>(mem_sym)->m_type);
-                if( member_declared_array ) {
+                is_element_of_component = member_declared_array &&
+                    x_n_member != x_member_count &&
+                    has_only_subscripts(x_m_member[x_n_member]);
+                if( member_declared_array && !is_element_of_component ) {
                     diag.add(Diagnostic(
                         "The expression with derived types contains two or more arrays.",
                         Level::Error, Stage::Semantic, {Label("", {loc})}));
@@ -39308,6 +39376,9 @@ public:
                 LCOMPILERS_ASSERT(x_member_count == x_n_member + 1)
                 make_ArrayItem_from_struct_m_args(
                     x_m_member[x_n_member].m_args, x_m_member[x_n_member].n_args, ASRUtils::EXPR(tmp), tmp, loc);
+                if( is_element_of_component ) {
+                    check_element_of_component_of_array(ASRUtils::EXPR(tmp), loc);
+                }
             }
         }
         // Find array in the returning tmp expression. If found set tmp type to that array type.

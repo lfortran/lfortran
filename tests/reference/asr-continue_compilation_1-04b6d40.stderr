@@ -9065,6 +9065,24 @@ semantic error: a subscript in a data implied do loop must be a scalar integer c
 7517 |     data (cc1_dl_d(i+n), i=1,2) /1, 2/  ! {Error} a subscript in a data implied do loop must be a scalar integer constant expression
      |                    ^^^ 
 
+semantic error: The expression with derived types contains two or more arrays.
+    --> tests/errors/continue_compilation_1.f90:7548:18
+     |
+7548 |         print *, t%twig(2:3)%leaf(1:2)%w  ! {Error} The expression with derived types contains two or more arrays.
+     |                  ^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: The expression with derived types contains two or more arrays.
+    --> tests/errors/continue_compilation_1.f90:7549:18
+     |
+7549 |         print *, t%twig(2:3)%leaf(1)%v(1:2)  ! {Error} The expression with derived types contains two or more arrays.
+     |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: The expression with derived types contains two or more arrays.
+    --> tests/errors/continue_compilation_1.f90:7550:18
+     |
+7550 |         print *, t%twig(2:3)%bud(1)%w  ! {Error} The expression with derived types contains two or more arrays.
+     |                  ^^^^^^^^^^^^^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
