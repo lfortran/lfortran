@@ -6268,6 +6268,9 @@ RUN(NAME write_11 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME write_12 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME write_13 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME write_14 LABELS gfortran llvm)
+RUN(NAME write_err_label_01 LABELS gfortran llvm) # ERR= of a WRITE statement (#14557)
+RUN(NAME write_err_label_02 LABELS llvm) # ERR= of an internal WRITE past the end; GFortran stops with "End of file"
+RUN(NAME write_err_label_03 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp) # ERR= of a WRITE in a parallel region
 RUN(NAME write_15 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME write_16 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME write_17 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
