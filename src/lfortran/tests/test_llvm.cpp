@@ -4473,6 +4473,40 @@ end module
 }
 #endif
 
+TEST_CASE("LLVM strided path is outlined for derived type and character dummies") {
+    std::string source = R"(module dispatch_m
+implicit none
+type :: cell_t
+    real(8) :: volume
+end type
+contains
+subroutine flux(c, v, f, errmsg)
+    type(cell_t), intent(in) :: c
+    real(8), intent(in) :: v(:)
+    real(8), intent(out) :: f(:)
+    character(:), allocatable, intent(inout) :: errmsg
+    f = v + c%volume
+    if (v(1) < 0) errmsg = "negative"
+end subroutine
+end module
+)";
+    inspect_definitions(source, true, {{"flux", "_dispatch_m_flux"}},
+        [&](const std::string &, llvm::Function &fn) {
+            size_t additions = 0;
+            for (llvm::BasicBlock &block: fn) {
+                for (llvm::Instruction &inst: block) {
+                    additions += inst.getOpcode() == llvm::Instruction::FAdd;
+                }
+            }
+            // Both versions of the body are in other procedures
+            CHECK(additions == 0);
+        }, false, false, false, [](CompilerOptions &co) {
+            co.separate_compilation = true;
+            co.po.separate_compilation = true;
+            co.po.skip_removal_of_unused_procedures_in_pass_array_by_data = true;
+        });
+}
+
 TEST_CASE("LLVM TBAA of local arrays and noalias allocations under --fast") {
     std::string source = R"(module tbaa_local_ir_m
 use iso_c_binding, only: c_loc, c_ptr
