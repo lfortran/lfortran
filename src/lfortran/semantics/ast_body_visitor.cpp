@@ -7137,6 +7137,43 @@ public:
         return nullptr;
     }
 
+    // Whether `mold` is an array expression of a numeric or logical type, such
+    // as `real(x, 4)`, and the allocation arguments hold all that it gives the
+    // allocated objects: the shape and the type. The backend must not get such
+    // a mold, as only the passes can evaluate it element by element. It reads
+    // no elements of a designator, which can stay.
+    static bool is_mold_expression_recorded_in_arguments(ASR::expr_t* mold,
+            const Vec<ASR::alloc_arg_t>& alloc_args) {
+        ASR::ttype_t* mold_type = ASRUtils::expr_type(mold);
+        ASR::expr_t* mold_array = ASRUtils::get_past_array_physical_cast(mold);
+        if (!ASRUtils::is_array(mold_type) ||
+                ASR::is_a<ASR::Var_t>(*mold_array) ||
+                ASR::is_a<ASR::StructInstanceMember_t>(*mold_array) ||
+                ASR::is_a<ASR::ArrayItem_t>(*mold_array) ||
+                ASR::is_a<ASR::ArraySection_t>(*mold_array)) {
+            return false;
+        }
+        ASR::ttype_t* element_type = ASRUtils::extract_type(mold_type);
+        if (!ASRUtils::is_integer(*element_type) &&
+                !ASRUtils::is_real(*element_type) &&
+                !ASRUtils::is_complex(*element_type) &&
+                !ASRUtils::is_logical(*element_type)) {
+            return false;
+        }
+        // The function would stay in the dependencies of the scope
+        PassUtils::FunctionCallFinder function_call_finder;
+        function_call_finder.visit_expr(*mold);
+        if (function_call_finder.found) {
+            return false;
+        }
+        for (size_t i = 0; i < alloc_args.size(); i++) {
+            if (alloc_args.p[i].m_type == nullptr || alloc_args.p[i].n_dims == 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     // The dynamic type that MOLD= gives a polymorphic `target`, when the
     // mold is of a derived type known at compile time, as a type-spec does.
     // The dynamic type of a polymorphic mold is known only at run time.
@@ -7853,6 +7890,11 @@ public:
                 check_module_coarray_alloc(ASR::down_cast<ASR::Var_t>(obj)->m_v,
                     obj->base.loc, "Allocating");
             }
+        }
+
+        if (mold_cond && source != nullptr &&
+                is_mold_expression_recorded_in_arguments(source, alloc_args_vec)) {
+            source = nullptr;
         }
 
         tmp = ASR::make_Allocate_t(al, x.base.base.loc,
