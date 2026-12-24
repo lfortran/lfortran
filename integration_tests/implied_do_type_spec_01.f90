@@ -16,8 +16,8 @@ program implied_do_type_spec_01
     use implied_do_type_spec_01_m, only: p, q, s, tri, n_tri, twice
     implicit none
     integer :: i, j, n, calls
-    integer :: v(4), m(2, 2)
-    real :: x(3), y(4), r(3), w(8)
+    integer :: v(4), m(2, 2), k(6)
+    real :: x(3), y(4), r(3), w(8), c(6)
     real, allocatable :: a(:)
     real(8), allocatable :: b(:)
 
@@ -86,6 +86,16 @@ program implied_do_type_spec_01
     if (any(a /= [1., 1., 2., 1., 2., 3.])) error stop 32
     if (size([real :: ([(j, j = 1, i)], i = 1, n)]) /= 6) error stop 33
 
+    ! Loops with a step, assigned to an array of a fixed size
+    c = [real :: ([(10*i + j, j = 1, i)], i = 3, 1, -1)]
+    if (any(c /= [31., 32., 33., 21., 22., 11.])) error stop 38
+    c = [real :: (v(1:2), i = 1, 5, 2)]
+    if (any(c /= [1., 2., 1., 2., 1., 2.])) error stop 39
+    k = [(v(1:2), i = 1, 5, 2)]
+    if (any(k /= [1, 2, 1, 2, 1, 2])) error stop 40
+    k = [([i, 7], i = 3, 1, -1)]
+    if (any(k /= [3, 7, 2, 7, 1, 7])) error stop 41
+
     ! As an argument, and an item that is a function reference
     if (total([real(8) :: (v(i), i = 1, n)]) /= 6d0) error stop 24
     a = [real :: (f(i), i = 1, n)]
@@ -98,9 +108,9 @@ contains
         total = sum(t)
     end function
 
-    integer function f(k)
-        integer, intent(in) :: k
+    integer function f(l)
+        integer, intent(in) :: l
         calls = calls + 1
-        f = 10*k
+        f = 10*l
     end function
 end program
