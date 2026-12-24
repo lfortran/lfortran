@@ -52,6 +52,7 @@ inline std::string get_intrinsic_subroutine_name(int64_t x) {
         INTRINSIC_SUBROUTINE_NAME_CASE(Tokenize)
         INTRINSIC_SUBROUTINE_NAME_CASE(AtomicDefine)
         INTRINSIC_SUBROUTINE_NAME_CASE(AtomicRef)
+        INTRINSIC_SUBROUTINE_NAME_CASE(EventQuery)
         default : {
             throw LCompilersException("pickle: intrinsic_id not implemented");
         }
@@ -134,6 +135,8 @@ namespace IntrinsicImpureSubroutineRegistry {
             {&AtomicDefine::instantiate_AtomicDefine, &AtomicDefine::verify_args}},
         {static_cast<int64_t>(IntrinsicImpureSubroutines::AtomicRef),
             {&AtomicRef::instantiate_AtomicRef, &AtomicRef::verify_args}},
+        {static_cast<int64_t>(IntrinsicImpureSubroutines::EventQuery),
+            {&EventQuery::instantiate_EventQuery, &EventQuery::verify_args}},
         };
         return intrinsic_subroutine_by_id_db;
     }
@@ -178,6 +181,7 @@ namespace IntrinsicImpureSubroutineRegistry {
                 {"tokenize", &Tokenize::create_Tokenize},
                 {"atomic_define", &AtomicDefine::create_AtomicDefine},
                 {"atomic_ref", &AtomicRef::create_AtomicRef},
+                {"event_query", &EventQuery::create_EventQuery},
         };
         return intrinsic_subroutine_by_name_db;
     }
@@ -251,6 +255,9 @@ namespace IntrinsicImpureSubroutineRegistry {
             case IntrinsicImpureSubroutines::CoBroadcast:
                 // a, source_image, [stat], [errmsg]
                 return i == 1;
+            case IntrinsicImpureSubroutines::EventQuery:
+                // event, count, [stat]
+                return i == 0;
             case IntrinsicImpureSubroutines::Tokenize:
                 // string, set, tokens [, separator]  or  string, set, first, last
                 return i <= 1;

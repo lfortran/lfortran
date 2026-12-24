@@ -8515,6 +8515,7 @@ RUN(NAME coarrays_100 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # write-back of co
 RUN(NAME coarrays_102 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_103 EXTRA_ARGS --coarray=true) # event post and event wait
 RUN(NAME coarrays_104 EXTRA_ARGS --coarray=true) # default initialization of derived-type coarrays
+RUN(NAME coarrays_105 EXTRA_ARGS --coarray=true) # event_query
 RUN(NAME coarrays_110 EXTRA_ARGS --coarray=true NUM_IMAGES=4) # co_sum, co_max and co_min of non-contiguous sections
 RUN(NAME coarrays_116 EXTRA_ARGS --coarray=true NUM_IMAGES=2) # associate names of coarrays
 

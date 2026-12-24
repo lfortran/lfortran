@@ -1,0 +1,5 @@
+semantic error: `count` argument of `event_query` must be a scalar integer of default or larger kind, found integer(2)
+ --> tests/errors/coarray_event_08.f90:7:26
+  |
+7 |     call event_query(ev, c)
+  |                          ^ 

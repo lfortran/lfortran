@@ -3110,6 +3110,7 @@ public:
             SET_INTRINSIC_SUBROUTINE_NAME(CoMin, "co_min")
             SET_INTRINSIC_SUBROUTINE_NAME(AtomicDefine, "atomic_define")
             SET_INTRINSIC_SUBROUTINE_NAME(AtomicRef, "atomic_ref")
+            SET_INTRINSIC_SUBROUTINE_NAME(EventQuery, "event_query")
             SET_INTRINSIC_SUBROUTINE_NAME(Tokenize, "tokenize")
             default : {
                 throw LCompilersException("IntrinsicImpureSubroutine: `"

@@ -2556,6 +2556,7 @@ public:
         {"co_broadcast", IntrinsicSignature({"a", "source_image", "stat", "errmsg"}, 2, 4)},
         {"atomic_define", IntrinsicSignature({"atom", "value", "stat"}, 2, 3)},
         {"atomic_ref", IntrinsicSignature({"value", "atom", "stat"}, 2, 3)},
+        {"event_query", IntrinsicSignature({"event", "count", "stat"}, 2, 3)},
         {"move_alloc", IntrinsicSignature({"from", "to"}, 2, 2)},
         {"mvbits", IntrinsicSignature({"from", "frompos", "len", "to", "topos"}, 5, 5)},
         {"modulo", IntrinsicSignature({"a", "p"}, 2, 2)},
@@ -28430,7 +28431,7 @@ public:
     void is_coarray_or_atomic(std::string intrinsic_name, const Location& loc){
         std::vector<std::string> coarray_intrinsics, atomic_intrinsics;
         coarray_intrinsics = {"co_reduce", "failed_images",
-            "image_status", "stopped_images", "event_query"};
+            "image_status", "stopped_images"};
         atomic_intrinsics = {"atomic_add", "atomic_and", "atomic_cas", "atomic_define", "atomic_fetch_add", "atomic_fetch_and",
             "atomic_fetch_or", "atomic_fetch_xor", "atomic_or", "atomic_ref", "atomic_xor"};
         if (std::find(coarray_intrinsics.begin(), coarray_intrinsics.end(), intrinsic_name) != coarray_intrinsics.end()) {

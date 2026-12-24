@@ -1,5 +1,5 @@
-semantic error: Multi-image intrinsic event_query is not supported yet
- --> tests/errors/coarray_02.f90:2:5
+semantic error: `event` argument of `event_query` must be a scalar of type `event_type` from `iso_fortran_env`, found integer
+ --> tests/errors/coarray_02.f90:2:22
   |
 2 |     call event_query(1, 1, 1)
-  |     ^^^^^^^^^^^^^^^^^^^^^^^^^ 
+  |                      ^ 

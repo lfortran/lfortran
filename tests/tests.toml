@@ -7192,6 +7192,7 @@ asr = true
 [[test]]
 filename = "errors/coarray_02.f90"
 asr = true
+options = "--coarray=true"
 
 [[test]]
 filename = "errors/coarray_event_01.f90"
@@ -7209,6 +7210,35 @@ asr = true
 
 [[test]]
 filename = "errors/coarray_event_04.f90"
+asr = true
+options = "--coarray=true"
+
+[[test]]
+filename = "errors/coarray_event_05.f90"
+asr = true
+options = "--coarray=true"
+
+[[test]]
+filename = "errors/coarray_event_06.f90"
+asr = true
+options = "--coarray=true"
+
+[[test]]
+filename = "errors/coarray_event_07.f90"
+asr = true
+
+[[test]]
+filename = "errors/coarray_event_08.f90"
+asr = true
+options = "--coarray=true"
+
+[[test]]
+filename = "errors/coarray_event_09.f90"
+asr = true
+options = "--coarray=true"
+
+[[test]]
+filename = "errors/coarray_event_10.f90"
 asr = true
 options = "--coarray=true"
 

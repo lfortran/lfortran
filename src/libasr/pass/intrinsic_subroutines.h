@@ -53,6 +53,7 @@ enum class IntrinsicImpureSubroutines : int64_t {
     Tokenize,
     AtomicDefine,
     AtomicRef,
+    EventQuery,
     // ...
 };
 
@@ -2942,6 +2943,79 @@ namespace AtomicRef {
     }
 
 } // namespace AtomicRef
+
+namespace EventQuery {
+
+    // event_query(event, count [, stat]). The event argument is checked by
+    // the frontend: a scalar of type event_type from iso_fortran_env, on the
+    // executing image.
+    static inline ASR::asr_t* create_EventQuery(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        auto report = [&](const std::string &msg, const Location &l) -> ASR::asr_t* {
+            diag.add(diag::Diagnostic(msg, diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("", {l})}));
+            return nullptr;
+        };
+        if (args.size() < 2 || args.size() > 3 || args[0] == nullptr || args[1] == nullptr) {
+            return report("`event_query` takes 2 or 3 arguments", loc);
+        }
+        ASR::expr_t *count = args[1];
+        ASR::expr_t *stat = args.size() == 3 ? args[2] : nullptr;
+        // The decimal exponent range of count is at least that of default
+        // integer (F2023 16.9.82), so its kind is at least 4.
+        ASR::ttype_t *count_type = ASRUtils::expr_type(count);
+        if (!ASRUtils::is_integer(*count_type) || ASRUtils::is_array(count_type)
+                || ASRUtils::extract_kind_from_ttype_t(count_type) < 4) {
+            return report("`count` argument of `event_query` must be a scalar integer"
+                " of default or larger kind, found "
+                + ASRUtils::type_to_str_with_kind(count_type, count), count->base.loc);
+        }
+        // stat is noncoindexed and has a decimal exponent range of at least
+        // four, so its kind is at least 2.
+        if (stat) {
+            ASR::ttype_t *stat_type = ASRUtils::expr_type(stat);
+            if (!ASRUtils::is_integer(*stat_type) || ASRUtils::is_array(stat_type)
+                    || ASRUtils::extract_kind_from_ttype_t(stat_type) < 2) {
+                return report("`stat` argument of `event_query` must be a scalar integer"
+                    " of kind 2 or larger, found "
+                    + ASRUtils::type_to_str_with_kind(stat_type, stat), stat->base.loc);
+            }
+            if (ASR::is_a<ASR::CoarrayRef_t>(*stat)) {
+                return report("`stat` argument of `event_query` must not be coindexed",
+                    stat->base.loc);
+            }
+        }
+        Vec<ASR::expr_t*> m_args; m_args.reserve(al, 3);
+        m_args.push_back(al, args[0]);
+        m_args.push_back(al, count);
+        if (stat) {
+            m_args.push_back(al, stat);
+        }
+        return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
+            static_cast<int64_t>(IntrinsicImpureSubroutines::EventQuery),
+            m_args.p, m_args.n, 0);
+    }
+
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            diag::Diagnostics& diagnostics) {
+        ASRUtils::require_impl(x.n_args >= 2 && x.n_args <= 3,
+            "Unexpected number of args, event_query takes 2 or 3 arguments, found "
+            + std::to_string(x.n_args), x.base.base.loc, diagnostics);
+        ASRUtils::require_impl(x.n_args < 1 || !ASR::is_a<ASR::CoarrayRef_t>(*x.m_args[0]),
+            "event argument of event_query must not be coindexed",
+            x.base.base.loc, diagnostics);
+        ASRUtils::require_impl(x.n_args < 3 || !ASR::is_a<ASR::CoarrayRef_t>(*x.m_args[2]),
+            "stat argument of event_query must not be coindexed",
+            x.base.base.loc, diagnostics);
+    }
+
+    static inline ASR::stmt_t* instantiate_EventQuery(Allocator &, const Location &,
+            SymbolTable *, Vec<ASR::ttype_t*>&,
+            Vec<ASR::call_arg_t>&, int64_t) {
+        throw LCompilersException("`event_query` is only supported with --coarray=true");
+    }
+
+} // namespace EventQuery
 namespace CoMax {
     static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
              diag::Diagnostics& diagnostics) {

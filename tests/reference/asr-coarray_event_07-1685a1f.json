@@ -1,0 +1,13 @@
+{
+    "basename": "asr-coarray_event_07-1685a1f",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/errors/coarray_event_07.f90",
+    "infile_hash": "be6e29cd24caf1a209ce2748150d8ea16271c64a9b81c080dfa02189",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-coarray_event_07-1685a1f.stderr",
+    "stderr_hash": "5bb46d5f0ff291a17e560e5a1c1acd210aedde1f0c4255fed20b6f69",
+    "returncode": 2
+}

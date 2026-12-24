@@ -2497,6 +2497,42 @@ class PRIFInterface {
             return ASR::down_cast<ASR::symbol_t>(fn);
         }
 
+        // subroutine prif_event_query(event_var_ptr, count, stat)
+        //     type(c_ptr), intent(in) :: event_var_ptr
+        //     integer(c_int64_t), intent(out) :: count
+        //     integer(c_int), intent(out), optional :: stat
+        ASR::symbol_t* get_or_create_prif_event_query_sub(const Location &loc) {
+            SymbolTable *global_scope = unit.m_symtab;
+            std::string sym_name = get_mangled_name("prif", "prif_event_query");
+            if (ASR::symbol_t *existing = global_scope->get_symbol(sym_name)) {
+                return existing;
+            }
+            SymbolTable *fn_symtab = al.make_new<SymbolTable>(global_scope);
+            ASRUtils::ASRBuilder b(al, loc);
+
+            Vec<ASR::expr_t*> args; args.reserve(al, 3);
+            args.push_back(al, b.Variable(fn_symtab, "event_var_ptr", b.CPtr(),
+                ASR::intentType::In, nullptr, ASR::abiType::Source, false));
+            args.push_back(al, b.Variable(fn_symtab, "count", int64,
+                ASR::intentType::Out, nullptr, ASR::abiType::Source, false));
+            ASR::symbol_t *stat_sym = declare_variable(
+                fn_symtab, loc, "stat", int32, ASR::intentType::Out, nullptr,
+                ASR::abiType::Source, ASR::accessType::Public,
+                ASR::presenceType::Optional, false);
+            args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, stat_sym)));
+
+            ASR::asr_t *fn = ASRUtils::make_Function_t_util(
+                al, loc, fn_symtab, s2c(al, sym_name), nullptr, 0,
+                args.p, args.n, nullptr, 0, nullptr,
+                ASR::abiType::Source, ASR::accessType::Public,
+                ASR::deftypeType::Interface,
+                s2c(al, sym_name),
+                false, false, false, false, false, nullptr, 0,
+                false, false, false, nullptr);
+            global_scope->add_symbol(sym_name, ASR::down_cast<ASR::symbol_t>(fn));
+            return ASR::down_cast<ASR::symbol_t>(fn);
+        }
+
         // The index, in the initial team, of the executing image. It does not
         // change while the program runs, so the program queries it once at
         // startup and every use reads this hidden global. Being bind(C) and
@@ -2591,6 +2627,52 @@ class PRIFInterface {
             return ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
                 get_or_create_prif_event_wait_sub(loc), nullptr,
                 args.p, args.n, nullptr, false));
+        }
+
+        // EVENT_QUERY (event, count [, stat]), lowered to prif_event_query on
+        // the address of `event`, which is not coindexed. PRIF returns the
+        // count as integer(c_int64_t) and the status as integer(c_int), so a
+        // count or a stat of another kind receives it through a temporary.
+        void make_prif_event_query_stmts(const Location &loc, ASR::expr_t *event_var,
+                ASR::expr_t *count, ASR::expr_t *stat, SymbolTable *scope,
+                Vec<ASR::stmt_t*> &out) {
+            ASRUtils::ASRBuilder b(al, loc);
+            ASR::ttype_t *event_type = ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(event_var));
+            ASR::expr_t *event_var_ptr = ASRUtils::EXPR(ASR::make_PointerToCPtr_t(al, loc,
+                ASRUtils::EXPR(ASR::make_GetPointer_t(al, loc, event_var,
+                    ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, event_type)), nullptr)),
+                b.CPtr(), nullptr));
+            ASR::ttype_t *count_type = ASRUtils::expr_type(count);
+            ASR::expr_t *count_arg = count;
+            if (ASRUtils::extract_kind_from_ttype_t(count_type) != 8) {
+                count_arg = ASRUtils::EXPR(ASR::make_Var_t(al, loc, declare_variable(
+                    scope, loc, "__event_query_count", int64, ASR::intentType::Local,
+                    nullptr, ASR::abiType::Source, ASR::accessType::Public,
+                    ASR::presenceType::Required, false)));
+            }
+            ASR::expr_t *stat_arg = stat;
+            if (stat && ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(stat)) != 4) {
+                stat_arg = ASRUtils::EXPR(ASR::make_Var_t(al, loc, declare_variable(
+                    scope, loc, "__event_query_stat", int32, ASR::intentType::Local,
+                    nullptr, ASR::abiType::Source, ASR::accessType::Public,
+                    ASR::presenceType::Required, false)));
+            }
+            Vec<ASR::call_arg_t> args; args.reserve(al, 3);
+            ASR::call_arg_t a; a.loc = loc;
+            a.m_value = event_var_ptr; args.push_back(al, a);
+            a.m_value = count_arg; args.push_back(al, a);
+            a.m_value = stat_arg; args.push_back(al, a);
+            out.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+                get_or_create_prif_event_query_sub(loc), nullptr,
+                args.p, args.n, nullptr, false)));
+            if (count_arg != count) {
+                out.push_back(al, b.Assignment(count, b.i2i_t(count_arg, count_type)));
+            }
+            if (stat_arg != stat) {
+                out.push_back(al, b.Assignment(stat,
+                    b.i2i_t(stat_arg, ASRUtils::expr_type(stat))));
+            }
         }
 
         // Whether `var` has the SAVE attribute. F2023 8.5.16: a variable
@@ -6207,7 +6289,11 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                 } else if (m_body[i]->type == ASR::stmtType::IntrinsicImpureSubroutine) {
                     ASR::IntrinsicImpureSubroutine_t *x = ASR::down_cast<ASR::IntrinsicImpureSubroutine_t>(m_body[i]);
                     std::string intrinsic_name = ASRUtils::get_intrinsic_subroutine_name(x->m_sub_intrinsic_id);
-                    if (intrinsic_name == "AtomicDefine" || intrinsic_name == "AtomicRef") {
+                    if (intrinsic_name == "EventQuery") {
+                        replacer.prif.make_prif_event_query_stmts(x->base.base.loc,
+                            x->m_args[0], x->m_args[1], x->n_args >= 3 ? x->m_args[2] : nullptr,
+                            current_scope, body);
+                    } else if (intrinsic_name == "AtomicDefine" || intrinsic_name == "AtomicRef") {
                         bool is_define = intrinsic_name == "AtomicDefine";
                         ASR::expr_t *atom = x->m_args[is_define ? 0 : 1];
                         ASR::expr_t *value = x->m_args[is_define ? 1 : 0];
