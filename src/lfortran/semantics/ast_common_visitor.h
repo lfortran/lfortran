@@ -35008,6 +35008,11 @@ public:
 
             ASR::ttype_t* return_type = ASRUtils::get_FunctionType(func)->m_return_var_type;
             return_type = handle_return_type(return_type, x.base.base.loc, args, func);
+            ASR::ttype_t* elemental_type = ASRUtils::elemental_operation_type(
+                al, func, return_type, left, right);
+            if (elemental_type != nullptr) {
+                return_type = elemental_type;
+            }
             ASR::symbol_t* v = op_proc;
             // An operator found through an operand's type is not imported.
             if (ASR::is_a<ASR::StructMethodDeclaration_t>(*v)

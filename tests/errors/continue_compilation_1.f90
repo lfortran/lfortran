@@ -7120,3 +7120,27 @@ contains
         n = s - 5  ! {Error} Operator `-` undefined for the types in the expression `cc1_opr_t - integer(4)`
     end subroutine
 end module
+
+! An elemental `operator(//)` with an array operand has an array result.
+module cc1_elemental_concat_m
+    implicit none
+    type :: cc1_str
+        integer :: n
+    end type
+    interface operator(//)
+        module procedure cat
+    end interface
+contains
+    elemental type(cc1_str) function cat(a, b)
+        type(cc1_str), intent(in) :: a, b
+        cat%n = 10*a%n + b%n
+    end function
+end module
+
+subroutine cc1_elemental_concat()
+    use cc1_elemental_concat_m
+    implicit none
+    type(cc1_str) :: a(2), s
+    s = a // s  ! {Error} an array cannot be assigned to a scalar
+    s = s // a  ! {Error} an array cannot be assigned to a scalar
+end subroutine

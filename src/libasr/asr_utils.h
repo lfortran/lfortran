@@ -5967,6 +5967,14 @@ ASR::expr_t* find_first_array_arg_if_elemental(
     const Vec<ASR::call_arg_t>& args
 );
 
+// The type of a defined binary operation by the elemental function `f` with an
+// array operand: `type`, that of the function result, with the shape of the
+// first array operand. nullptr if `f` is not elemental or both operands are
+// scalars. The passed object of a type-bound operator is not in the argument
+// list of the call, so the shape has to come from the operands.
+ASR::ttype_t* elemental_operation_type(Allocator& al, const ASR::Function_t* f,
+    ASR::ttype_t* type, ASR::expr_t* left, ASR::expr_t* right);
+
 static inline void promote_ints_to_kind_8(ASR::expr_t** m_args, size_t n_args,
     Allocator& al, const Location& loc) {
     for (size_t i = 0; i < n_args; i++) {
