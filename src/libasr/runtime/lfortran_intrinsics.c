@@ -3145,6 +3145,10 @@ static void handle_decimal(char* format, fmt_real val, bool extended, int scale,
         is_s_format = true;
         scale = 1;
     }
+    // Only -d < k < d + 2 leaves a digit to show (F2018 13.7.2.3.3)
+    if (scale > digits + 1 || (scale < 0 && scale <= -digits)) {
+        goto overflow;
+    }
     // The significant digits shown, rounded from the exact value of |val|
     // under the rounding mode, and their decimal exponent. A rounding carry
     // moves into the exponent before it is formatted: 9.96E+99 in ES8.1 is
@@ -3519,6 +3523,15 @@ static char* dup_format_error(const char* msg) {
     return copy;
 }
 
+// The length of the scale factor `[sign]digits P` at the start of `format`, or
+// 0 when there is none.
+static int scale_factor_length(const char* format) {
+    int i = (format[0] == '-' || format[0] == '+') ? 1 : 0;
+    int digits_start = i;
+    while (isdigit((unsigned char)format[i])) i++;
+    return (i > digits_start && tolower((unsigned char)format[i]) == 'p') ? i + 1 : 0;
+}
+
 static char** parse_fortran_format(const fchar* format, const int64_t format_len, int64_t *count, int64_t *item_start, char **parse_error) {
     const char* cformat = (const char*)format;
     char** format_values_2 = (char**)internal_malloc((*count + 1) * sizeof(char*));
@@ -3836,11 +3849,9 @@ static char** parse_fortran_format(const fchar* format, const int64_t format_len
                 }
                 break;
             default :
-                if (
-                    ((cformat[index] == '-' || cformat[index] == '+') && isdigit(cformat[index + 1]) && tolower(cformat[index + 2]) == 'p')
-                    || ((isdigit(cformat[index])) && tolower(cformat[index + 1]) == 'p')) {
+                if (scale_factor_length(cformat + index) > 0) {
                     start = index;
-                    index = index + 1 + (cformat[index] == '-' || cformat[index] == '+');
+                    index += scale_factor_length(cformat + index) - 1;
                     format_values_2[format_values_count++] = substring(cformat, start, index + 1);
                 } else if (isdigit(cformat[index])) {
                     int num_start = index;
@@ -6608,12 +6619,8 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                 last_field_end = result_len;
             } else if (value[0] == '*') {
                 array = true;
-            } else if (isdigit(value[0]) && tolower(value[1]) == 'p') {
-                // Scale Factor nP
-                scale = atoi(&value[0]);
-            } else if ((value[0] == '-' || value[0] == '+') && isdigit(value[1]) && tolower(value[2]) == 'p') {
-                char temp[3] = {value[0],value[1],'\0'};
-                scale = atoi(temp);
+            } else if (scale_factor_length(value) > 0) {
+                scale = atoi(value);
             } else if ((value[0] == '\"' && value[strlen(value) - 1] == '\"') ||
                 (value[0] == '\'' && value[strlen(value) - 1] == '\'')) {
                 // String literal in format
