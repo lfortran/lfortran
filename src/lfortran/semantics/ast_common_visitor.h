@@ -1723,7 +1723,11 @@ static ASR::expr_t* negate_extended_array_const(Allocator& al, const Location& l
                 } else if (ASR::is_a<ASR::ArrayConstant_t>(*ASRUtils::expr_value(operand))) {
                     ASR::ArrayConstant_t* arr_const = ASR::down_cast<ASR::ArrayConstant_t>(ASRUtils::expr_value(operand));
                     int kind = ASRUtils::extract_kind_from_ttype_t(result_type);
-                    if (kind == 4) {
+                    if (kind == 1) {
+                        value = eval_unary_array_const<int8_t>(al, x.base.base.loc, arr_const, result_type, USubOp<int8_t>());
+                    } else if (kind == 2) {
+                        value = eval_unary_array_const<int16_t>(al, x.base.base.loc, arr_const, result_type, USubOp<int16_t>());
+                    } else if (kind == 4) {
                         value = eval_unary_array_const<int32_t>(al, x.base.base.loc, arr_const, result_type, USubOp<int32_t>());
                     } else if (kind == 8) {
                         value = eval_unary_array_const<int64_t>(al, x.base.base.loc, arr_const, result_type, USubOp<int64_t>());
@@ -1793,11 +1797,16 @@ static ASR::expr_t* negate_extended_array_const(Allocator& al, const Location& l
                         value = ASRUtils::make_ComplexConstant_r10(al, x.base.base.loc,
                             -c, result_type);
                     }
-                } else if (ASR::is_a<ASR::ArrayConstant_t>(*ASRUtils::expr_value(operand)) &&
-                        ASRUtils::extract_kind_from_ttype_t(result_type) == 16) {
-                    value = negate_extended_array_const(al, x.base.base.loc,
-                        ASR::down_cast<ASR::ArrayConstant_t>(ASRUtils::expr_value(operand)),
-                        result_type);
+                } else if (ASR::is_a<ASR::ArrayConstant_t>(*ASRUtils::expr_value(operand))) {
+                    ASR::ArrayConstant_t* arr_const = ASR::down_cast<ASR::ArrayConstant_t>(ASRUtils::expr_value(operand));
+                    int kind = ASRUtils::extract_kind_from_ttype_t(result_type);
+                    if (kind == 4) {
+                        value = eval_unary_array_const<std::complex<float>>(al, x.base.base.loc, arr_const, result_type, USubOp<std::complex<float>>());
+                    } else if (kind == 8) {
+                        value = eval_unary_array_const<std::complex<double>>(al, x.base.base.loc, arr_const, result_type, USubOp<std::complex<double>>());
+                    } else if (kind == 16) {
+                        value = negate_extended_array_const(al, x.base.base.loc, arr_const, result_type);
+                    }
                 }
             }
             asr = ASR::make_ComplexUnaryMinus_t(al, x.base.base.loc, operand,
@@ -1854,6 +1863,9 @@ static ASR::expr_t* negate_extended_array_const(Allocator& al, const Location& l
                                     ASRUtils::expr_value(operand))->m_value;
                     value = ASR::down_cast<ASR::expr_t>(ASR::make_LogicalConstant_t(
                         al, x.base.base.loc, !op_value, result_type));
+                } else if (ASR::is_a<ASR::ArrayConstant_t>(*ASRUtils::expr_value(operand))) {
+                    ASR::ArrayConstant_t* arr_const = ASR::down_cast<ASR::ArrayConstant_t>(ASRUtils::expr_value(operand));
+                    value = eval_unary_array_const<bool>(al, x.base.base.loc, arr_const, result_type, std::logical_not<bool>());
                 }
             }
             asr = ASR::make_LogicalNot_t(al, x.base.base.loc, operand, result_type, value);
