@@ -7603,3 +7603,15 @@ subroutine cc1_late_statement_function_entry(n)
     n = n + 1
     w(n) = 3.0  ! {Error} 'w' is not an array; a statement function definition must precede the executable statements
 end subroutine
+
+! A BLOCK DATA unit that is declared EXTERNAL is not a variable
+subroutine cc1_external_block_data()
+    external :: cc1_block_data
+    cc1_block_data = 1  ! {Error} Symbol 'cc1_block_data' must be a variable or a procedure
+end subroutine
+
+block data cc1_block_data
+    real :: cc1_block_x
+    common /cc1_block_common/ cc1_block_x
+    data cc1_block_x /1.0/
+end block data

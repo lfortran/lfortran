@@ -10851,6 +10851,7 @@ public:
         if (!determined_type && !local_sym && !is_dummy_arg
                 && assgnd_pointer.count(sym) == 0
                 && (sym_is_block_data || tu_block_data_names.count(sym) > 0)) {
+            procedure_references[current_scope->counter].insert(sym);
             return;
         }
         if (!is_dummy_arg && assgnd_pointer.count(sym) == 0) {
@@ -11291,7 +11292,8 @@ public:
     }
 
     // Whether `sym`, what the name `name` resolves to, is an external
-    // procedure that is not accessible in the scoping unit being visited.
+    // procedure or a BLOCK DATA unit that is not accessible in the scoping
+    // unit being visited.
     // An external procedure is a global entity, which host association does
     // not make accessible. A scoping unit accesses it only if it declares
     // the name (EXTERNAL, an interface body), references it as a procedure
@@ -11301,9 +11303,12 @@ public:
     // external procedure itself, and the procedures it contains, do access
     // their own name; so does the master function of a procedure with ENTRY
     // statements, see `populate_master_function()`.
+    // The name of a BLOCK DATA unit is accessible in the unit itself and in a
+    // scoping unit that declares it EXTERNAL.
     bool is_inaccessible_external_procedure(ASR::symbol_t* sym,
             const std::string &name) {
-        if (!ASR::is_a<ASR::Function_t>(*sym)) {
+        if (!ASR::is_a<ASR::Function_t>(*sym)
+                && !ASR::is_a<ASR::BlockData_t>(*sym)) {
             return false;
         }
         SymbolTable* sym_scope = ASRUtils::symbol_parent_symtab(sym);
@@ -13951,7 +13956,10 @@ public:
                                 // specification part.
                                 bool is_deferred_dummy = is_current_procedure_arg(sym) &&
                                     sa->m_attr != AST::simple_attributeType::AttrParameter;
-                                ASR::symbol_t* sym_ = current_scope->resolve_symbol(sym);
+                                ASR::symbol_t* sym_ = sa->m_attr
+                                        == AST::simple_attributeType::AttrParameter
+                                    ? resolve_symbol_in_enclosing_scopes(sym)
+                                    : current_scope->resolve_symbol(sym);
                                 if (!sym_ && compiler_options.implicit_typing &&
                                     !is_deferred_dummy &&
                                     sa->m_attr != AST::simple_attributeType::AttrExternal &&
