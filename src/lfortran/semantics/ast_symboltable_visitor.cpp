@@ -4052,6 +4052,14 @@ public:
                         // Without keywords, the length is first
                         std::string arg_name = item.m_id
                             ? to_lower(item.m_id) : (ki == 0 ? "len" : "kind");
+                        if (item.m_type != AST::kind_item_typeType::Value
+                                && arg_name != "len") {
+                            diag.add(diag::Diagnostic(
+                                "Expected initialization expression for kind",
+                                diag::Level::Error, diag::Stage::Semantic, {
+                                    diag::Label("", {item.loc})}));
+                            throw SemanticAbort();
+                        }
                         if (item.m_type == AST::kind_item_typeType::Star) {
                             a_len = -3; // sentinel for AssumedLength
                         } else if (item.m_type == AST::kind_item_typeType::Colon) {
