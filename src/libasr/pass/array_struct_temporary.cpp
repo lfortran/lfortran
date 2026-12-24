@@ -6335,6 +6335,18 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             target->m_arg = bind_struct_member_base_to_pointer(
                 target->m_arg, "assignment_target");
         }
+        // And for `s(1::2)(2:3)`, the substrings of the elements of a
+        // section. One with a vector subscript is indexed in place.
+        if( ASR::is_a<ASR::StringSection_t>(*xx.m_target) &&
+            ASRUtils::is_array(ASRUtils::expr_type(xx.m_target)) ) {
+            ASR::StringSection_t* target = ASR::down_cast<ASR::StringSection_t>(xx.m_target);
+            if( ASR::is_a<ASR::ArraySection_t>(*target->m_arg) &&
+                    !ASRUtils::is_array_indexed_with_array_indices(
+                        ASR::down_cast<ASR::ArraySection_t>(target->m_arg)) ) {
+                target->m_arg = bind_section_to_pointer(target->m_arg,
+                    "assignment_target");
+            }
+        }
         ASR::expr_t* lhs_array_var = nullptr;
         if( ASRUtils::is_array(ASRUtils::expr_type(x.m_target)) ) {
             lhs_array_var = ASRUtils::extract_array_variable(x.m_target);

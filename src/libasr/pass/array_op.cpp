@@ -4829,7 +4829,11 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                 &maybe_absent_components);
             collect_components.visit_expr(*x.m_value);
             for (size_t i = 0; i < vars.size(); i++) {
-                if (*vars[i] != x.m_target && ASR::is_a<ASR::ArraySection_t>(**vars[i])) {
+                // A section with a vector subscript, as in `s(idx)(2:3)`, has
+                // no descriptor that the check could read
+                if (*vars[i] != x.m_target && ASR::is_a<ASR::ArraySection_t>(**vars[i]) &&
+                        !ASRUtils::is_array_indexed_with_array_indices(
+                            ASR::down_cast<ASR::ArraySection_t>(*vars[i]))) {
                     components.push_back(al, *vars[i]);
                 }
             }
