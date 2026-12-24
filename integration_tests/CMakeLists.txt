@@ -1927,6 +1927,7 @@ RUN(NAME format_92 LABELS gfortran llvm)
 RUN(NAME format_93 LABELS gfortran llvm)
 RUN(NAME format_98 LABELS gfortran llvm)
 RUN(NAME format_99 LABELS gfortran llvm)
+RUN(NAME format_unlimited_end_01 LABELS gfortran llvm) # the end of an unlimited format item
 RUN(NAME format_100 LABELS gfortran llvm)
 RUN(NAME format_101 LABELS gfortran llvm)
 RUN(NAME format_102 LABELS gfortran llvm)

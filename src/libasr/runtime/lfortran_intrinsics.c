@@ -6503,6 +6503,9 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
         bool consumed_data_item_in_cycle = false;
         bool is_array = false;
         bool array_looping = false;
+        // Whether a colon or a data edit descriptor without an item ended
+        // the format.
+        bool format_ended = false;
         for (int64_t i = item_start; i < format_values_count; i++) {
             char* value;
             if (field_written) {
@@ -6612,7 +6615,10 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
             }
 
             if (value[0] == ':') {
-                if (!move_to_next_element(&s_info, true)) break;
+                if (!move_to_next_element(&s_info, true)) {
+                    format_ended = true;
+                    break;
+                }
                 continue;
             } else if (value[0] == '$') {
                 keeps_record_open = true;
@@ -6757,7 +6763,10 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                     result_len = target_len;
                 }
             } else {
-                if (!move_to_next_element(&s_info, false)) break;
+                if (!move_to_next_element(&s_info, false)) {
+                    format_ended = true;
+                    break;
+                }
                 consumed_data_item_in_cycle = true;
                 bool is_dt_descriptor = tolower(value[0]) == 'd' && tolower(value[1]) == 't';
                 if (is_dt_descriptor || s_info.current_element_type == DTIO_TYPE) {
@@ -7557,6 +7566,10 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                 last_field_end = result_len;
                 field_written = false;
             }
+            item_start = item_start_idx;
+        } else if (array && consumed_data_item_in_cycle && !format_ended) {
+            // An unlimited format item is repeated after the last item too,
+            // up to its first colon or data edit descriptor (F2018 13.4).
             item_start = item_start_idx;
         } else {
             break;
