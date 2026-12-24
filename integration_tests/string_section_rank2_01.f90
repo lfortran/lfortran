@@ -6,6 +6,10 @@ module string_section_rank2_01_mod
         integer :: id = 1
         character(len=5) :: label(2, 3)
     end type
+    type :: word_t
+        integer :: id = 1
+        character(len=4) :: text = "wxyz"
+    end type
 contains
     subroutine fill(x)
         character(len=*), intent(out) :: x(:, :)
@@ -52,6 +56,7 @@ program string_section_rank2_01
     character(len=:), allocatable :: d(:, :), a(:, :)
     character(len=20) :: line
     type(box_t) :: box, boxes(2)
+    type(word_t) :: words(3)
     integer :: k, n, v(2)
 
     call fill(g)
@@ -134,5 +139,14 @@ program string_section_rank2_01
     if (g(1, 1) /= "xyy!!" .or. g(2, 2) /= "2--F ") error stop 32
     g(2, v)(4:5) = ["<>", "[]"]
     if (g(2, 1)(4:) /= "[]" .or. g(2, 3)(4:) /= "<>") error stop 33
+
+    ! an intrinsic function whose result is an array
+    h = reshape(["ab", "cd", "ef", "gh", "ij", "kl"], [2, 3])
+    g(:, :)(4:5) = cshift(h, 1)
+    if (g(1, 1)(4:) /= "cd" .or. g(2, 3)(4:) /= "ij") error stop 34
+    g(2:1:-1, :)(1:2) = eoshift(h, 1, "--")
+    if (g(2, 1)(:2) /= "cd" .or. g(1, 3)(:2) /= "--") error stop 35
+    words%text(2:3) = cshift(["ab", "cd", "ef"], 1)
+    if (any(words%text /= ["wcdz", "wefz", "wabz"])) error stop 36
     print *, "ok"
 end program

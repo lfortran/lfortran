@@ -8572,12 +8572,14 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
             exprs_with_target[*current_expr].second ==
                 targetType::GeneratedTargetPointerForArraySection ||
             is_strided_struct_designator(exprs_with_target[*current_expr].first) ||
+            ASR::is_a<ASR::StringSection_t>(*exprs_with_target[*current_expr].first) ||
             is_common_symbol_present_in_lhs_and_rhs(
                 al, exprs_with_target[*current_expr].first, *current_expr, dummies_sharing_actual))
         ) {
             // x = transpose(x), where 'x' is user-variable
             // needs have a temporary, there might be more
-            // intrinsic array functions needing this
+            // intrinsic array functions needing this. The function cannot
+            // return into the substrings of an array, `x(:,:)(2:3)`, either.
             force_replace_current_expr_for_array(current_expr, name_hint, al, current_body, current_scope,
                                                 exprs_with_target, is_assignment_target_array_section_item);
         } else if (is_linked_to_target &&
