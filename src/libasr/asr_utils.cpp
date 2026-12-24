@@ -9355,6 +9355,17 @@ bool get_class_proc_nopass_val(ASR::symbol_t* func_sym) {
     return nopass;
 }
 
+// The index of the dummy argument `name` of `func`, a variable or a dummy
+// procedure, or 0 if there is none.
+static size_t get_dummy_argument_index(const ASR::Function_t &func, const char* name) {
+    for (size_t i = 0; i < func.n_args; i++) {
+        if (strcmp(symbol_name(ASR::down_cast<ASR::Var_t>(func.m_args[i])->m_v), name) == 0) {
+            return i;
+        }
+    }
+    return 0;
+}
+
 size_t get_pass_arg_index(ASR::symbol_t* a_name) {
     ASR::symbol_t* sym = symbol_get_past_external(a_name);
     if (ASR::is_a<ASR::StructMethodDeclaration_t>(*sym)) {
@@ -9363,15 +9374,8 @@ size_t get_pass_arg_index(ASR::symbol_t* a_name) {
         if (clss_proc->m_self_argument == nullptr) {
             return 0;
         }
-        ASR::Function_t* func = ASR::down_cast<ASR::Function_t>(
-            symbol_get_past_external(clss_proc->m_proc));
-        for (size_t i = 0; i < func->n_args; i++) {
-            ASR::Variable_t* v = EXPR2VAR(func->m_args[i]);
-            if (strcmp(v->m_name, clss_proc->m_self_argument) == 0) {
-                return i;
-            }
-        }
-        return 0;
+        return get_dummy_argument_index(*ASR::down_cast<ASR::Function_t>(
+            symbol_get_past_external(clss_proc->m_proc)), clss_proc->m_self_argument);
     } else if (ASR::is_a<ASR::Variable_t>(*sym)) {
         ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(sym);
         if (var->m_self_argument == nullptr) {
@@ -9380,13 +9384,8 @@ size_t get_pass_arg_index(ASR::symbol_t* a_name) {
         if (var->m_type_declaration != nullptr) {
             ASR::symbol_t* decl = symbol_get_past_external(var->m_type_declaration);
             if (ASR::is_a<ASR::Function_t>(*decl)) {
-                ASR::Function_t* func = ASR::down_cast<ASR::Function_t>(decl);
-                for (size_t i = 0; i < func->n_args; i++) {
-                    ASR::Variable_t* v = EXPR2VAR(func->m_args[i]);
-                    if (strcmp(v->m_name, var->m_self_argument) == 0) {
-                        return i;
-                    }
-                }
+                return get_dummy_argument_index(
+                    *ASR::down_cast<ASR::Function_t>(decl), var->m_self_argument);
             }
         }
         return 0;

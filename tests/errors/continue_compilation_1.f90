@@ -7940,3 +7940,19 @@ subroutine cc1_array_conversion_overflow()
     integer(2) :: k3(2)
     parameter (k3 = [1.0, 7.0e4])  ! {Error} Overflow in conversion from 'real(4)' to 'integer(2)'
 end subroutine
+
+! The passed-object dummy argument cannot be a dummy procedure.
+module cc1_pass_procedure_m
+    type :: cc1_pass_t
+    contains
+        procedure, pass(f) :: go => cc1_pass_go  ! {Error} Passed object dummy argument f type does not match function argument
+    end type
+contains
+    subroutine cc1_pass_go(f, x)
+        interface
+            subroutine f()
+            end subroutine
+        end interface
+        class(cc1_pass_t), intent(in) :: x
+    end subroutine
+end module

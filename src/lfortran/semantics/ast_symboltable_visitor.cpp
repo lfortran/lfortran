@@ -6806,10 +6806,11 @@ public:
         } else {
             bool is_pass_arg_name_found = false;
             for (size_t i = 0; i < func->n_args && !is_pass_arg_name_found; i++) {
-                ASR::Variable_t* v = ASRUtils::EXPR2VAR(func->m_args[i]);
-                if (strcmp(v->m_name, pass_arg_name) == 0) {
-                    if (!arg_type_equal_to_class(ASRUtils::EXPR(
-                            ASR::make_Var_t(al, v->base.base.loc, &v->base)), clss_sym)) {
+                ASR::symbol_t* arg = ASR::down_cast<ASR::Var_t>(func->m_args[i])->m_v;
+                if (strcmp(ASRUtils::symbol_name(arg), pass_arg_name) == 0) {
+                    // A dummy procedure can be a Function
+                    if (!ASR::is_a<ASR::Variable_t>(*arg)
+                            || !arg_type_equal_to_class(func->m_args[i], clss_sym)) {
                         diag.add(diag::Diagnostic(
                             "Passed object dummy argument " + std::string(pass_arg_name)
                             + " type does not match function argument",
@@ -6817,6 +6818,7 @@ public:
                                 diag::Label("", {loc})}));
                         throw SemanticAbort();
                     }
+                    ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(arg);
                     // Check for INTENT(IN) POINTER - issue warning but allow compilation
                     if (ASRUtils::is_pointer(v->m_type) &&
                         v->m_intent == ASR::intentType::In) {
