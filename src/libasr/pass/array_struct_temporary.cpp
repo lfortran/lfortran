@@ -5809,6 +5809,75 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         return passed;
     }
 
+    // Whether a component along the path of `designator` is inherited from a
+    // parent type, so that the type before the `%` does not declare it itself.
+    static bool has_inherited_component(ASR::expr_t* designator) {
+        while( true ) {
+            designator = ASRUtils::get_past_array_physical_cast(designator);
+            if( ASR::is_a<ASR::StructInstanceMember_t>(*designator) ) {
+                ASR::StructInstanceMember_t* member =
+                    ASR::down_cast<ASR::StructInstanceMember_t>(designator);
+                ASR::symbol_t* type = ASRUtils::get_struct_sym_from_struct_expr(
+                    member->m_v);
+                if( type == nullptr ) {
+                    return true;
+                }
+                type = ASRUtils::symbol_get_past_external(type);
+                std::string name = ASRUtils::symbol_name(
+                    ASRUtils::symbol_get_past_external(member->m_m));
+                if( !ASR::is_a<ASR::Struct_t>(*type) ||
+                    ASR::down_cast<ASR::Struct_t>(type)->m_symtab->get_symbol(name) ==
+                        nullptr ) {
+                    return true;
+                }
+                designator = member->m_v;
+            } else if( ASR::is_a<ASR::ArraySection_t>(*designator) ) {
+                designator = ASR::down_cast<ASR::ArraySection_t>(designator)->m_v;
+            } else if( ASR::is_a<ASR::ArrayItem_t>(*designator) ) {
+                designator = ASR::down_cast<ASR::ArrayItem_t>(designator)->m_v;
+            } else {
+                return false;
+            }
+        }
+    }
+
+    // Whether `arg`, a component of an array of derived type, is associated
+    // with the assumed-shape TARGET dummy `dummy` through a pointer. A pointer
+    // that the procedure associates with the dummy stays associated with the
+    // actual argument after the call (F2018 15.5.2.4), not with a copy of it.
+    // The stride of a pointer counts whole elements, which the size of the
+    // derived type is a multiple of for an integer, real or logical component.
+    // A component of an array of higher rank is still copied: the backend
+    // cannot associate a pointer with it. So is an inherited component, whose
+    // pointer gets the address of the parent component, and one of a polymorphic
+    // array, whose stride is known only at run time.
+    bool is_component_viewed_by_target_dummy(ASR::expr_t* arg, ASR::Variable_t* dummy) {
+        if( dummy == nullptr || !dummy->m_target_attr || dummy->m_contiguous_attr ||
+            dummy->m_value_attr || !ASRUtils::is_array(dummy->m_type) ||
+            ASRUtils::is_allocatable(dummy->m_type) ||
+            ASRUtils::extract_n_dims_from_ttype(dummy->m_type) != 1 ||
+            ASRUtils::extract_physical_type(dummy->m_type) !=
+                ASR::array_physical_typeType::DescriptorArray ) {
+            return false;
+        }
+        ASR::expr_t* designator = ASRUtils::get_past_array_physical_cast(arg);
+        if( !ASR::is_a<ASR::StructInstanceMember_t>(*designator) ||
+            ASRUtils::get_vector_subscripted_struct_base(designator) != nullptr ||
+            has_inherited_component(designator) ) {
+            return false;
+        }
+        ASR::ttype_t* element_type = ASRUtils::extract_type(ASRUtils::expr_type(designator));
+        if( !ASR::is_a<ASR::Integer_t>(*element_type) &&
+            !ASR::is_a<ASR::Real_t>(*element_type) &&
+            !ASR::is_a<ASR::Logical_t>(*element_type) ) {
+            return false;
+        }
+        ASR::expr_t* base = ASRUtils::get_past_array_physical_cast(
+            ASR::down_cast<ASR::StructInstanceMember_t>(designator)->m_v);
+        return !ASRUtils::is_class_type(ASRUtils::extract_type(ASRUtils::expr_type(base))) &&
+            (ASR::is_a<ASR::Var_t>(*base) || ASR::is_a<ASR::ArraySection_t>(*base));
+    }
+
     void copy_in_copy_out_argument(Vec<ASR::call_arg_t>& x_m_args_vec,
         ASR::call_arg_t& arg, ASR::Variable_t* dummy, const std::string& name_hint) {
         // A `value` dummy is the callee's own copy, so nothing it does to the
@@ -5860,6 +5929,15 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                 !inside_where &&
                 is_strided_struct_designator(arg_item.m_value) &&
                 !(dummy && ASRUtils::is_pointer(dummy->m_type));
+            if( copy_in_copy_out && buf_cast == nullptr &&
+                is_component_viewed_by_target_dummy(arg_item.m_value, dummy) ) {
+                ASR::expr_t* target = bind_struct_member_base_to_pointer(
+                    ASRUtils::get_past_array_physical_cast(arg_item.m_value), name_hint);
+                pass_associated_pointer_temporary(x_m_args_vec, target,
+                    get_pointer_type_for_target(al, target, target->base.loc),
+                    nullptr, name_hint);
+                continue;
+            }
             if( copy_in_copy_out ) {
                 copy_in_copy_out_argument(x_m_args_vec, arg_item, dummy, name_hint);
                 if (buf_cast != nullptr && x_m_args_vec.size() > 0 &&

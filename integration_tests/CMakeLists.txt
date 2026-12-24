@@ -5259,6 +5259,7 @@ RUN(NAME derived_type_shape_pointer_02 LABELS gfortran llvm)
 RUN(NAME derived_type_shape_pointer_03 LABELS gfortran llvm)
 RUN(NAME derived_type_target_arg_01 LABELS gfortran llvm)
 RUN(NAME derived_type_target_arg_02 LABELS gfortran llvm)
+RUN(NAME struct_component_target_dummy_01 LABELS llvm) # gfortran 16 passes a copy of the component, so the pointer dangles
 
 RUN(NAME class_allocate_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME class_allocate_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
