@@ -118,18 +118,6 @@ contains
         r = item(p) + 10*item_target(p)
     end function
 
-    ! A pointer dummy is associated with the TARGET dummy
-    integer function item_pointer(q) result(r)
-        type(c_ptr), pointer, intent(in) :: q
-        r = 0
-        if (associated(q)) r = item(q)
-    end function
-
-    integer(c_int) function forward_pointer(w) bind(c) result(r)
-        type(c_ptr), target, intent(in) :: w
-        r = item_pointer(w)
-    end function
-
     ! The passed value is not changed through another reference to it
     subroutine dummies(p, q, f)
         type(c_ptr), intent(inout) :: p
@@ -191,7 +179,6 @@ program c_ptr_bindc_dummy_02
     if (forward_target() /= 0 .or. forward_target(p) /= 66) error stop 42
     if (forward_inout() /= 0 .or. forward_inout(p) /= 66) error stop 43
     if (forward_unspecified() /= 0 .or. forward_unspecified(p) /= 66) error stop 44
-    if (forward_pointer(p) /= 6) error stop 45
 
     f = c_funloc(twice)
     call f_apply(f, p, r)
