@@ -960,19 +960,48 @@ static bool contains_scalar_call(ASR::expr_t* expr) {
     return detector.has_call;
 }
 
+class ScalarLoadDetector: public ASR::BaseWalkVisitor<ScalarLoadDetector> {
+    public:
+
+    bool has_load = false;
+
+    void visit_ArrayItem(const ASR::ArrayItem_t& /*x*/) {
+        has_load = true;
+    }
+
+    void visit_StructInstanceMember(const ASR::StructInstanceMember_t& /*x*/) {
+        has_load = true;
+    }
+};
+
+// Whether the scalar `expr` reads an array element or a component, which the
+// backend cannot prove to be unchanged by the stores of the element-wise loop
+// if the target may share storage with it.
+static bool contains_scalar_load(ASR::expr_t* expr) {
+    if (expr == nullptr) return false;
+    ScalarLoadDetector detector;
+    detector.visit_expr(*expr);
+    return detector.has_load;
+}
+
 // Hoists scalar call expressions inside array expressions (e.g.
 // `a = b + this_image()` or `a = b + f()`) into scalar temporaries before
 // the element-wise loop so they are evaluated once rather than per element.
+// With `hoist_loads` also scalars that read an array element or a component,
+// such as `c(j)` in `a(:,j) = b(:,j)/c(j)`. They are then read even if the
+// target has no elements, so subscripts must not be checked at run time.
 class HoistScalarBroadcastReplacer: public ASR::BaseExprReplacer<HoistScalarBroadcastReplacer> {
     public:
 
     Allocator& al;
     SymbolTable* current_scope;
     Vec<ASR::stmt_t*>& pass_result;
+    bool hoist_loads;
 
     HoistScalarBroadcastReplacer(Allocator& al_, SymbolTable* scope_,
-        Vec<ASR::stmt_t*>& pass_result_):
-        al(al_), current_scope(scope_), pass_result(pass_result_) {}
+        Vec<ASR::stmt_t*>& pass_result_, bool hoist_loads_):
+        al(al_), current_scope(scope_), pass_result(pass_result_),
+        hoist_loads(hoist_loads_) {}
 
     ASR::expr_t* hoist_expr(ASR::expr_t* expr) {
         std::string scalar_name = current_scope->get_unique_name(
@@ -999,17 +1028,58 @@ class HoistScalarBroadcastReplacer: public ASR::BaseExprReplacer<HoistScalarBroa
         // Do not hoist calls inside array subscripts.
     }
 
+    // Whether the scalar `expr` is hoisted as a whole
+    bool is_hoisted(ASR::expr_t* expr) const {
+        return !ASR::is_a<ASR::BitCast_t>(*expr) &&
+            !is_simple_scalar_rhs(expr) &&
+            is_hoistable_primitive_scalar_type(ASRUtils::expr_type(expr)) &&
+            (contains_scalar_call(expr) ||
+                (hoist_loads && contains_scalar_load(expr)));
+    }
+
     void replace_ArrayBroadcast(ASR::ArrayBroadcast_t* x) {
-        ASR::expr_t* inner = x->m_array;
-        if (inner != nullptr &&
-                !ASR::is_a<ASR::BitCast_t>(*inner) &&
-                !is_simple_scalar_rhs(inner) &&
-                is_hoistable_primitive_scalar_type(ASRUtils::expr_type(inner)) &&
-                contains_scalar_call(inner)) {
-            x->m_array = hoist_expr(inner);
+        if (x->m_array != nullptr && is_hoisted(x->m_array)) {
+            x->m_array = hoist_expr(x->m_array);
             return;
         }
         ASR::BaseExprReplacer<HoistScalarBroadcastReplacer>::replace_ArrayBroadcast(x);
+    }
+
+    // The operands of an element-wise operation. The array_struct_temporary
+    // pass leaves scalar operands without an ArrayBroadcast.
+    void replace_operands(ASR::ttype_t* type, ASR::expr_t*& left, ASR::expr_t*& right) {
+        for (ASR::expr_t** operand: {&left, &right}) {
+            if (ASRUtils::is_array(type) &&
+                    !ASRUtils::is_array(ASRUtils::expr_type(*operand)) &&
+                    is_hoisted(*operand)) {
+                *operand = hoist_expr(*operand);
+            } else {
+                ASR::expr_t** current_expr_copy = current_expr;
+                current_expr = operand;
+                replace_expr(*operand);
+                current_expr = current_expr_copy;
+            }
+        }
+    }
+
+    void replace_IntegerBinOp(ASR::IntegerBinOp_t* x) {
+        replace_operands(x->m_type, x->m_left, x->m_right);
+    }
+
+    void replace_RealBinOp(ASR::RealBinOp_t* x) {
+        replace_operands(x->m_type, x->m_left, x->m_right);
+    }
+
+    void replace_ComplexBinOp(ASR::ComplexBinOp_t* x) {
+        replace_operands(x->m_type, x->m_left, x->m_right);
+    }
+
+    void replace_IntegerCompare(ASR::IntegerCompare_t* x) {
+        replace_operands(x->m_type, x->m_left, x->m_right);
+    }
+
+    void replace_RealCompare(ASR::RealCompare_t* x) {
+        replace_operands(x->m_type, x->m_left, x->m_right);
     }
 
     void replace_FunctionCall(ASR::FunctionCall_t* x) {
@@ -4033,7 +4103,8 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                 !ASR::is_a<ASR::BitCast_t>(*val) &&
                 !is_simple_scalar_rhs(val) &&
                 is_hoistable_primitive_scalar_type(ASRUtils::expr_type(val)) &&
-                contains_scalar_call(val)) {
+                (contains_scalar_call(val) ||
+                    (!bounds_checking && contains_scalar_load(val)))) {
             std::string scalar_name = current_scope->get_unique_name(
                 "__libasr_scalar_rhs_");
             ASR::stmt_t* scalar_assign = nullptr;
@@ -4506,9 +4577,10 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             }
         }
 
-        // Hoist scalar RHS expressions containing calls (e.g. `a = this_image()`)
-        // into a scalar temporary before the element-wise loop so they are
-        // evaluated once rather than once per array element.
+        // Hoist scalar RHS expressions containing calls (e.g. `a = this_image()`),
+        // or without bounds checking also loads (e.g. `a = c(j)`), into a scalar
+        // temporary before the element-wise loop so they are evaluated once
+        // rather than once per array element.
         if (xx.m_overloaded == nullptr && vars.size() == 1) {
             hoist_scalar_rhs(xx.m_value);
         }
@@ -4687,7 +4759,8 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         }
 
         if (xx.m_overloaded == nullptr && vars.size() > 1) {
-            HoistScalarBroadcastReplacer hoist_bc(al, current_scope, pass_result);
+            HoistScalarBroadcastReplacer hoist_bc(al, current_scope, pass_result,
+                !bounds_checking);
             hoist_bc.current_expr = const_cast<ASR::expr_t**>(&(xx.m_value));
             hoist_bc.replace_expr(xx.m_value);
         }

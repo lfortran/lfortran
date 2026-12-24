@@ -4344,6 +4344,40 @@ std::string noalias_allocators(const std::string &source, bool fast,
     return result;
 }
 
+TEST_CASE("LLVM reads scalar operands of array expressions once under --fast") {
+    std::string source = R"(module scalar_operand_m
+implicit none
+type :: state_t
+    real(8), allocatable :: g(:,:), rho(:)
+end type
+contains
+subroutine divide(s, n)
+    type(state_t), intent(inout) :: s
+    integer, intent(in) :: n
+    integer :: j
+    do j = 1, n
+        s%g(:,j) = s%g(:,j)/s%rho(j)
+    end do
+end subroutine
+end module
+)";
+    inspect_definitions(source, true, {{"divide", "_m_divide"}},
+        [&](const std::string &, llvm::Function &fn) {
+            llvm::DominatorTree dominators(fn);
+            llvm::LoopInfo loops(dominators);
+            // LLVM divides by a value that changes in the loop, and multiplies
+            // by the reciprocal of others
+            size_t divisions = 0;
+            for (llvm::BasicBlock &block: fn) {
+                for (llvm::Instruction &inst: block) {
+                    divisions += inst.getOpcode() == llvm::Instruction::FDiv &&
+                        loops.getLoopDepth(&block) > 1;
+                }
+            }
+            CHECK(divisions == 0);
+        }, false, true);
+}
+
 TEST_CASE("LLVM TBAA of local arrays and noalias allocations under --fast") {
     std::string source = R"(module tbaa_local_ir_m
 use iso_c_binding, only: c_loc, c_ptr
