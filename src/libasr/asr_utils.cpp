@@ -16706,8 +16706,17 @@ ASR::asr_t* make_FunctionCall_t_util(
         #define i32j(j) ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, a_loc, j, \
             ASRUtils::TYPE(ASR::make_Integer_t(al, a_loc, 4))))
         ASR::expr_t* i32one = i32j(1);
+        // An argument of an optional dummy can be absent, and has no shape then
+        ASR::Function_t* function = ASRUtils::get_function(a_name);
+        ASR::expr_t* shape_arg = nullptr;
+        if (function != nullptr) {
+            Vec<ASR::call_arg_t> args;
+            args.from_pointer_n(a_args, n_args);
+            shape_arg = find_first_array_arg_if_elemental(function, args);
+        }
         for( size_t i = 0; i < n_args; i++ ) {
-            if (a_args[i].m_value == nullptr) {
+            if (a_args[i].m_value == nullptr ||
+                    (shape_arg != nullptr && a_args[i].m_value != shape_arg)) {
                 continue;
             }
 

@@ -10105,6 +10105,28 @@ namespace ElementwiseReduction {
             (is_designator(x) || is_elementwise_operation(x));
     }
 
+    // Whether an array actual argument of the elemental reference `call` may
+    // be absent: it has no elements for the loop to read then
+    static inline bool may_have_absent_array(const ASR::FunctionCall_t& call,
+            const ASR::Function_t& function) {
+        for (size_t i = 0; i < call.n_args && i < function.n_args; i++) {
+            ASR::expr_t* arg = call.m_args[i].m_value;
+            ASR::Variable_t* dummy = ASRUtils::expr_to_variable_or_null(function.m_args[i]);
+            if (arg == nullptr || dummy == nullptr ||
+                    dummy->m_presence != ASR::presenceType::Optional ||
+                    !ASRUtils::is_array(ASRUtils::expr_type(arg))) {
+                continue;
+            }
+            arg = ASRUtils::get_past_array_physical_cast(arg);
+            ASR::Variable_t* actual = ASRUtils::expr_to_variable_or_null(arg);
+            if (ASRUtils::is_allocatable_or_pointer(ASRUtils::expr_type(arg)) ||
+                    (actual && actual->m_presence == ASR::presenceType::Optional)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // Whether `x` is a reference to a pure elemental function that is
     // invoked once for each element of its array actuals, so that the loop
     // can evaluate it element by element instead of once into an array
@@ -10121,9 +10143,12 @@ namespace ElementwiseReduction {
             return false;
         }
         ASR::symbol_t* symbol = ASRUtils::symbol_get_past_external(call->m_name);
-        return ASR::is_a<ASR::Function_t>(*symbol) &&
-            ASRUtils::is_side_effect_free_function(
-                *ASR::down_cast<ASR::Function_t>(symbol));
+        if (!ASR::is_a<ASR::Function_t>(*symbol)) {
+            return false;
+        }
+        ASR::Function_t* function = ASR::down_cast<ASR::Function_t>(symbol);
+        return !may_have_absent_array(*call, *function) &&
+            ASRUtils::is_side_effect_free_function(*function);
     }
 
     // Whether `x` is an array computed element by element from its operands
