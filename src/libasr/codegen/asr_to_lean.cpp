@@ -351,6 +351,8 @@ private:
                 auto &x = *ASR::down_cast<ASR::RealBinOp_t>(e);
                 return determined(x.m_left) || determined(x.m_right);
             }
+            case ASR::exprType::Parenthesis:
+                return determined(ASR::down_cast<ASR::Parenthesis_t>(e)->m_arg);
             case ASR::exprType::IntegerUnaryMinus:
                 return determined(ASR::down_cast<ASR::IntegerUnaryMinus_t>(e)->m_arg);
             case ASR::exprType::RealUnaryMinus:
@@ -549,6 +551,8 @@ private:
         switch (e->type) {
             case ASR::exprType::ArrayPhysicalCast:
                 return lower(array_var(e));
+            case ASR::exprType::Parenthesis:
+                return lower(ASR::down_cast<ASR::Parenthesis_t>(e)->m_arg);
             case ASR::exprType::ArrayItem: {
                 auto &x = *ASR::down_cast<ASR::ArrayItem_t>(e);
                 return app("Arr.get", {lower(array_var(x.m_v)), {index(x), pAtom}});

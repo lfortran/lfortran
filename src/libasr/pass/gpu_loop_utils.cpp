@@ -642,6 +642,7 @@ ExprEffect expr_effect(const ASR::expr_t &x) {
         case ASR::exprType::EnumConstructor:
         case ASR::exprType::UnionConstructor:
         case ASR::exprType::IntegerConstant:
+        case ASR::exprType::Parenthesis:
         case ASR::exprType::IntegerBitNot:
         case ASR::exprType::IntegerUnaryMinus:
         case ASR::exprType::IntegerCompare:

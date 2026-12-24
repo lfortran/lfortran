@@ -6290,6 +6290,87 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         }
     }
 
+    // Evaluates `subscript` before the current statement if it references a
+    // function.
+    void evaluate_function_in_subscript_once(ASR::expr_t*& subscript) {
+        if( subscript == nullptr || !contains_function_reference(subscript) ) {
+            return;
+        }
+        if( ASRUtils::is_array(ASRUtils::expr_type(subscript)) ) {
+            subscript = create_and_allocate_temporary_variable_for_array(
+                subscript, "_subscript_", al, current_body, current_scope,
+                exprs_with_target);
+        } else {
+            subscript = create_and_declare_temporary_variable_for_scalar(
+                subscript, "_subscript_", al, current_body, current_scope,
+                exprs_with_target);
+        }
+    }
+
+    // Evaluates the functions in the subscripts and substring bounds of
+    // `designator` before the current statement, so that `designator` can be
+    // used more than once.
+    void evaluate_functions_in_designator_once(ASR::expr_t* designator) {
+        switch( designator->type ) {
+            case ASR::exprType::ArrayPhysicalCast: {
+                evaluate_functions_in_designator_once(
+                    ASR::down_cast<ASR::ArrayPhysicalCast_t>(designator)->m_arg);
+                break;
+            }
+            case ASR::exprType::StructInstanceMember: {
+                evaluate_functions_in_designator_once(
+                    ASR::down_cast<ASR::StructInstanceMember_t>(designator)->m_v);
+                break;
+            }
+            case ASR::exprType::ArrayItem:
+            case ASR::exprType::ArraySection: {
+                evaluate_functions_in_designator_once(
+                    ASR::is_a<ASR::ArrayItem_t>(*designator) ?
+                        ASR::down_cast<ASR::ArrayItem_t>(designator)->m_v :
+                        ASR::down_cast<ASR::ArraySection_t>(designator)->m_v);
+                ASR::array_index_t* indices = nullptr;
+                size_t n_indices = 0;
+                ASRUtils::extract_indices(designator, indices, n_indices);
+                for( size_t i = 0; i < n_indices; i++ ) {
+                    evaluate_function_in_subscript_once(indices[i].m_left);
+                    evaluate_function_in_subscript_once(indices[i].m_right);
+                    evaluate_function_in_subscript_once(indices[i].m_step);
+                }
+                break;
+            }
+            case ASR::exprType::StringSection: {
+                ASR::StringSection_t* section =
+                    ASR::down_cast<ASR::StringSection_t>(designator);
+                evaluate_functions_in_designator_once(section->m_arg);
+                if( !contains_function_reference(section->m_start) &&
+                        !contains_function_reference(section->m_end) ) {
+                    break;
+                }
+                evaluate_function_in_subscript_once(section->m_start);
+                evaluate_function_in_subscript_once(section->m_end);
+                // The length in the type is that of the bounds
+                ASR::ttype_t* string_type = ASRUtils::duplicate_type(al,
+                    ASRUtils::extract_type(section->m_type));
+                ASR::down_cast<ASR::String_t>(string_type)->m_len =
+                    ASRUtils::ASRBuilder(al, designator->base.loc).SubstringLen(
+                        section->m_start, section->m_end);
+                ASR::dimension_t* m_dims = nullptr;
+                size_t n_dims = ASRUtils::extract_dimensions_from_ttype(
+                    section->m_type, m_dims);
+                if( n_dims > 0 ) {
+                    Vec<ASR::dimension_t> dims;
+                    dims.from_pointer_n_copy(al, m_dims, n_dims);
+                    string_type = ASRUtils::duplicate_type(al, string_type, &dims);
+                }
+                section->m_type = string_type;
+                break;
+            }
+            default: {
+                break;
+            }
+        }
+    }
+
     // Copies the value of the variable `designator` into a temporary before
     // the current statement and returns the temporary. The temporary is not a
     // Fortran variable: copying into it must not invoke component/parent
@@ -6299,6 +6380,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
     // storage.
     ASR::expr_t* copy_value_of_designator(ASR::expr_t* designator,
             const std::string& name_hint) {
+        evaluate_functions_in_designator_once(designator);
         ASR::ttype_t* type = ASRUtils::expr_type(designator);
         ASR::expr_t* temporary = nullptr;
         if( ASRUtils::is_array(type) ) {
@@ -6372,7 +6454,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                     }
                 } else {
                     insert_allocate_stmt_for_array(
-                        al, temporary, designator, current_body);
+                        al, temporary, rhs, current_body);
                     current_body->push_back(al, ASRUtils::STMT(
                         ASRUtils::make_Assignment_t_util(
                             al, loc, temporary, rhs, nullptr, false, false, true)));

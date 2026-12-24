@@ -1646,6 +1646,11 @@ public:
         }
     }
 
+    void visit_Parenthesis(const ASR::Parenthesis_t& x)
+    {
+        visit_expr(*x.m_arg);
+    }
+
     void visit_IntegerUnaryMinus(const ASR::IntegerUnaryMinus_t& x)
     {
         handle_UnaryMinus(x);

@@ -471,6 +471,10 @@ public:
         last_expr_precedence = Precedence::Constant;
     }
 
+    void visit_Parenthesis(const ASR::Parenthesis_t &x) {
+        this->visit_expr(*x.m_arg);
+    }
+
     void visit_IntegerUnaryMinus(const ASR::IntegerUnaryMinus_t &x) {
         visit_expr_with_precedence(*x.m_arg, 14);
         s =  "-" + s;
