@@ -26515,6 +26515,13 @@ public:
                 if( ASRUtils::is_array(x->m_type) ) {
                     break;
                 } else {
+                    // A dummy procedure that is not a pointer is the address
+                    // of the procedure itself, not of a variable that holds
+                    // it.
+                    if (ASRUtils::is_arg_dummy(x->m_intent) &&
+                            !ASRUtils::is_pointer(x->m_type)) {
+                        break;
+                    }
                     // Load only once since its a value
                     if( ptr_loads > 0 ) {
                         llvm::Type* x_llvm_type = llvm_utils->get_type_from_ttype_t_util(x->m_type, x->m_type_declaration, module.get());
