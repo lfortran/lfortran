@@ -16,6 +16,7 @@ integer(4), pointer :: a
 type(__module_4_prif_prif_team_type) :: team
 integer(4), pointer :: y
 call __module_4_prif_prif_init()
+call __module_4_prif_prif_this_image_no_coarray(this_image=__lfortran_caf_initial_image_index)
 call __module_4_prif_prif_sync_all()
 if (associated(y)) then
     call __module_4_prif_prif_error_stop(.false.,&
@@ -178,6 +179,13 @@ interface
         character(len=:, kind=1), allocatable, intent(inout), optional :: errmsg_alloc
         integer(4), intent(out), optional :: stat
     end subroutine __module_4_prif_prif_sync_all
+end interface
+
+interface
+    subroutine __module_4_prif_prif_this_image_no_coarray(team, this_image)
+        type(__module_4_prif_prif_team_type), intent(in), optional :: team
+        integer(4), intent(out) :: this_image
+    end subroutine __module_4_prif_prif_this_image_no_coarray
 end interface
 
 interface

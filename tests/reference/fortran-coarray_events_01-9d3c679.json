@@ -1,0 +1,13 @@
+{
+    "basename": "fortran-coarray_events_01-9d3c679",
+    "cmd": "lfortran --pass=coarray --show-fortran --no-color {infile} -o {outfile} --no-error-banner  --line=-1 --column=-1 --coarray=true",
+    "infile": "tests/coarray_events_01.f90",
+    "infile_hash": "2edbeccffea6b649ade24c038f49ca718791d14deb50c2e4d26fdde8",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "fortran-coarray_events_01-9d3c679.f90",
+    "stdout_hash": "7ac32560d8a5cafcf1e3b5d6406c777b11fbc321cd1a3c93c3b0340f",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

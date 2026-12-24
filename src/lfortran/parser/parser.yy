@@ -2655,7 +2655,7 @@ sync_team
     ;
 
 event_wait_spec_list
-    : event_wait_spec_list "," sync_stat { $$ = $1; LIST_ADD($$, $3); }
+    : event_wait_spec_list "," event_wait_spec { $$ = $1; LIST_ADD($$, $3); }
     | event_wait_spec { LIST_NEW($$); LIST_ADD($$, $1); }
     | %empty { LIST_NEW($$); }
     ;
@@ -2665,7 +2665,8 @@ event_wait_spec
     ;
 
 event_post_stat_list
-    : sync_stat { LIST_NEW($$); LIST_ADD($$, $1); }
+    : event_post_stat_list "," sync_stat { $$ = $1; LIST_ADD($$, $3); }
+    | sync_stat { LIST_NEW($$); LIST_ADD($$, $1); }
     ;
 
 sync_stat_list

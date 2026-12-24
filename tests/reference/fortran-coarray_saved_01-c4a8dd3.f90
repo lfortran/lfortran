@@ -32,6 +32,13 @@ end subroutine mod_sub
 
 end module coarray_saved_mod
 
+type :: __module_4_prif_prif_dummy_team_descriptor
+end type __module_4_prif_prif_dummy_team_descriptor
+
+type :: __module_4_prif_prif_team_type
+    type(__module_4_prif_prif_dummy_team_descriptor), pointer :: info
+end type __module_4_prif_prif_team_type
+
 type, bind(c) :: prif_coarray_handle
     type(c_ptr) :: info
 end type prif_coarray_handle
@@ -49,6 +56,7 @@ integer(4), pointer :: c
 integer(4), dimension(:), pointer :: d
 call __lfortran_global_init_coarray_saved_01()
 call __module_4_prif_prif_init()
+call __module_4_prif_prif_this_image_no_coarray(this_image=__lfortran_caf_initial_image_index)
 call __module_4_prif_prif_sync_all()
 call mod_sub()
 call coarray_saved_sub()
@@ -123,6 +131,13 @@ interface
         character(len=:, kind=1), allocatable, intent(inout), optional :: errmsg_alloc
         integer(4), intent(out), optional :: stat
     end subroutine __module_4_prif_prif_sync_all
+end interface
+
+interface
+    subroutine __module_4_prif_prif_this_image_no_coarray(team, this_image)
+        type(__module_4_prif_prif_team_type), intent(in), optional :: team
+        integer(4), intent(out) :: this_image
+    end subroutine __module_4_prif_prif_this_image_no_coarray
 end interface
 
 subroutine coarray_saved_sub()

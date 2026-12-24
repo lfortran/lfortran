@@ -1,0 +1,5 @@
+semantic error: `stat` argument of `event_query` must not be coindexed
+ --> tests/errors/coarray_event_09.f90:7:29
+  |
+7 |     call event_query(ev, c, s[1])
+  |                             ^^^^ 

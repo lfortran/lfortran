@@ -1,0 +1,5 @@
+semantic error: event variable of `event wait` must not be coindexed
+ --> tests/errors/coarray_event_02.f90:6:16
+  |
+6 |     event wait(ev[1])
+  |                ^^^^^ 

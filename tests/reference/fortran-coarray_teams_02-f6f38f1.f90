@@ -14,6 +14,7 @@ program coarray_teams_02
 implicit none
 type(__module_4_prif_prif_team_type) :: team
 call __module_4_prif_prif_init()
+call __module_4_prif_prif_this_image_no_coarray(this_image=__lfortran_caf_initial_image_index)
 call __module_4_prif_prif_sync_all()
 call __module_4_prif_prif_form_team(int(1, kind=8), team)
 call __module_4_prif_prif_sync_team(team)
@@ -61,6 +62,13 @@ interface
         integer(4), intent(out), optional :: stat
         type(__module_4_prif_prif_team_type), intent(in) :: team
     end subroutine __module_4_prif_prif_sync_team
+end interface
+
+interface
+    subroutine __module_4_prif_prif_this_image_no_coarray(team, this_image)
+        type(__module_4_prif_prif_team_type), intent(in), optional :: team
+        integer(4), intent(out) :: this_image
+    end subroutine __module_4_prif_prif_this_image_no_coarray
 end interface
 
 end program coarray_teams_02

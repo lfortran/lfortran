@@ -1,0 +1,5 @@
+semantic error: `stat` argument of `event_query` must be a scalar integer of kind 2 or larger, found integer(1)
+ --> tests/errors/coarray_event_10.f90:8:29
+  |
+8 |     call event_query(ev, c, s)
+  |                             ^ 

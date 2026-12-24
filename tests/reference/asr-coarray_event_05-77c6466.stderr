@@ -1,0 +1,5 @@
+semantic error: `event` argument of `event_query` must be a scalar of type `event_type` from `iso_fortran_env`, found integer
+ --> tests/errors/coarray_event_05.f90:6:22
+  |
+6 |     call event_query(ev, c)
+  |                      ^^ 
