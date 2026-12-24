@@ -3802,6 +3802,8 @@ class ASRToLLVMVisitor;
             llvm::Constant* get_type_family(ASR::Struct_t* struct_t,
                                             llvm::Module* module);
 
+            llvm::Function* create_function_of_type(const std::string& prefix,
+                ASR::symbol_t* struct_sym, llvm::FunctionType* type, llvm::Module* module);
             llvm::Function* define_allocate_struct_function(ASR::symbol_t* struct_sym, llvm::Module* module);
             void fill_allocate_struct_body(ASR::symbol_t* struct_sym, llvm::Function* func, llvm::Module* module);
 
