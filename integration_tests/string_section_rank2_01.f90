@@ -125,6 +125,17 @@ program string_section_rank2_01
     ! constants
     if (any(q /= reshape(["qr", "tu", "wx", "z!"], [2, 2]))) error stop 26
     if (any(p(2:1:-1, :)(1:1) /= reshape(["s", "p", "y", "v"], [2, 2]))) error stop 27
+    h(:, 2:) = p(:, :)(2:3)
+    if (any(h(:, 2:) /= reshape(["qr", "tu", "wx", "z!"], [2, 2]))) error stop 37
+    associate (s => p(:, :)(1:2))
+        if (any(s /= reshape(["pq", "st", "vw", "yz"], [2, 2]))) error stop 38
+    end associate
+    h(:, 2:) = "--"
+    where (p(:, :)(1:1) > "s") h(:, 2:) = p(:, :)(2:3)
+    if (any(h(:, 2:) /= reshape(["--", "--", "wx", "z!"], [2, 2]))) error stop 39
+    c = "....."
+    c(:, 0:, 1)(1:1) = p(:, :)(3:3)
+    if (any(c(:, :, 1) /= reshape([".....", ".....", "r....", "u....", "x....", "!...."], [2, 3]))) error stop 40
 
     ! variable in an assignment
     g(:, :)(1:1) = "z"

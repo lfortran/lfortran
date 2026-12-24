@@ -407,8 +407,7 @@ class FixTypeVisitor: public ASR::CallReplacerOnExpressionsVisitor<FixTypeVisito
         ASR::CallReplacerOnExpressionsVisitor<FixTypeVisitor>::visit_StringSection(x);
         if( ASRUtils::is_array(x.m_type) &&
                 !ASRUtils::is_array(ASRUtils::expr_type(x.m_arg)) ) {
-            ASR::StringSection_t& xx = const_cast<ASR::StringSection_t&>(x);
-            xx.m_type = ASRUtils::extract_type(x.m_type);
+            clear_array_value_of_scalar(const_cast<ASR::StringSection_t&>(x));
         }
     }
 

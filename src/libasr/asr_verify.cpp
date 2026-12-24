@@ -6888,6 +6888,9 @@ public:
                     ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(x.m_arg)),
                 "StringSection must have the rank of its string")
         }
+        require(x.m_value == nullptr || ASRUtils::is_array(x.m_type) ||
+                !ASRUtils::is_array(ASRUtils::expr_type(x.m_value)),
+            "a scalar StringSection must not have an array as its value")
         require(ASRUtils::get_string_type(x.m_type)->m_len, "StringSection's string-return node must have length expression (NOT nullptr)")
         BaseWalkVisitor<VerifyVisitor>::visit_StringSection(x);
     }
