@@ -22727,6 +22727,28 @@ public:
         return n_iters * elements_per_iter;
     }
 
+    // Whether the values of nested implied do loops of the element type
+    // `type` are evaluated correctly at compile time
+    static bool can_flatten_constant_constructor(ASR::ttype_t* type) {
+        return ASRUtils::is_integer(*type) || ASRUtils::is_real(*type)
+            || ASRUtils::is_complex(*type) || ASRUtils::is_logical(*type);
+    }
+
+    // Append to `values` the items of the array constructor `ac`, with those
+    // of the constructors in it.
+    void flatten_array_constructor(ASR::ArrayConstructor_t* ac,
+            Vec<ASR::expr_t*>& values) {
+        for (size_t i = 0; i < ac->n_args; i++) {
+            ASR::expr_t* item = ac->m_args[i];
+            if (ASR::is_a<ASR::ArrayConstructor_t>(*item)) {
+                flatten_array_constructor(
+                    ASR::down_cast<ASR::ArrayConstructor_t>(item), values);
+                continue;
+            }
+            values.push_back(al, item);
+        }
+    }
+
     // Compute the total flattened element count for an ArrayConstructor.
     // Returns -1 if the size cannot be statically determined.
     static int64_t compute_array_constructor_element_count(
@@ -33023,9 +33045,29 @@ public:
                     current_scope, idl_var_name_lower, own_sym);
             }
             ImpliedDoVariableScope implied_do_variable(*this, idl_var_name_lower);
+            Vec<ASR::expr_t*> values;
+            values.reserve(al, x.n_values);
+            // An array type cannot describe a constructor whose size changes
+            // with the iteration. In an expression evaluated at compile time,
+            // `[([(j, j=1,i)], i=1,3)]` is evaluated as the equivalent
+            // `[((j, j=1,i), i=1,3)]`.
+            bool flatten = in_array_constructor && (!is_body_visitor
+                || restricted_expr_context != RestrictedExprContext::None);
             for( size_t i = 0; i < x.n_values; i++ ) {
                 this->visit_expr(*(x.m_values[i]));
                 ASR::expr_t *expr = ASRUtils::EXPR(tmp);
+                if (flatten && ASR::is_a<ASR::ArrayConstructor_t>(*expr)
+                        && can_flatten_constant_constructor(ASRUtils::extract_type(
+                            ASRUtils::expr_type(expr)))
+                        && compute_array_constructor_element_count(
+                            ASR::down_cast<ASR::ArrayConstructor_t>(expr)) < 0) {
+                    flatten_array_constructor(
+                        ASR::down_cast<ASR::ArrayConstructor_t>(expr), values);
+                } else {
+                    values.push_back(al, expr);
+                }
+            }
+            for (ASR::expr_t* expr : values) {
                 ASR::ttype_t* type_ = ASRUtils::type_get_past_allocatable(
                     ASRUtils::expr_type(expr));
                 if( type == nullptr ) {
