@@ -3,6 +3,8 @@
 
 namespace llvm {
     class Function;
+    class LoopInfo;
+    class ScalarEvolution;
     class TargetMachine;
 }
 
@@ -24,6 +26,14 @@ namespace LCompilers {
     // functions.
     bool may_recombine_horizontal_reductions(const llvm::Function &f,
         const llvm::TargetMachine &tm);
+
+    // Compares the elements of an integer array with a loop variable in the
+    // kind of the array, as in `any(index == i)` in a loop over `i`. LLVM
+    // extends both to the 64 bits of an address, which doubles or quadruples
+    // the work of the vectorized comparison. Runs before the vectorizers.
+    // Returns whether `f` was changed.
+    bool narrow_widened_comparisons(llvm::Function &f, const llvm::LoopInfo &loops,
+        llvm::ScalarEvolution &se);
 
 } // namespace LCompilers
 
