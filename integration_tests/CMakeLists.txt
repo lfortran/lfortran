@@ -5763,6 +5763,8 @@ RUN(NAME external_20 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 RUN(NAME external_21 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 RUN(NAME external_22 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 RUN(NAME external_local_name_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # a local declaration hides an external procedure of the host
+RUN(NAME external_51 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # declarations that hide an external procedure of the host (#21705)
+RUN(NAME external_local_name_02 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # same, components, module procedure bodies, procedure(real) (#21705)
 RUN(NAME external_23 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 RUN(NAME external_24 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 RUN(NAME external_25 LABELS gfortran llvm NO_STD_F23 EXTRA_ARGS --std=f23)
