@@ -15665,6 +15665,25 @@ ASR::asr_t* make_print_t_util(Allocator& al, const Location& loc,
     }
 }
 
+ASR::expr_t* get_sequence_dummy_string_length(ASR::ttype_t* arg_type,
+        ASR::ttype_t* dummy_type, ASR::array_physical_typeType cast_physical_type) {
+    if ((cast_physical_type != ASR::array_physical_typeType::PointerArray &&
+         cast_physical_type != ASR::array_physical_typeType::FixedSizeArray) ||
+        !is_character(*arg_type) || !is_character(*dummy_type) ||
+        !is_array(arg_type) || !is_array(dummy_type) ||
+        extract_physical_type(arg_type) ==
+            ASR::array_physical_typeType::StringArraySinglePointer) {
+        return nullptr;
+    }
+    ASR::String_t* arg_str = get_string_type(arg_type);
+    ASR::String_t* dummy_str = get_string_type(dummy_type);
+    if (arg_str->m_kind != 1 || dummy_str->m_kind != 1 ||
+        dummy_str->m_len_kind != ASR::string_length_kindType::ExpressionLength) {
+        return nullptr;
+    }
+    return dummy_str->m_len;
+}
+
 void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
     ASR::call_arg_t* a_args, size_t n_args, ASR::expr_t* a_dt, ASR::stmt_t** cast_stmt,
     bool implicit_argument_casting, SymbolTable* current_scope, std::optional<std::reference_wrapper<SetChar>> current_function_dependencies) {
@@ -15692,9 +15711,19 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
             ASR::ttype_t* orig_arg_type, ASR::ttype_t* physical_cast_type,
             Vec<ASR::dimension_t>* dimensions,
             ASR::array_physical_typeType cast_physical_type,
-            bool is_orig_assumed_rank, ASR::ttype_t* raw_param_type) -> ASR::ttype_t* {
+            bool is_orig_assumed_rank, ASR::ttype_t* raw_param_type,
+            ASR::expr_t* string_length) -> ASR::ttype_t* {
         ASR::ttype_t* cast_target_type = ASRUtils::duplicate_type(al,
             physical_cast_type, dimensions, cast_physical_type, true);
+        if (string_length != nullptr) {
+            // The target has the dummy's declared extents, so it has the
+            // dummy's declared character length as well.
+            cast_target_type = ASRUtils::with_changed<ASR::String_t>(al,
+                cast_target_type, [&](ASR::String_t &str) {
+                    str.m_len = string_length;
+                    str.m_len_kind = ASR::string_length_kindType::ExpressionLength;
+                });
+        }
         // A `StringArraySinglePointer` actual is one flat buffer of C
         // characters, while a dummy with string descriptor elements
         // takes a string descriptor over its characters. The cast
@@ -16293,6 +16322,7 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                 Vec<ASR::dimension_t> dimension_;
                 dimension_.from_pointer_n_copy(al, orig_arg_array_t->m_dims, orig_arg_array_t->n_dims);
                 ASR::ttype_t* physical_cast_type = ASRUtils::type_get_past_allocatable(ASRUtils::expr_type(arg));
+                ASR::expr_t* string_length = nullptr;
                 // An assumed-rank dummy receives a descriptor of the actual
                 // argument's rank. The dummy's own type is shared by every
                 // call, so the target physical type is kept separately.
@@ -16322,6 +16352,21 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                     dimensions = nullptr;
                 } else if (ASRUtils::is_fixed_size_array(orig_arg_array_t->m_dims, orig_arg_array_t->n_dims)) {
                     dimensions = &dimension_;
+                    string_length = ASRUtils::get_sequence_dummy_string_length(
+                        arg_type, orig_arg_type, cast_physical_type);
+                    if (string_length != nullptr &&
+                            !ASRUtils::is_value_constant(string_length)) {
+                        string_length = nullptr;
+                        if (current_scope) {
+                            // The length depends on the other arguments, like
+                            // the extents below.
+                            deferred_cast_dims.push_back({
+                                i, arg, arg_array_t, orig_arg_type, orig_arg_array_t,
+                                physical_cast_type, cast_physical_type,
+                                is_orig_assumed_rank
+                            });
+                        }
+                    }
                 } else if (orig_arg_array_t->m_physical_type == ASR::array_physical_typeType::AssumedRankArray) {
                     // Use the actual argument's dimensions for the descriptor.
                     // Assumed-rank descriptors are passed by pointer, so the
@@ -16376,7 +16421,7 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                 ASR::ttype_t* cast_target_type = build_cast_target_type(
                     arg, arg_array_t, orig_arg_type, physical_cast_type,
                     dimensions, cast_physical_type, is_orig_assumed_rank,
-                    func_type->m_arg_types[i]);
+                    func_type->m_arg_types[i], string_length);
                 physical_cast_arg.m_value = ASRUtils::EXPR(
                                                 ASRUtils::make_ArrayPhysicalCast_t_util(
                                                     al,
@@ -16447,6 +16492,12 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                     param_deps.visit_expr(*entry.orig_arg_array_t->m_dims[d].m_length);
                 }
             }
+            ASR::expr_t* string_length = ASRUtils::get_sequence_dummy_string_length(
+                ASRUtils::expr_type(entry.arg), entry.orig_arg_type,
+                entry.cast_physical_type);
+            if (string_length != nullptr) {
+                param_deps.visit_expr(*string_length);
+            }
             for (size_t dep_arg : param_deps.params) {
                 auto it = deferred_index_by_arg.find(dep_arg);
                 if (it != deferred_index_by_arg.end() && resolve_state[it->second] == 0) {
@@ -16493,6 +16544,13 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                     break;
                 }
             }
+            if (valid_symbols && string_length != nullptr) {
+                ASR::expr_t* replaced_length = r.replace_FunctionParam_with_arg(string_length);
+                string_length = (replaced_length == string_length)
+                    ? caller_dup.duplicate_expr(replaced_length) : replaced_length;
+                valid_symbols = c.check_and_update_symbols(string_length) &&
+                                !ASRUtils::has_unbounded_pointer_array_item(string_length);
+            }
             if (valid_symbols) {
                 if (current_function_dependencies.has_value()) {
                     for (size_t j = 0; j < temp_function_dependencies.n; j++) {
@@ -16504,7 +16562,7 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                     entry.arg, entry.arg_array_t, entry.orig_arg_type,
                     entry.physical_cast_type, &dimension_,
                     entry.cast_physical_type, entry.is_orig_assumed_rank,
-                    func_type->m_arg_types[entry.arg_idx]);
+                    func_type->m_arg_types[entry.arg_idx], string_length);
                 a_args[entry.arg_idx].m_value = ASRUtils::EXPR(
                     ASRUtils::make_ArrayPhysicalCast_t_util(
                         al, entry.arg->base.loc, entry.arg,

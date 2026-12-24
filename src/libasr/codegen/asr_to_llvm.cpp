@@ -38538,16 +38538,53 @@ public:
     // call, which do not use this check. Both counts are i64: a 32-bit product
     // wraps once the extent product exceeds 2^31 elements and the comparison
     // would then accept a too-small actual argument.
+    //
+    // The sequence of a default character argument consists of its characters,
+    // so the lengths of the elements do not have to agree either: if they can
+    // differ, both counts are taken in characters. `actual_array` is the LLVM
+    // array of the actual argument if its length has to be loaded from there.
     void emit_sequence_assoc_size_check(ASR::symbol_t* m_name,
-            ASR::expr_t* arg_expr, llvm::Value* actual_size,
-            llvm::Value* dummy_size, size_t arg_index,
-            bool dummy_has_deferred_extent) {
+            ASR::ArrayPhysicalCast_t* arr_cast, const Location& arg_loc,
+            llvm::Value* actual_array, llvm::Value* actual_size,
+            llvm::Value* dummy_size, size_t arg_index) {
+        const char* message = "Array size mismatch in subroutine '%s'. Tried to match size %lld of argument number %d, but expected size is %lld";
+        ASR::ttype_t* actual_type = ASRUtils::expr_type(arr_cast->m_arg);
+        if (ASRUtils::is_character(*actual_type) &&
+                ASRUtils::is_character(*arr_cast->m_type) &&
+                ASRUtils::get_string_type(actual_type)->m_kind == 1) {
+            ASR::expr_t* actual_len = ASRUtils::get_string_type(actual_type)->m_len;
+            ASR::expr_t* dummy_len = ASRUtils::get_string_type(arr_cast->m_type)->m_len;
+            int64_t actual_len_value = -1, dummy_len_value = -1;
+            bool actual_is_constant = ASRUtils::extract_int64_from_constant(
+                actual_len, actual_len_value);
+            bool dummy_is_constant = ASRUtils::extract_int64_from_constant(
+                dummy_len, dummy_len_value);
+            bool same_length = dummy_len == nullptr || (actual_is_constant &&
+                dummy_is_constant && actual_len_value == dummy_len_value);
+            if (!same_length) {
+                if (!actual_is_constant && actual_array == nullptr) {
+                    return;
+                }
+                llvm::Type* size_type = llvm_utils->getIntType(8);
+                llvm::Value* actual_llvm_len = actual_is_constant ?
+                    llvm::ConstantInt::get(size_type, llvm::APInt(64, actual_len_value)) :
+                    get_string_length_in_array(arr_cast->m_arg, actual_array);
+                visit_expr_load_wrapper(dummy_len, 2, true);
+                llvm::Value* dummy_llvm_len = builder->CreateSExtOrTrunc(tmp, size_type);
+                llvm::Value* zero = llvm::ConstantInt::get(size_type, llvm::APInt(64, 0));
+                dummy_llvm_len = builder->CreateSelect(
+                    builder->CreateICmpSLT(dummy_llvm_len, zero), zero, dummy_llvm_len);
+                actual_size = builder->CreateMul(actual_size, actual_llvm_len);
+                dummy_size = builder->CreateMul(dummy_size, dummy_llvm_len);
+                message = "Array size mismatch in subroutine '%s'. Tried to match size %lld (in characters) of argument number %d, but expected size is %lld";
+            }
+        }
         // An assumed-size dummy has exactly the actual argument's element
         // count, so a zero-element actual gives a zero-size dummy even when
         // the dummy declares other extents. Only a nonempty actual must not be
         // smaller than the declared extents.
         llvm::Value* required_size = dummy_size;
-        if (dummy_has_deferred_extent) {
+        if (ASRUtils::has_deferred_dimension_bound(arr_cast->m_type)) {
             llvm::Value* zero = llvm::ConstantInt::get(
                 llvm_utils->getIntType(8), llvm::APInt(64, 0));
             required_size = builder->CreateSelect(
@@ -38555,8 +38592,8 @@ public:
         }
         llvm_utils->generate_runtime_error(
                 builder->CreateICmpSLT(actual_size, required_size),
-                "Array size mismatch in subroutine '%s'. Tried to match size %lld of argument number %d, but expected size is %lld",
-                {LLVMUtils::RuntimeLabel("", {arg_expr->base.loc})},
+                message,
+                {LLVMUtils::RuntimeLabel("", {arg_loc})},
                 infile,
                 location_manager,
                 llvm_utils->get_runtime_error_string(ASRUtils::symbol_name(m_name)),
@@ -38917,11 +38954,11 @@ public:
                         builder->CreateBr(mergeBB);
                         start_new_block(mergeBB);
                     } else if (ASRUtils::has_explicit_dimension_bounds(arr_cast->m_type)) {
-                        emit_sequence_assoc_size_check(reported_name, arg_expr,
+                        emit_sequence_assoc_size_check(reported_name, arr_cast,
+                            arg_expr->base.loc, arg,
                             arr_descr->get_array_size(arr_type, arg, nullptr, 8),
                             get_array_size_from_asr_type(arr_cast->m_type),
-                            reported_argument - 1,
-                            ASRUtils::has_deferred_dimension_bound(arr_cast->m_type));
+                            reported_argument - 1);
                     }
                     // Else the dummy declares no extent in its type: it is
                     // assumed-shape, or an assumed-size dummy that declares no
@@ -38986,12 +39023,12 @@ public:
                                     pointer_size);
                         }
                     } else if (ASRUtils::has_explicit_dimension_bounds(arr_cast->m_type)) {
-                        emit_sequence_assoc_size_check(reported_name, arg_expr,
+                        emit_sequence_assoc_size_check(reported_name, arr_cast,
+                            arg_expr->base.loc, nullptr,
                             llvm::ConstantInt::get(llvm_utils->getIntType(8),
                                 ASRUtils::get_fixed_size_of_array(fixed_size_type)),
                             get_array_size_from_asr_type(arr_cast->m_type),
-                            reported_argument - 1,
-                            ASRUtils::has_deferred_dimension_bound(arr_cast->m_type));
+                            reported_argument - 1);
                     }
                     // Else, as for a descriptor actual argument above, the
                     // dummy declares no extent in its type (assumed-shape, or an
