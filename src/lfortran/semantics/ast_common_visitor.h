@@ -21844,13 +21844,28 @@ public:
                 ctor_args.reserve(al, 1);
                 ctor_args.push_back(al, implied_do);
 
-                // Result type: Array(String(len), [:])
+                // Result type: Array(String(len), [1:n]), or
+                // Array(String(len), [:]) if the size is not constant
+                int64_t first = 0, last = 0, stride = 0, n_elements = 0;
+                bool is_constant_size =
+                    ASRUtils::extract_value(ASRUtils::expr_value(do_lb), first) &&
+                    ASRUtils::extract_value(ASRUtils::expr_value(do_ub), last) &&
+                    ASRUtils::extract_value(ASRUtils::expr_value(do_step), stride) &&
+                    stride != 0;
                 Vec<ASR::dimension_t> result_dims;
                 result_dims.reserve(al, 1);
                 ASR::dimension_t dim;
                 dim.loc = loc;
                 dim.m_start = nullptr;
                 dim.m_length = nullptr;
+                if (is_constant_size) {
+                    n_elements = std::max(int64_t(0),
+                        (last - first + stride) / stride);
+                    dim.m_start = ASRUtils::EXPR(
+                        ASR::make_IntegerConstant_t(al, loc, 1, int_type));
+                    dim.m_length = ASRUtils::EXPR(
+                        ASR::make_IntegerConstant_t(al, loc, n_elements, int_type));
+                }
                 result_dims.push_back(al, dim);
                 ASR::ttype_t* result_type = ASRUtils::duplicate_type(
                     al, string_tt, &result_dims);
@@ -21859,14 +21874,8 @@ public:
                 // element. It needs every subscript, not only the range.
                 ASR::expr_t* arr_ref_val = nullptr;
                 ASR::expr_t* v_value = ASRUtils::expr_value(v_Var);
-                int64_t first = 0, last = 0, stride = 0;
                 if (v_value && ASR::is_a<ASR::ArrayConstant_t>(*v_value) &&
-                    ASRUtils::extract_value(ASRUtils::expr_value(do_lb), first) &&
-                    ASRUtils::extract_value(ASRUtils::expr_value(do_ub), last) &&
-                    ASRUtils::extract_value(ASRUtils::expr_value(do_step), stride) &&
-                    stride != 0) {
-                    int64_t n_elements = std::max(int64_t(0),
-                        (last - first + stride) / stride);
+                    is_constant_size) {
                     Vec<ASR::array_index_t> element_args;
                     element_args.from_pointer_n_copy(al, item_args.p, item_args.size());
                     Vec<ASR::expr_t*> substrings;
@@ -21883,19 +21892,10 @@ public:
                         substrings.push_back(al, substring);
                     }
                     if (is_constant) {
-                        Vec<ASR::dimension_t> value_dims;
-                        value_dims.reserve(al, 1);
-                        ASR::dimension_t value_dim;
-                        value_dim.loc = loc;
-                        value_dim.m_start = ASRUtils::EXPR(
-                            ASR::make_IntegerConstant_t(al, loc, 1, int_type));
-                        value_dim.m_length = ASRUtils::EXPR(
-                            ASR::make_IntegerConstant_t(al, loc, n_elements, int_type));
-                        value_dims.push_back(al, value_dim);
                         arr_ref_val = ASRUtils::EXPR(ASRUtils::make_ArrayConstant_t_util(al, loc,
                             ASRUtils::set_ArrayConstant_data(substrings.p,
                                 substrings.size(), string_tt),
-                            ASRUtils::duplicate_type(al, string_tt, &value_dims),
+                            result_type,
                             ASR::arraystorageType::ColMajor));
                     }
                 }
