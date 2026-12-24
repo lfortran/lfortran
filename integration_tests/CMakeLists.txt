@@ -6770,6 +6770,10 @@ RUN(NAME implicit_argument_casting_01 LABELS gfortran llvm llvm_wasm llvm_wasm_e
     EXTRA_ARGS --implicit-arg-casting --legacy-array-sections
     GFORTRAN_ARGS -fallow-argument-mismatch)
 
+RUN(NAME implicit_argument_casting_06 LABELS gfortran llvm
+    EXTRA_ARGS --implicit-interface --implicit-arg-casting --legacy-array-sections
+    GFORTRAN_ARGS -fallow-argument-mismatch)
+
 RUN(NAME implicit_argument_casting_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc
     EXTRA_ARGS --implicit-arg-casting --legacy-array-sections
     GFORTRAN_ARGS -fallow-argument-mismatch)
