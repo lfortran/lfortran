@@ -11323,7 +11323,8 @@ public:
     // Returns nullptr if `name` is not a specific intrinsic function.
     ASR::symbol_t* specific_intrinsic_wrapper(const Location &loc,
             const std::string &name) {
-        std::string wrapper_name = "_lcompilers_specific_" + name;
+        // A valid Fortran name, because the Fortran backend writes it out
+        std::string wrapper_name = "lcompilers_specific_" + name;
         SymbolTable *scope = implicit_interface_scope();
         ASR::symbol_t *wrapper = scope->get_symbol(wrapper_name);
         if (!wrapper) {
