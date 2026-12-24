@@ -19456,9 +19456,24 @@ public:
                                         LLVM::is_llvm_pointer(*value_type) &&
                                         !(ASRUtils::is_unlimited_polymorphic_type(value_type) &&
                                           ASRUtils::is_character(*target_type));
+                                    llvm::Value* source_is_null = nullptr;
                                     if (may_have_null_source_desc) {
+                                        source_is_null = builder->CreateIsNull(llvm_value);
+                                    } else if (ASRUtils::is_character(*value_type) &&
+                                            ASRUtils::is_allocatable(value_type)) {
+                                        // The descriptor is stored inline, but its
+                                        // string descriptor is only created by ALLOCATE.
+                                        source_is_null = builder->CreateIsNull(
+                                            llvm_utils->CreateLoad2(
+                                                llvm_utils->get_el_type(x.m_value,
+                                                    ASRUtils::extract_type(value_type),
+                                                    module.get())->getPointerTo(),
+                                                arr_descr->get_pointer_to_data(
+                                                    value_array_desc_type, llvm_value)));
+                                    }
+                                    if (source_is_null) {
                                         llvm_utils->create_if_else(
-                                            builder->CreateIsNull(llvm_value),
+                                            source_is_null,
                                             [&]() {
                                                 disassociate_descriptor_array_pointer(
                                                     x.m_target, target_type, llvm_target);
