@@ -7584,6 +7584,7 @@ RUN(NAME array_section_copy_in_01 LABELS gfortran llvm)
 RUN(NAME allocatable_loop_01 LABELS gfortran llvm)
 RUN(NAME arena_associate_01 LABELS gfortran llvm) # reallocated in ASSOCIATE
 RUN(NAME arena_associate_02 LABELS gfortran llvm) # nested constructs
+RUN(NAME segment_sum_01 LABELS gfortran llvm) # segments whose bounds reference a function with side effects
 RUN(NAME module_function_with_nopass LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME module_function_without_nopass LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 

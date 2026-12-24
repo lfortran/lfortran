@@ -2228,10 +2228,9 @@ public:
         odr_definitions_use_comdat = llvm::Triple(
             target_config.triple).supportsCOMDAT();
         // Match the x86 prefer-no-gather policy in resolve_llvm_target_config.
-        prefer_interleaved_gathers = LLVM_VERSION_MAJOR >= 19 &&
+        prefer_scalar_gathers = LLVM_VERSION_MAJOR >= 19 &&
             llvm::Triple(target_config.triple).getArch()
-            == llvm::Triple::x86_64 && compiler_options.po.assume_no_runtime_errors()
-            && !compiler_options.po.no_fast_math;
+            == llvm::Triple::x86_64 && compiler_options.po.assume_no_runtime_errors();
         large_common_block_uses_weak_comdat = common_block_storage_coalesces
             && odr_definitions_use_comdat
             && target_config.uses_x86_64_elf_large_data();
@@ -2249,7 +2248,10 @@ public:
     // merges them only then; a Mach-O object file has no COMDATs and merges
     // weak definitions without one.
     bool odr_definitions_use_comdat = true;
-    bool prefer_interleaved_gathers = false;
+    bool prefer_scalar_gathers = false;
+    // The length from which a sum with indirect reads over a segment (see
+    // is_segmented_gather) is split into independent sums
+    static constexpr int64_t MIN_SPLIT_SEGMENT = 8;
     // Under x86-64 ELF medium/large code models, emit tentative globals larger
     // than `x86_64_large_data_threshold` as weak COMDAT definitions instead of
     // CommonLinkage so LLVM routes them to .lbss (LLVM 17+) or .bss.<name>
@@ -2347,6 +2349,9 @@ public:
         }
     }
 
+    // A sum with indirect reads over a segment (see is_segmented_gather)
+    enum class SegmentedGather { None, Short, Long };
+
     // Under --fast, LLVM would runtime-unroll loops whose trip count is unknown.
     // Fortran array-operation loops are often short (e.g. a 3x3 window), and the
     // unrolled body with its remainder checks then only adds overhead and
@@ -2357,7 +2362,7 @@ public:
     void disable_runtime_unrolling(llvm::BranchInst* latch,
             bool vectorize_small_const = false,
             llvm::MDNode* parallel_access_group = nullptr,
-            bool interleave_gather = false) {
+            SegmentedGather segmented_gather = SegmentedGather::None) {
         if (!compiler_options.po.fast) {
             return;
         }
@@ -2376,20 +2381,32 @@ public:
                     llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 2))
             }));
         } else {
-            ops.push_back(llvm::MDNode::get(context,
-                llvm::MDString::get(context, "llvm.loop.unroll.runtime.disable")));
-            if (interleave_gather) {
+            if (segmented_gather != SegmentedGather::None) {
                 // A wide gather plus vector and scalar tails is expensive for
-                // short segments. Expose independent loads to the scheduler
-                // and let SLP pack the arithmetic when profitable.
+                // short segments, such as the 10 to 40 elements of a typical
+                // row of a sparse matrix. Unrolling the scalar loop exposes
+                // independent loads to the scheduler at little cost even for
+                // a few elements.
                 auto hint = [&](const char *name, unsigned value) {
                     ops.push_back(llvm::MDNode::get(context, {
                         llvm::MDString::get(context, name),
                         llvm::ConstantAsMetadata::get(llvm::ConstantInt::get(
                             llvm::Type::getInt32Ty(context), value))}));
                 };
-                hint("llvm.loop.vectorize.width", 1);
-                hint("llvm.loop.interleave.count", 4);
+                if (segmented_gather == SegmentedGather::Long) {
+                    // Independent sums, which do not wait for each other
+                    hint("llvm.loop.vectorize.width", 1);
+                    hint("llvm.loop.interleave.count", 4);
+                    ops.push_back(llvm::MDNode::get(context,
+                        llvm::MDString::get(context, "llvm.loop.unroll.runtime.disable")));
+                } else {
+                    hint("llvm.loop.vectorize.width", 1);
+                    hint("llvm.loop.interleave.count", 1);
+                    hint("llvm.loop.unroll.count", 4);
+                }
+            } else {
+                ops.push_back(llvm::MDNode::get(context,
+                    llvm::MDString::get(context, "llvm.loop.unroll.runtime.disable")));
             }
         }
         if (parallel_access_group) {
@@ -8676,6 +8693,41 @@ public:
         }
     }
 
+    // Under --fast tells LLVM that `object`, the address of the derived type
+    // object of LLVM type `type` whose component is referenced, points to
+    // such an object if it is loaded from a pointer, an allocatable or a
+    // class wrapper: the reference requires it to be associated or allocated
+    // (F2018 9.4.2). LLVM may then read the descriptors of its components
+    // before a loop that references them conditionally, such as the loop over
+    // the rows of a sparse matrix `a%graph%col(k)`, whose rows may be empty.
+    // Before version 23, LLVM takes the object to be dereferenceable in the
+    // rest of the procedure too, even after a DEALLOCATE.
+    void mark_loaded_object_dereferenceable(llvm::Value *object,
+            llvm::Type *type) {
+        llvm::LoadInst *load = llvm::dyn_cast_or_null<llvm::LoadInst>(object);
+        if (LLVM_VERSION_MAJOR < 23 || !alias_info_enabled() ||
+                load == nullptr || !load->isSimple() ||
+                !load->getType()->isPointerTy() || type == nullptr ||
+                !type->isSized()) {
+            return;
+        }
+        const llvm::DataLayout &layout = module->getDataLayout();
+        auto bytes = [&](uint64_t n) {
+            return llvm::MDNode::get(context, llvm::ConstantAsMetadata::get(
+                llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), n)));
+        };
+        load->setMetadata(llvm::LLVMContext::MD_nonnull,
+            llvm::MDNode::get(context, {}));
+#if LLVM_VERSION_MAJOR >= 11
+        const uint64_t alignment = layout.getABITypeAlign(type).value();
+#else
+        const uint64_t alignment = layout.getABITypeAlignment(type);
+#endif
+        load->setMetadata(llvm::LLVMContext::MD_align, bytes(alignment));
+        load->setMetadata(llvm::LLVMContext::MD_dereferenceable,
+            bytes(layout.getTypeAllocSize(type)));
+    }
+
     // The storage of the member `x` designates, and for a member of
     // Reference type the storage of the member itself.
     void lower_struct_instance_member(const ASR::StructInstanceMember_t& x) {
@@ -8843,6 +8895,7 @@ public:
             !ASRUtils::is_class_type(ASRUtils::extract_type(x_m_v_type))) {
             tmp = llvm_utils->CreateLoad2(xtype->getPointerTo(), tmp);
         }
+        mark_loaded_object_dereferenceable(tmp, xtype);
 
         while( name2memidx[current_der_type_name].find(member_name) == name2memidx[current_der_type_name].end() ) {
             if( dertype2parent.find(current_der_type_name) == dertype2parent.end() ) {
@@ -24273,11 +24326,37 @@ public:
         return true;
     }
 
+    // Whether `x` is a variable or a component of one, as in `a%graph%xadj`
+    static bool is_variable_or_component(ASR::expr_t *x) {
+        while (ASR::is_a<ASR::StructInstanceMember_t>(*x)) {
+            x = ASR::down_cast<ASR::StructInstanceMember_t>(x)->m_v;
+        }
+        return ASR::is_a<ASR::Var_t>(*x);
+    }
+
+    // Whether `x` references a user-defined or an impure intrinsic function
+    static bool references_function(ASR::expr_t *x) {
+        struct FunctionReference : ASR::BaseWalkVisitor<FunctionReference> {
+            bool found = false;
+            void visit_FunctionCall(const ASR::FunctionCall_t &/*x*/) {
+                found = true;
+            }
+            void visit_IntrinsicImpureFunction(
+                    const ASR::IntrinsicImpureFunction_t &/*x*/) {
+                found = true;
+            }
+        } reference;
+        reference.visit_expr(*x);
+        return reference.found;
+    }
+
     // Recognize sums with indirect reads over segments such as
     // offsets(i):offsets(i+1)-1. The index may be computed in a temporary.
+    // The bounds reference no function, since they are evaluated once more to
+    // choose the form of the loop.
     bool is_segmented_gather(const ASR::DoLoop_t &loop) {
         const auto &head = loop.m_head;
-        if (!prefer_interleaved_gathers || enclosing_constructs.empty()
+        if (!prefer_scalar_gathers || enclosing_constructs.empty()
                 || !ASR::is_a<ASR::ArrayItem_t>(*head.m_start)
                 || !ASR::is_a<ASR::IntegerBinOp_t>(*head.m_end)) return false;
         auto *start = ASR::down_cast<ASR::ArrayItem_t>(head.m_start);
@@ -24289,7 +24368,7 @@ public:
                 !ASR::is_a<ASR::ArrayItem_t>(*end->m_left)) return false;
         auto *next = ASR::down_cast<ASR::ArrayItem_t>(end->m_left);
         if (start->n_args != 1 || next->n_args != 1 ||
-                !ASR::is_a<ASR::Var_t>(*start->m_v) ||
+                !is_variable_or_component(start->m_v) ||
                 !ASRUtils::expr_equal(start->m_v, next->m_v) ||
                 !start->m_args[0].m_right || !next->m_args[0].m_right ||
                 !ASR::is_a<ASR::IntegerBinOp_t>(*next->m_args[0].m_right)) return false;
@@ -24297,6 +24376,9 @@ public:
         if (offset->m_op != ASR::binopType::Add ||
                 !ASRUtils::extract_value(offset->m_right, value) || value != 1 ||
                 !ASRUtils::expr_equal(start->m_args[0].m_right, offset->m_left)) return false;
+        if (references_function(head.m_start) || references_function(head.m_end)) {
+            return false;
+        }
         auto *iv = ASRUtils::symbol_get_past_external(
             ASR::down_cast<ASR::Var_t>(head.m_v)->m_v);
         struct IndexTemps : ASR::BaseWalkVisitor<IndexTemps> {
@@ -24318,19 +24400,64 @@ public:
         for (size_t i = 0; i < loop.n_body; i++) {
             if (!ASR::is_a<ASR::Assignment_t>(*loop.m_body[i])) continue;
             auto *stmt = ASR::down_cast<ASR::Assignment_t>(loop.m_body[i]);
-            if (!ASR::is_a<ASR::Var_t>(*stmt->m_target) ||
-                    !ASR::is_a<ASR::RealBinOp_t>(*stmt->m_value)) continue;
-            auto *sum = ASR::down_cast<ASR::RealBinOp_t>(stmt->m_value);
-            if (sum->m_op != ASR::binopType::Add ||
-                    !ASRUtils::expr_equal(sum->m_left, stmt->m_target)) continue;
+            if (!ASR::is_a<ASR::Var_t>(*stmt->m_target)) continue;
+            ASR::expr_t *left = nullptr, *right = nullptr;
+            ASR::binopType op = ASR::binopType::Mul;
+            if (ASR::is_a<ASR::RealBinOp_t>(*stmt->m_value)) {
+                auto *sum = ASR::down_cast<ASR::RealBinOp_t>(stmt->m_value);
+                left = sum->m_left; right = sum->m_right; op = sum->m_op;
+            } else if (ASR::is_a<ASR::ComplexBinOp_t>(*stmt->m_value)) {
+                auto *sum = ASR::down_cast<ASR::ComplexBinOp_t>(stmt->m_value);
+                left = sum->m_left; right = sum->m_right; op = sum->m_op;
+            }
+            if ((op != ASR::binopType::Add && op != ASR::binopType::Sub) ||
+                    !ASRUtils::expr_equal(left, stmt->m_target)) continue;
             ElementIndexedByVariable indirect(iv, 2);
-            indirect.visit_expr(*sum->m_right);
+            indirect.visit_expr(*right);
             if (indirect.found) return true;
             for (auto *temp: assigned.variables) {
                 ElementIndexedByVariable read(temp);
-                read.visit_expr(*sum->m_right);
+                read.visit_expr(*right);
                 if (read.found) return true;
             }
+        }
+        return false;
+    }
+
+    // Whether the innermost DO loop around `loop` assigns to an element of an
+    // array that `loop` reads, as a Gauss-Seidel sweep does:
+    //     do j = 1, n
+    //         s = b(j)
+    //         do k = offsets(j), offsets(j+1)-1
+    //             s = s - a(k)*x(col(k))
+    //         end do
+    //         x(j) = s/d(j)
+    //     end do
+    bool reads_array_of_enclosing_loop(const ASR::DoLoop_t &loop) const {
+        struct ArraysRead : ASR::BaseWalkVisitor<ArraysRead> {
+            std::vector<ASR::expr_t*> arrays;
+            void visit_ArrayItem(const ASR::ArrayItem_t &x) {
+                arrays.push_back(x.m_v);
+                ASR::BaseWalkVisitor<ArraysRead>::visit_ArrayItem(x);
+            }
+        } reads;
+        for (size_t i = 0; i < loop.n_body; i++) {
+            reads.visit_stmt(*loop.m_body[i]);
+        }
+        for (auto it = enclosing_constructs.rbegin(); it != enclosing_constructs.rend(); ++it) {
+            if (!ASR::is_a<ASR::DoLoop_t>(**it)) continue;
+            auto *outer = ASR::down_cast<ASR::DoLoop_t>(*it);
+            for (size_t i = 0; i < outer->n_body; i++) {
+                if (!ASR::is_a<ASR::Assignment_t>(*outer->m_body[i])) continue;
+                ASR::expr_t *target = ASR::down_cast<ASR::Assignment_t>(
+                    outer->m_body[i])->m_target;
+                if (!ASR::is_a<ASR::ArrayItem_t>(*target)) continue;
+                ASR::expr_t *array = ASR::down_cast<ASR::ArrayItem_t>(target)->m_v;
+                for (ASR::expr_t *read : reads.arrays) {
+                    if (ASRUtils::expr_equal(read, array)) return true;
+                }
+            }
+            return false;
         }
         return false;
     }
@@ -24615,7 +24742,7 @@ public:
             const std::vector<ASR::expr_t*> &dim1_bound_assumes = {},
             bool vectorize_small_const = false,
             bool parallel_accesses = false,
-            bool interleave_gather = false) {
+            SegmentedGather segmented_gather = SegmentedGather::None) {
         [[maybe_unused]] std::string reason;
         LCOMPILERS_ASSERT(head.m_v != nullptr &&
             ASRUtils::is_normalized_do_loop_head(head, reason));
@@ -24780,7 +24907,7 @@ public:
             body_bb);
         if (!runtime_unrolling) {
             disable_runtime_unrolling(back, vectorize_small_const, access_group,
-                interleave_gather);
+                segmented_gather);
         }
 
         if (n_orelse > 0) {
@@ -24818,11 +24945,57 @@ public:
             x.m_head, x.m_body, x.n_body, small_const_trip_count);
         bool parallel_accesses = is_dim1_parallel_loop(
             x.m_head, x.m_body, x.n_body);
-        generate_counted_do_loop(x.m_head, x.m_name, generate_body,
-            x.m_orelse, x.n_orelse,
-            keeps_runtime_unrolling(x.m_head, x.m_body, x.n_body),
-            bound_assumes, !bound_assumes.empty() && small_const_trip_count,
-            parallel_accesses, is_segmented_gather(x));
+        auto generate_loop = [&](SegmentedGather gather) {
+            generate_counted_do_loop(x.m_head, x.m_name, generate_body,
+                x.m_orelse, x.n_orelse,
+                keeps_runtime_unrolling(x.m_head, x.m_body, x.n_body),
+                bound_assumes, !bound_assumes.empty() && small_const_trip_count,
+                parallel_accesses, gather);
+        };
+        if (!is_segmented_gather(x)) {
+            generate_loop(SegmentedGather::None);
+            return;
+        }
+        // Splitting the sum changes the order of the additions, and pays off
+        // from a few elements only. It does not for a complex sum, whose
+        // products take longer than the additions that wait for each other.
+        bool is_real_sum = true, only_assigns = true;
+        for (size_t i = 0; i < x.n_body; i++) {
+            if (!ASR::is_a<ASR::Assignment_t>(*x.m_body[i])) {
+                only_assigns = false;
+                continue;
+            }
+            is_real_sum = is_real_sum && !ASR::is_a<ASR::ComplexBinOp_t>(
+                *ASR::down_cast<ASR::Assignment_t>(x.m_body[i])->m_value);
+        }
+        // The next segment of a sweep waits for the result of this one, so
+        // the time from its last operand to the sum matters. It is shortest
+        // if the products are added one by one, in order.
+        const bool is_sweep = reads_array_of_enclosing_loop(x);
+        if (is_sweep || !is_real_sum) {
+            const llvm::FastMathFlags flags = builder->getFastMathFlags();
+            llvm::FastMathFlags in_order = flags;
+            in_order.setAllowReassoc(false);
+            builder->setFastMathFlags(in_order);
+            generate_loop(SegmentedGather::Short);
+            builder->setFastMathFlags(flags);
+            return;
+        }
+        if (compiler_options.po.no_fast_math || x.n_orelse > 0 || !only_assigns) {
+            generate_loop(SegmentedGather::Short);
+            return;
+        }
+        visit_expr_wrapper(x.m_head.m_start, true);
+        llvm::Value *start = tmp;
+        visit_expr_wrapper(x.m_head.m_end, true);
+        llvm::Value *is_long = builder->CreateICmpSGE(
+            builder->CreateSub(tmp, start),
+            llvm::ConstantInt::get(start->getType(), MIN_SPLIT_SEGMENT - 1));
+        llvm_utils->create_if_else(is_long, [&]() {
+            generate_loop(SegmentedGather::Long);
+        }, [&]() {
+            generate_loop(SegmentedGather::Short);
+        });
     }
 
     // A DO CONCURRENT runs its iterations in no particular order. It is
