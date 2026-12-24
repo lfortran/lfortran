@@ -1033,7 +1033,18 @@ ASR::expr_t* get_first_array_function_args(T* func) {
     ASR::expr_t* first_array_arg = nullptr;
     if constexpr (std::is_same_v<T, ASR::FunctionCall_t>) {
         // Self is already in args at the PASS position; no special
-        // m_dt handling needed. Just find the first array arg normally.
+        // m_dt handling needed. An array argument of an optional dummy can
+        // be absent, so one of a nonoptional dummy is taken if there is one.
+        ASR::Function_t* function = ASRUtils::get_function(func->m_name);
+        if (function != nullptr) {
+            Vec<ASR::call_arg_t> args;
+            args.from_pointer_n(func->m_args, func->n_args);
+            ASR::expr_t* array_arg =
+                ASRUtils::find_first_array_arg_if_elemental(function, args);
+            if (array_arg != nullptr) {
+                return array_arg;
+            }
+        }
     }
     for (int64_t i = 0; i < (int64_t)func->n_args; i++) {
         ASR::ttype_t* func_arg_type;
