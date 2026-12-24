@@ -7594,3 +7594,12 @@ subroutine cc1_late_statement_function(n)
         w(n) = 4.0  ! {Error} 'w' is not an array; a statement function definition must precede the executable statements
     end if
 end subroutine
+
+subroutine cc1_late_statement_function_entry(n)
+    implicit none
+    integer, intent(inout) :: n
+    real :: w
+    entry cc1_late_entry(n)
+    n = n + 1
+    w(n) = 3.0  ! {Error} 'w' is not an array; a statement function definition must precede the executable statements
+end subroutine

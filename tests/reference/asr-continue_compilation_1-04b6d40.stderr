@@ -9173,6 +9173,12 @@ semantic error: 'w' is not an array; a statement function definition must preced
 7594 |         w(n) = 4.0  ! {Error} 'w' is not an array; a statement function definition must precede the executable statements
      |         ^^^^ 
 
+semantic error: 'w' is not an array; a statement function definition must precede the executable statements
+    --> tests/errors/continue_compilation_1.f90:7604:5
+     |
+7604 |     w(n) = 3.0  ! {Error} 'w' is not an array; a statement function definition must precede the executable statements
+     |     ^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
