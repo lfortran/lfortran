@@ -26584,6 +26584,13 @@ public:
                 if( ASRUtils::is_array(x->m_type) ) {
                     break;
                 } else {
+                    // A dummy procedure that is not a pointer is the address
+                    // of the procedure itself, not of a variable that holds
+                    // it.
+                    if (ASRUtils::is_arg_dummy(x->m_intent) &&
+                            !ASRUtils::is_pointer(x->m_type)) {
+                        break;
+                    }
                     // Load only once since its a value
                     if( ptr_loads > 0 ) {
                         llvm::Type* x_llvm_type = llvm_utils->get_type_from_ttype_t_util(x->m_type, x->m_type_declaration, module.get());
@@ -27537,6 +27544,73 @@ public:
         }
         llvm::Function* fn = module->getFunction(fn_name);
         return fn ? fn->getFunctionType() : nullptr;
+    }
+
+    // Casts the address of a procedure, or of a procedure pointer, to `type`.
+    // Typed pointers (LLVM < 15) can differ if two descriptions of the same
+    // procedure do.
+    llvm::Value* cast_procedure_address(llvm::Value* address, llvm::Type* type) {
+#if LLVM_VERSION_MAJOR < 15
+        if (address->getType() != type) {
+            address = builder->CreateBitCast(address, type);
+        }
+#else
+        (void)type;
+#endif
+        return address;
+    }
+
+    // The callee of a call through the dummy procedure `dummy`, typed by the
+    // interface that this procedure sees. The LLVM function that holds the
+    // dummy may have been declared from an interface body in another
+    // procedure, which describes the dummy only by EXTERNAL.
+    llvm::Value* get_dummy_procedure_callee(llvm::Value* dummy,
+            llvm::FunctionType* fntype, bool is_procedure_pointer) {
+        llvm::Type* callee_type = fntype->getPointerTo();
+        if (is_procedure_pointer) {
+            dummy = cast_procedure_address(dummy, callee_type->getPointerTo());
+            return llvm_utils->CreateLoad2(callee_type, dummy);
+        }
+        return cast_procedure_address(dummy, callee_type);
+    }
+
+#if LLVM_VERSION_MAJOR < 15
+    static bool is_function_pointer_type(llvm::Type* type) {
+        return type->isPointerTy() &&
+            type->getPointerElementType()->isFunctionTy();
+    }
+#endif
+
+    // Casts a procedure actual argument to the parameter type of the LLVM
+    // function that is called. The two differ if the interface body that the
+    // caller sees describes the dummy procedure only by EXTERNAL, while the
+    // callee was declared from its definition, where the dummy has an explicit
+    // interface.
+    llvm::Value* cast_procedure_arg_to_callee_param(llvm::Value* val,
+            ASR::symbol_t* callee, size_t arg_idx) {
+#if LLVM_VERSION_MAJOR < 15
+        if (!ASR::is_a<ASR::Function_t>(*callee)) {
+            return val;
+        }
+        llvm::FunctionType* fn_type = get_callee_llvm_function_type(
+            ASRUtils::get_FunctionType(ASR::down_cast<ASR::Function_t>(callee)),
+            callee, false);
+        size_t param_idx = arg_idx + hidden_sret_param_offset(fn_type, callee);
+        if (fn_type && param_idx < fn_type->getNumParams()) {
+            llvm::Type* param_type = fn_type->getParamType(
+                checked_integer_cast<unsigned>(param_idx));
+            // Procedure pointers are passed by reference and never need this.
+            if (val->getType() != param_type &&
+                    is_function_pointer_type(val->getType()) &&
+                    is_function_pointer_type(param_type)) {
+                val = builder->CreateBitCast(val, param_type);
+            }
+        }
+#else
+        (void)callee;
+        (void)arg_idx;
+#endif
+        return val;
     }
 
     // Extract field POLYMORPHIC_BOX_DATA_FIELD (i8*) from a polymorphic/type(*)
@@ -34814,6 +34888,13 @@ public:
                     builder->CreateStore(tmp, target);
                     tmp = target;
                 }
+                // A dummy procedure that is known only by its name (EXTERNAL
+                // or an interface body) is a Function, not a Variable.
+                if (!ASR::is_a<ASR::Variable_t>(*symbol_get_past_external(x.m_name)) &&
+                        ASR::is_a<ASR::FunctionType_t>(*ASRUtils::type_get_past_pointer(
+                            expr_type(x.m_args[i].m_value)))) {
+                    tmp = cast_procedure_arg_to_callee_param(tmp, func_subrout, i);
+                }
                 args.push_back(tmp);
                 continue;
             }
@@ -36656,6 +36737,12 @@ public:
                 }
             }
 
+            if (orig_arg && !call_through_variable &&
+                    ASR::is_a<ASR::FunctionType_t>(
+                        *ASRUtils::type_get_past_pointer(orig_arg->m_type))) {
+                tmp = cast_procedure_arg_to_callee_param(tmp, func_subrout, i);
+            }
+
             // A VALUE dummy passed by value receives the value that the
             // argument computed above points to.
             if (orig_arg && LLVM::is_value_dummy_passed_by_value(*orig_arg) &&
@@ -38448,17 +38535,17 @@ public:
             // Check if this is a callback function
             llvm::Value* fn = llvm_symtab_fn_arg[h];
             llvm::FunctionType* fntype = llvm_utils->get_function_type(*s, module.get());
-            std::string m_name = ASRUtils::symbol_name(x.m_name);
+            bool is_procedure_pointer = false;
             if ( x.m_original_name && ASR::is_a<ASR::Variable_t>(*x.m_original_name) ) {
                 ASR::Variable_t* x_m_original_name = ASR::down_cast<ASR::Variable_t>(x.m_original_name);
-                if ( x_m_original_name->m_intent == ASRUtils::intent_out || x_m_original_name->m_intent == ASRUtils::intent_inout
-                        || ASRUtils::is_pointer(x_m_original_name->m_type) ) {
-                    fn = llvm_utils->CreateLoad2(fntype->getPointerTo(), fn);
-                }
-            } else if (ASR::is_a<ASR::Variable_t>(*proc_sym) &&
-                    ASRUtils::is_pointer(ASR::down_cast<ASR::Variable_t>(proc_sym)->m_type)) {
-                fn = llvm_utils->CreateLoad2(fntype->getPointerTo(), fn);
+                is_procedure_pointer = x_m_original_name->m_intent == ASRUtils::intent_out
+                    || x_m_original_name->m_intent == ASRUtils::intent_inout
+                    || ASRUtils::is_pointer(x_m_original_name->m_type);
+            } else if (ASR::is_a<ASR::Variable_t>(*proc_sym)) {
+                is_procedure_pointer = ASRUtils::is_pointer(
+                    ASR::down_cast<ASR::Variable_t>(proc_sym)->m_type);
             }
+            fn = get_dummy_procedure_callee(fn, fntype, is_procedure_pointer);
             args = convert_call_args(x, is_method /* skip_self */);
 
             tmp = builder->CreateCall(fntype, fn, args);
@@ -39176,10 +39263,9 @@ public:
             std::string m_name = std::string(((ASR::Function_t*)(&(x.m_name->base)))->m_name);
             // For procedure pointer variables (Pointer_t(FunctionType_t)), the argument
             // is passed by reference (fntype**), so we need to load to get fntype*.
-            if (ASR::is_a<ASR::Variable_t>(*proc_sym) &&
-                    ASRUtils::is_pointer(ASR::down_cast<ASR::Variable_t>(proc_sym)->m_type)) {
-                fn = llvm_utils->CreateLoad2(fntype->getPointerTo(), fn);
-            }
+            fn = get_dummy_procedure_callee(fn, fntype,
+                ASR::is_a<ASR::Variable_t>(*proc_sym) &&
+                ASRUtils::is_pointer(ASR::down_cast<ASR::Variable_t>(proc_sym)->m_type));
             args = convert_call_args(x, is_method /* skip_self */);
 
             if (ASRUtils::is_bindc_struct_return_function(s)) {
