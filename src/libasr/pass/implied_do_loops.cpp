@@ -851,18 +851,25 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
             ASR::is_a<ASR::IntrinsicArrayFunction_t>(*arg) ) {
             return true;
         }
+        ASR::expr_t* inner = ASRUtils::get_past_array_physical_cast(arg);
+        while( ASR::is_a<ASR::Cast_t>(*inner) &&
+               ASRUtils::is_array(ASRUtils::expr_type(
+                   ASR::down_cast<ASR::Cast_t>(inner)->m_arg)) ) {
+            inner = ASRUtils::get_past_array_physical_cast(
+                ASR::down_cast<ASR::Cast_t>(inner)->m_arg);
+        }
+        // An element of an array component of an array, as in `w(2:3)%u(1)`,
+        // is shaped like `w(2:3)`. array_struct_temporary copies it.
+        if( ASR::is_a<ASR::ArrayItem_t>(*inner) &&
+            ASRUtils::struct_base_lending_shape(
+                ASR::down_cast<ASR::ArrayItem_t>(inner)) != nullptr ) {
+            return true;
+        }
         // For rank >= 2 array expressions that are not directly indexable
         // (e.g. unary minus `-b`, binary ops `a * 2.0`), PassUtils::visit_ArrayConstructor
         // cannot index them directly with ArrayItem. Defer to array_struct_temporary
         // + array_op which materialize them into a temporary variable first.
         if( ASRUtils::extract_n_dims_from_ttype(arg_type) > 1 ) {
-            ASR::expr_t* inner = ASRUtils::get_past_array_physical_cast(arg);
-            while( ASR::is_a<ASR::Cast_t>(*inner) &&
-                   ASRUtils::is_array(ASRUtils::expr_type(
-                       ASR::down_cast<ASR::Cast_t>(inner)->m_arg)) ) {
-                inner = ASRUtils::get_past_array_physical_cast(
-                    ASR::down_cast<ASR::Cast_t>(inner)->m_arg);
-            }
             if( !ASR::is_a<ASR::Var_t>(*inner) &&
                 !ASR::is_a<ASR::ArrayConstant_t>(*inner) &&
                 !ASR::is_a<ASR::ArraySection_t>(*inner) &&
