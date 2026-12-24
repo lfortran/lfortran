@@ -4540,6 +4540,10 @@ public:
         if (!v) {
             check_hidden_derived_type_component_reference(loc, var_name);
             if (check_is_explicit_intrinsic(var_name)) {
+                v = specific_intrinsic_wrapper(loc, var_name);
+                if (v) {
+                    return ASR::make_Var_t(al, loc, v);
+                }
                 std::string intrinsic_name = var_name;
                 std::vector<std::string> arg_types;
                 if (intrinsic_mapping.count(var_name) > 0) {
@@ -11008,9 +11012,16 @@ public:
     // types and the dummy argument names of the intrinsic. It is elemental,
     // except for the inquiry function `len`. Returns nullptr if `name` is
     // not such a specific intrinsic function.
+    //
+    // With `is_wrapper`, it is instead a pure function that calls the
+    // intrinsic, which stands for the intrinsic where that is not referenced:
+    // as an actual argument or as the target of a procedure pointer. Unlike
+    // other elemental procedures, a specific intrinsic function may then
+    // correspond to a nonelemental procedure (Fortran 2018, 10.2.2.4 and
+    // 15.5.2.9), so the wrapper is not elemental.
     ASR::symbol_t* create_specific_intrinsic_interface(const Location &loc,
             const std::string &name, const std::string &iface_name,
-            SymbolTable *parent_scope) {
+            SymbolTable *parent_scope, bool is_wrapper=false) {
         auto specific = specific_intrinsic_interfaces.find(name);
         if (specific == specific_intrinsic_interfaces.end()) {
             specific = intrinsic_mapping.find(name);
@@ -11062,6 +11073,7 @@ public:
             call_args.push_back(al, args[i]);
         }
         ASR::ttype_t *return_type = nullptr;
+        ASR::expr_t *call = nullptr;
         if (is_len) {
             return_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
         } else {
@@ -11074,12 +11086,13 @@ public:
             fill_optional_args(generic_name, call_args, loc);
             fill_optional_kind_arg(generic_name, call_args);
             diag::Diagnostics call_diag;
-            ASR::asr_t *call = ASRUtils::IntrinsicElementalFunctionRegistry::
+            ASR::asr_t *call_asr = ASRUtils::IntrinsicElementalFunctionRegistry::
                 get_create_function(generic_name)(al, loc, call_args, call_diag);
-            if (!call || call_diag.has_error()) {
+            if (!call_asr || call_diag.has_error()) {
                 return nullptr;
             }
-            return_type = ASRUtils::expr_type(ASRUtils::EXPR(call));
+            call = ASRUtils::EXPR(call_asr);
+            return_type = ASRUtils::expr_type(call);
         }
         ASR::symbol_t *return_var = ASR::down_cast<ASR::symbol_t>(
             ASRUtils::make_Variable_t_util(al, loc, fn_scope,
@@ -11088,16 +11101,46 @@ public:
                 nullptr, ASR::abiType::Source, ASR::Public,
                 ASR::presenceType::Required, false));
         fn_scope->add_symbol(name, return_var);
+        Vec<ASR::stmt_t*> body;
+        body.reserve(al, 1);
+        if (is_wrapper) {
+            if (is_len) {
+                call = ASRUtils::EXPR(create_StringLen_from_expr(args[0],
+                    return_type, loc));
+            }
+            body.push_back(al, ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
+                al, loc, ASRUtils::EXPR(ASR::make_Var_t(al, loc, return_var)),
+                call, nullptr, false, false)));
+        }
         ASR::symbol_t *iface = ASR::down_cast<ASR::symbol_t>(
             ASRUtils::make_Function_t_util(al, loc, fn_scope,
                 s2c(al, iface_name), nullptr, 0, args.p, args.size(),
-                nullptr, 0, ASRUtils::EXPR(ASR::make_Var_t(al, loc, return_var)),
+                body.p, body.size(),
+                ASRUtils::EXPR(ASR::make_Var_t(al, loc, return_var)),
                 ASR::abiType::Source, ASR::accessType::Public,
-                ASR::deftypeType::Interface, nullptr,
-                /* m_elemental */ !is_len, /* m_pure */ true, false, false, false,
+                is_wrapper ? ASR::deftypeType::Implementation
+                    : ASR::deftypeType::Interface, nullptr,
+                /* m_elemental */ !is_len && !is_wrapper, /* m_pure */ true,
+                false, false, false,
                 nullptr, 0, false, false, false));
         parent_scope->add_symbol(iface_name, iface);
         return iface;
+    }
+
+    // The function that stands for the specific intrinsic function `name`,
+    // created if needed in the enclosing procedure or program. Its name in the
+    // symbol table is not `name`, which still refers to the generic intrinsic.
+    // Returns nullptr if `name` is not a specific intrinsic function.
+    ASR::symbol_t* specific_intrinsic_wrapper(const Location &loc,
+            const std::string &name) {
+        std::string wrapper_name = "_lcompilers_specific_" + name;
+        SymbolTable *scope = implicit_interface_scope();
+        ASR::symbol_t *wrapper = scope->get_symbol(wrapper_name);
+        if (!wrapper) {
+            wrapper = create_specific_intrinsic_interface(loc, name,
+                wrapper_name, scope, /*is_wrapper=*/true);
+        }
+        return wrapper;
     }
 
     bool check_is_external(std::string sym, SymbolTable* scope = nullptr) {
