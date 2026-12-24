@@ -30524,6 +30524,7 @@ public:
                     // This handles multi-dimensional arrays like (a(i,j), j=1,n),
                     // struct member references like (s%spec(j)%num, j=1,n),
                     // complex parts like (z(j)%re, j=1,n)
+                    // substrings like (s(j)(1:4), j=1,n)
                     // and plain scalar variables like (value, j=1,n).
                     {
                         bool can_handle = (idl->n_values >= 1);
@@ -30533,6 +30534,8 @@ public:
                                 ASR::is_a<ASR::ArrayItem_t>(*idl->m_values[vi]) ||
                                 ASR::is_a<ASR::ImpliedDoLoop_t>(*idl->m_values[vi]) ||
                                 ASR::is_a<ASR::StructInstanceMember_t>(*idl->m_values[vi]) ||
+                                ASR::is_a<ASR::StringSection_t>(*idl->m_values[vi]) ||
+                                ASR::is_a<ASR::StringItem_t>(*idl->m_values[vi]) ||
                                 ((ASR::is_a<ASR::ComplexRe_t>(*idl->m_values[vi]) ||
                                     ASR::is_a<ASR::ComplexIm_t>(*idl->m_values[vi])) &&
                                     !ASRUtils::is_array(item_type)) ||
