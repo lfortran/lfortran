@@ -8584,6 +8584,14 @@ public:
         select_type_body.reserve(al, x.n_body);
         char* select_assoc_name = x.m_assoc_name ?
             s2c(al, to_lower(x.m_assoc_name)) : nullptr;
+        if( !select_assoc_name && ASR::is_a<ASR::Cast_t>(*m_selector) &&
+                AST::is_a<AST::Name_t>(*x.m_selector) ) {
+            // The selector is the associate name of an enclosing SELECT TYPE,
+            // which is lowered to a cast of the selector of that construct.
+            // The type guards of this construct declare the name again.
+            select_assoc_name = s2c(al, to_lower(
+                AST::down_cast<AST::Name_t>(x.m_selector)->m_id));
+        }
         ASR::Variable_t* selector_variable = nullptr;
         ASR::ttype_t* selector_variable_type = nullptr;
         ASR::symbol_t* select_variable_m_type_declaration = nullptr;
