@@ -6484,7 +6484,15 @@ namespace FindLoc {
         });
     };
     array_type = assumed_length(array_type);
-    ASR::ttype_t* value_type = assumed_length(arg_types[1]);
+    ASR::ttype_t* value_type = arg_types[1];
+    if (ASRUtils::is_character(*value_type)) {
+        // A `value` with an allocatable type, e.g. the result of `trim`, may
+        // be passed as a temporary without that attribute
+        value_type = ASRUtils::TYPE(ASR::make_String_t(al, loc,
+            ASRUtils::extract_kind_from_ttype_t(value_type), nullptr,
+            ASR::string_length_kindType::AssumedLength,
+            ASR::string_physical_typeType::DescriptorString));
+    }
     ASR::ttype_t* array_elem_type = ASRUtils::extract_type(array_type);
     ASR::ttype_t* value_elem_type = ASRUtils::extract_type(value_type);
     bool has_mask_present = m_args.size() == 7;
