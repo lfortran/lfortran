@@ -122,7 +122,7 @@ stmt
     | Where(expr test, stmt* body, stmt* orelse)
     | WhileLoop(identifier? name, expr test, stmt* body, stmt* orelse)
     | Nullify(expr* vars)
-    | Flush(int label, expr unit, expr? err, expr? iomsg, expr? iostat)
+    | Flush(int label, expr unit, expr? err, expr? iomsg, expr? iostat, bool ignore_unconnected)
     | SyncAll(expr? stat, expr? errmsg)
     | SyncImages(expr? image_set, expr? stat, expr? errmsg)
     | SyncMemory(expr? stat, expr? errmsg)

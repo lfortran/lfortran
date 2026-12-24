@@ -6035,6 +6035,9 @@ public:
     }
 
     void visit_Flush(const Flush_t &x) {
+        require(!x.m_ignore_unconnected
+                || (!x.m_err && !x.m_iomsg && !x.m_iostat),
+            "Flush::m_ignore_unconnected excludes m_err, m_iomsg and m_iostat");
         verify_association_definable(x.m_iostat);
         verify_association_definable(x.m_iomsg);
         BaseWalkVisitor<VerifyVisitor>::visit_Flush(x);

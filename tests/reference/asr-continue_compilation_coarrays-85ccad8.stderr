@@ -106,6 +106,12 @@ semantic error: A coarray must not be of type `c_ptr`, `c_funptr` or `team_type`
 70 |     type(team_type) :: cteam_coarr[*]
    |                        ^^^^^^^^^^^^^^ `cteam_coarr` is a coarray of a forbidden type
 
+semantic error: a coarray must be a dummy argument or have the allocatable or save attribute
+   --> tests/errors/continue_compilation_coarrays.f90:152:20
+    |
+152 |         integer :: c[*]
+    |                    ^^^^ `c` is a local coarray that is neither allocatable nor saved
+
 semantic error: Variable 'x' is not a coarray; coindex notation [..] requires a codimension attribute
  --> tests/errors/continue_compilation_coarrays.f90:5:9
   |
@@ -351,3 +357,21 @@ semantic error: an associate name does not have the pointer attribute
     |
 143 |         ct_f => null()
     |         ^^^^ 
+
+semantic error: Variable 'c' is not declared
+   --> tests/errors/continue_compilation_coarrays.f90:153:9
+    |
+153 |         c = 1
+    |         ^ 'c' is undeclared
+
+semantic error: a coarray must be a dummy argument or have the allocatable or save attribute
+   --> tests/errors/continue_compilation_coarrays.f90:159:24
+    |
+159 |             integer :: d[*]
+    |                        ^^^^ `d` is a local coarray that is neither allocatable nor saved
+
+semantic error: Variable 'd' is not declared
+   --> tests/errors/continue_compilation_coarrays.f90:160:13
+    |
+160 |             d = 1
+    |             ^ 'd' is undeclared

@@ -251,6 +251,7 @@ class ASRToLLVMVisitor;
         }
         // Check if type is represented as a pointer to the backend type.
         // e.g. -> `i64*`
+        bool is_inline_descriptor_array(const ASR::ttype_t& asr_type);
         bool is_llvm_pointer(const ASR::ttype_t& asr_type);
 
         // A non-optional scalar integer, real or logical VALUE dummy
@@ -1738,7 +1739,9 @@ class ASRToLLVMVisitor;
                                 llvm_utils_->create_gep2(get_llvm_type(t_past, struct_sym), ptr, 0)));
                         }, [](){});
                     }
-                    if(in_struct) { llvm_utils_->lfortran_free_nocheck(ptr); }
+                    if(in_struct && !ASRUtils::is_array_physically_descriptor(t_past)) {
+                        llvm_utils_->lfortran_free_nocheck(ptr);
+                    }
                 }
                 break;
                 case ASR::StructType:
@@ -1790,14 +1793,10 @@ class ASRToLLVMVisitor;
                 case(ASR::Array) : {
                     // Free based on array physical type + in_struct or not.
                     auto const arr_physical_t = ASRUtils::extract_physical_type(t_past);
-                    bool const need_free = ( arr_physical_t == ASR::DescriptorArray
-                                              || arr_physical_t == ASR::PointerArray) && in_struct;
-                    if(need_free) {
-                        // Allocatable descriptor-array of strings inside a struct
-                        // has its string_descriptor heap-allocated. Free that
-                        // backing store before freeing the array descriptor.
-                        if (arr_physical_t == ASR::DescriptorArray
-                                && ASRUtils::extract_type(t_past)->type == ASR::String) {
+                    if (arr_physical_t == ASR::DescriptorArray && in_struct) {
+                        // DescriptorArray is stored inline in the struct; only
+                        // the heap-allocated string_descriptor (if any) needs freeing.
+                        if (ASRUtils::extract_type(t_past)->type == ASR::String) {
                             auto* const arr_t = ASR::down_cast<ASR::Array_t>(t_past);
                             llvm::Type* const arr_llvm_t = get_llvm_type(t_past, struct_sym);
                             llvm::Type* const elem_llvm_t = get_llvm_type(arr_t->m_type, struct_sym);
@@ -1812,6 +1811,7 @@ class ASRToLLVMVisitor;
                                 [this, data_ptr]() { llvm_utils_->lfortran_free_nocheck(data_ptr); },
                                 [](){});
                         }
+                    } else if (arr_physical_t == ASR::PointerArray && in_struct) {
                         llvm_utils_->lfortran_free_nocheck(var_ptr);
                     }
                 }
@@ -1949,6 +1949,10 @@ class ASRToLLVMVisitor;
                     } else if(arr_t->m_type->type == ASR::StructType){
                         check_if_allocated_then_finalize(data, arr_t->m_type, struct_sym,[&](){
                             free_array_data(data, arr_t->m_type, struct_sym, descriptor_size_lazy);});
+                    } else if(arr_t->m_type->type == ASR::String) {
+                        llvm_utils_->create_if_else(builder_->CreateIsNotNull(data), [&]() {
+                            free_array_data(data, arr_t->m_type, struct_sym, descriptor_size_lazy);
+                        }, [](){});
                     } else {
                         free_array_data(data, arr_t->m_type, struct_sym, descriptor_size_lazy);
                     }
@@ -2479,7 +2483,7 @@ class ASRToLLVMVisitor;
                     finalizer_fn_i8ptr, finalizer_fn_type->getPointerTo());
 
                 auto const iter_type = llvm::Type::getInt64Ty(builder_->getContext());
-                auto const iter = builder_->CreateAlloca(iter_type, nullptr, "upoly_arr_iter");
+                auto const iter = llvm_utils_->CreateAlloca(iter_type, nullptr, "upoly_arr_iter");
                 builder_->CreateStore(llvm::ConstantInt::get(iter_type, -1, true), iter);
 
                 auto const cond_fn = [&]() {
@@ -3140,10 +3144,12 @@ class ASRToLLVMVisitor;
             ASR::ttype_t* const t_past = ASRUtils::type_get_past_allocatable_pointer(&t->base);
             switch(t_past->type){
                 case ASR::Array:{
-                    const bool in_struct_descr_arr = in_struct && ASRUtils::is_array_physically_descriptor(t_past);
+                    const bool in_struct_char_descr_arr = in_struct
+                        && ASRUtils::is_character(*t_past)
+                        && ASRUtils::is_array_physically_descriptor(t_past);
                     const bool class_descr_array = ASRUtils::is_class_type(ASRUtils::extract_type(t_past))
                         && ASRUtils::is_array_physically_descriptor(t_past);
-                    return in_struct_descr_arr || class_descr_array;
+                    return in_struct_char_descr_arr || class_descr_array;
                 }
                 case ASR::StructType:
                     return ASRUtils::is_class_type(t_past);
@@ -3502,8 +3508,9 @@ class ASRToLLVMVisitor;
             ASR::Struct_t* const struct_sym = get_struct_sym(v);
             if(!is_finalizable_type(v->m_type, struct_sym, false)) { return; }
             insert_BB_for_readability((std::string("Finalize_Saved_Variable_") + v->m_name).c_str());
-            llvm::Value* const array_desc = llvm_utils_->CreateLoad2(
-                get_llvm_type(v->m_type, struct_sym), ptr);
+            llvm::Value* const array_desc = LLVM::is_llvm_pointer(*v->m_type)
+                ? llvm_utils_->CreateLoad2(get_llvm_type(v->m_type, struct_sym), ptr)
+                : ptr;
             // The program is terminating, so the variable is not finalized
             // (F2018 7.5.6.4): only its memory is freed.
             with_final_subroutines(false, [&]() {
@@ -3795,6 +3802,8 @@ class ASRToLLVMVisitor;
             llvm::Constant* get_type_family(ASR::Struct_t* struct_t,
                                             llvm::Module* module);
 
+            llvm::Function* create_function_of_type(const std::string& prefix,
+                ASR::symbol_t* struct_sym, llvm::FunctionType* type, llvm::Module* module);
             llvm::Function* define_allocate_struct_function(ASR::symbol_t* struct_sym, llvm::Module* module);
             void fill_allocate_struct_body(ASR::symbol_t* struct_sym, llvm::Function* func, llvm::Module* module);
 

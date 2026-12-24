@@ -370,6 +370,15 @@ if (WITH_LLVM AND (NOT EMSCRIPTEN OR LFORTRAN_BUILD_TO_WASM))
                 --workdir ${PROJECT_BINARY_DIR}/warning-controls-output
                 --source-dir ${CMAKE_SOURCE_DIR}
         )
+        # Ensure doc/man/lfortran.md, doc/src/options.md, and bash completion
+        # stay in sync with the C++ CLI option definitions.
+        add_test(
+            NAME test_cli_docs_sync
+            COMMAND ${LFORTRAN_TEST_PYTHON}
+                ${CMAKE_SOURCE_DIR}/ci/generate_cli_docs.py
+                --lfortran $<TARGET_FILE:lfortran>
+                --check
+        )
         add_test(
             NAME test_module_search_path
             COMMAND ${LFORTRAN_TEST_PYTHON}

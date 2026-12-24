@@ -9,10 +9,13 @@
 #include <llvm/ADT/DenseMap.h>
 #include <llvm/ADT/DenseSet.h>
 #include <llvm/ADT/SmallVector.h>
+#include <llvm/Analysis/LoopInfo.h>
+#include <llvm/Analysis/ScalarEvolution.h>
 #include <llvm/CodeGen/TargetSubtargetInfo.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/IRBuilder.h>
+#include <llvm/IR/InstIterator.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/Intrinsics.h>
 #include <llvm/Target/TargetMachine.h>
@@ -696,6 +699,66 @@ bool recombine_horizontal_reductions(llvm::Function &f,
 #else
     (void)f;
     (void)tm;
+    return false;
+#endif
+}
+
+bool narrow_widened_comparisons(llvm::Function &f, const llvm::LoopInfo &loops,
+        llvm::ScalarEvolution &se) {
+#if LLVM_VERSION_MAJOR >= 17
+    struct Comparison {
+        llvm::ICmpInst *compare;
+        llvm::Value *narrow, *wide;
+        llvm::Instruction *preheader_end;
+    };
+    llvm::SmallVector<Comparison, 4> comparisons;
+    for (llvm::Instruction &i : llvm::instructions(f)) {
+        auto *compare = llvm::dyn_cast<llvm::ICmpInst>(&i);
+        const llvm::Loop *loop = loops.getLoopFor(i.getParent());
+        if (!compare || !compare->isEquality() || !loop || !loop->isInnermost()
+                || !loop->getLoopPreheader()) {
+            continue;
+        }
+        for (unsigned k = 0; k < 2; k++) {
+            auto *extension = llvm::dyn_cast<llvm::CastInst>(compare->getOperand(k));
+            llvm::Value *wide = compare->getOperand(1 - k);
+            if (!extension || !(llvm::isa<llvm::ZExtInst>(extension)
+                        || llvm::isa<llvm::SExtInst>(extension))
+                    || !llvm::isa<llvm::LoadInst>(extension->getOperand(0))
+                    || !extension->getType()->isIntegerTy()
+                    || loop->isLoopInvariant(extension)
+                    || llvm::isa<llvm::Constant>(wide)
+                    || !loop->isLoopInvariant(wide)) {
+                continue;
+            }
+            // The comparison is equivalent if the extension can yield `wide`
+            unsigned bits = extension->getOperand(0)->getType()->getIntegerBitWidth();
+            const llvm::SCEV *value = se.getSCEV(wide);
+            bool fits = llvm::isa<llvm::ZExtInst>(extension)
+                ? se.getUnsignedRangeMax(value).getActiveBits() <= bits
+                : se.getSignedRangeMax(value).getSignificantBits() <= bits
+                    && se.getSignedRangeMin(value).getSignificantBits() <= bits;
+            if (fits) {
+                comparisons.push_back({compare, extension->getOperand(0), wide,
+                    loop->getLoopPreheader()->getTerminator()});
+                break;
+            }
+        }
+    }
+    for (const Comparison &c : comparisons) {
+        llvm::Value *wide = llvm::IRBuilder<>(c.preheader_end).CreateTrunc(
+            c.wide, c.narrow->getType());
+        c.compare->setOperand(0, c.narrow);
+        c.compare->setOperand(1, wide);
+#if LLVM_VERSION_MAJOR >= 20
+        c.compare->setSameSign(false);
+#endif
+    }
+    return !comparisons.empty();
+#else
+    (void)f;
+    (void)loops;
+    (void)se;
     return false;
 #endif
 }

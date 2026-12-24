@@ -384,8 +384,8 @@ class InlineFunctionCalls: public ASR::BaseExprReplacer<InlineFunctionCalls> {
     void replace_OverloadedCompare(ASR::OverloadedCompare_t* /*x*/) {
     }
 
-    // See InlineFunctionCallsVisitor::visit_FunctionType.
-    void replace_FunctionType(ASR::FunctionType_t* /*x*/) {
+    // See InlineFunctionCallsVisitor::visit_ttype.
+    void replace_ttype(ASR::ttype_t* /*x*/) {
     }
 
 };
@@ -500,10 +500,11 @@ class InlineFunctionCallsVisitor: public ASR::CallReplacerOnExpressionsVisitor<I
     void visit_OverloadedCompare(const ASR::OverloadedCompare_t& /*x*/) {
     }
 
-    // A procedure type is never evaluated where it appears and must stay
-    // free of scoped references, so calls in it (e.g. in the bounds of a
-    // dummy argument) are not inlined.
-    void visit_FunctionType(const ASR::FunctionType_t& /*x*/) {
+    // An expression in a type, such as the length of a substring, is only
+    // evaluated where that length or bound is used, and it repeats operands of
+    // the expression that has the type. An inlined call would run before the
+    // statement in any case, in addition to the call in that expression.
+    void visit_ttype(const ASR::ttype_t& /*x*/) {
     }
 
     void visit_WhileLoop(const ASR::WhileLoop_t &x) {

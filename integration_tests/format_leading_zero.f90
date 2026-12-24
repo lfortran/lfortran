@@ -24,6 +24,10 @@ program format_leading_zero
     call check(s, '   0.500D+00    .500D+00')
     write(s, '(LZP,G12.3,LZS,G12.3)') .5, .5
     call check(s, '   0.500        .500    ')
+    write(s, '(LZP,G12.3E0,LZS,G12.3E0)') .5, .5_8
+    call check(s, '   0.500        .500    ')
+    write(s, '(LZP,G7.2E0,LZS,G7.2E0)') .5, .5_8
+    call check(s, '*******.50    ')
     write(s, '(LZP,G12.3,LZS,G12.3)') .0625, .0625
     call check(s, '   0.625E-01    .625E-01')
     write(default_s, '(G26.15)') 0.01234567890123456_8
