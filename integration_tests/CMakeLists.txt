@@ -6025,6 +6025,7 @@ RUN(NAME finalization_68 LABELS llvm)
 RUN(NAME finalization_69 LABELS gfortran llvm)
 RUN(NAME finalization_teardown_01 LABELS gfortran llvm)
 RUN(NAME finalization_realloc_array_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
+RUN(NAME copy_final_large_01 LABELS gfortran llvm) # compile time of a copy with a large component (#21694)
 
 RUN(NAME read_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME read_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc COPY_TO_BIN read_02_data.txt)

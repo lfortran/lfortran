@@ -12295,7 +12295,12 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                     ASRUtils::struct_needs_finalization(&struct_sym->base)) {
                 llvm::Type* value_type = llvm_utils->getStructType(struct_sym, module);
                 value_snapshot = llvm_utils->CreateAlloca(value_type);
-                builder->CreateStore(llvm::Constant::getNullValue(value_type), value_snapshot);
+                // Not a store of a zero constant: LLVM splits it into one store per
+                // array element, which takes very long for a large component.
+                builder->CreateMemSet(value_snapshot,
+                    llvm::ConstantInt::get(context, llvm::APInt(8, 0)),
+                    module->getDataLayout().getTypeAllocSize(value_type),
+                    llvm::MaybeAlign());
                 allocate_struct_members(struct_sym, value_snapshot, struct_sym->m_struct_signature);
                 struct_deepcopy(src_expr, src, src_ty, src_ty,
                     builder->CreateBitCast(value_snapshot, src->getType()), module, false,
