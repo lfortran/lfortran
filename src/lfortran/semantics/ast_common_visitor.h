@@ -174,21 +174,6 @@ struct IntrinsicSignature {
 // the implied do loop is then not evaluated at compile time.
 struct ImpliedDoLoopNotEvaluated {};
 
-// Whether the values of an implied do loop of type `type` may be evaluated
-// from arrays and array reductions at compile time. The values of an
-// integer(1), integer(2) or integer(8) loop are collected as default
-// integers and read back with their own kind (#16808), so such a loop is
-// left to be evaluated only as before rather than to silently wrong values.
-// A zero-size item, e.g. `v(3:2)`, leaves such a loop unevaluated, as before.
-static inline bool implied_do_loop_evaluates_arrays(ASR::ttype_t* type) {
-    ASR::ttype_t* element_type = type == nullptr ? nullptr : ASRUtils::extract_type(type);
-    if (element_type == nullptr || !ASRUtils::is_integer(*element_type)) {
-        return true;
-    }
-    int kind = ASRUtils::extract_kind_from_ttype_t(element_type);
-    return kind == 4 || kind == 16;
-}
-
 class ImpliedDoLoopValuesVisitor : public ASR::BaseWalkVisitor<ImpliedDoLoopValuesVisitor> {
     public:
     Allocator &al;
@@ -231,17 +216,12 @@ class ImpliedDoLoopValuesVisitor : public ASR::BaseWalkVisitor<ImpliedDoLoopValu
             case ASR::exprType::LogicalBinOp:
             case ASR::exprType::Cast:
             case ASR::exprType::IntrinsicElementalFunction:
-                ASR::BaseWalkVisitor<ImpliedDoLoopValuesVisitor>::visit_expr(x);
-                return;
             case ASR::exprType::ArrayConstructor:
             case ASR::exprType::ArraySection:
             case ASR::exprType::ArrayPhysicalCast:
             case ASR::exprType::IntrinsicArrayFunction:
-                if (implied_do_loop_evaluates_arrays(type)) {
-                    ASR::BaseWalkVisitor<ImpliedDoLoopValuesVisitor>::visit_expr(x);
-                    return;
-                }
-                break;
+                ASR::BaseWalkVisitor<ImpliedDoLoopValuesVisitor>::visit_expr(x);
+                return;
             default:
                 break;
         }
@@ -31880,19 +31860,15 @@ public:
                                         type, nullptr);
     }
 
-    bool contains_loop_vars(ASR::expr_t* expr, std::vector<ASR::symbol_t*>& loop_vars,
-            bool evaluates_arrays) {
+    bool contains_loop_vars(ASR::expr_t* expr, std::vector<ASR::symbol_t*>& loop_vars) {
 
         class ImpliedDoLoopValuesVisitor : public ASR::BaseWalkVisitor<ImpliedDoLoopValuesVisitor> {
             public:
             std::vector<ASR::symbol_t*>& loop_vars;
             bool &contain_loop_vars;
-            bool evaluates_arrays;
 
-            ImpliedDoLoopValuesVisitor(std::vector<ASR::symbol_t*>& loop_vars, bool &contain_loop_vars,
-                    bool evaluates_arrays) :
-                loop_vars(loop_vars), contain_loop_vars(contain_loop_vars),
-                evaluates_arrays(evaluates_arrays) {}
+            ImpliedDoLoopValuesVisitor(std::vector<ASR::symbol_t*>& loop_vars, bool &contain_loop_vars) :
+                loop_vars(loop_vars), contain_loop_vars(contain_loop_vars) {}
 
             void visit_Var(const ASR::Var_t &x) {
                 ASR::symbol_t* sym = x.m_v;
@@ -31932,10 +31908,6 @@ public:
             }
 
             void visit_IntrinsicArrayFunction(const ASR::IntrinsicArrayFunction_t &x) {
-                if (!evaluates_arrays) {
-                    contain_loop_vars = false;
-                    return;
-                }
                 for (size_t i = 0; i < x.n_args; i++) {
                     if (x.m_args[i] == nullptr) continue;
                     this->visit_expr(*x.m_args[i]);
@@ -31945,16 +31917,15 @@ public:
         };
 
         bool contain_loop_vars = true;
-        ImpliedDoLoopValuesVisitor visitor(loop_vars, contain_loop_vars, evaluates_arrays);
+        ImpliedDoLoopValuesVisitor visitor(loop_vars, contain_loop_vars);
         visitor.visit_expr(*expr);
         return contain_loop_vars;
     }
 
     bool is_compiletime_implied_do_loop(ASR::ImpliedDoLoop_t* idl, std::vector<ASR::symbol_t*>& loop_vars) {
-        bool evaluates_arrays = implied_do_loop_evaluates_arrays(idl->m_type);
-        if ((!ASRUtils::is_value_constant(ASRUtils::expr_value(idl->m_start)) && !contains_loop_vars(idl->m_start, loop_vars, evaluates_arrays)) ||
-            (!ASRUtils::is_value_constant(ASRUtils::expr_value(idl->m_end)) && !contains_loop_vars(idl->m_end, loop_vars, evaluates_arrays)) ||
-            (idl->m_increment != nullptr && !ASRUtils::is_value_constant(ASRUtils::expr_value(idl->m_increment)) && !contains_loop_vars(idl->m_increment, loop_vars, evaluates_arrays))) {
+        if ((!ASRUtils::is_value_constant(ASRUtils::expr_value(idl->m_start)) && !contains_loop_vars(idl->m_start, loop_vars)) ||
+            (!ASRUtils::is_value_constant(ASRUtils::expr_value(idl->m_end)) && !contains_loop_vars(idl->m_end, loop_vars)) ||
+            (idl->m_increment != nullptr && !ASRUtils::is_value_constant(ASRUtils::expr_value(idl->m_increment)) && !contains_loop_vars(idl->m_increment, loop_vars))) {
             return false;
         }
 
@@ -31967,7 +31938,7 @@ public:
             }
             if (!ASRUtils::is_value_constant(ASRUtils::expr_value(expr))) {
                 // may be possible that it contains a loop variable
-                if (!contains_loop_vars(expr, loop_vars, evaluates_arrays)) {
+                if (!contains_loop_vars(expr, loop_vars)) {
                     return false;
                 }
             }
@@ -32077,9 +32048,10 @@ public:
                 ASR::ttype_t* element_type = ASRUtils::extract_type(ASRUtils::expr_type(expr));
                 int element_kind = ASRUtils::extract_kind_from_ttype_t(element_type);
                 if ((ASRUtils::is_real(*element_type) && element_kind == 10) ||
-                        ((ASRUtils::is_integer(*element_type) || ASRUtils::is_real(*element_type) || ASRUtils::is_complex(*element_type)) &&
+                        ASRUtils::is_integer(*element_type) ||
+                        ((ASRUtils::is_real(*element_type) || ASRUtils::is_complex(*element_type)) &&
                         element_kind == 16)) {
-                    // A real(10), integer(16), real(16) or complex(16) value is kept as the constant it evaluates to.
+                    // An integer, real(10), real(16) or complex(16) value is kept as the constant it evaluates to.
                     visitor.value = nullptr;
                     visitor.visit_expr(*expr);
                     if (visitor.value == nullptr ||
@@ -32108,7 +32080,7 @@ public:
         if constexpr (std::is_same_v<T,bool>) {
             if (v == nullptr || !ASR::is_a<ASR::LogicalConstant_t>(*v)) return not_evaluated();
             res = ASR::down_cast<ASR::LogicalConstant_t>(v)->m_value;
-        } else if constexpr (std::is_same_v<T,int> || std::is_same_v<T,int64_t>) {
+        } else if constexpr (std::is_same_v<T,int64_t>) {
             int64_t iv = 0;
             if (!ASRUtils::extract_int64_from_constant(v, iv)) return not_evaluated();
             res = static_cast<T>(iv);
@@ -32142,7 +32114,8 @@ public:
                 return nullptr;
             }
         }
-        return ASRUtils::set_ArrayConstant_data(array.p, itr, type);
+        return ASRUtils::set_ArrayConstant_data(array.p, itr,
+            ASRUtils::extract_type(type));
     }
 
     template<typename T>
@@ -32206,13 +32179,6 @@ public:
                     int64_t n_elements = ASRUtils::get_fixed_size_of_array(ASRUtils::expr_type(idl->m_values[i]));
                     if (n_elements < 0) {
                         // The size depends on the loop variables, e.g. `v(1:k)`
-                        idl_not_evaluated = true;
-                        continue;
-                    }
-                    if (n_elements == 0 && !implied_do_loop_evaluates_arrays(idl->m_type)) {
-                        // A zero-size item would let the other items of an
-                        // integer(1), integer(2) or integer(8) loop be folded
-                        // to wrong values (#16808); leave the loop unevaluated
                         idl_not_evaluated = true;
                         continue;
                     }
@@ -32469,14 +32435,7 @@ public:
                     tmp = (ASR::asr_t*) idl;
                 }
             } else if (ASRUtils::is_integer(*type)) {
-                int kind = ASRUtils::extract_kind_from_ttype_t(type);
-                if (kind == 16) {
-                    data = populate_compiletime_expr_data_for_idl(idl, type, loop_vars, loop_indices, curr_nesting_level, itr);
-                } else {
-                    Vec<int> array; array.reserve(al, 1);
-                    populate_compiletime_array_for_idl(idl, array, loop_vars, loop_indices, curr_nesting_level, itr);
-                    data = &array.p[0];
-                }
+                data = populate_compiletime_expr_data_for_idl(idl, type, loop_vars, loop_indices, curr_nesting_level, itr);
             } else if (ASRUtils::is_logical(*type)) {
                 Vec<bool> array; array.reserve(al, 1);
                 populate_compiletime_array_for_idl(idl, array, loop_vars, loop_indices, curr_nesting_level, itr);
