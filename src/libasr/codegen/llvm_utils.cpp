@@ -4753,21 +4753,21 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
     llvm::Value* LLVMUtils::get_class_element_from_array(ASR::Struct_t* const class_symbol,[[maybe_unused]] ASR::StructType_t* const struct_type, 
                                 llvm::Value* const array_data_ptr, llvm::Value* const idx){
         LCOMPILERS_ASSERT(class_symbol && struct_type && array_data_ptr && idx)
-        LCOMPILERS_ASSERT_MSG(!struct_type->m_is_unlimited_polymorphic, "Can't get elements for array of polymorphic type");
         LCOMPILERS_ASSERT_MSG(ASRUtils::is_class_type(&struct_type->base), "Operate on class type only")
         validate_llvm_SSA(getClassType(class_symbol, true), array_data_ptr);
 
         /*Class            => {Vtable*, struct_t*} */
         /*Array of classes => {Vtable*, struct_t*}* -- single Vtable + consecutive structs */
+        /*class(*)         => i8* in place of struct_t* */
+        llvm::Type* const data_ptr_type = getClassType(class_symbol)->getStructElementType(1);
         
-        llvm::Value* const consecutive_struct_ptr = CreateLoad2(getStructType(class_symbol, module, true), 
+        llvm::Value* const consecutive_struct_ptr = CreateLoad2(data_ptr_type,
                                                                 CreateGEP2(getClassType(class_symbol), array_data_ptr, 1));
 
         llvm::Value* vptr_ptr = CreateGEP2(getClassType(class_symbol), array_data_ptr, 0);
         llvm::Value* vptr = CreateLoad2(vptr_type, vptr_ptr);
         llvm::Value* element_ptr_i8 = get_polymorphic_array_data_ptr(consecutive_struct_ptr, idx, vptr);
-        llvm::Type* declared_struct_type = getStructType(class_symbol, module);
-        llvm::Value* struct_element = builder->CreateBitCast(element_ptr_i8, declared_struct_type->getPointerTo());
+        llvm::Value* struct_element = builder->CreateBitCast(element_ptr_i8, data_ptr_type);
         
         return struct_api->create_class_view(class_symbol, struct_element, vptr);
     }
@@ -10826,7 +10826,6 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
     }
     void LLVMStruct::store_class_struct(ASR::Struct_t* const class_sym, llvm::Value* const class_ptr, llvm::Value* const struct_ptr){
         LCOMPILERS_ASSERT(class_sym && class_ptr && struct_ptr)
-        LCOMPILERS_ASSERT_MSG(!ASRUtils::is_unlimited_polymorphic_type(&class_sym->base), "This function doesn't handle unlimited polymorphic types")
         llvm::Value* const struct_gep_out_of_class = llvm_utils->CreateGEP2(llvm_utils->getClassType(class_sym), class_ptr, 1);
         builder->CreateStore(struct_ptr, struct_gep_out_of_class);
     }
