@@ -78,7 +78,24 @@ program read_nonadvance_eor_04
     ! PAD='NO' does not allow a field to go past the end of the record
     call open_text("lm")
     read(u, "(a2,a2)", pad="no", iostat=stat) s, t
-    if (stat == 0) error stop 18
+    if (stat /= iostat_end) error stop 18
+    rewind(u)
+    read(u, "(a2,a2)", pad="no", end=40) s, t
+    error stop 20
+40  rewind(u)
+    read(u, "(2(a1,1x))", pad="no", end=50) s, t
+    error stop 21
+50  close(u, status="delete")
+
+    ! In a stream file the second field reaches the end of the file
+    call open_text("no")
+    close(u)
+    open(newunit=u, file=path, status="old", access="stream", form="formatted")
+    read(u, "(a2,a2)", iostat=stat) s, t
+    if (stat /= iostat_end) error stop 22
+    rewind(u)
+    read(u, "(a)", advance="no", iostat=stat, size=n) s
+    if (stat /= iostat_eor .or. n /= 2 .or. s /= "no") error stop 23
     close(u, status="delete")
 
     ! An empty file has no record

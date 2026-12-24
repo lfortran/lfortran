@@ -18566,6 +18566,13 @@ static bool in_unterminated_record(const InputSource *inputSource)
         && inputSource->pos_in_record > 0;
 }
 
+// Whether an advancing READ gets blanks after the end of the last record of a
+// file. With PAD='NO', and in a stream file, it reaches the end of the file.
+static bool pads_unterminated_record(const InputSource *inputSource, bool pad_no)
+{
+    return !pad_no && inputSource->access_id != 1 && in_unterminated_record(inputSource);
+}
+
 static bool read_field(InputSource *inputSource, int read_width, bool advance_no,
         int32_t *iostat, int32_t *chunk, bool *consumed_newline,
         char **buffer, int *field_len, bool pad_no)
@@ -18582,8 +18589,9 @@ static bool read_field(InputSource *inputSource, int read_width, bool advance_no
             ? inputSource->file : NULL);
         // An earlier field may have taken the rest of a last record without a
         // newline. A non-advancing READ gets there after its end of record.
-        record_ended = status == -1 && in_unterminated_record(inputSource)
-            && (!advance_no || (iostat && *iostat == -2));
+        record_ended = status == -1 && (advance_no
+            ? !pad_no && iostat && *iostat == -2 && in_unterminated_record(inputSource)
+            : pads_unterminated_record(inputSource, pad_no));
         if (!record_ended) {
             if (iostat) {
                 *iostat = status;
@@ -18616,12 +18624,14 @@ static bool read_field(InputSource *inputSource, int read_width, bool advance_no
         if (iostat) *iostat = -2;
     }
 
-    // PAD='NO': short record is an end-of-record condition (no implicit blank padding).
+    // PAD='NO': no blank padding, so a short record is an end-of-record
+    // condition, or the end of the file for a last record without a newline.
     if (pad_no && record_ended && read_width > 0 && *field_len < read_width) {
         if (iostat) {
-            *iostat = -2;
+            *iostat = *consumed_newline ? -2 : -1;
         } else {
-            fprintf(stderr, "Runtime Error: End of record\n");
+            fprintf(stderr, *consumed_newline ? "Runtime Error: End of record\n"
+                : "Runtime Error: End of file\n");
             error_exit();
         }
         if (chunk) *chunk = 0;
@@ -19465,7 +19475,7 @@ static bool handle_read_real(InputSource *inputSource, va_list *args, int width,
 }
 
 static void handle_read_X(InputSource *inputSource, int width, bool advance_no,
-        int32_t *iostat, bool *consumed_newline)
+        int32_t *iostat, bool *consumed_newline, bool pad_no)
 {
     if (*consumed_newline) return;
     int skip = (width > 0) ? width : 1;
@@ -19474,7 +19484,8 @@ static void handle_read_X(InputSource *inputSource, int width, bool advance_no,
         int32_t status = (c == EOF) ? input_end_status(
             inputSource->inputMethod == INPUT_FILE ? inputSource->file : NULL) : 0;
         bool record_ended = c == '\n'
-            || (status == -1 && !advance_no && in_unterminated_record(inputSource));
+            || (status == -1 && !advance_no
+                && pads_unterminated_record(inputSource, pad_no));
         if (c == EOF && !record_ended) {
             if (iostat) *iostat = status;
             break;
@@ -20108,7 +20119,7 @@ static void process_fmt_items_read(InputSource *inputSource,
             case 'T':
                 if (is_tab_descriptor) {
                     if (tab_type == 'R') {
-                        handle_read_X(inputSource, width, advance_no, iostat, consumed_newline);
+                        handle_read_X(inputSource, width, advance_no, iostat, consumed_newline, pad_no);
                     } else if (tab_type == 'L') {
                         handle_read_TL(inputSource, width, consumed_newline);
                     }
@@ -20149,7 +20160,7 @@ static void process_fmt_items_read(InputSource *inputSource,
                 }
                 break;
             case 'X':
-                handle_read_X(inputSource, width, advance_no, iostat, consumed_newline);
+                handle_read_X(inputSource, width, advance_no, iostat, consumed_newline, pad_no);
                 break;
             case '/':
                 handle_read_slash(inputSource, iostat, consumed_newline);

@@ -1,4 +1,4 @@
-! A field past the end of the last record is an error with PAD='NO'. Without
+! A field past the end of the last record is not padded with PAD='NO'. Without
 ! IOSTAT= the program stops.
 program read_last_record_pad_01
     implicit none
