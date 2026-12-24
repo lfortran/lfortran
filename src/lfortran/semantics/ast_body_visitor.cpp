@@ -5882,7 +5882,7 @@ public:
         check_io_specifier_is_variable(iostat, "iostat");
         check_io_specifier_is_variable(iomsg, "iomsg");
         ASR::expr_t *orig_iostat = prepare_i32_iostat_temp(x.base.base.loc, iostat);
-        tmp = ASR::make_Flush_t(al, x.base.base.loc, x.m_label, unit, err, iomsg, iostat);
+        tmp = ASR::make_Flush_t(al, x.base.base.loc, x.m_label, unit, err, iomsg, iostat, false);
         if (orig_iostat) {
             tmp_vec.push_back(tmp);
             emit_i32_iostat_copyback(x.base.base.loc, orig_iostat, iostat, tmp_vec);
@@ -12186,9 +12186,11 @@ public:
             );
             throw SemanticAbort();
         }
+        // Unlike the `FLUSH` statement, the subroutine ignores a unit that is
+        // not connected.
         tmp = ASR::make_Flush_t(
             al, x.base.base.loc, 0, unit_flush, nullptr,
-            nullptr, nullptr
+            nullptr, nullptr, true
         );
         // encourage users to use `FLUSH` statement instead,
         // as 'FLUSH' subroutine call isn't in Fortran standard
@@ -12597,7 +12599,7 @@ public:
         }
         ASR::symbol_t *declared_sym = original_sym;
         if (!original_sym || (original_sym && is_external)) {
-            if (to_lower(sub_name) == "flush") {
+            if (to_lower(sub_name) == "flush" && !is_external) {
                 // assigns 'tmp' to an ASR node
                 flush_subroutine_to_flush_statement(x);
                 return;

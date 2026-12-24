@@ -32435,6 +32435,15 @@ public:
 
         this->visit_expr_wrapper(x.m_unit, true);
         unit_val = llvm_utils->convert_kind(tmp, llvm::Type::getInt32Ty(context));
+
+        if (x.m_ignore_unconnected) {
+            llvm::Function *fn = LLVM::get_or_declare_function(*module,
+                "_lfortran_flush_if_connected",
+                llvm_utils->void_type, {llvm_utils->i32});
+            tmp = builder->CreateCall(fn, {unit_val});
+            return;
+        }
+
         int64_t ptr_copy = ptr_loads;
 
         if (x.m_iostat) {

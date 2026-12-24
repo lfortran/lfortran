@@ -13049,6 +13049,13 @@ LFORTRAN_API void _lfortran_flush(int32_t unit_num, int32_t* iostat, char* iomsg
     }
 }
 
+// The FLUSH subroutine: no error for a unit that is not connected.
+LFORTRAN_API void _lfortran_flush_if_connected(int32_t unit_num)
+{
+    int32_t iostat;
+    _lfortran_flush(unit_num, &iostat, NULL, 0);
+}
+
 LFORTRAN_API void _lfortran_abort()
 {
     abort();
