@@ -6648,6 +6648,7 @@ RUN(NAME save_48 LABELS gfortran llvm EXTRAFILES save_48b.f90)
 RUN(NAME save_49 LABELS gfortran llvm EXTRAFILES save_49b.f90 EXTRA_ARGS --separate-compilation)
 RUN(NAME save_50 LABELS gfortran llvm)
 RUN(NAME save_51 LABELS gfortran llvm EXTRA_ARGS --detect-leaks)
+RUN(NAME save_59 LABELS gfortran llvm)
 RUN(NAME save_52 LABELS gfortran llvm EXTRA_ARGS --fast)
 RUN(NAME save_53 LABELS gfortran llvm) # SAVE statement without a list and automatic objects
 
