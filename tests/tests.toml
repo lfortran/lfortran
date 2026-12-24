@@ -6718,6 +6718,11 @@ semantics_only_cc = true
 options = "--implicit-typing"
 
 [[test]]
+filename = "errors/implicit_typing9.f90"
+semantics_only_cc = true
+options = "--implicit-typing"
+
+[[test]]
 filename = "external2.f90"
 asr_implicit_interface_and_typing = true
 
