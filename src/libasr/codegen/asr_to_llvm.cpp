@@ -8941,11 +8941,13 @@ public:
             }
             tmp = llvm_utils->create_gep2(xtype, tmp, member_idx);
         } else if (llvm::isa<llvm::Constant>(tmp)
-                && ASRUtils::is_pointer(member->m_type)) {
+                && (ASRUtils::is_pointer(member->m_type)
+                    || ASRUtils::is_array(member->m_type))) {
             // A pointer component, such as the procedure pointer called by
-            // `call c%p()`, is read through its storage, as for a variable.
-            // A named constant of derived type is lowered to its value, so
-            // give that value storage.
+            // `call c%p()`, and an array component, such as the base of the
+            // section `c%a(1:2)`, are read through their storage, as for a
+            // variable. A named constant of derived type is lowered to its
+            // value, so give that value storage.
             llvm::Constant* value = llvm::cast<llvm::Constant>(tmp);
             llvm::GlobalVariable* storage = new llvm::GlobalVariable(*module,
                 value->getType(), true, llvm::GlobalValue::PrivateLinkage,
