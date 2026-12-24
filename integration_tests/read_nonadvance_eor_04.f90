@@ -55,11 +55,30 @@ program read_nonadvance_eor_04
     if (stat /= 0 .or. s /= "ghi" .or. t /= "") error stop 12
     read(u, "(a4)", iostat=stat) s
     if (stat /= iostat_end) error stop 13
+    rewind(u)
+    t = "??????"
+    read(u, "(a3,2x,a2)", iostat=stat) s, t
+    if (stat /= 0 .or. s /= "ghi" .or. t /= "") error stop 19
     close(u, status="delete")
     call open_text(" 7 8")
     j = -1
     read(u, "(3i2)") i, n, j
     if (i /= 7 .or. n /= 8 .or. j /= 0) error stop 14
+    close(u, status="delete")
+
+    ! No record follows the last one
+    call open_text("jk")
+    read(u, "(a,/,a)", end=30) s, t
+    error stop 16
+30  rewind(u)
+    read(u, "(a1,/,i3)", iostat=stat) s, i
+    if (stat /= iostat_end) error stop 17
+    close(u, status="delete")
+
+    ! PAD='NO' does not allow a field to go past the end of the record
+    call open_text("lm")
+    read(u, "(a2,a2)", pad="no", iostat=stat) s, t
+    if (stat == 0) error stop 18
     close(u, status="delete")
 
     ! An empty file has no record

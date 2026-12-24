@@ -18618,7 +18618,12 @@ static bool read_field(InputSource *inputSource, int read_width, bool advance_no
 
     // PAD='NO': short record is an end-of-record condition (no implicit blank padding).
     if (pad_no && record_ended && read_width > 0 && *field_len < read_width) {
-        if (iostat) *iostat = -2;  // End-of-record for PAD=NO
+        if (iostat) {
+            *iostat = -2;
+        } else {
+            fprintf(stderr, "Runtime Error: End of record\n");
+            error_exit();
+        }
         if (chunk) *chunk = 0;
         internal_free(*buffer);
         *buffer = NULL;
@@ -19466,12 +19471,15 @@ static void handle_read_X(InputSource *inputSource, int width, bool advance_no,
     int skip = (width > 0) ? width : 1;
     for (int i = 0; i < skip; i++) {
         int c = read_character(inputSource);
-        if (c == EOF) {
-            if (iostat) *iostat = input_end_status(
-                inputSource->inputMethod == INPUT_FILE ? inputSource->file : NULL);
+        int32_t status = (c == EOF) ? input_end_status(
+            inputSource->inputMethod == INPUT_FILE ? inputSource->file : NULL) : 0;
+        bool record_ended = c == '\n'
+            || (status == -1 && !advance_no && in_unterminated_record(inputSource));
+        if (c == EOF && !record_ended) {
+            if (iostat) *iostat = status;
             break;
         }
-        if (c == '\n') {
+        if (record_ended) {
             *consumed_newline = true;
             if (advance_no) {
                 if (iostat) *iostat = -2;
@@ -19691,6 +19699,8 @@ static void handle_read_slash(InputSource *inputSource, int32_t *iostat, bool *c
         if (c == EOF) {
             if (iostat) *iostat = input_end_status(
                 inputSource->inputMethod == INPUT_FILE ? inputSource->file : NULL);
+            // No record follows the last one
+            inputSource->pos_in_record = 0;
             return;
         }
     }
