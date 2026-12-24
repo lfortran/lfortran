@@ -4490,7 +4490,8 @@ public:
     ASR::asr_t* resolve_variable(const Location &loc, const std::string &var_name) {
         SymbolTable *scope = current_scope;
         ASR::symbol_t *v = scope->resolve_symbol(var_name);
-        if (v && (is_inaccessible_external_procedure(v, var_name)
+        if (v && (is_hidden_host_entity(var_name)
+                || is_inaccessible_external_procedure(v, var_name)
                 || is_non_enclosing_module_or_program(v)
                 || (is_undeclared_same_file_external(v, var_name)
                     && check_is_explicit_intrinsic(var_name)))) {
@@ -5565,6 +5566,89 @@ public:
         CommonBlockObjectsScope(const CommonBlockObjectsScope &) = delete;
         CommonBlockObjectsScope &operator=(const CommonBlockObjectsScope &) = delete;
     };
+
+    // The dummy arguments of the procedure with the symbol table
+    // `dummy_names_scope`, also those of its ENTRY statements, lower cased,
+    // and whether a declaration in the procedure gives the type.
+    std::map<std::string, bool> dummy_names;
+    SymbolTable *dummy_names_scope = nullptr;
+
+    // Collects them for the procedure `x`, whose symbol table is the current
+    // scope, and restores those of the enclosing scoping unit when it goes out
+    // of scope.
+    struct DummyNamesScope {
+        CommonVisitor &v;
+        std::map<std::string, bool> previous;
+        SymbolTable *previous_scope;
+
+        template <typename T>
+        DummyNamesScope(CommonVisitor &v_, const T &x) : v{v_},
+                previous_scope{v_.dummy_names_scope} {
+            previous.swap(v.dummy_names);
+            v.dummy_names_scope = v.current_scope;
+            add(x.m_args, x.n_args);
+            for (size_t i = 0; i < x.n_items; i++) {
+                if (AST::is_a<AST::Entry_t>(*x.m_items[i])) {
+                    AST::Entry_t *entry = AST::down_cast<AST::Entry_t>(x.m_items[i]);
+                    add(entry->m_args, entry->n_args);
+                }
+            }
+            for (size_t i = 0; i < x.n_items; i++) {
+                if (!AST::is_a<AST::Declaration_t>(*x.m_items[i])) continue;
+                AST::Declaration_t *d =
+                    AST::down_cast<AST::Declaration_t>(x.m_items[i]);
+                if (d->m_vartype == nullptr) continue;
+                for (size_t j = 0; j < d->n_syms; j++) {
+                    if (d->m_syms[j].m_name == nullptr) continue;
+                    auto it = v.dummy_names.find(to_lower(d->m_syms[j].m_name));
+                    if (it != v.dummy_names.end()) it->second = true;
+                }
+            }
+        }
+
+        ~DummyNamesScope() {
+            v.dummy_names.swap(previous);
+            v.dummy_names_scope = previous_scope;
+        }
+
+        void add(AST::arg_t *args, size_t n_args) {
+            for (size_t i = 0; i < n_args; i++) {
+                if (args[i].m_arg) {
+                    v.dummy_names[to_lower(args[i].m_arg)] = false;
+                }
+            }
+        }
+
+        DummyNamesScope(const DummyNamesScope &) = delete;
+        DummyNamesScope &operator=(const DummyNamesScope &) = delete;
+    };
+
+    // Whether `name` is a dummy argument that is not declared yet, and so only
+    // resolves to an entity of the host. The dummy argument hides that entity
+    // in the whole scoping unit (F2018 19.5.1.4), also in an array bound or a
+    // character length before its own type declaration. Without a type from
+    // the implicit typing rules the name is known only there. The variable of
+    // an implied DO loop has the scope of the loop.
+    bool is_hidden_host_entity(const std::string &name) const {
+        if (current_scope != dummy_names_scope
+                || current_scope->get_symbol(name) != nullptr) {
+            return false;
+        }
+        auto dummy = dummy_names.find(name);
+        if (dummy == dummy_names.end()
+                || std::find(implied_do_variables.begin(),
+                    implied_do_variables.end(), name)
+                        != implied_do_variables.end()) {
+            return false;
+        }
+        if (compiler_options.implicit_typing) {
+            auto type = implicit_dictionary.find(name.substr(0, 1));
+            if (type != implicit_dictionary.end() && type->second != nullptr) {
+                return true;
+            }
+        }
+        return dummy->second && (_processing_dimensions || _processing_char_len);
+    }
 
     // Fortran 2023 10.1.11: a specification expression is a restricted
     // expression, whose primaries are a closed list. An object designator is
@@ -24692,6 +24776,9 @@ public:
             AST::fnarg_t* member_struct_m_args=nullptr, size_t member_struct_n_args=0) {
 
         ASR::symbol_t *v = scope->resolve_symbol(dt_name);
+        if (scope == current_scope && is_hidden_host_entity(dt_name)) {
+            v = nullptr;
+        }
         // In `obj%parent%member`, `scope` is the symbol table of the type of
         // `obj`, and the parent component names one of its ancestors: for a
         // parameterized derived type, the specialization of the named type
@@ -32775,7 +32862,8 @@ public:
                 }
             } else {
                 v = plain_v;
-                if (is_non_enclosing_module_or_program(v)) {
+                if (is_non_enclosing_module_or_program(v)
+                        || is_hidden_host_entity(var_name)) {
                     v = nullptr;
                 }
             }
