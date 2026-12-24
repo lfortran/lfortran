@@ -1327,6 +1327,7 @@ int64_t _lfortran_utf8_to_unicode(const char* data, int64_t data_len,
     return written;
 }
 
+static FILE* get_file_pointer_from_unit(int32_t unit_num, bool *unit_file_bin, int *access_id, bool *read_access, bool *write_access, int *delim, bool *blank_zero, int32_t *recl, int *sign_mode, int *decimal_mode, int *encoding_mode, int *round_mode, int *pad_mode);
 static bool dtio_capture_formatted(int32_t unit_num, int32_t* iostat,
     const char* str, int64_t str_len);
 static int32_t dtio_take_error(int32_t* iostat);
@@ -1349,12 +1350,25 @@ static void update_pending_spaces_after_write(int32_t unit_num, FILE* filep,
 
 LFORTRAN_API void _lfortran_printf(const char* format, const fchar* str, uint32_t str_len, int32_t str_kind, const fchar* end, uint32_t end_len)
 {
-    dtio_take_error(NULL);
     if (str == NULL) {
         str = (fchar*)" "; // dummy output
         str_len = 1; // length of dummy output
         str_kind = 1;
     }
+    FILE *unit_6_file = get_file_pointer_from_unit(6, NULL, NULL, NULL, NULL,
+        NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+    if (unit_6_file != NULL && unit_6_file != stdout) {
+        // An OPEN statement has connected unit 6, which PRINT writes to, to a file
+        if (str_kind > 1) {
+            _lfortran_file_write(6, NULL, "%S%s", 4, str, (int64_t)str_len,
+                str_kind, end, (int64_t)end_len);
+        } else {
+            _lfortran_file_write(6, NULL, "%F%s", 4, str, (int64_t)str_len,
+                end, (int64_t)end_len);
+        }
+        return;
+    }
+    dtio_take_error(NULL);
     const char* orig_str = (const char*)str;
     int64_t orig_len = (int64_t)str_len;
     // `str_len` counts characters. A kind > 1 value is code units in memory and
@@ -5834,7 +5848,6 @@ static inline void dtio_fill_before_field(char* result, int64_t extent,
     }
 }
 
-static FILE* get_file_pointer_from_unit(int32_t unit_num, bool *unit_file_bin, int *access_id, bool *read_access, bool *write_access, int *delim, bool *blank_zero, int32_t *recl, int *sign_mode, int *decimal_mode, int *encoding_mode, int *round_mode, int *pad_mode);
 
 // Fast-path formatter for common single-record Fortran WRITE formats
 // (e.g. `(T2,A2,1X,3F20.10)`, `(3F20.10)`, `(A,I6,F12.6)`) with default
