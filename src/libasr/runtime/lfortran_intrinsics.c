@@ -2929,6 +2929,14 @@ static void handle_f128_float(char *format, lf_float128 val, int scale, char **r
     f128_release(&o);
 }
 
+// The number of blanks after a value that Gw.d, Gw.dE0 or Gw.dEe editing
+// writes in the fixed form (F2023 13.7.5.2.3)
+static int g_fixed_form_blanks(const char *format) {
+    const char *exp_pos = strpbrk(format + 1, "eE");
+    int exp_digits = exp_pos ? atoi(exp_pos + 1) : 0;
+    return exp_digits > 0 ? exp_digits + 2 : 4;
+}
+
 static void handle_f128_g(char *format, lf_float128 val, int scale, char **result,
                           int plus, char rounding_mode, LeadingZeroMode leading_zero) {
     f128_dec o = {0};
@@ -3017,11 +3025,13 @@ static void handle_f128_g(char *format, lf_float128 val, int scale, char **resul
             }
         }
         core[n] = '\0';
-        n_blanks = 0;
-        if (width > 0) {
-            n_blanks = (exp_digits > 0) ? exp_digits + 2 : 4;
-        }
+        n_blanks = width > 0 ? g_fixed_form_blanks(format) : 0;
         core_width = width > 0 ? width - n_blanks : 0;
+        if (leading_zero == LEADING_ZERO_SUPPRESS ||
+                (leading_zero == LEADING_ZERO_PROCESSOR_DEFINED &&
+                 width > 0 && (int)strlen(core) > core_width)) {
+            suppress_leading_zero(core);
+        }
         if (width > 0 && (core_width <= 0 || (int)strlen(core) > core_width)) {
             internal_free(core);
             f128_release(&o);
@@ -3030,9 +3040,6 @@ static void handle_f128_g(char *format, lf_float128 val, int scale, char **resul
         }
         field = (char*)internal_malloc((size_t)(width > 0 ? width : (int)strlen(core)) + 1);
         field[0] = '\0';
-        if (leading_zero == LEADING_ZERO_SUPPRESS) {
-            suppress_leading_zero(core);
-        }
         if (width > 0) {
             int clen = (int)strlen(core);
             int pad = core_width - clen;
@@ -7187,8 +7194,7 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                                 isfinite(real_val) && (real_val == 0.0 ||
                                 (rounded_exp >= 0 && rounded_exp <= precision))) {
                             // G's fixed form reserves exponent blanks after the F field.
-                            int trailing = width > 0 ?
-                                (exp_digits > 0 ? exp_digits + 2 : 4) : 0;
+                            int trailing = width > 0 ? g_fixed_form_blanks(value) : 0;
                             char* field = (char*)internal_malloc(1);
                             field[0] = '\0';
                             if (width > 0 && width <= trailing) {
@@ -7262,6 +7268,17 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                             snprintf(formatted, sizeof(formatted), "%s%s",
                                 signbit(real_val) ? "-" : (is_SP_specifier ? "+" : ""), number);
                             internal_free(number);
+                            if (width > 0) {
+                                int field_width = width - g_fixed_form_blanks(value);
+                                if ((int)strlen(formatted) > field_width) {
+                                    suppress_leading_zero(formatted);
+                                }
+                                if ((int)strlen(formatted) > field_width) {
+                                    int stars = width < (int)sizeof(formatted) ? width : (int)sizeof(formatted) - 1;
+                                    memset(formatted, '*', stars);
+                                    formatted[stars] = '\0';
+                                }
+                            }
                         } else {
                             int exp = 0;
                             fmt_real abs_val = fmt_fabs(real_val);
@@ -7330,12 +7347,11 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                         int len = (int)strlen(formatted);
                         int effective_width = width;
                         // For G format F-mode, reduce effective width by n blanks
-                        // n = e+2 if explicit Ee, otherwise n = 4
                         bool is_f_mode = (strchr(formatted, 'E') == NULL && strchr(formatted, 'e') == NULL) &&
                             (leading_zero == LEADING_ZERO_PROCESSOR_DEFINED || real_val == 0.0 ||
                              (rounded_exp >= 0 && rounded_exp <= precision));
                         if (is_f_mode && width > 0) {
-                            int n_blanks = (exp_digits > 0) ? exp_digits + 2 : 4;
+                            int n_blanks = g_fixed_form_blanks(value);
                             if (width > n_blanks) {
                                 effective_width = width - n_blanks;
                             }
@@ -7343,8 +7359,7 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                         if (exp_digits > 0 && strchr(formatted, 'E') == NULL && strchr(formatted, 'e') == NULL && width > 0) {
                             // For Gw.dEe fixed-style output, reserve the exponent field as
                             // trailing blanks (same visible layout as compilers like gfortran).
-                            int reserved_exp = exp_digits + 2; // 'E' + sign + e digits
-                            int core_width = width - reserved_exp;
+                            int core_width = width - g_fixed_form_blanks(value);
                             if (core_width > len) {
                                 snprintf(buffer, sizeof(buffer), "%*s", core_width, formatted);
                             } else {
