@@ -7507,3 +7507,12 @@ subroutine cc1_bessel_orders()
     cc1_bo_r = bessel_jn(2147483648_8, 2147483649_8, cc1_bo_x)  ! {Error} argument 1 of `bessel_jn` with three arguments must not be greater than 2147483647
     cc1_bo_r = bessel_yn(1, 4294967298_8, cc1_bo_x)  ! {Error} argument 2 of `bessel_yn` with three arguments must not be greater than 2147483647
 end subroutine cc1_bessel_orders
+
+subroutine cc1_data_implied_do_control()
+    integer :: cc1_dl_a(3), cc1_dl_b(3), cc1_dl_c(3), cc1_dl_d(3), i, j
+    integer, save :: n = 1
+    data (cc1_dl_a(i), i=1,3,0) /1, 2, 3/  ! {Error} the step of a data implied do loop must not be zero
+    data ((cc1_dl_b(i*(i-1)/2+j), j=1,i), i=1,2) /1, 2/  ! {Error} DATA statement element count mismatch: 3 elements on left-hand side, 2 values on right-hand side
+    data (cc1_dl_c(i), i=3,1,-1) /1, 2/  ! {Error} DATA statement element count mismatch: 3 elements on left-hand side, 2 values on right-hand side
+    data (cc1_dl_d(i+n), i=1,2) /1, 2/  ! {Error} a subscript in a data implied do loop must be a scalar integer constant expression
+end subroutine cc1_data_implied_do_control
