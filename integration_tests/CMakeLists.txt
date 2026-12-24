@@ -4787,6 +4787,9 @@ RUN(NAME host_assoc_18 LABELS gfortran llvm llvm_single_invocation
     EXTRAFILES host_assoc_18_module.f90 EXTRA_ARGS --separate-compilation --implicit-interface)
 RUN(NAME host_assoc_19 LABELS gfortran llvm)
 RUN(NAME host_assoc_20 LABELS gfortran llvm)
+RUN(NAME host_assoc_30 LABELS gfortran llvm EXTRA_ARGS --implicit-typing)
+RUN(NAME host_assoc_31 LABELS gfortran llvm NO_STD_F23) # 'n' is used before it is typed under implicit none, an extension
+RUN(NAME host_assoc_32 LABELS llvm EXTRA_ARGS --implicit-typing) # gfortran uses the variable of the host
 RUN(NAME host_assoc_21 LABELS gfortran llvm)
 RUN(NAME host_assoc_22 LABELS gfortran llvm EXTRA_ARGS --max-proc-thunks=512)
 # With --fast, `host` passes `get` with its frame instead of a thunk (#16665),
