@@ -6947,6 +6947,10 @@ filename = "errors/flush_invalid_kwarg1.f90"
 asr = true
 
 [[test]]
+filename = "errors/io_statement_star_01.f90"
+asr = true
+
+[[test]]
 filename = "warnings/open_notimplemented_kwarg1.f90"
 asr = true
 
