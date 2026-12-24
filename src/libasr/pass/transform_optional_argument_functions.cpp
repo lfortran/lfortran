@@ -1018,12 +1018,15 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
 
                 std::vector<ASR::stmt_t*> if_body, else_body;
                 if_body.push_back(ASRUtils::STMT(ASR::make_Associate_t(al, dummy_variable_type->base.loc, pointer_variable, arg_expr, ASR::pointer_bounds_formType::NoPointerBounds)));
-                if (ASRUtils::is_array(dummy_variable_type) &&
-                        ASRUtils::is_class_type(ASRUtils::extract_type(dummy_variable_type))) {
+                bool is_elemental_actual = ASRUtils::is_array(arg_expr_type) &&
+                    !ASRUtils::is_array(func_arg_j->m_type);
+                if (is_elemental_actual || (ASRUtils::is_array(dummy_variable_type) &&
+                        ASRUtils::is_class_type(ASRUtils::extract_type(dummy_variable_type)))) {
                     // A local non-allocatable polymorphic array has no dynamic
-                    // type, so there is no dummy to point to. The argument is
-                    // passed as absent and never accessed, so pass a
-                    // disassociated pointer instead.
+                    // type, so there is no dummy to point to. Neither is there
+                    // one for an array passed to a scalar dummy of an elemental
+                    // procedure. The argument is passed as absent and never
+                    // accessed, so pass a disassociated pointer instead.
                     Vec<ASR::expr_t*> nullify_vars;
                     nullify_vars.reserve(al, 1);
                     nullify_vars.push_back(al, pointer_variable);
