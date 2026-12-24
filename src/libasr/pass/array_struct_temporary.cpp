@@ -10969,8 +10969,7 @@ private:
     // nested constructs and the targets themselves, whose subscripts are
     // read), the values of the array assignments that are not evaluated in
     // place, which may be evaluated before the construct, and the other
-    // statements, which passes generate and which are carried out again for
-    // each element (see is_array_stmt).
+    // statements, which passes generate (see is_array_stmt).
     struct Accesses {
         std::vector<ASR::expr_t*> targets;
         std::vector<ASR::expr_t*> exprs;
@@ -11166,7 +11165,7 @@ private:
                 ASR::Where_t* x = ASR::down_cast<ASR::Where_t>(stmts[i]);
                 find_assignments_in_place(x->m_body, x->n_body);
                 find_assignments_in_place(x->m_orelse, x->n_orelse);
-            } else if( is_array_stmt(stmts[i]) && is_evaluated_in_place(
+            } else if( is_array_stmt(stmts, i) && is_evaluated_in_place(
                     *ASR::down_cast<ASR::Assignment_t>(stmts[i])) ) {
                 assignments_in_place.insert(stmts[i]);
             }
@@ -11218,16 +11217,52 @@ private:
     // A WHERE construct in the source contains only array assignments and
     // nested constructs. Other statements, such as the scalar assignments
     // that fill an array constructor, come from passes that evaluate an
-    // operand of the array statement after them, and are carried out again
-    // for each element. They assign only temporaries that other
-    // statements do not access. A split is made before them, or between them
-    // and their array statement if its value may be evaluated before the
-    // construct (see needs_operand_stmts_before).
-    static bool is_array_stmt(ASR::stmt_t* stmt) {
-        return ASR::is_a<ASR::Where_t>(*stmt) ||
-            (ASR::is_a<ASR::Assignment_t>(*stmt) && ASRUtils::is_array(
+    // operand of the array statement after them. They assign only
+    // temporaries that other statements do not access. An array constructor
+    // is evaluated without masked control (F2023 10.2.3.2), and once, so
+    // emit_masked_stmts carries them out right before their array statement,
+    // outside of the construct.
+    static bool is_array_stmt(ASR::stmt_t** stmts, size_t i) {
+        return ASR::is_a<ASR::Where_t>(*stmts[i]) ||
+            (ASR::is_a<ASR::Assignment_t>(*stmts[i]) && ASRUtils::is_array(
                 ASRUtils::expr_type(ASR::down_cast<ASR::Assignment_t>(
-                    stmt)->m_target)));
+                    stmts[i])->m_target)) &&
+                !is_array_constructor_item(stmts, i));
+    }
+
+    // Whether `stmts[i]` assigns an array valued item of an array
+    // constructor to a section of its temporary,
+    //     index = lbound(temporary, 1)
+    //     temporary(index:index + size(item) - 1) = item
+    // where other statements that fill the temporary may be between the two
+    // (see PassUtils::ReplacerUtils::replace_ArrayConstructor_). The scalar
+    // assignment, which the source cannot have here, tells it apart from an
+    // array assignment of the source.
+    static bool is_array_constructor_item(ASR::stmt_t** stmts, size_t i) {
+        ASR::expr_t* target = ASR::down_cast<ASR::Assignment_t>(stmts[i])->m_target;
+        if( !ASR::is_a<ASR::ArraySection_t>(*target) ) {
+            return false;
+        }
+        ASR::ArraySection_t* section = ASR::down_cast<ASR::ArraySection_t>(target);
+        if( section->n_args != 1 || section->m_args[0].m_left == nullptr ||
+                !ASR::is_a<ASR::Var_t>(*section->m_args[0].m_left) ||
+                !ASR::is_a<ASR::Var_t>(*section->m_v) ) {
+            return false;
+        }
+        for( size_t j = i; j > 0; j-- ) {
+            if( !ASR::is_a<ASR::Assignment_t>(*stmts[j - 1]) ) {
+                continue;
+            }
+            ASR::Assignment_t* start = ASR::down_cast<ASR::Assignment_t>(stmts[j - 1]);
+            if( ASR::is_a<ASR::ArrayBound_t>(*start->m_value) &&
+                    ASRUtils::expr_equal(start->m_target, section->m_args[0].m_left) &&
+                    ASRUtils::expr_equal(ASRUtils::get_past_array_physical_cast(
+                        ASR::down_cast<ASR::ArrayBound_t>(start->m_value)->m_v),
+                        section->m_v) ) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // Appends the accesses of `stmts[0:n-1]`, carried out after those
@@ -11244,7 +11279,7 @@ private:
             unit = Accesses();
         };
         for( size_t i = 0; i < n; i++ ) {
-            if( !is_array_stmt(stmts[i]) ) {
+            if( !is_array_stmt(stmts, i) ) {
                 unit.stmts.push_back(stmts[i]);
             } else if( ASR::is_a<ASR::Where_t>(*stmts[i]) ) {
                 ASR::Where_t* x = ASR::down_cast<ASR::Where_t>(stmts[i]);
@@ -11358,26 +11393,24 @@ private:
     // that passes generate to evaluate an operand of it (see is_array_stmt),
     // or `i` if there are none.
     static size_t first_operand_stmt(ASR::stmt_t** stmts, size_t i) {
-        while( i > 0 && !is_array_stmt(stmts[i - 1]) ) {
+        while( i > 0 && !is_array_stmt(stmts, i - 1) ) {
             i--;
         }
         return i;
     }
 
-    // Whether statements that evaluate an operand of the array assignment
-    // `stmts[i]`, such as the loop that fills an array constructor, are
-    // before it, and its value may be evaluated before the construct. Then
-    // they must be carried out before the construct as well.
-    bool needs_operand_stmts_before(ASR::stmt_t** stmts, size_t i) {
-        return ASR::is_a<ASR::Assignment_t>(*stmts[i]) && is_array_stmt(stmts[i]) &&
-            assignments_in_place.count(stmts[i]) == 0 &&
-            first_operand_stmt(stmts, i) < i;
+    // Whether statements that evaluate an operand of the array statement
+    // `stmts[i]`, such as the loop that fills an array constructor in the
+    // value of an assignment or in the mask of a nested construct, are
+    // before it.
+    static bool has_operand_stmts(ASR::stmt_t** stmts, size_t i) {
+        return is_array_stmt(stmts, i) && first_operand_stmt(stmts, i) < i;
     }
 
     bool stmts_need_ordering(ASR::stmt_t** stmts, size_t n) {
         for( size_t i = 0; i < n; i++ ) {
             if( is_array_call_assignment(stmts[i]) ||
-                    needs_operand_stmts_before(stmts, i) ||
+                    has_operand_stmts(stmts, i) ||
                     is_aliasing_masked_rhs_assignment(stmts[i]) ||
                     (ASR::is_a<ASR::Where_t>(*stmts[i]) && where_needs_ordering(
                         ASR::down_cast<ASR::Where_t>(stmts[i]))) ) {
@@ -11605,14 +11638,17 @@ private:
         for( size_t i = 0; i < n; i++ ) {
             bool has_call = is_array_call_assignment(stmts[i]);
             bool has_aliasing_masked_rhs = is_aliasing_masked_rhs_assignment(stmts[i]);
-            if( has_call || has_aliasing_masked_rhs ||
-                    needs_operand_stmts_before(stmts, i) ) {
+            if( has_operand_stmts(stmts, i) ) {
                 add_to_body(first_operand_stmt(stmts, i));
                 emit_masked(mask, body);
-                // An array constructor is evaluated without masked control
+                accesses = Accesses();
                 for( ; start < i; start++ ) {
                     pass_result.push_back(al, stmts[start]);
                 }
+            }
+            if( has_call || has_aliasing_masked_rhs ) {
+                add_to_body(i);
+                emit_masked(mask, body);
                 ASR::Assignment_t* assign = ASR::down_cast<ASR::Assignment_t>(stmts[i]);
                 if( has_call ) {
                     hoist_array_calls(&assign->m_value);
@@ -11634,7 +11670,7 @@ private:
                 append_accesses(stmts + i, 1, accesses);
                 continue;
             }
-            if( !is_array_stmt(stmts[i]) ) {
+            if( !is_array_stmt(stmts, i) ) {
                 continue;
             }
             Accesses unit;
