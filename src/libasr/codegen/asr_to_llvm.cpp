@@ -1307,6 +1307,8 @@ public:
     bool arena_used_in_function = false;
     size_t current_arena_alloc_count = 0;
     std::set<const ASR::Variable_t*> arena_local_allocatables;
+    // See collect_procedures_called_in_interfaces
+    std::set<std::pair<std::string, std::string>> procedures_called_in_interfaces;
 
     static constexpr uint64_t SMALL_ARENA_STACK_CAP = 4096;
 
@@ -10832,16 +10834,56 @@ public:
                 || ASR::is_a<ASR::Program_t>(*ASR::down_cast<ASR::symbol_t>(host)));
     }
 
+    // A caller evaluates the length and bounds of a function result, and the
+    // interface of the dummy arguments they depend on, in its own translation
+    // unit. A private procedure called there is therefore referenced from
+    // outside the module. This collects the names of these procedures and of
+    // their modules. It must run before the ASR passes, which move the calls
+    // out of the types and redirect them to copies of the procedures.
+    void collect_procedures_called_in_interfaces(const ASR::TranslationUnit_t &unit) {
+        class CallCollector: public ASR::BaseWalkVisitor<CallCollector> {
+            public:
+            std::set<std::pair<std::string, std::string>> &procedures;
+            CallCollector(std::set<std::pair<std::string, std::string>> &procedures_):
+                procedures(procedures_) {}
+            void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+                ASR::symbol_t *callee = ASRUtils::symbol_get_past_external(x.m_name);
+                if (callee != nullptr && ASR::is_a<ASR::Function_t>(*callee)) {
+                    const ASR::Module_t *mod = ASRUtils::get_sym_module(callee);
+                    if (mod != nullptr) {
+                        procedures.insert({mod->m_name, ASRUtils::symbol_name(callee)});
+                    }
+                }
+                ASR::BaseWalkVisitor<CallCollector>::visit_FunctionCall(x);
+            }
+        } collector(procedures_called_in_interfaces);
+        for (const auto &unit_item : unit.m_symtab->get_scope()) {
+            if (!ASR::is_a<ASR::Module_t>(*unit_item.second)) continue;
+            const ASR::Module_t *mod = ASR::down_cast<ASR::Module_t>(unit_item.second);
+            for (const auto &item : mod->m_symtab->get_scope()) {
+                if (!ASR::is_a<ASR::Function_t>(*item.second)) continue;
+                const ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(item.second);
+                for (size_t i = 0; i < f->n_args; i++) {
+                    collector.visit_ttype(*ASRUtils::expr_type(f->m_args[i]));
+                }
+                if (f->m_return_var != nullptr) {
+                    collector.visit_ttype(*ASRUtils::expr_type(f->m_return_var));
+                }
+            }
+        }
+    }
+
     // A private module procedure is externally visible (and must keep external
     // linkage in its defining module) if it is exported through any generic
     // interface, custom operator, type-bound binding, finalizer, or derived-
-    // type default initializer in the module. Shared between InternalLinkage
+    // type default initializer in the module, or called in the interface of a
+    // module procedure. Shared between InternalLinkage
     // selection (when compiling the defining module) and available_externally
     // eligibility (when compiling a caller that loaded the module from .mod)
     // so both sides always agree on whether the defining module exports the
     // symbol.
-    static bool is_private_procedure_externally_visible(
-            const ASR::Module_t &mod, const ASR::Function_t &x) {
+    bool is_private_procedure_externally_visible(
+            const ASR::Module_t &mod, const ASR::Function_t &x) const {
         const std::string fn_name_str(x.m_name);
         auto matches_name = [&](const char *name) -> bool {
             if (name == nullptr) return false;
@@ -10910,16 +10952,22 @@ public:
                 }
             }
         }
+        for (const auto &procedure : procedures_called_in_interfaces) {
+            if (procedure.first == mod.m_name && matches_name(procedure.second.c_str())) {
+                return true;
+            }
+        }
         return false;
     }
 
     // A private module procedure that is not exported through any generic
-    // interface, custom operator, type-bound binding, finalizer, or derived-
-    // type default initializer (and whose module has no submodules and is not
-    // itself a submodule) cannot be named from another translation unit.
+    // interface, custom operator, type-bound binding, finalizer, derived-type
+    // default initializer, or procedure interface (and whose module has no
+    // submodules and is not itself a submodule) cannot be named from another
+    // translation unit.
     // Under --fast (non-interactive), giving it InternalLinkage lets LLVM
     // inline it more aggressively and delete dead copies.
-    static bool is_unexported_private_module_procedure(const ASR::Function_t &x) {
+    bool is_unexported_private_module_procedure(const ASR::Function_t &x) const {
         if (x.m_access != ASR::accessType::Private) {
             return false;
         }
@@ -40107,6 +40155,7 @@ Result<std::unique_ptr<LLVMModule>> asr_to_llvm(ASR::TranslationUnit_t &asr,
     // pipeline has to stop here: continuing would emit an object file for a
     // program the passes just refused to translate.
     bool had_error_before_passes = diagnostics.has_error();
+    v.collect_procedures_called_in_interfaces(asr);
     pass_manager.apply_passes(al, &asr, co.po, diagnostics);
     if (!had_error_before_passes && diagnostics.has_error()) {
         return Error();
