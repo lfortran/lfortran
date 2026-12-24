@@ -21873,7 +21873,8 @@ public:
                 // The value for a named constant: the substring of each
                 // element. It needs every subscript, not only the range.
                 ASR::expr_t* arr_ref_val = nullptr;
-                ASR::expr_t* v_value = ASRUtils::expr_value(v_Var);
+                ASR::expr_t* v_value = ASRUtils::designator_constant_value(
+                    al, v_Var);
                 if (v_value && ASR::is_a<ASR::ArrayConstant_t>(*v_value) &&
                     is_constant_size) {
                     Vec<ASR::array_index_t> element_args;
