@@ -18751,7 +18751,8 @@ static bool pads_unterminated_record(const InputSource *inputSource, bool pad_no
 
 // Read a field of at most `width` characters that a comma ends early. The comma
 // is skipped and not stored. Returns NULL at the end of the file.
-static char* read_field_to_comma(char *buf, int width, InputSource *inputSource)
+static char* read_field_to_comma(char *buf, int width, InputSource *inputSource,
+        bool *ended_by_comma)
 {
     int n = 0;
     int c = EOF;
@@ -18760,6 +18761,7 @@ static char* read_field_to_comma(char *buf, int width, InputSource *inputSource)
         if (c == '\n') break;
     }
     buf[n] = '\0';
+    *ended_by_comma = c == ',';
     return (n == 0 && c == EOF) ? NULL : buf;
 }
 
@@ -18787,9 +18789,10 @@ static bool read_field(InputSource *inputSource, int read_width, bool advance_no
     const bool past_record = read_width > left;
     const int line_width = past_record ? (int)left : read_width;
     bool record_ended = *consumed_newline || (past_record && left <= 0);
+    bool ended_by_comma = false;
     if (!record_ended && (inputSource->comma_ends_field
             && inputSource->record_has_comma && read_width > 0
-            ? read_field_to_comma(*buffer, read_width, inputSource)
+            ? read_field_to_comma(*buffer, read_width, inputSource, &ended_by_comma)
             : read_line(*buffer, line_width + 1, inputSource)) == NULL) {
         int32_t status = input_end_status(inputSource->inputMethod == INPUT_FILE
             ? inputSource->file : NULL);
@@ -18824,7 +18827,7 @@ static bool read_field(InputSource *inputSource, int read_width, bool advance_no
 
     if (chunk && !record_ended) *chunk = (int32_t)(*field_len);
     record_ended = *consumed_newline || past_record || (*field_len < read_width
-        && in_unterminated_record(inputSource)
+        && !ended_by_comma && in_unterminated_record(inputSource)
         && input_eof(inputSource->file));
     if (advance_no && record_ended && *field_len != read_width) {
         if (iostat) *iostat = -2;

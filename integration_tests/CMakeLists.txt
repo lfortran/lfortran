@@ -5384,6 +5384,7 @@ RUN(NAME system_01 LABELS gfortran llvm) # GNU SYSTEM function broadcast to an a
 RUN(NAME getpid_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 RUN(NAME read_internal_end_01 LABELS gfortran llvm)
 RUN(NAME read_comma_field_01 LABELS gfortran llvm) # a comma ends a numeric field of a formatted READ (#21499)
+RUN(NAME read_comma_field_02 LABELS gfortran llvm) # the same from a pipe
 RUN(NAME array_index_struct_ptr_01 LABELS gfortran llvm)
 RUN(NAME associate_component_array_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME associate_definable_01 LABELS gfortran llvm)
