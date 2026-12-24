@@ -23382,6 +23382,7 @@ public:
             ADD_ASR_DEPENDENCIES(current_scope, v, current_function_dependencies);
         }
         ASRUtils::insert_module_dependency(v, al, current_module_dependencies);
+        cast_procedure_actuals(full_args, func);
         return ASRUtils::make_FunctionCall_t_util(al, loc,
                 v, nullptr, full_args.p, full_args.size(), type, nullptr,
                 v_expr, current_scope, current_function_dependencies,
@@ -23704,6 +23705,7 @@ public:
                 check_definable_arguments(args, *func);
                 ASRUtils::set_absent_optional_arguments_to_null(args, func, al);
             }
+            cast_procedure_actuals(args, func);
             return ASRUtils::make_FunctionCall_t_util(al, loc,
                 cp_s, nullptr, args.p, args.size(), type,
                 nullptr, passed_object, current_scope, current_function_dependencies,
