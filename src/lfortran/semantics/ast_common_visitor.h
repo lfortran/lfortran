@@ -1341,9 +1341,7 @@ inline static void visit_Compare(Allocator &al, const AST::Compare_t &x,
         asr = ASR::make_StringCompare_t(al, x.base.base.loc, left, asr_op, right, type, value);
     }
     if (overloaded != nullptr) {
-        type = ASRUtils::expr_type(overloaded);
-        asr = ASR::make_OverloadedCompare_t(al, x.base.base.loc, left, asr_op, right, type,
-            value, overloaded);
+        asr = &overloaded->base;
     }
 }
 
@@ -1550,9 +1548,7 @@ inline static void visit_BoolOp(Allocator &al, const AST::BoolOp_t &x,
         left_type = ASRUtils::duplicate_type(al, right_type);
     }
     if (overloaded != nullptr) {
-        ASR::ttype_t* return_type = ASRUtils::expr_type(overloaded);
-        asr = ASR::make_OverloadedBoolOp_t(
-            al, x.base.base.loc, left, op, right, return_type, nullptr, overloaded);
+        asr = &overloaded->base;
         return;
     }
     asr = ASR::make_LogicalBinOp_t(al, x.base.base.loc, left, op, right, left_type, value);
@@ -1832,13 +1828,9 @@ static ASR::expr_t* negate_extended_array_const(Allocator& al, const Location& l
             // A deferred type of a template has no intrinsic negation either;
             // only a user-defined `operator(-)` applies to it. An elemental
             // one also applies to each element of an array.
-            ASR::expr_t* overloaded_uminus = overloaded_unary_op(al, x,
-                operand, element_type, "-", "~sub", current_scope,
-                current_function_dependencies, current_module_dependencies,
-                diag);
-            asr = ASR::make_OverloadedUnaryMinus_t(al, x.base.base.loc,
-                operand, ASRUtils::expr_type(overloaded_uminus),
-                nullptr, overloaded_uminus);
+            asr = &overloaded_unary_op(al, x, operand, element_type, "-",
+                "~sub", current_scope, current_function_dependencies,
+                current_module_dependencies, diag)->base;
         } else {
             LCOMPILERS_ASSERT(false);
         }
@@ -34025,7 +34017,7 @@ public:
         }
 
         if (overloaded != nullptr) {
-            asr = ASR::make_OverloadedBinOp_t(al, x.base.base.loc, left, op, right, dest_type, value, overloaded);
+            asr = &overloaded->base;
         }
 
     }
@@ -35027,8 +35019,6 @@ public:
             tmp = ASRUtils::make_FunctionCall_t_util(al, x.base.base.loc, v,
                 v, args.p, args.size(), return_type, nullptr, nullptr, current_scope, current_function_dependencies,
                 compiler_options.implicit_argument_casting);
-            tmp = ASR::make_OverloadedStringConcat_t(al, x.base.base.loc,
-                left, right, return_type, nullptr, ASRUtils::EXPR(tmp));
         }
     }
 

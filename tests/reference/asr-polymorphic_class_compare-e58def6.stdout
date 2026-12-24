@@ -298,21 +298,14 @@
                                     (Var 5 b)]
                                     [(Assignment
                                         (Var 5 ne)
-                                        (OverloadedCompare
-                                            (Var 5 a)
-                                            Eq
-                                            (Var 5 b)
+                                        (FunctionCall
+                                            2 map_s_iter_equal
+                                            2 ~eq
+                                            [((Var 5 a))
+                                            ((Var 5 b))]
                                             (Logical 4)
                                             ()
-                                            (FunctionCall
-                                                2 map_s_iter_equal
-                                                2 ~eq
-                                                [((Var 5 a))
-                                                ((Var 5 b))]
-                                                (Logical 4)
-                                                ()
-                                                ()
-                                            )
+                                            ()
                                         )
                                         ()
                                         .false.
@@ -590,21 +583,14 @@
                     )
                     (If
                         ()
-                        (OverloadedCompare
-                            (Var 6 iter1)
-                            NotEq
-                            (Var 6 iter2)
+                        (FunctionCall
+                            6 map_s_iter_not_equal@~noteq
+                            6 ~noteq
+                            [((Var 6 iter1))
+                            ((Var 6 iter2))]
                             (Logical 4)
                             ()
-                            (FunctionCall
-                                6 map_s_iter_not_equal@~noteq
-                                6 ~noteq
-                                [((Var 6 iter1))
-                                ((Var 6 iter2))]
-                                (Logical 4)
-                                ()
-                                ()
-                            )
+                            ()
                         )
                         [(ErrorStop
                             (StringConstant
