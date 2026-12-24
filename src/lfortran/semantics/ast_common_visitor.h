@@ -15446,11 +15446,13 @@ public:
                             ASR::is_a<ASR::Block_t>(*asr_owner_sym);
                     }
                     if (init_expr && is_local && !is_derived_type && is_pointer &&
-                            ASRUtils::is_pointer_association_initializer(init_expr) &&
+                            (ASRUtils::is_pointer_association_initializer(init_expr) ||
+                             ASR::is_a<ASR::PointerNullConstant_t>(*init_expr)) &&
                             storage_type != ASR::storage_typeType::Parameter &&
                             storage_type != ASR::storage_typeType::Save) {
-                        // `integer, pointer :: p => tgt` in a procedure or a
-                        // block. The association is made once, so the pointer
+                        // `integer, pointer :: p => tgt` or
+                        // `type(t), pointer :: p => null()` in a procedure or
+                        // a block. The association is made once, so the pointer
                         // has the save attribute every initialized local has.
                         implicit_save = true;
                         storage_type = ASR::storage_typeType::Save;
