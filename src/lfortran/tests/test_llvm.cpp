@@ -14475,6 +14475,43 @@ end module reset_loop_mod
     }
 }
 
+#if LLVM_VERSION_MAJOR >= 17
+TEST_CASE("ANY, ALL and WHERE masks of complex targets are vectorized under --fast") {
+    if (llvm::Triple(LCompilers::resolve_llvm_target_config(
+            CompilerOptions{}).triple).getArch() != llvm::Triple::x86_64) return;
+    const std::string source = R"(
+logical function any_equal(n, x, k)
+    integer, intent(in) :: n, x(n), k
+    any_equal = any(x == k)
+end function
+logical function all_positive(n, x)
+    integer, intent(in) :: n
+    real(8), intent(in) :: x(n)
+    all_positive = all(x > 0)
+end function
+subroutine clear(n, x, z)
+    integer, intent(in) :: n
+    real(8), intent(in) :: x(n)
+    complex(8), intent(inout) :: z(n)
+    where (x > 0) z = 0
+end subroutine
+)";
+    inspect_definitions(source, true, {{"any", "any_equal"},
+            {"all", "all_positive"}, {"where", "clear"}},
+        [](const std::string &procedure, llvm::Function &fn) {
+            size_t vector_tests = 0;
+            for (llvm::BasicBlock &block: fn) {
+                for (llvm::Instruction &i: block) {
+                    vector_tests += llvm::isa<llvm::CmpInst>(i) &&
+                        i.getType()->isVectorTy();
+                }
+            }
+            CAPTURE(procedure);
+            CHECK(vector_tests > 0);
+        }, false, true);
+}
+#endif
+
 TEST_CASE("--fast optimizes out dead assertions and no-op calls") {
     const char *src = R"(
 module dead_assert_test_mod
