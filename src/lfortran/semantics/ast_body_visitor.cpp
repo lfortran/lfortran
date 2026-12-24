@@ -7528,7 +7528,12 @@ public:
         }
         if (source_cond && source != nullptr &&
                 ASR::is_a<ASR::FunctionCall_t>(*source) && !source_used_once) {
-            ASR::ttype_t* source_type = ASRUtils::expr_type(source);
+            // The length and the bounds of the result can refer to the
+            // actual arguments. The declaration gets its own copy of these
+            // expressions, since a pass may replace a part of the statement
+            // by a variable that is not defined yet at the declaration.
+            ASR::ttype_t* source_type = ASRUtils::ExprStmtDuplicator(al)
+                .duplicate_ttype(ASRUtils::expr_type(source));
             std::string tmp_name = current_scope->get_unique_name(
                 "__lfortran_allocate_source_tmp");
             SetChar variable_dependencies_vec;

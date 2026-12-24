@@ -26042,6 +26042,79 @@ public:
         return ASRUtils::make_IntegerConstant_util(al, loc, bound_val, type);
     }
 
+    // The extent of dimension `dim` (from 1) of `reshape` of a character
+    // array, taken from its `shape` argument, so that an enquiry in a
+    // declaration does not evaluate the `reshape`. It is nullptr if `v` is
+    // another expression or if `shape` has no element that can be referenced.
+    ASR::expr_t* character_reshape_extent(const Location& loc, ASR::expr_t* v,
+            int64_t dim, ASR::ttype_t* type) {
+        v = ASRUtils::get_past_array_physical_cast(v);
+        if( !ASR::is_a<ASR::ArrayReshape_t>(*v) ||
+                !ASRUtils::is_character(*ASRUtils::expr_type(v)) ) {
+            return nullptr;
+        }
+        ASR::expr_t* shape = ASRUtils::get_past_array_physical_cast(
+            ASR::down_cast<ASR::ArrayReshape_t>(v)->m_shape);
+        ASRUtils::ASRBuilder b(al, loc);
+        ASR::expr_t* extent = nullptr;
+        if( ASR::is_a<ASR::ArrayConstant_t>(*shape) ) {
+            extent = ASRUtils::fetch_ArrayConstant_value(al,
+                ASR::down_cast<ASR::ArrayConstant_t>(shape), dim - 1);
+        } else if( ASR::is_a<ASR::ArrayConstructor_t>(*shape) ) {
+            ASR::ArrayConstructor_t* c = ASR::down_cast<ASR::ArrayConstructor_t>(shape);
+            for( size_t i = 0; i < c->n_args; i++ ) {
+                if( ASR::is_a<ASR::ImpliedDoLoop_t>(*c->m_args[i]) ||
+                        ASRUtils::is_array(ASRUtils::expr_type(c->m_args[i])) ) {
+                    return nullptr;
+                }
+            }
+            extent = c->m_args[dim - 1];
+        } else if( ASR::is_a<ASR::Var_t>(*shape) ) {
+            extent = b.ArrayItem_01(shape, {b.Add(b.GetLBound(shape, 1),
+                b.i32(dim - 1))});
+        } else {
+            return nullptr;
+        }
+        return b.i2i_t(extent, type);
+    }
+
+    // The same for `dim` that is an expression, which may be known only when
+    // the program runs, or absent, for the product of all the extents.
+    ASR::expr_t* character_reshape_size(const Location& loc, ASR::expr_t* v,
+            ASR::expr_t* dim, ASR::ttype_t* type) {
+        int64_t rank = ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(v));
+        int64_t const_dim = -1;
+        if( dim != nullptr && ASRUtils::extract_value(
+                ASRUtils::expr_value(dim), const_dim) ) {
+            return const_dim >= 1 && const_dim <= rank ?
+                character_reshape_extent(loc, v, const_dim, type) : nullptr;
+        }
+        ASRUtils::ASRBuilder b(al, loc);
+        // Without `dim`: extent 1 * extent 2 * ...
+        // With `dim`: merge(extent 1, merge(extent 2, ..., dim == 2), dim == 1)
+        ASR::expr_t* result = nullptr;
+        for( int64_t i = rank; i >= 1; i-- ) {
+            ASR::expr_t* extent = character_reshape_extent(loc, v, i, type);
+            if( extent == nullptr ) {
+                return nullptr;
+            }
+            if( result == nullptr ) {
+                result = extent;
+            } else if( dim == nullptr ) {
+                result = b.Mul(extent, result);
+            } else {
+                Vec<ASR::expr_t*> args;
+                args.reserve(al, 3);
+                args.push_back(al, extent);
+                args.push_back(al, result);
+                args.push_back(al, b.Eq(dim, b.i_t(i, ASRUtils::expr_type(dim))));
+                result = ASRUtils::EXPR(ASRUtils::Merge::create_Merge(al, loc,
+                    args, diag));
+            }
+        }
+        return result;
+    }
+
     ASR::asr_t* create_ArrayBound(const AST::FuncCallOrArray_t& x, std::string& bound_name) {
         Vec<ASR::expr_t*> args;
         std::vector<std::string> kwarg_names = {"array", "dim", "kind"};
@@ -26068,6 +26141,15 @@ public:
             (array_arg && !AST::is_a<AST::Name_t>(*array_arg) &&
                 !AST::is_a<AST::FuncCallOrArray_t>(*array_arg) &&
                 !AST::is_a<AST::CoarrayRef_t>(*array_arg));
+        // The bounds of `reshape` are 1 and the extent.
+        auto character_reshape_bound = [&](ASR::expr_t* i) -> ASR::expr_t* {
+            ASR::expr_t* extent = character_reshape_size(x.base.base.loc,
+                v_Var, i, type);
+            if( extent != nullptr && bound == ASR::arrayboundType::LBound ) {
+                return ASRUtils::make_IntegerConstant_util(al, x.base.base.loc, 1, type);
+            }
+            return extent;
+        };
         ASR::expr_t* bound_value = nullptr;
         if (dim == nullptr) {
             if (ASRUtils::is_assumed_rank_array(ASRUtils::expr_type(v_Var))) {
@@ -26093,6 +26175,10 @@ public:
             ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, compiler_options.po.default_integer_kind));
             for (int i = 1; i <= n_dims; i++) {
                 ASR::expr_t* dim_ = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc, i, int_type));
+                if( ASR::expr_t* reshape_bound = character_reshape_bound(dim_) ) {
+                    arr_args.push_back(al, reshape_bound);
+                    continue;
+                }
                 if( is_not_whole_array ) {
                     arr_args.push_back(al, ASRUtils::EXPR(make_expression_bound(
                         x.base.base.loc, v_Var, dim_, type, bound, is_pointer_function_reference)));
@@ -26182,6 +26268,9 @@ public:
                 bound_value = get_constant_array_bound(v_Var, const_dim - 1,
                     bound, type, x.base.base.loc);
             }
+        }
+        if( ASR::expr_t* reshape_bound = character_reshape_bound(dim) ) {
+            return &reshape_bound->base;
         }
         if( is_not_whole_array ) {
             return make_expression_bound(
@@ -26320,6 +26409,13 @@ public:
             size_compiletime = ASRUtils::make_IntegerConstant_util(al, x.base.base.loc,
                                                 compile_time_size, type);
         }
+        if( size_compiletime == nullptr && !is_assumed_rank ) {
+            ASR::expr_t* extent = character_reshape_size(x.base.base.loc,
+                v_Var, dim, type);
+            if( extent != nullptr ) {
+                return &extent->base;
+            }
+        }
         return ASRUtils::make_ArraySize_t_util(al, x.base.base.loc, v_Var, dim, type, size_compiletime, false);
     }
 
@@ -26427,7 +26523,8 @@ public:
                 }
             }
         }
-        return ASR::make_StringLen_t(al, loc, v, type, len_compiletime);
+        return ASR::make_StringLen_t(al, loc,
+            ASRUtils::get_string_length_source(v), type, len_compiletime);
     }
 
     ASR::asr_t* create_StringLen(const AST::FuncCallOrArray_t& x) {

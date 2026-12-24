@@ -684,6 +684,17 @@ static inline ASR::expr_t* get_past_array_physical_cast(ASR::expr_t* x) {
     return get_past_array_physical_cast(ASR::down_cast<ASR::ArrayPhysicalCast_t>(x)->m_arg);
 }
 
+// The array whose elements have the length of the elements of `x`: `reshape`
+// does not change the length, so it is the source of a (nested) `reshape`.
+static inline ASR::expr_t* get_string_length_source(ASR::expr_t* x) {
+    ASR::expr_t* array = get_past_array_physical_cast(x);
+    if( !ASR::is_a<ASR::ArrayReshape_t>(*array) ) {
+        return x;
+    }
+    return get_string_length_source(
+        ASR::down_cast<ASR::ArrayReshape_t>(array)->m_array);
+}
+
 // `x` past any ArrayPhysicalCast and StringPhysicalCast, which change only
 // how the value is represented.
 static inline ASR::expr_t* get_past_physical_casts(ASR::expr_t* x) {

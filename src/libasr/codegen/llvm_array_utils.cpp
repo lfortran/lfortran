@@ -1495,7 +1495,10 @@ namespace LCompilers {
                                                   llvm::Value* order,
                                                   ASR::expr_t* order_expr,
                                                   llvm::Value* result,
-                                                  ASR::ttype_t* asr_result_type) {
+                                                  ASR::ttype_t* asr_result_type,
+                                                  llvm::Type* pad_type,
+                                                  llvm::Value* pad,
+                                                  ASR::expr_t* pad_expr) {
             unsigned index_bit_width = index_type->getIntegerBitWidth();
             llvm::Type* result_type;
             if (result_desc_type) {
@@ -1524,9 +1527,9 @@ namespace LCompilers {
 
             bool has_order = (order != nullptr && order_expr != nullptr);
             // A character array keeps its elements in one buffer of `len`
-            // characters each, behind a single string descriptor. With
-            // `order`, the result gets a string descriptor and a buffer of
-            // its own, which the elements are copied into one by one below.
+            // characters each, behind a single string descriptor. The result
+            // gets a string descriptor and a buffer of its own, which the
+            // elements are copied into one by one below, using `order`.
             ASR::String_t* ordered_string_type = nullptr;
             if (has_order && asr_data_type != nullptr &&
                     ASRUtils::is_character(*asr_data_type) &&
@@ -1664,8 +1667,7 @@ namespace LCompilers {
                 int src_rank = array_expr != nullptr
                     ? ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(array_expr))
                     : 0;
-                if (array_expr != nullptr && src_rank > 0 &&
-                        (asr_data_type == nullptr || !ASRUtils::is_character(*asr_data_type))) {
+                if (array_expr != nullptr && src_rank > 0) {
                     llvm::Value* dest_data = llvm_utils->CreateLoad2(
                         llvm_data_type->getPointerTo(), first_ptr);
                     llvm::Value* limit = builder->CreateSExtOrTrunc(num_elements, index_type);
@@ -1814,6 +1816,18 @@ namespace LCompilers {
                     llvm::Value* num_copied = builder->CreateSExtOrTrunc(num_elements, index_type);
                     num_copied = builder->CreateSelect(
                         builder->CreateICmpSLT(result_size, num_copied), result_size, num_copied);
+                    // The elements after those of `source` are taken from
+                    // `pad`, if it has any.
+                    llvm::Value* num_source = builder->CreateSExtOrTrunc(num_elements, index_type);
+                    llvm::Value* num_pad = nullptr;
+                    if (pad != nullptr) {
+                        LCOMPILERS_ASSERT(ordered_string_type != nullptr);
+                        num_pad = builder->CreateSExtOrTrunc(
+                            get_array_size(pad_type, pad, nullptr, 4), index_type);
+                        num_copied = builder->CreateSelect(builder->CreateICmpSGT(num_pad,
+                            llvm::ConstantInt::get(context, llvm::APInt(index_bit_width, 0))),
+                            result_size, num_copied);
+                    }
 
                     llvm::Value* string_elem_size = nullptr;
                     if (ordered_string_type != nullptr) {
@@ -1933,13 +1947,50 @@ namespace LCompilers {
                     }
 
                     if (ordered_string_type != nullptr) {
-                        builder->CreateMemCpy(
-                            llvm_utils->get_string_element_in_array_(
-                                ordered_string_type, dest_data, idx_val),
-                            llvm::MaybeAlign(),
-                            llvm_utils->get_string_element_in_array_(
-                                ordered_string_type, src_data, source_index),
-                            llvm::MaybeAlign(), string_elem_size);
+                        // An array may be strided: find element `index`,
+                        // in array element order, through its descriptor.
+                        auto get_characters = [&](llvm::Type* type, llvm::Value* desc,
+                                ASR::expr_t* expr, llvm::Value* index) {
+                            llvm::Value* dims =
+                                get_pointer_to_dimension_descriptor_array(type, desc);
+                            llvm::Value* position = get_offset(type, desc);
+                            int desc_rank = ASRUtils::extract_n_dims_from_ttype(
+                                ASRUtils::expr_type(expr));
+                            for (int j = 0; j < desc_rank; j++) {
+                                llvm::Value* dim = get_pointer_to_dimension_descriptor(
+                                    dims, llvm::ConstantInt::get(context, llvm::APInt(32, j)));
+                                llvm::Value* extent = builder->CreateSExtOrTrunc(
+                                    get_dimension_size(dim), index_type);
+                                position = builder->CreateAdd(position, builder->CreateMul(
+                                    builder->CreateSRem(index, extent), get_stride(dim)));
+                                index = builder->CreateSDiv(index, extent);
+                            }
+                            llvm::Value* data = llvm_utils->CreateLoad2(
+                                llvm_data_type->getPointerTo(),
+                                get_pointer_to_data(type, desc));
+                            return llvm_utils->get_string_element_in_array_(
+                                ordered_string_type, data, position);
+                        };
+                        llvm::Value* dest_chars = llvm_utils->get_string_element_in_array_(
+                            ordered_string_type, dest_data, idx_val);
+                        auto copy_source = [&]() {
+                            builder->CreateMemCpy(dest_chars, llvm::MaybeAlign(),
+                                get_characters(arr_type, array, array_expr, source_index),
+                                llvm::MaybeAlign(), string_elem_size);
+                        };
+                        if (pad == nullptr) {
+                            copy_source();
+                        } else {
+                            llvm_utils->create_if_else(
+                                builder->CreateICmpSLT(source_index, num_source),
+                                copy_source, [&]() {
+                                    builder->CreateMemCpy(dest_chars, llvm::MaybeAlign(),
+                                        get_characters(pad_type, pad, pad_expr,
+                                            builder->CreateSRem(builder->CreateSub(
+                                                source_index, num_source), num_pad)),
+                                        llvm::MaybeAlign(), string_elem_size);
+                                });
+                        }
                     } else {
                         llvm::Value* src_ptr = llvm_utils->create_ptr_gep2(llvm_data_type, src_data, source_index);
                         llvm::Value* val = llvm_utils->CreateLoad2(llvm_data_type, src_ptr);
