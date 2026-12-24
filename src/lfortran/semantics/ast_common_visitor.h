@@ -22452,8 +22452,15 @@ public:
             }
 
             if (ASR::is_a<ASR::ImpliedDoLoop_t>(*expr)) {
-                int64_t idl_count = compute_implied_do_element_count(
-                    ASR::down_cast<ASR::ImpliedDoLoop_t>(expr));
+                ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(expr);
+                int64_t idl_count = compute_implied_do_element_count(idl);
+                if (idl_count < 0 && idl->m_value != nullptr
+                        && ASRUtils::is_fixed_size_array(ASRUtils::expr_type(idl->m_value))) {
+                    // The bounds of a nested loop may depend on this one, but
+                    // the loop has been evaluated
+                    idl_count = ASRUtils::get_fixed_size_of_array(
+                        ASRUtils::expr_type(idl->m_value));
+                }
                 if (idl_count >= 0) {
                     n_elements += idl_count;
                 } else {

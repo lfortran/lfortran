@@ -6,10 +6,14 @@ module implied_do_type_spec_01_m
     real, parameter :: p(3) = [real :: (i, i = 1, 3)]
     integer(8), parameter :: q(4) = [integer(8) :: 9, ((i*j, j = 1, i), i = 1, 2)]
     integer, save :: s(3) = [integer :: (i*1.75, i = 1, 3)]
+    ! The bounds of the inner loop depend on the outer one
+    real, parameter :: tri(*) = [real :: ((10*i + j, j = 1, i), i = 1, 3)]
+    integer, parameter :: n_tri = size([real :: ((10*i + j, j = 1, i), i = 1, 3)])
+    real, parameter :: twice(6) = 2*[real :: ((10*i + j, j = 1, i), i = 1, 3)]
 end module
 
 program implied_do_type_spec_01
-    use implied_do_type_spec_01_m, only: p, q, s
+    use implied_do_type_spec_01_m, only: p, q, s, tri, n_tri, twice
     implicit none
     integer :: i, j, n, calls
     integer :: v(4), m(2, 2)
@@ -26,6 +30,10 @@ program implied_do_type_spec_01
     if (any(p /= [1., 2., 3.])) error stop 1
     if (any(q /= [9_8, 1_8, 2_8, 4_8])) error stop 2
     if (any(s /= [1, 3, 5])) error stop 3
+    if (size(tri) /= 6) error stop 34
+    if (any(tri /= [11., 21., 22., 31., 32., 33.])) error stop 35
+    if (n_tri /= 6) error stop 36
+    if (any(twice /= [22., 42., 44., 62., 64., 66.])) error stop 37
 
     x = [real :: (i, i = 1, 3)]
     if (any(x /= [1., 2., 3.])) error stop 4
