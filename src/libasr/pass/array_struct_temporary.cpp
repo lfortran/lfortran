@@ -2392,13 +2392,19 @@ ASR::expr_t* create_and_allocate_temporary_variable_for_array(
     if( allocate_size_reference == nullptr ) {
         allocate_size_reference = array_expr;
     }
+    std::string scoped_name_hint = name_hint;
     if( new_target ) {
         // The code generator considers the variables of a procedure, but not
         // those of an ASSOCIATE construct, for storage on the stack
-        current_scope = get_scope_for_temporaries(current_scope);
+        SymbolTable* procedure_scope = get_scope_for_temporaries(current_scope);
+        if( procedure_scope != current_scope ) {
+            // No temporary of the construct has this name, which would hide it
+            scoped_name_hint += "_outside_associate_";
+            current_scope = procedure_scope;
+        }
     }
     ASR::expr_t* array_var_temporary = create_temporary_variable_for_array_impl(
-        al, allocate_size_reference, current_scope, name_hint,
+        al, allocate_size_reference, current_scope, scoped_name_hint,
         is_pointer_required, override_physical_type, &exprs_with_target);
     if (ASRUtils::is_value_constant(ASRUtils::expr_value(allocate_size_reference))) {
         return array_var_temporary;
