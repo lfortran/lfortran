@@ -3429,7 +3429,11 @@ public:
                 throw SemanticAbort();
             }
         }
-        ASR::symbol_t* existing_sym_check = parent_scope->resolve_symbol(sym_name);
+        // An interface body declares its procedure in the scope of the interface
+        // block, where it hides a generic interface of the host.
+        ASR::symbol_t* existing_sym_check = is_interface
+            ? parent_scope->get_symbol(sym_name)
+            : parent_scope->resolve_symbol(sym_name);
         if (existing_sym_check) {
             existing_sym_check = ASRUtils::symbol_get_past_external(existing_sym_check);
         }
@@ -4411,7 +4415,11 @@ public:
             deftype = ASR::deftypeType::Interface;
         }
 
-        ASR::symbol_t* existing_sym_check = parent_scope->resolve_symbol(sym_name);
+        // An interface body declares its procedure in the scope of the interface
+        // block, where it hides a generic interface of the host.
+        ASR::symbol_t* existing_sym_check = is_interface
+            ? parent_scope->get_symbol(sym_name)
+            : parent_scope->resolve_symbol(sym_name);
         if (existing_sym_check) {
             existing_sym_check = ASRUtils::symbol_get_past_external(existing_sym_check);
         }
