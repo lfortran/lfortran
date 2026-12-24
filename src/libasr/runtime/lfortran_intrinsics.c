@@ -14194,6 +14194,31 @@ LFORTRAN_API void _lfortran_seek_record(int32_t unit_num, int32_t rec, int32_t *
     }
 }
 
+// IOSTAT= of a READ of a record that a direct access file does not have
+enum { LFORTRAN_IOSTAT_NO_RECORD = 5030 };
+
+// Position a unit connected for direct access at record `rec` for a READ. It is
+// an error, not an end-of-file condition, if the file has no such record.
+LFORTRAN_API void _lfortran_seek_record_for_read(int32_t unit_num, int32_t rec, int32_t *iostat)
+{
+    _lfortran_seek_record(unit_num, rec, iostat);
+    if (iostat != NULL && *iostat != 0) return;
+    FILE* fp = get_file_pointer_from_unit(unit_num, NULL, NULL, NULL, NULL, NULL,
+                                          NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+    int c = input_getc(fp);
+    if (c != EOF) {
+        input_ungetc(c, fp);
+        return;
+    }
+    if (!input_eof(fp)) return; // not readable: reported by the data transfer
+    if (iostat != NULL) {
+        *iostat = LFORTRAN_IOSTAT_NO_RECORD;
+        return;
+    }
+    fprintf(stderr, "Runtime Error: Record %d of UNIT %d does not exist.\n", rec, unit_num);
+    error_exit();
+}
+
 // In COMMA decimal edit mode the decimal symbol of a numeric input field is a
 // comma and the list-directed value separator is a semicolon. Rewriting the
 // text in place (',' -> '.', ';' -> ',') lets the POINT mode scanners read it;
@@ -20634,6 +20659,8 @@ LFORTRAN_API void _lfortran_set_read_iomsg(int32_t iostat, char* iomsg, int64_t 
     if (iostat > 0) {
         if (iostat == 5016) {
             msg = "Record shorter than required under PAD=NO";
+        } else if (iostat == LFORTRAN_IOSTAT_NO_RECORD) {
+            msg = "Non-existing record number";
         } else {
             msg = "Invalid input in READ statement";
         }

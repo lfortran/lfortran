@@ -29994,7 +29994,7 @@ public:
         builder->CreateCall(fn, {mode});
     }
 
-    // A POS= or REC= seek reports a failed access mode through IOSTAT=. Skip the data
+    // A POS= or REC= seek reports a failure through IOSTAT=. Skip the data
     // transfer then: it would otherwise reposition and run, clearing the
     // error. Without IOSTAT= the runtime has already exited, so the statement
     // runs unconditionally. Returns the block to resume emission in, or null
@@ -30334,7 +30334,9 @@ public:
         }
 
         if (x.m_rec && !is_string) {
-            emit_seek_record_from_rec(x.m_rec, unit_val, iostat);
+            emit_seek_record_from_rec(x.m_rec, unit_val, iostat, true);
+            emit_set_read_iomsg();
+            pos_error_join = enter_pos_error_guard(iostat);
         }
 
         if (x.m_fmt && !empty_read) {
@@ -31000,14 +31002,16 @@ public:
         return ASR::is_a<ASR::Complex_t>(*val_type) ? 2 : 1;
     }
 
-    void emit_seek_record(llvm::Value* unit_val, llvm::Value* rec_val, llvm::Value* iostat) {
+    void emit_seek_record(llvm::Value* unit_val, llvm::Value* rec_val, llvm::Value* iostat,
+            bool for_read) {
         llvm::Value *unit_i32 = unit_val;
         if (unit_i32->getType()->isPointerTy()) {
             unit_i32 = llvm_utils->CreateLoad2(llvm::Type::getInt32Ty(context), unit_i32);
         }
         unit_i32 = llvm_utils->convert_kind(unit_i32, llvm::Type::getInt32Ty(context));
 
-        std::string seek_name = "_lfortran_seek_record";
+        std::string seek_name = for_read ? "_lfortran_seek_record_for_read"
+            : "_lfortran_seek_record";
         llvm::Function *seek_fn = LLVM::get_or_declare_function(*module, seek_name,
             llvm_utils->void_type,
             { llvm_utils->i32, llvm_utils->i32,
@@ -31033,7 +31037,8 @@ public:
             iostat});
     }
 
-    void emit_seek_record_from_rec(ASR::expr_t* rec_expr, llvm::Value* unit_val, llvm::Value* iostat) {
+    void emit_seek_record_from_rec(ASR::expr_t* rec_expr, llvm::Value* unit_val, llvm::Value* iostat,
+            bool for_read) {
         int64_t ptr_copy_rec = ptr_loads;
         ptr_loads = 0;
         this->visit_expr_wrapper(rec_expr, true);
@@ -31045,7 +31050,7 @@ public:
         }
         rec_val = llvm_utils->convert_kind(rec_val, llvm::Type::getInt32Ty(context));
 
-        emit_seek_record(unit_val, rec_val, iostat);
+        emit_seek_record(unit_val, rec_val, iostat, for_read);
     }
 
     // The arguments of a formatted read into the array input item
@@ -33023,7 +33028,7 @@ public:
         }
 
         if (x.m_rec && !is_string) {
-            emit_seek_record_from_rec(x.m_rec, unit, iostat);
+            emit_seek_record_from_rec(x.m_rec, unit, iostat, false);
             pos_error_guard = enter_pos_error_guard(iostat);
         }
 
