@@ -544,7 +544,10 @@ ASRObjectManifest build_asr_object_manifest(const ASR::TranslationUnit_t &tu) {
     needed_modules.insert(refs.needed_modules.begin(), refs.needed_modules.end());
     needed_intrinsic_modules.insert(
         refs.needed_intrinsic_modules.begin(), refs.needed_intrinsic_modules.end());
-    needed_globals.insert(refs.needed_globals.begin(), refs.needed_globals.end());
+    for (const std::string &name : refs.needed_globals) {
+        // An interface body with the name of its generic has an internal suffix
+        needed_globals.insert(ASRUtils::strip_genericprocedure_suffix(name));
+    }
 
     for (const std::string &dm : defined_modules) {
         needed_modules.erase(dm);
