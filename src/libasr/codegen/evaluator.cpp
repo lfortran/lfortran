@@ -11,6 +11,7 @@
 
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/ADT/STLExtras.h>
+#include <llvm/Analysis/ScalarEvolution.h>
 #include <llvm/Analysis/Passes.h>
 #include <llvm/Analysis/TargetTransformInfo.h>
 #include <llvm/Analysis/TargetLibraryInfo.h>
@@ -1750,6 +1751,16 @@ static void add_glibc_libmvec(llvm::TargetLibraryInfoImpl &tlii,
 }
 #endif
 
+#if LLVM_VERSION_MAJOR >= 17
+struct NarrowComparisonsPass : public llvm::PassInfoMixin<NarrowComparisonsPass> {
+    llvm::PreservedAnalyses run(llvm::Function &f, llvm::FunctionAnalysisManager &am) {
+        return narrow_widened_comparisons(f, am.getResult<llvm::LoopAnalysis>(f),
+            am.getResult<llvm::ScalarEvolutionAnalysis>(f))
+            ? llvm::PreservedAnalyses::none() : llvm::PreservedAnalyses::all();
+    }
+};
+#endif
+
 void LLVMEvaluator::opt(llvm::Module &m) {
     configure_module(m);
     // Direct callers of opt() on a default evaluator (O0) request full O3
@@ -1859,6 +1870,10 @@ void LLVMEvaluator::opt(llvm::Module &m) {
             break;
         case OptLevel::O0: llvm_opt_level = llvm::OptimizationLevel::O3; break;
     }
+    PB.registerVectorizerStartEPCallback([](llvm::FunctionPassManager &FPM,
+            llvm::OptimizationLevel) {
+        FPM.addPass(NarrowComparisonsPass());
+    });
     llvm::ModulePassManager MPM = PB.buildPerModuleDefaultPipeline(llvm_opt_level);
     if (level == OptLevel::O3) {
         // Late simplifications expose invariant conditions guarding descriptor loads.

@@ -2483,7 +2483,7 @@ class ASRToLLVMVisitor;
                     finalizer_fn_i8ptr, finalizer_fn_type->getPointerTo());
 
                 auto const iter_type = llvm::Type::getInt64Ty(builder_->getContext());
-                auto const iter = builder_->CreateAlloca(iter_type, nullptr, "upoly_arr_iter");
+                auto const iter = llvm_utils_->CreateAlloca(iter_type, nullptr, "upoly_arr_iter");
                 builder_->CreateStore(llvm::ConstantInt::get(iter_type, -1, true), iter);
 
                 auto const cond_fn = [&]() {
@@ -3802,6 +3802,8 @@ class ASRToLLVMVisitor;
             llvm::Constant* get_type_family(ASR::Struct_t* struct_t,
                                             llvm::Module* module);
 
+            llvm::Function* create_function_of_type(const std::string& prefix,
+                ASR::symbol_t* struct_sym, llvm::FunctionType* type, llvm::Module* module);
             llvm::Function* define_allocate_struct_function(ASR::symbol_t* struct_sym, llvm::Module* module);
             void fill_allocate_struct_body(ASR::symbol_t* struct_sym, llvm::Function* func, llvm::Module* module);
 

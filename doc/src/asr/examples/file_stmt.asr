@@ -258,6 +258,7 @@
             :err nil
             :iomsg nil
             :iostat nil
+            :ignore_unconnected false
           )
           (FileInquire
             :label -1

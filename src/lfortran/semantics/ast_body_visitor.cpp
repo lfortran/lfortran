@@ -2422,12 +2422,15 @@ public:
             a_access != nullptr &&
             ASR::is_a<ASR::StringConstant_t>(*a_access)) {
 
+            // RECL= is the record length for direct access, and the maximum
+            // record length for sequential access.
             std::string acc =
                 to_lower(ASR::down_cast<ASR::StringConstant_t>(a_access)->m_s);
+            rtrim(acc);
 
-            if (acc != "direct") {
+            if (acc == "stream") {
                 diag.add(Diagnostic(
-                    "`recl` is only permitted with access='direct'",
+                    "`recl` is not permitted with access='stream'",
                     Level::Error, Stage::Semantic,
                     { Label("", {x.base.base.loc}) }
                 ));
@@ -5341,7 +5344,7 @@ public:
             separate_leading_blank = list_directed_leading_blank;
             tmp = ASR::make_FileWrite_t(al, loc, m_label, a_unit,
             a_iomsg, a_iostat, a_id, a_values_vec.p,
-            a_values_vec.size(), a_separator, a_end, overloaded_stmt, formatted, a_nml, nullptr, a_pos, a_asynchronous, a_decimal, a_delim);
+            a_values_vec.size(), a_separator, a_end, overloaded_stmt, formatted, a_nml, a_rec, a_pos, a_asynchronous, a_decimal, a_delim);
         } else if ( _type == AST::decl_stmtType::Write ) { // If not the previous case, Wrap everything in stringFormat.
             if (formatted) {
                 ASR::ttype_t *type = ASRUtils::TYPE(ASR::make_Allocatable_t(al, loc,
@@ -5882,7 +5885,7 @@ public:
         check_io_specifier_is_variable(iostat, "iostat");
         check_io_specifier_is_variable(iomsg, "iomsg");
         ASR::expr_t *orig_iostat = prepare_i32_iostat_temp(x.base.base.loc, iostat);
-        tmp = ASR::make_Flush_t(al, x.base.base.loc, x.m_label, unit, err, iomsg, iostat);
+        tmp = ASR::make_Flush_t(al, x.base.base.loc, x.m_label, unit, err, iomsg, iostat, false);
         if (orig_iostat) {
             tmp_vec.push_back(tmp);
             emit_i32_iostat_copyback(x.base.base.loc, orig_iostat, iostat, tmp_vec);
@@ -6673,7 +6676,10 @@ public:
                 // the target variable whose dimensions may be runtime-determined.
                 ASR::stmt_t* assign_stmt = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(al, tmp_expr->base.loc, target_var, tmp_expr, nullptr, true, false));
                 body.push_back(al, assign_stmt);
-                if (copy_back) {
+                // An associate name of a nondefinable selector, such as one
+                // with a vector subscript, cannot be changed. Its copy would
+                // overwrite what the construct assigned to the selector.
+                if (copy_back && selector_is_definable) {
                     ASRUtils::ExprStmtDuplicator duplicator(al);
                     copy_back_stmts.push_back(al, ASRUtils::STMT(
                         ASRUtils::make_Assignment_t_util(al, tmp_expr->base.loc,
@@ -10175,6 +10181,9 @@ public:
                 {trailing_start, after_return_stmt_entry_function.size()}});
             end_copy();
         }
+        // Every copy of the body has been visited, so all FORMAT statements of
+        // the procedure are known.
+        handle_format();
         assign_and_renumber_entry_labels(master_function_body, stmt_vector,
             after_return_stmt_entry_function, dispatch_gotos, dispatch_targets,
             copies);
@@ -10201,6 +10210,7 @@ public:
     void visit_Procedure(const AST::Procedure_t &x) {
         ImplicitNoneExternalScope implicit_none_external_scope(*this,
             x.m_items, x.n_items, true);
+        SubprogramSaveScope subprogram_save_scope(*this, x.m_items, x.n_items);
         SymbolTable* old_scope = current_scope;
         ASR::symbol_t* t = current_scope->get_symbol(to_lower(x.m_name));
         if (t == nullptr) {
@@ -10282,6 +10292,7 @@ public:
     void visit_Subroutine(const AST::Subroutine_t &x) {
         ImplicitNoneExternalScope implicit_none_external_scope(*this,
             x.m_items, x.n_items, true);
+        SubprogramSaveScope subprogram_save_scope(*this, x.m_items, x.n_items);
     // TODO: add SymbolTable::lookup_symbol(), which will automatically return
     // an error
     // TODO: add SymbolTable::get_symbol(), which will only check in Debug mode
@@ -10404,6 +10415,7 @@ public:
     void visit_Function(const AST::Function_t &x) {
         ImplicitNoneExternalScope implicit_none_external_scope(*this,
             x.m_items, x.n_items, true);
+        SubprogramSaveScope subprogram_save_scope(*this, x.m_items, x.n_items);
         starting_m_body = x.m_items;
         starting_n_body = x.n_items;
         collect_labels();
@@ -10520,7 +10532,7 @@ public:
 
     void visit_Assign(const AST::Assign_t &x) {
         std::string var_name = to_lower(std::string{x.m_variable});
-        ASR::symbol_t *sym = current_scope->resolve_symbol(var_name);
+        ASR::symbol_t *sym = resolve_symbol_in_enclosing_scopes(var_name);
         ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, compiler_options.po.default_integer_kind));
         if (!sym) {
             labels.insert(var_name);
@@ -10589,7 +10601,7 @@ public:
             }
             std::string var_name = func_call_or_array->m_func;
             var_name = to_lower(var_name);
-            ASR::symbol_t *sym = current_scope->resolve_symbol(var_name);
+            ASR::symbol_t *sym = resolve_symbol_in_enclosing_scopes(var_name);
             if (sym==nullptr) {
                 if (compiler_options.implicit_typing) {
                     return true;
@@ -10706,7 +10718,7 @@ public:
         }
 
         // extract the type of var_name from symbol table
-        ASR::symbol_t *sym = current_scope->resolve_symbol(var_name);
+        ASR::symbol_t *sym = resolve_symbol_in_enclosing_scopes(var_name);
         ASR::ttype_t *type = nullptr;
 
         if (sym==nullptr) {
@@ -12187,9 +12199,11 @@ public:
             );
             throw SemanticAbort();
         }
+        // Unlike the `FLUSH` statement, the subroutine ignores a unit that is
+        // not connected.
         tmp = ASR::make_Flush_t(
             al, x.base.base.loc, 0, unit_flush, nullptr,
-            nullptr, nullptr
+            nullptr, nullptr, true
         );
         // encourage users to use `FLUSH` statement instead,
         // as 'FLUSH' subroutine call isn't in Fortran standard
@@ -12576,7 +12590,7 @@ public:
                 original_sym, current_scope);
         } else {
             original_sym = current_scope->resolve_symbol(sub_name);
-            if (is_non_enclosing_module(original_sym)
+            if (is_non_enclosing_module_or_program(original_sym)
                     || (original_sym && sub_name == "flush"
                         && (is_undeclared_same_file_external(original_sym, sub_name)
                             || has_explicit_intrinsic_before(sub_name,
@@ -12598,7 +12612,7 @@ public:
         }
         ASR::symbol_t *declared_sym = original_sym;
         if (!original_sym || (original_sym && is_external)) {
-            if (to_lower(sub_name) == "flush") {
+            if (to_lower(sub_name) == "flush" && !is_external) {
                 // assigns 'tmp' to an ASR node
                 flush_subroutine_to_flush_statement(x);
                 return;
@@ -14046,6 +14060,17 @@ public:
             }
             if (!already_targeted && x.n_body > 0) {
                 AST::decl_stmt_t *last_stmt = x.m_body[x.n_body - 1];
+                // A DO WHILE loop has the shared label on a statement at the
+                // end of its body
+                while (last_stmt->type == AST::decl_stmtType::WhileLoop) {
+                    AST::WhileLoop_t *inner_while = AST::down_cast<AST::WhileLoop_t>(last_stmt);
+                    if (inner_while->n_body == 0) break;
+                    last_stmt = inner_while->m_body[inner_while->n_body - 1];
+                    if (stmt_label(last_stmt) == x.m_do_label) {
+                        already_targeted = true;
+                        break;
+                    }
+                }
                 if (last_stmt->type == AST::decl_stmtType::DoLoop) {
                     AST::DoLoop_t *inner_do = AST::down_cast<AST::DoLoop_t>(last_stmt);
                     if (inner_do->m_do_label == x.m_do_label) {
@@ -15931,7 +15956,7 @@ public:
             const std::string &var_name, bool allow_implicit) {
         ASR::symbol_t *sym = current_scope->resolve_symbol(var_name);
         if (sym && (is_inaccessible_external_procedure(sym, var_name)
-                || is_non_enclosing_module(sym))) {
+                || is_non_enclosing_module_or_program(sym))) {
             sym = nullptr;
         }
         if (!sym && allow_implicit && is_valid_fortran_identifier(var_name)

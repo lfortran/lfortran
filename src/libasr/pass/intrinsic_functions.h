@@ -11300,16 +11300,13 @@ namespace Conjg {
         }
         fill_func_arg("x", arg_type);
         auto result = declare(fn_name, arg_type, ReturnVar);
-        // * r = real(x) - aimag(x)*(0,1)
-
-        body.push_back(al, b.Assignment(result, b.Sub(
-            EXPR(ASR::make_Cast_t(al, loc, EXPR(ASR::make_ComplexRe_t(al, loc,
-            args[0], TYPE(ASR::make_Real_t(al, loc, extract_kind_from_ttype_t(arg_type))), nullptr)),
-            ASR::cast_kindType::RealToComplex, arg_type, nullptr, nullptr)),
-            b.Mul(EXPR(ASR::make_Cast_t(al, loc, EXPR(ASR::make_ComplexIm_t(al, loc,
-            args[0], TYPE(ASR::make_Real_t(al, loc, extract_kind_from_ttype_t(arg_type))), nullptr)),
-            ASR::cast_kindType::RealToComplex, arg_type, nullptr, nullptr)), EXPR(ASRUtils::make_ComplexConstant_util(al, loc,
-            0.0, 1.0, arg_type))))));
+        // * r = cmplx(real(x), -aimag(x)), which changes the sign of a zero
+        ASR::ttype_t* part_type = TYPE(ASR::make_Real_t(al, loc,
+            extract_kind_from_ttype_t(arg_type)));
+        ASR::expr_t* re = EXPR(ASR::make_ComplexRe_t(al, loc, args[0], part_type, nullptr));
+        ASR::expr_t* im = EXPR(ASR::make_ComplexIm_t(al, loc, args[0], part_type, nullptr));
+        body.push_back(al, b.Assignment(result, EXPR(ASR::make_ComplexConstructor_t(al, loc,
+            re, b.f_neg(im, part_type), arg_type, nullptr))));
 
         ASR::symbol_t *f_sym = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
             body, result, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);

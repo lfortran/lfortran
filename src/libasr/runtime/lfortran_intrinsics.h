@@ -5,6 +5,7 @@
 #include <complex.h>
 #include <inttypes.h>
 #include <stdbool.h>
+#include <string.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -276,6 +277,18 @@ LFORTRAN_API int64_t _lfortran_str_len(char* s);
 static inline int64_t _lfortran_str_len_clamp(int64_t len) {
     return len > 0 ? len : 0;
 }
+// Length of the elements of a character array, for the C backend. It does not
+// store the length of a deferred-length array, so it is the one of the longest
+// element. Elements without a value yet are NULL.
+static inline int64_t _lfortran_str_array_len(char** data, int64_t n) {
+    int64_t len = 0;
+    if (data == NULL) return 0;
+    for (int64_t i = 0; i < n; i++) {
+        int64_t element_len = data[i] == NULL ? 0 : (int64_t)strlen(data[i]);
+        if (element_len > len) len = element_len;
+    }
+    return len;
+}
 LFORTRAN_API int _lfortran_str_ord(char** s);
 LFORTRAN_API int _lfortran_str_ord_c(char* s);
 LFORTRAN_API char* _lfortran_str_chr_alloc(lfortran_allocator_t* al, uint8_t c);
@@ -343,6 +356,7 @@ LFORTRAN_API int64_t _lfortran_open(int32_t unit_num,
     char* convert, int64_t convert_len
 );
 LFORTRAN_API void _lfortran_flush(int32_t unit_num, int32_t* iostat, char* iomsg, int64_t iomsg_len);
+LFORTRAN_API void _lfortran_flush_if_connected(int32_t unit_num);
 LFORTRAN_API void _lfortran_rewind(int32_t unit_num, int32_t* iostat, char* iomsg, int64_t iomsg_len);
 LFORTRAN_API void _lfortran_endfile(int32_t unit_num, int32_t *iostat, char *iomsg, int64_t iomsg_len);
 LFORTRAN_API void _lfortran_backspace(int32_t unit_num, int32_t *iostat, char *iomsg,  int64_t iomsg_len);
@@ -388,6 +402,7 @@ LFORTRAN_API void _lfortran_inquire(
     char *delim, int64_t delim_len
 );
 LFORTRAN_API void _lfortran_seek_record(int32_t unit_num, int32_t rec, int32_t *iostat);
+LFORTRAN_API void _lfortran_seek_record_for_read(int32_t unit_num, int32_t rec, int32_t *iostat);
 // Formatted READ: pad/pad_len specify PAD for this statement.
 // If pad is NULL/len==0, the unit's PAD mode is used.
 LFORTRAN_API void _lfortran_formatted_read(int32_t unit_num, int32_t* iostat, int32_t* chunk, fchar* advance, int64_t advance_length, fchar* fmt, int64_t fmt_len, int32_t no_of_args, char* pad, int64_t pad_len, ...);

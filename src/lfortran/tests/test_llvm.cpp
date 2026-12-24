@@ -46,7 +46,10 @@
 #include <libasr/utils.h>
 #include <lfortran/utils.h>
 
+#include <llvm/Analysis/AssumptionCache.h>
 #include <llvm/Analysis/LoopInfo.h>
+#include <llvm/Analysis/ScalarEvolution.h>
+#include <llvm/Analysis/TargetLibraryInfo.h>
 #include <llvm/Config/llvm-config.h>
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/CFG.h>
@@ -3012,7 +3015,7 @@ static size_t runtime_unroll_disabled_latches(llvm::Function &fn,
     return rolled;
 }
 
-TEST_CASE("LLVM interleaves segmented gather reductions but not direct sums") {
+TEST_CASE("LLVM unrolls segmented gather reductions but not direct sums") {
     if (llvm::Triple(LCompilers::resolve_llvm_target_config(
             CompilerOptions{}).triple).getArch() != llvm::Triple::x86_64) return;
     for (const std::string index: {"col(k)", "j", "k"}) {
@@ -3043,7 +3046,7 @@ end subroutine
                         auto *md = llvm::dyn_cast_or_null<llvm::MDNode>(op.get());
                         if (!md || md->getNumOperands() != 2) continue;
                         auto *name = llvm::dyn_cast<llvm::MDString>(md->getOperand(0));
-                        if (name && name->getString() == "llvm.loop.interleave.count") {
+                        if (name && name->getString() == "llvm.loop.unroll.count") {
                             hints++;
                             CHECK(llvm::mdconst::extract<llvm::ConstantInt>(
                                 md->getOperand(1))->getZExtValue() == 4);
@@ -3051,13 +3054,66 @@ end subroutine
                     }
                 }
                 CAPTURE(index);
-                const bool interleave = LLVM_VERSION_MAJOR >= 19 && index != "k";
-                CHECK(hints == (interleave ? 1u : 0u));
+                const bool unroll = LLVM_VERSION_MAJOR >= 19 && index != "k";
+                CHECK(hints == (unroll ? 1u : 0u));
             }, false, false, false, [](CompilerOptions &co) {
                 co.openmp = co.po.openmp = true;
                 co.po.verify_all_passes = true;
             });
     }
+}
+
+TEST_CASE("LLVM adds the products of a sweep in order under --fast") {
+    if (llvm::Triple(LCompilers::resolve_llvm_target_config(
+            CompilerOptions{}).triple).getArch() != llvm::Triple::x86_64) return;
+    // Each row of `sweep` reads the elements of `x` that the previous rows
+    // define, those of `multiply` do not
+    const std::string source = R"(
+subroutine sweep(n, row, col, a, d, x)
+    integer, intent(in) :: n, row(n+1), col(:)
+    real(8), intent(in) :: a(:), d(n)
+    real(8), intent(inout) :: x(n)
+    integer :: i, k
+    real(8) :: s
+    do i = 1, n
+        s = 0
+        do k = row(i), row(i+1)-1
+            s = s - a(k)*x(col(k))
+        end do
+        x(i) = s/d(i)
+    end do
+end subroutine
+subroutine multiply(n, row, col, a, x, y)
+    integer, intent(in) :: n, row(n+1), col(:)
+    real(8), intent(in) :: a(:), x(n)
+    real(8), intent(out) :: y(n)
+    integer :: i, k
+    real(8) :: s
+    do i = 1, n
+        s = 0
+        do k = row(i), row(i+1)-1
+            s = s - a(k)*x(col(k))
+        end do
+        y(i) = s
+    end do
+end subroutine
+)";
+    inspect_definitions(source, true, {{"sweep", "sweep"}, {"multiply", "multiply"}},
+        [](const std::string &procedure, llvm::Function &fn) {
+            size_t sums = 0, in_order = 0;
+            for (llvm::BasicBlock &block: fn) {
+                for (llvm::Instruction &i: block) {
+                    if (i.getOpcode() != llvm::Instruction::FSub) continue;
+                    sums++;
+                    in_order += !i.hasAllowReassoc();
+                }
+            }
+            CAPTURE(procedure);
+            const bool sweep = LLVM_VERSION_MAJOR >= 19 && procedure == "sweep";
+            // The sum of `multiply` is generated for long and short segments
+            CHECK(sums == (LLVM_VERSION_MAJOR >= 19 && !sweep ? 2u : 1u));
+            CHECK(in_order == (sweep ? 1u : 0u));
+        });
 }
 
 TEST_CASE("LLVM loops storing through an index array runtime unroll under --fast") {
@@ -13269,6 +13325,74 @@ end module
 #endif
 }
 
+#if LLVM_VERSION_MAJOR >= 17
+TEST_CASE("LLVM compares array elements with a loop variable in their kind") {
+    // `%key` of @fits is known to be a 32-bit integer, that of @wide is not
+    const std::string ir = R"""(
+define i64 @fits(ptr %x, i32 %k, i64 %n) {
+entry:
+  %key = sext i32 %k to i64
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %c = phi i64 [ 0, %entry ], [ %c.next, %loop ]
+  %p = getelementptr i32, ptr %x, i64 %i
+  %e = load i32, ptr %p, align 4
+  %w = sext i32 %e to i64
+  %t = icmp eq i64 %w, %key
+  %z = zext i1 %t to i64
+  %c.next = add i64 %c, %z
+  %i.next = add i64 %i, 1
+  %done = icmp eq i64 %i.next, %n
+  br i1 %done, label %exit, label %loop
+exit:
+  ret i64 %c.next
+}
+define i64 @wide(ptr %x, i64 %key, i64 %n) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %c = phi i64 [ 0, %entry ], [ %c.next, %loop ]
+  %p = getelementptr i32, ptr %x, i64 %i
+  %e = load i32, ptr %p, align 4
+  %w = sext i32 %e to i64
+  %t = icmp eq i64 %w, %key
+  %z = zext i1 %t to i64
+  %c.next = add i64 %c, %z
+  %i.next = add i64 %i, 1
+  %done = icmp eq i64 %i.next, %n
+  br i1 %done, label %exit, label %loop
+exit:
+  ret i64 %c.next
+}
+)""";
+    LCompilers::LLVMEvaluator e;
+    std::unique_ptr<llvm::Module> m = e.parse_module(ir, "");
+    for (llvm::Function &f: *m) {
+        llvm::DominatorTree dominators(f);
+        llvm::LoopInfo loops(dominators);
+        llvm::AssumptionCache assumptions(f);
+        llvm::TargetLibraryInfoImpl library(llvm::Triple(m->getTargetTriple()));
+        llvm::TargetLibraryInfo library_info(library);
+        llvm::ScalarEvolution se(f, library_info, assumptions, dominators, loops);
+        const bool fits = f.getName() == "fits";
+        CHECK(LCompilers::narrow_widened_comparisons(f, loops, se) == fits);
+        std::string err;
+        llvm::raw_string_ostream os(err);
+        CHECK(!llvm::verifyFunction(f, &os));
+        size_t narrow = 0;
+        for (llvm::BasicBlock &block: f) {
+            for (llvm::Instruction &i: block) {
+                narrow += llvm::isa<llvm::ICmpInst>(i) &&
+                    i.getOperand(0)->getType()->isIntegerTy(32);
+            }
+        }
+        CHECK(narrow == (fits ? 1u : 0u));
+    }
+}
+#endif
+
 TEST_CASE("Real math intrinsics lower to LLVM intrinsics and CSE under --fast") {
     const std::string source = R"(
 module math_intr_mod
@@ -14033,6 +14157,48 @@ end module avail_ext_caller_mod
     std::remove("avail_ext_test_mod.mod");
 }
 
+TEST_CASE("LLVM shares the copy functions of the types of modules") {
+    const std::string source = R"(
+module copy_functions_m
+    implicit none
+    type :: shared
+        integer, allocatable :: x(:)
+    end type
+contains
+    subroutine copies(a, b, c)
+        type(shared), intent(in) :: a
+        class(*), allocatable, intent(out) :: b, c
+        type :: local
+            integer, allocatable :: y(:)
+        end type
+        type(local) :: d
+        allocate(d%y(1))
+        d%y = 1
+        allocate(b, source=a)
+        allocate(c, source=d)
+    end subroutine
+end module
+)";
+    inspect_definitions(source, true, {{"copies", "copies"}},
+        [](const std::string &, llvm::Function &fn) {
+            size_t shared = 0, local = 0;
+            for (llvm::Function &f: *fn.getParent()) {
+                if (f.isDeclaration() || f.getName().find("_copy_") != 0) continue;
+                CAPTURE(f.getName().str());
+                if (f.getName() == "_copy_copy_functions_m.shared") {
+                    shared++;
+                    CHECK(f.hasLinkOnceODRLinkage());
+                    CHECK(f.hasHiddenVisibility());
+                } else {
+                    local++;
+                    CHECK(f.hasInternalLinkage());
+                }
+            }
+            CHECK(shared == 1);
+            CHECK(local == 1);
+        });
+}
+
 TEST_CASE("OpenMP pass skips procedures defined elsewhere in loaded modules") {
     const char *modsrc = R"(module omp_skip_loaded_mod
     implicit none
@@ -14404,6 +14570,43 @@ end module reset_loop_mod
     }
 }
 
+#if LLVM_VERSION_MAJOR >= 17
+TEST_CASE("ANY, ALL and WHERE masks of complex targets are vectorized under --fast") {
+    if (llvm::Triple(LCompilers::resolve_llvm_target_config(
+            CompilerOptions{}).triple).getArch() != llvm::Triple::x86_64) return;
+    const std::string source = R"(
+logical function any_equal(n, x, k)
+    integer, intent(in) :: n, x(n), k
+    any_equal = any(x == k)
+end function
+logical function all_positive(n, x)
+    integer, intent(in) :: n
+    real(8), intent(in) :: x(n)
+    all_positive = all(x > 0)
+end function
+subroutine clear(n, x, z)
+    integer, intent(in) :: n
+    real(8), intent(in) :: x(n)
+    complex(8), intent(inout) :: z(n)
+    where (x > 0) z = 0
+end subroutine
+)";
+    inspect_definitions(source, true, {{"any", "any_equal"},
+            {"all", "all_positive"}, {"where", "clear"}},
+        [](const std::string &procedure, llvm::Function &fn) {
+            size_t vector_tests = 0;
+            for (llvm::BasicBlock &block: fn) {
+                for (llvm::Instruction &i: block) {
+                    vector_tests += llvm::isa<llvm::CmpInst>(i) &&
+                        i.getType()->isVectorTy();
+                }
+            }
+            CAPTURE(procedure);
+            CHECK(vector_tests > 0);
+        }, false, true);
+}
+#endif
+
 TEST_CASE("--fast optimizes out dead assertions and no-op calls") {
     const char *src = R"(
 module dead_assert_test_mod
@@ -14686,6 +14889,43 @@ end module
         != std::string::npos);
 }
 
+#ifndef __EMSCRIPTEN__
+TEST_CASE("pass_array_by_data dispatches functions with array results") {
+    const std::string source = R"(
+module contiguous_dispatch_m
+    implicit none
+contains
+    function scaled(x, s) result(r)
+        real(8), intent(in) :: x(:), s(3)
+        real(8) :: r(size(x))
+        integer :: i
+        do i = 1, size(x)
+            r(i) = x(i)*s(1) + s(3)
+        end do
+    end function
+    subroutine every_other(a, b, s)
+        real(8), intent(in) :: a(:), s(3)
+        real(8), intent(out) :: b(:)
+        b = scaled(a(::2), s)
+    end subroutine
+end module
+)";
+    inspect_definitions(source, true, {{"scaled", "_scaled"}},
+        [](const std::string &, llvm::Function &fn) {
+            size_t dispatched = 0;
+            for (llvm::BasicBlock &block: fn) {
+                for (llvm::Instruction &i: block) {
+                    auto *call = llvm::dyn_cast<llvm::CallInst>(&i);
+                    dispatched += call && call->getCalledFunction() &&
+                        call->getCalledFunction()->getName().find(
+                            "contiguous_dispatch_m_scaled_") != llvm::StringRef::npos;
+                }
+            }
+            CHECK(dispatched == 1);
+        });
+}
+#endif // __EMSCRIPTEN__
+
 TEST_CASE("known_underalignment preserves natural alignment for pointers and arguments") {
     const std::string source = R"(
 subroutine scale_arr(n, a, x)
@@ -14789,6 +15029,41 @@ end module)";
                         CHECK(name != "_lfortran_arena_restore");
                     }
                 }
+            });
+    }
+}
+#endif // __EMSCRIPTEN__
+
+#ifndef __EMSCRIPTEN__
+TEST_CASE("LLVM reuses a stack slot for an allocatable allocated in a loop") {
+    const std::string source = R"(
+subroutine sums(n, m, x, r)
+    integer, intent(in) :: n, m
+    real(8), intent(in) :: x(n,m)
+    real(8), intent(out) :: r(m)
+    real(8), allocatable :: w(:)
+    integer :: j
+    do j = 1, m
+        allocate(w(n))
+        w = 2*x(:,j)
+        r(j) = sum(w)
+        deallocate(w)
+    end do
+end subroutine
+)";
+    for (bool fast: {false, true}) {
+        inspect_definitions(source, fast, {{"sums", "sums"}},
+            [&](const std::string &, llvm::Function &fn) {
+                size_t slots = 0;
+                for (llvm::Instruction &i: fn.getEntryBlock()) {
+                    auto *slot = llvm::dyn_cast<llvm::AllocaInst>(&i);
+                    if (!slot) continue;
+                    auto *type = llvm::dyn_cast<llvm::ArrayType>(
+                        slot->getAllocatedType());
+                    slots += type && type->getElementType()->isIntegerTy(8) &&
+                        type->getNumElements() == 512;
+                }
+                CHECK(slots == (fast ? 1u : 0u));
             });
     }
 }
@@ -14952,4 +15227,162 @@ end program
     CHECK(ir.find("@_Type_Info___submodule_2_ma_4_impl.t =") != std::string::npos);
     CHECK(ir.find("@_VTable___submodule_2_ma_4_impl.t =") != std::string::npos);
     CHECK(ir.find("ma@impl") == std::string::npos);
+}
+
+TEST_CASE("submodule mangling under all_symbols_mangling and mangle_underscore") {
+    const std::string source = R"(
+module ms
+    implicit none
+    interface
+        module subroutine sepm(k)
+            integer, intent(inout) :: k
+        end subroutine
+    end interface
+end module
+
+submodule (ms) ss
+    implicit none
+    integer :: lv = 2
+    interface
+        module subroutine sub2(k)
+            integer, intent(inout) :: k
+        end subroutine
+    end interface
+contains
+    subroutine helper(k)
+        integer, intent(inout) :: k
+        k = k + lv
+    end subroutine
+    module subroutine sepm(k)
+        integer, intent(inout) :: k
+        call helper(k)
+        call sub2(k)
+    end subroutine
+end submodule
+
+submodule (ms:ss) ss2
+    implicit none
+contains
+    module subroutine sub2(k)
+        integer, intent(inout) :: k
+        k = k + 1
+    end subroutine
+end submodule
+
+module ma
+    implicit none
+    interface
+        module integer function fa()
+        end function
+    end interface
+end module
+
+submodule (ma) impl
+    implicit none
+    integer :: x = 10
+contains
+    integer function local_fn()
+        local_fn = x
+    end function
+    module integer function fa()
+        fa = local_fn()
+    end function
+end submodule
+
+module mb
+    implicit none
+    interface
+        module integer function fb()
+        end function
+    end interface
+end module
+
+submodule (mb) impl
+    implicit none
+    integer :: x = 20
+contains
+    integer function local_fn()
+        local_fn = x
+    end function
+    module integer function fb()
+        fb = local_fn()
+    end function
+end submodule
+
+program main
+    use ms, only: sepm
+    use ma, only: fa
+    use mb, only: fb
+    implicit none
+    integer :: k
+    k = 0
+    call sepm(k)
+    print *, k, fa(), fb()
+end program
+)";
+    auto make_lm = [&]() {
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "submod_unique_mangling.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(source.size());
+        return lm;
+    };
+
+    {
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.po.all_symbols_mangling = true;
+        co.po.mangle_underscore = true;
+        co.platform = LCompilers::get_platform();
+        LCompilers::FortranEvaluator e(co);
+        auto lm = make_lm();
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::diag::Diagnostics diagnostics;
+        auto llvm_res = e.get_llvm(source, lm, lpm, diagnostics);
+        REQUIRE(llvm_res.ok);
+        const std::string &ir = llvm_res.result;
+        // Caller and definition agree on the separate module procedure name
+        CHECK(ir.find("define void @__module_6_ms_ms__ms_sepm_(") != std::string::npos);
+        CHECK(ir.find("call void @__module_6_ms_ms__ms_sepm_(") != std::string::npos);
+        // 2-level submodule procedure declared in ms@ss agrees between caller and definition
+        CHECK(ir.find("define void @__module_44___submodule_2_ms_2_ss___submodule_2_ms_2_ss____submodule_2_ms_2_ss_sub2_(") != std::string::npos);
+        CHECK(ir.find("call void @__module_44___submodule_2_ms_2_ss___submodule_2_ms_2_ss____submodule_2_ms_2_ss_sub2_(") != std::string::npos);
+        // Same-named submodules ma@impl and mb@impl remain distinct
+        CHECK(ir.find("__submodule_2_ma_4_impl_local_fn_") != std::string::npos);
+        CHECK(ir.find("__submodule_2_mb_4_impl_local_fn_") != std::string::npos);
+        // Zero raw '@' characters leaked from submodule names
+        CHECK(ir.find("ms@") == std::string::npos);
+        CHECK(ir.find("ma@") == std::string::npos);
+        CHECK(ir.find("mb@") == std::string::npos);
+
+        // C backend also produces valid C identifiers without raw '@'
+        LCompilers::FortranEvaluator e_c(co);
+        auto lm_c = make_lm();
+        LCompilers::diag::Diagnostics c_diag;
+        auto c_res = e_c.get_c(source, lm_c, c_diag, 1);
+        REQUIRE(c_res.ok);
+        CHECK(c_res.result.find("@") == std::string::npos);
+        CHECK(c_res.result.find("void ms_sepm_(") != std::string::npos);
+    }
+
+    {
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.po.module_name_mangling = true;
+        co.po.mangle_underscore = true;
+        co.platform = LCompilers::get_platform();
+        LCompilers::FortranEvaluator e(co);
+        auto lm = make_lm();
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::diag::Diagnostics diagnostics;
+        auto llvm_res = e.get_llvm(source, lm, lpm, diagnostics);
+        REQUIRE(llvm_res.ok);
+        const std::string &ir = llvm_res.result;
+        CHECK(ir.find("define void @__module_6_ms_ms__sepm(") != std::string::npos);
+        CHECK(ir.find("call void @__module_6_ms_ms__sepm(") != std::string::npos);
+        CHECK(ir.find("ms@") == std::string::npos);
+    }
 }

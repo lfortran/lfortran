@@ -2682,6 +2682,24 @@ semantic error: private `assignment(=)` cannot be imported from module `cc1_priv
 6975 |     use cc1_priv_assign_explicit_m, only: t, assignment(=)  ! {Error} private `assignment(=)` cannot be imported from module `cc1_priv_assign_explicit_m`
      |                                              ^^^^^^^^^^^^^ 
 
+semantic error: 'cc1_asn_missing' in a private statement is not declared in module 'cc1_access_stmt_no_use_m'
+    --> tests/errors/continue_compilation_1.f90:7078:16
+     |
+7078 |     private :: cc1_asn_missing  ! {Error} 'cc1_asn_missing' in a private statement is not declared in module 'cc1_access_stmt_no_use_m'
+     |                ^^^^^^^^^^^^^^^ 'cc1_asn_missing' is undeclared
+
+semantic error: 'ieee_value' in a public statement is not declared in module 'cc1_access_stmt_no_use_m'
+    --> tests/errors/continue_compilation_1.f90:7079:15
+     |
+7079 |     public :: ieee_value  ! {Error} 'ieee_value' in a public statement is not declared in module 'cc1_access_stmt_no_use_m'
+     |               ^^^^^^^^^^ 'ieee_value' is undeclared
+
+semantic error: 'newunit' in a private statement is not declared in module 'cc1_access_stmt_no_use_m'
+    --> tests/errors/continue_compilation_1.f90:7080:16
+     |
+7080 |     private :: newunit  ! {Error} 'newunit' in a private statement is not declared in module 'cc1_access_stmt_no_use_m'
+     |                ^^^^^^^ 'newunit' is undeclared
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |
@@ -8610,6 +8628,60 @@ semantic error: Call to impure intrinsic subroutine is not allowed inside a PURE
      |
 7050 |     call getlog(cc1_gl_c)  ! {Error} Call to impure intrinsic subroutine is not allowed inside a PURE procedure
      |     ^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: `shape` array in reshape intrinsic should be of constant size
+    --> tests/errors/continue_compilation_1.f90:7070:32
+     |
+7070 |     print *, reshape(cc1_rs_v, [integer(8) :: (cc1_rs_s(cc1_rs_i), cc1_rs_i=1,cc1_rs_n), cc1_rs_k(1:1)])  ! {Error} `shape` array in reshape intrinsic should be of constant size
+     |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not a constant size array
+
+semantic error: Operator `+` undefined for the types in the expression `integer(4) + cc1_opr_t[:, :]`
+    --> tests/errors/continue_compilation_1.f90:7116:13
+     |
+7116 |         n = 4 + a  ! {Error} Operator `+` undefined for the types in the expression `integer(4) + cc1_opr_t[:, :]`
+     |             ^^^^^ 
+
+semantic error: Operands of comparison operator '==' are not comparable: integer == cc1_opr_t[:, :]
+    --> tests/errors/continue_compilation_1.f90:7117:13
+     |
+7117 |         n = 4 == a  ! {Error} Operands of comparison operator '==' are not comparable: integer == cc1_opr_t[:, :]
+     |             ^^^^^^ 
+
+semantic error: Left operand must be LOGICAL or LOGICAL array
+    --> tests/errors/continue_compilation_1.f90:7118:13
+     |
+7118 |         n = 4 .and. a  ! {Error} Left operand must be LOGICAL or LOGICAL array
+     |             ^ 
+
+semantic error: Operator `-` undefined for the types in the expression `cc1_opr_t - integer(4)[:, :]`
+    --> tests/errors/continue_compilation_1.f90:7119:13
+     |
+7119 |         n = s - k  ! {Error} Operator `-` undefined for the types in the expression `cc1_opr_t - integer(4)[:, :]`
+     |             ^^^^^ 
+
+semantic error: Operator `-` undefined for the types in the expression `cc1_opr_t - integer(4)`
+    --> tests/errors/continue_compilation_1.f90:7120:13
+     |
+7120 |         n = s - 5  ! {Error} Operator `-` undefined for the types in the expression `cc1_opr_t - integer(4)`
+     |             ^^^^^ 
+
+semantic error: Type mismatch in assignment, the types must be compatible
+    --> tests/errors/continue_compilation_1.f90:7144:5
+     |
+7144 |     s = a // s  ! {Error} an array cannot be assigned to a scalar
+     |     ^   ^^^^^^ type mismatch (`cc1_str` and `cc1_str[:]`)
+
+semantic error: Type mismatch in assignment, the types must be compatible
+    --> tests/errors/continue_compilation_1.f90:7145:5
+     |
+7145 |     s = s // a  ! {Error} an array cannot be assigned to a scalar
+     |     ^   ^^^^^^ type mismatch (`cc1_str` and `cc1_str[:]`)
+
+semantic error: `recl` is not permitted with access='stream'
+    --> tests/errors/continue_compilation_1.f90:7151:5
+     |
+7151 |     open(newunit=cc1_or_u, file='cc1.dat', access='stream', recl=80)  ! {Error} `recl` is not permitted with access='stream'
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
 
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9

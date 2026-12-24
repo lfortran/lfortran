@@ -194,8 +194,11 @@ namespace CUtils {
                 body += indent + tab + "va_start(ap, n);\n";
                 body += indent + tab + "const_array->data = (" + element_type + "*) malloc(sizeof(" + element_type + ")*n);\n";
                 body += indent + tab + "const_array->n_dims = 1;\n";
+                body += indent + tab + "const_array->offset = 0;\n";
+                body += indent + tab + "const_array->is_allocated = false;\n";
                 body += indent + tab + "const_array->dims[0].lower_bound = 0;\n";
                 body += indent + tab + "const_array->dims[0].length = n;\n";
+                body += indent + tab + "const_array->dims[0].stride = 1;\n";
                 body += indent + tab + "for (int32_t i = 0; i < n; i++) {\n";
                 body += indent + tab + tab + "const_array->data[i] = va_arg(ap, " + element_type +");\n";
                 body += indent + tab + "}\n";
@@ -300,6 +303,15 @@ namespace CUtils {
         ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(
             ASRUtils::symbol_get_past_external(ASRUtils::get_struct_sym_from_struct_expr(struct_expr)));
         return ASRUtils::symbol_name(v->m_type_declaration);
+    }
+
+    static inline std::string get_c_array_type_code(ASR::ttype_t* t) {
+        ASR::ttype_t* elem = ASRUtils::type_get_past_array(
+            ASRUtils::type_get_past_allocatable_pointer(t));
+        if (ASR::is_a<ASR::CPtr_t>(*elem)) {
+            return "CPtr";
+        }
+        return ASRUtils::get_type_code(elem, true, false, false);
     }
 
     static inline std::string get_c_type_from_ttype_t(ASR::ttype_t* t,
@@ -680,7 +692,7 @@ class CCPPDSUtils {
         std::string get_array_deepcopy_func(ASR::ttype_t* array_type_asr) {
             LCOMPILERS_ASSERT(is_c);
             std::string array_type_name = CUtils::get_c_type_from_ttype_t(array_type_asr);
-            std::string array_encoded_type_name = ASRUtils::get_type_code(array_type_asr, true, false, false);
+            std::string array_encoded_type_name = CUtils::get_c_array_type_code(array_type_asr);
             std::string array_types_decls = "";
             std::string array_type_str = get_array_type(array_type_name, array_encoded_type_name,
                                                             array_types_decls, true, false);
@@ -1901,7 +1913,7 @@ namespace BindPyUtils {
             case ASR::ttypeType::Array: {
                 ASR::ttype_t* array_t = ASR::down_cast<ASR::Array_t>(t)->m_type;
                 std::string array_type_name = CUtils::get_c_type_from_ttype_t(array_t);
-                std::string array_encoded_type_name = ASRUtils::get_type_code(array_t, true, false);
+                std::string array_encoded_type_name = CUtils::get_c_array_type_code(array_t);
                 std::string return_type = c_ds_api->get_array_type(array_type_name, array_encoded_type_name, array_types_decls, true);
                 type_src = bind_py_utils_functions->get_conv_py_arr_to_c(return_type, array_type_name,
                     array_encoded_type_name);

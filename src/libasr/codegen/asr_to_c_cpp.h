@@ -151,6 +151,7 @@ public:
             ASR::is_a<ASR::Real_t>(*type) ||
             ASR::is_a<ASR::Complex_t>(*type) ||
             ASR::is_a<ASR::Logical_t>(*type) ||
+            ASR::is_a<ASR::CPtr_t>(*type) ||
             ASR::is_a<ASR::StructType_t>(*type);
     }
 
@@ -158,6 +159,11 @@ public:
         return c_scalar_allocatable(type) &&
             !ASR::is_a<ASR::StructType_t>(
                 *ASRUtils::type_get_past_allocatable(type));
+    }
+
+    bool c_scalar_passed_by_ref(ASR::ttype_t* type) const {
+        return !ASRUtils::is_aggregate_type(type) ||
+            ASR::is_a<ASR::CPtr_t>(*type);
     }
 
     std::string c_scalar_allocatable_storage(ASR::expr_t* expr) {
@@ -708,7 +714,7 @@ public:
             CommonPlacement &placement = common_placement[v];
             ASR::ttype_t *type = ASRUtils::type_get_past_array(v->m_type);
             std::string element = CUtils::get_c_type_from_ttype_t(type);
-            std::string encoded_type = ASRUtils::get_type_code(type);
+            std::string encoded_type = CUtils::get_c_array_type_code(type);
             c_ds_api->get_array_type(element, encoded_type, array_types_decls);
             std::string descriptor_type = c_ds_api->get_array_type(element,
                 encoded_type, array_types_decls, false);
@@ -1412,8 +1418,13 @@ R"(#include <stdio.h>
                     }
                 }
             }
-        } else if (ASR::is_a<ASR::CPtr_t>(*return_var->m_type)) {
-            sub = "void* ";
+        } else if (ASR::is_a<ASR::CPtr_t>(*ASRUtils::type_get_past_array(
+                ASRUtils::type_get_past_allocatable(return_var->m_type)))) {
+            if (is_array) {
+                sub = c_ds_api->get_array_type("void*", "CPtr", array_types_decls) + " ";
+            } else {
+                sub = "void* ";
+            }
         } else if (ASR::is_a<ASR::List_t>(*return_var->m_type)) {
             ASR::List_t* list_type = ASR::down_cast<ASR::List_t>(return_var->m_type);
             sub = c_ds_api->get_list_type(list_type) + " ";
@@ -1714,8 +1725,9 @@ R"(#include <stdio.h>
             sym_info[get_hash((ASR::asr_t*)&x)] = s;
         }
         bool has_typevar = false;
-        sub += get_function_declaration(x, has_typevar);
+        std::string func_decl = get_function_declaration(x, has_typevar);
         if (has_typevar) {
+            current_scope = current_scope_copy;
             src = "";
             return;
         }
@@ -1726,18 +1738,23 @@ R"(#include <stdio.h>
             if (f_type->m_abi == ASR::abiType::BindC) {
                 if (x.m_module_file) {
                     user_headers.insert(std::string(x.m_module_file));
+                    current_scope = current_scope_copy;
                     src = "";
                     return;
                 } else {
-                    sub += ";\n";
+                    sub += func_decl + ";\n";
                 }
             } else if (f_type->m_abi == ASR::abiType::BindPython) {
                 indentation_level += 1;
-                sub += "\n" + get_func_body_bind_python(x);
+                sub += func_decl + "\n" + get_func_body_bind_python(x);
                 indentation_level -= 1;
-            } else {
-                generate_body = true;
+            } else if (!is_c || f_type->m_abi != ASR::abiType::Source) {
+                // In C, get_function_declaration() already emitted the
+                // prototype into forward_decl_functions for Source ABI.
+                sub += func_decl + ";\n";
             }
+        } else {
+            sub += func_decl;
         }
         if( generate_body ) {
             sub += "\n";
@@ -1792,7 +1809,8 @@ R"(#include <stdio.h>
                     + ";\n";
             }
 
-            if (decl.size() > 0 || current_body.size() > 0) {
+            if (decl.size() > 0 || current_body.size() > 0
+                    || f_type->m_abi != ASR::abiType::ExternalUndefined) {
                 sub += "{\n" + decl + current_body + "}\n";
             } else {
                 sub[sub.size()-1] = ';';
@@ -1800,7 +1818,9 @@ R"(#include <stdio.h>
             }
             indentation_level -= 1;
         }
-        sub += "\n";
+        if (!sub.empty()) {
+            sub += "\n";
+        }
         src = sub;
         if (f_type->m_deftype == ASR::deftypeType::Implementation) {
             if (f_type->m_abi == ASR::abiType::BindC && x.m_module_file) {
@@ -2059,7 +2079,7 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
                 ASR::Variable_t* param = ASRUtils::EXPR2VAR(f->m_args[i]);
                 if( (is_c && (param->m_intent == ASRUtils::intent_inout
                     || param->m_intent == ASRUtils::intent_out)
-                    && !ASRUtils::is_aggregate_type(param->m_type))) {
+                    && c_scalar_passed_by_ref(param->m_type))) {
                     args += "&" + src;
                 } else if (param->m_intent == ASRUtils::intent_out) {
                     if (ASR::is_a<ASR::List_t>(*param->m_type) || 
@@ -3094,8 +3114,18 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
             }
             src = condition;
         } else if (x.m_tgt) {
-            src = "(" + ptr + " != NULL && " + ptr + " == " +
-                c_pointer_association_value(x.m_tgt) + ")";
+            std::string tgt_val;
+            ASR::ttype_t* ptr_base = ASRUtils::type_get_past_allocatable(type);
+            ASR::ttype_t* tgt_base = ASRUtils::type_get_past_allocatable(
+                ASRUtils::expr_type(x.m_tgt));
+            if (ASR::is_a<ASR::CPtr_t>(*ptr_base) &&
+                    ASR::is_a<ASR::CPtr_t>(*tgt_base)) {
+                self().visit_expr(*x.m_tgt);
+                tgt_val = std::move(src);
+            } else {
+                tgt_val = c_pointer_association_value(x.m_tgt);
+            }
+            src = "(" + ptr + " != NULL && " + ptr + " == " + tgt_val + ")";
         } else {
             src = "(" + ptr + " != NULL)";
         }
@@ -3531,7 +3561,7 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
                 }
             } else if ((sv->m_intent == ASRUtils::intent_inout
                 || sv->m_intent == ASRUtils::intent_out)
-                && !ASRUtils::is_aggregate_type(sv->m_type)) {
+                && c_scalar_passed_by_ref(sv->m_type)) {
                 src = "(*" + std::string(ASR::down_cast<ASR::Variable_t>(s)->m_name) + ")";
             } else {
                 src = std::string(ASR::down_cast<ASR::Variable_t>(s)->m_name);
@@ -4264,7 +4294,8 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
                 }
                 size_str += "*sizeof(" + ty + ")";
                 out += indent + sym + "->data = (" + ty + "*) " +
-                    (is_c && ASR::is_a<ASR::StructType_t>(*elem)
+                    (is_c && (ASR::is_a<ASR::StructType_t>(*elem) ||
+                              ASR::is_a<ASR::String_t>(*elem))
                         ? "_lfortran_calloc_alloc(_lfortran_get_default_allocator(), 1, "
                         : "_lfortran_malloc_alloc(_lfortran_get_default_allocator(), ")
                     + size_str + ")";

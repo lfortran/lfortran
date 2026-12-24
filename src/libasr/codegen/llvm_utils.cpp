@@ -4531,7 +4531,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
 
         llvm::Value* desc_arr = builder->CreateBitCast(
             data_mem, string_descriptor->getPointerTo());
-        llvm::Value* idx = CreateAlloca(*builder, i64_ty);
+        llvm::Value* idx = CreateAlloca(i64_ty);
         builder->CreateStore(llvm::ConstantInt::get(i64_ty, 0), idx);
         create_loop("str_desc_init", [&]() {
             return builder->CreateICmpSLT(
@@ -11503,14 +11503,35 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
             std::pair(ASRUtils::symbol_get_past_external(struct_sym), type_info_var));
     }
 
-    // The per-type `_copy_<owner>_<type>` and `_allocate_struct_<owner>_<type>`
-    // functions have internal linkage. Every translation unit that uses a type
-    // defines them itself and nothing refers to them by name, so they never
-    // have to be shared. Their names are not unique program-wide: the owner
-    // may be local to a translation unit (a procedure, a BLOCK or a
-    // submodule), and joining owner and type with `_` is ambiguous (module
-    // `a` with type `b_t` and module `a_b` with type `t`), so merging them
-    // across translation units could call another type's function.
+    // Creates a function that every translation unit that uses the type
+    // `struct_sym` defines, such as the one that copies an object of it. These
+    // can take most of the code of a program, so for a type of a module the
+    // linker keeps one of the identical definitions, which a name that is
+    // unique program-wide allows. The owner of any other type may be local to
+    // a translation unit (a procedure, a BLOCK or a submodule), and so is its
+    // function. A later interactive cell may define the module again.
+    llvm::Function* LLVMStruct::create_function_of_type(const std::string& prefix,
+            ASR::symbol_t* struct_sym, llvm::FunctionType* type, llvm::Module* module)
+    {
+        const std::string name = prefix + qualified_struct_name(struct_sym);
+        ASR::symbol_t* owner = ASRUtils::get_asr_owner(
+            ASRUtils::symbol_get_past_external(struct_sym));
+        if (llvm_utils->compiler_options.interactive || !owner ||
+                !ASR::is_a<ASR::Module_t>(*owner) ||
+                ASR::down_cast<ASR::Module_t>(owner)->m_parent_module != nullptr ||
+                module->getFunction(name) != nullptr) {
+            return llvm::Function::Create(type, llvm::Function::InternalLinkage,
+                name, module);
+        }
+        llvm::Function* func = llvm::Function::Create(type,
+            llvm::Function::LinkOnceODRLinkage, name, module);
+        func->setVisibility(llvm::GlobalValue::HiddenVisibility);
+        if (llvm::Triple(module->getTargetTriple()).supportsCOMDAT()) {
+            func->setComdat(module->getOrInsertComdat(name));
+        }
+        return func;
+    }
+
     llvm::Function* LLVMStruct::define_allocate_struct_function(ASR::symbol_t* struct_sym, llvm::Module* module) 
     {
         llvm::FunctionType *funcType = llvm::FunctionType::get(
@@ -11519,23 +11540,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
             false
         );
 
-        // Create the function in the module
-        std::string func_name = "_allocate_struct_";
-        ASR::symbol_t *owner = ASRUtils::get_asr_owner(struct_sym);
-        if (owner) {
-            std::string owner_name = ASR::is_a<ASR::Module_t>(*owner)
-                ? ASRUtils::mangle_module_name(ASRUtils::symbol_name(owner))
-                : std::string(ASRUtils::symbol_name(owner));
-            func_name += owner_name + "_";
-        }
-        func_name += ASRUtils::symbol_name(struct_sym);
-        llvm::Function *func = llvm::Function::Create(
-            funcType,
-            llvm::Function::InternalLinkage,
-            func_name,
-            module
-        );
-        return func;
+        return create_function_of_type("_allocate_struct_", struct_sym, funcType, module);
     }
 
     void LLVMStruct::fill_allocate_struct_body(
@@ -11603,23 +11608,8 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
             ? llvm_utils->struct_value_copy_functype
             : llvm_utils->struct_copy_functype;
 
-        // Create the function in the module
-        std::string func_name = value_copy ? "_value_copy_" : "_copy_";
-        ASR::symbol_t *owner = ASRUtils::get_asr_owner(struct_sym);
-        if (owner) {
-            std::string owner_name = ASR::is_a<ASR::Module_t>(*owner)
-                ? ASRUtils::mangle_module_name(ASRUtils::symbol_name(owner))
-                : std::string(ASRUtils::symbol_name(owner));
-            func_name += owner_name + "_";
-        }
-        func_name += ASRUtils::symbol_name(struct_sym);
-        llvm::Function *func = llvm::Function::Create(
-            funcType,
-            llvm::Function::InternalLinkage,
-            func_name,
-            module
-        );
-        return func;
+        return create_function_of_type(value_copy ? "_value_copy_" : "_copy_",
+            struct_sym, funcType, module);
     }
 
     void LLVMStruct::fill_struct_copy_body(ASR::symbol_t* struct_sym, llvm::Function* func,
@@ -12082,7 +12072,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                     llvm_utils->create_gep2(llvm_data_type, dest_wrapper, 1));
 
                 // Loop: copy each data element using byte offsets
-                llvm::Value* ui = llvm_utils->CreateAlloca(*builder, i64_ty);
+                llvm::Value* ui = llvm_utils->CreateAlloca(i64_ty);
                 builder->CreateStore(llvm::ConstantInt::get(i64_ty, 0), ui);
                 llvm_utils->create_loop("upoly_deepcopy", [&]() {
                     return builder->CreateICmpSLT(
@@ -12151,7 +12141,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                     llvm_utils->create_gep2(llvm_data_type, dest_wrapper, 1));
 
                 // Loop: copy each element using byte offsets
-                llvm::Value* ui = llvm_utils->CreateAlloca(*builder, i64_ty);
+                llvm::Value* ui = llvm_utils->CreateAlloca(i64_ty);
                 builder->CreateStore(llvm::ConstantInt::get(i64_ty, 0), ui);
                 llvm_utils->create_loop("class_deepcopy", [&]() {
                     return builder->CreateICmpSLT(
@@ -12295,7 +12285,12 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                     ASRUtils::struct_needs_finalization(&struct_sym->base)) {
                 llvm::Type* value_type = llvm_utils->getStructType(struct_sym, module);
                 value_snapshot = llvm_utils->CreateAlloca(value_type);
-                builder->CreateStore(llvm::Constant::getNullValue(value_type), value_snapshot);
+                // Not a store of a zero constant: LLVM splits it into one store per
+                // array element, which takes very long for a large component.
+                builder->CreateMemSet(value_snapshot,
+                    llvm::ConstantInt::get(context, llvm::APInt(8, 0)),
+                    module->getDataLayout().getTypeAllocSize(value_type),
+                    llvm::MaybeAlign());
                 allocate_struct_members(struct_sym, value_snapshot, struct_sym->m_struct_signature);
                 struct_deepcopy(src_expr, src, src_ty, src_ty,
                     builder->CreateBitCast(value_snapshot, src->getType()), module, false,

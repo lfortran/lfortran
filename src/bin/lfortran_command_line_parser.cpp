@@ -107,13 +107,36 @@ namespace LCompilers::CommandLineInterface {
             + "'; valid values are: tiny, small, kernel, medium, large");
     }
 
+    namespace {
+
+    bool has_suffix(const std::string &path, const std::vector<std::string> &suffixes) {
+        return std::any_of(suffixes.begin(), suffixes.end(),
+            [&](const std::string &suffix) { return endswith(path, suffix); });
+    }
+
+    } // namespace
+
+    bool is_fixed_form_source_file(const std::string &path) {
+        return has_suffix(path, {".f", ".for", ".ftn", ".fpp",
+            ".F", ".FOR", ".FTN", ".FPP"});
+    }
+
+    bool is_preprocessed_source_file(const std::string &path) {
+        return has_suffix(path, {".fpp", ".F", ".FOR", ".FTN", ".FPP",
+            ".F90", ".F95", ".F03", ".F08", ".F18", ".F23"});
+    }
+
+    bool is_fortran_source_file(const std::string &path) {
+        return is_fixed_form_source_file(path) || is_preprocessed_source_file(path)
+            || has_suffix(path, {".f90", ".f95", ".f03", ".f08", ".f18", ".f23"});
+    }
+
     CompilerOptions LFortranCommandLineOpts::compiler_options_for_file(
             const std::string &source_file) const {
         CompilerOptions co = compiler_options;
         if (!fixed_form_explicit) {
             if (fixed_form_infer) {
-                co.fixed_form = endswith(source_file, ".f")
-                    || endswith(source_file, ".F");
+                co.fixed_form = is_fixed_form_source_file(source_file);
             } else {
                 co.fixed_form = false;
             }
@@ -123,8 +146,7 @@ namespace LCompilers::CommandLineInterface {
         } else if (no_cpp) {
             co.c_preprocessor = false;
         } else if (cpp_infer) {
-            co.c_preprocessor = endswith(source_file, ".F90")
-                || endswith(source_file, ".F");
+            co.c_preprocessor = is_preprocessed_source_file(source_file);
         } else {
             co.c_preprocessor = false;
         }
@@ -724,7 +746,7 @@ namespace LCompilers::CommandLineInterface {
         app.add_option("--std", opts.arg_standard, "Standard mode: lf, f23, legacy (default: lf)")->type_name("STD")->group(group_language_options);
         add_bool_flag("--infer", opts.arg_infer, "Enable type inference mode", group_language_options);
         CLI::Option *fixed_form_opt = add_bool_flag("--fixed-form", compiler_options.fixed_form, "Parse source as fixed-form Fortran", group_language_options);
-        add_bool_flag("--fixed-form-infer", opts.fixed_form_infer, "Infer fixed form from .f/.F extension", group_language_options);
+        add_bool_flag("--fixed-form-infer", opts.fixed_form_infer, "Infer fixed form from file extension", group_language_options);
         CLI::Option *fixed_line_length_opt = app.add_option("--fixed-line-length", fixed_line_length_args,
             "Fixed-form line length (>=7 or none; default: 72)")
             ->allow_extra_args(false)->type_name("N")->group(group_language_options);
@@ -1685,10 +1707,6 @@ namespace LCompilers::CommandLineInterface {
         // if it's the only file, then we use that file
         // to set the compiler_options
         if (opts.arg_files.size() > 0) {
-            auto is_fortran_source = [](const std::string &file) {
-                return endswith(file, ".f90") || endswith(file, ".f") ||
-                    endswith(file, ".F90") || endswith(file, ".F");
-            };
             size_t asr_file_count = 0;
             std::string asr_file;
             for (const std::string &file : opts.arg_files) {
@@ -1700,7 +1718,7 @@ namespace LCompilers::CommandLineInterface {
             if (opts.from_asr) {
                 opts.arg_file = opts.arg_files[0];
                 for (size_t i = 1; i < opts.arg_files.size(); i++) {
-                    if (is_fortran_source(opts.arg_files[i]) ||
+                    if (is_fortran_source_file(opts.arg_files[i]) ||
                             endswith(opts.arg_files[i], ".asr") ||
                             endswith(opts.arg_files[i], ".ll")) {
                         throw lc::LCompilersException(
@@ -1714,7 +1732,7 @@ namespace LCompilers::CommandLineInterface {
                 }
                 for (const std::string &file : opts.arg_files) {
                     if (file != asr_file &&
-                            (is_fortran_source(file) || endswith(file, ".ll"))) {
+                            (is_fortran_source_file(file) || endswith(file, ".ll"))) {
                         throw lc::LCompilersException(
                             "ASR input cannot be mixed with another source file");
                     }
@@ -1724,7 +1742,7 @@ namespace LCompilers::CommandLineInterface {
             } else {
                 opts.arg_file = opts.arg_files[0];
                 for (const auto& file : opts.arg_files) {
-                    if (is_fortran_source(file)) {
+                    if (is_fortran_source_file(file)) {
                         opts.arg_file = file;
                         break;
                     }
