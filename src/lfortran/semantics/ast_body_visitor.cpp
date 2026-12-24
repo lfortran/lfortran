@@ -3515,8 +3515,10 @@ public:
     // READ as one data transfer that runs its loops. So such a READ also keeps
     // its list if the expansion keeps a nested loop. The loops in
     // `section_loops` stand for one array section each and are not expanded, as
-    // they can have many elements. The rule about loops with the same variable
-    // applies only if the backend can run all loops of the list.
+    // they can have many elements. The list is also kept if it would get more than
+    // `implied_do_loop_expansion_limit` values, as the time to compile them
+    // grows faster than their number. This rule and the one about loops with
+    // the same variable apply only if the backend can run all loops of the list.
     void expand_implied_do_loops_for_read(Vec<ASR::expr_t*>& values,
             std::vector<ASR::stmt_t*>& post_stmts, bool formatted,
             const std::set<ASR::expr_t*>& section_loops) {
@@ -3530,13 +3532,17 @@ public:
             [](ASR::expr_t* value) {
                 return can_read_unexpanded(value, false);
             });
+        size_t limit = can_keep ? ASRUtils::implied_do_loop_expansion_limit : SIZE_MAX;
         for (size_t i = 0; i < values.size(); i++) {
             size_t first = expanded.size();
             size_t n_expanded_loops = expanded_post_stmts.size();
             if (ASR::is_a<ASR::ImpliedDoLoop_t>(*values[i]) &&
                     section_loops.find(values[i]) == section_loops.end()) {
-                expand_implied_do_for_read(ASR::down_cast<ASR::ImpliedDoLoop_t>(values[i]),
-                    expanded, expanded_post_stmts);
+                if (!expand_implied_do_for_read(
+                        ASR::down_cast<ASR::ImpliedDoLoop_t>(values[i]),
+                        expanded, expanded_post_stmts, limit)) {
+                    return;
+                }
             } else {
                 expanded.push_back(al, values[i]);
             }
@@ -3565,7 +3571,10 @@ public:
     // Expand ImpliedDoLoop for READ statements into individual elements or array section.
     // For constant bounds: (vals(i), i=1,3) -> vals(1), vals(2), vals(3)
     // For variable bounds: (vals(i), i=1,n) -> vals(1:n)
-    void expand_implied_do_for_read(ASR::ImpliedDoLoop_t* idl, Vec<ASR::expr_t*>& out, std::vector<ASR::stmt_t*>& post_stmts) {
+    // Returns false, with `out` and `post_stmts` incomplete, if `out` would
+    // get more than `limit` values.
+    bool expand_implied_do_for_read(ASR::ImpliedDoLoop_t* idl, Vec<ASR::expr_t*>& out,
+            std::vector<ASR::stmt_t*>& post_stmts, size_t limit) {
         int64_t start_val, end_val, inc_val = 1;
         bool constant_bounds = true;
 
@@ -3616,11 +3625,15 @@ public:
                             al, value, loop_var, idx_const);
                     }
                     if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value)) {
-                        expand_implied_do_for_read(
-                            ASR::down_cast<ASR::ImpliedDoLoop_t>(value), out, post_stmts);
+                        if (!expand_implied_do_for_read(
+                                ASR::down_cast<ASR::ImpliedDoLoop_t>(value),
+                                out, post_stmts, limit)) {
+                            return false;
+                        }
                     } else {
                         out.push_back(al, value);
                     }
+                    if (out.size() > limit) return false;
                 }
             }
             ASR::ttype_t* int_type = ASRUtils::expr_type(idl->m_var);
@@ -3632,6 +3645,7 @@ public:
         } else {
             out.push_back(al, ASRUtils::EXPR((ASR::asr_t*)idl));
         }
+        return true;
     }
 
     // The values of IOSTAT_END and IOSTAT_EOR in ISO_FORTRAN_ENV, which the

@@ -6258,6 +6258,7 @@ RUN(NAME read_implied_do_stride_1 LABELS gfortran llvm) # implied-do READ with a
 RUN(NAME read_implied_do_substring_01 LABELS gfortran llvm) # substring items in unformatted and list-directed READ
 RUN(NAME read_implied_do_kind_1 LABELS gfortran llvm) # implied-do READ whose loop variable kind differs from its bounds
 RUN(NAME read_implied_do_last_value_01 LABELS gfortran llvm) # the variable of several implied-do loops of a READ keeps the value from the last one (#21561)
+RUN(NAME read_implied_do_large_01 LABELS gfortran llvm) # implied-do READ with constant bounds and many values compiles in reasonable time
 RUN(NAME read_inline_function_01 LABELS gfortran llvm) # with --fast, a function in the input list of a READ is not called before it
 RUN(NAME read_implied_do_auto_01 LABELS gfortran llvm) # implied-do READ into automatic arrays (#21229)
 RUN(NAME read_formatted_array_loop_01 LABELS gfortran llvm) # a formatted READ into an array in a loop does not use more stack on every iteration (#21414)

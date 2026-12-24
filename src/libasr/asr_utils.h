@@ -3238,6 +3238,8 @@ constexpr uint64_t implied_do_loop_folded_bounds_expansion_limit = 256;
 // linearly with their number: 1000 values compile in about half a second,
 // 4000 in about 10 seconds and 8000 in over a minute. Real output lists are
 // far shorter.
+// The implied-do loops of a READ are expanded up to this many values too, and
+// run as loops otherwise.
 constexpr uint64_t implied_do_loop_expansion_limit = 1000;
 
 // What keeps an output implied-do loop from being expanded at compile time
