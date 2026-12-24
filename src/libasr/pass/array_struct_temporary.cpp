@@ -12125,12 +12125,138 @@ class InitialiseExprWithTarget: public ASR::BaseWalkVisitor<InitialiseExprWithTa
 // Elementwise access to designators of rank one
 namespace VectorDesignator {
 
+// The number of elements of a vector that is computed in scalars
+static const int64_t max_size_in_scalars = 4;
+
+static bool is_subscript(ASR::expr_t* x) {
+    return x != nullptr && !ASRUtils::is_array(ASRUtils::expr_type(x)) &&
+        PassUtils::is_reevaluable_integer_expr(x, true, true) &&
+        ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(x)) == 4;
+}
+
 // Whether `x` is a variable, or a component of a scalar
 static bool is_whole_array(ASR::expr_t* x) {
     return ASR::is_a<ASR::Var_t>(*x) ||
         (ASR::is_a<ASR::StructInstanceMember_t>(*x) &&
          !ASRUtils::is_array(ASRUtils::expr_type(
              ASR::down_cast<ASR::StructInstanceMember_t>(x)->m_v)));
+}
+
+// The subscripts of the vector `x`, a whole array or a selection of one,
+// whose only subscript that is not a scalar is `args[dim]`. A whole array
+// has no subscripts.
+struct Vector {
+    ASR::expr_t* base = nullptr;
+    ASR::array_index_t* args = nullptr;
+    size_t n_args = 0;
+    size_t dim = 0;
+};
+
+static bool get_vector(ASR::expr_t* x, Vector& v) {
+    x = ASRUtils::get_past_array_physical_cast(x);
+    ASR::ttype_t* type = ASRUtils::expr_type(x);
+    if( ASRUtils::is_assumed_rank_array(type) || ASRUtils::is_simd_array(x) ||
+            ASRUtils::extract_n_dims_from_ttype(type) != 1 ||
+            contains_function_reference(x) ) {
+        return false;
+    }
+    if( is_whole_array(x) ) {
+        v.base = x;
+        return true;
+    }
+    if( ASR::is_a<ASR::ArraySection_t>(*x) ) {
+        v.base = ASR::down_cast<ASR::ArraySection_t>(x)->m_v;
+    } else if( ASR::is_a<ASR::ArrayItem_t>(*x) ) {
+        v.base = ASR::down_cast<ASR::ArrayItem_t>(x)->m_v;
+    } else {
+        return false;
+    }
+    v.base = ASRUtils::get_past_array_physical_cast(v.base);
+    if( !is_whole_array(v.base) ) {
+        return false;
+    }
+    ASRUtils::extract_indices(x, v.args, v.n_args);
+    size_t n_vectors = 0;
+    for( size_t i = 0; i < v.n_args; i++ ) {
+        ASR::array_index_t& arg = v.args[i];
+        if( arg.m_right == nullptr ) {
+            return false;
+        }
+        if( ASRUtils::is_array(ASRUtils::expr_type(arg.m_right)) ) {
+            if( arg.m_left || arg.m_step || !is_whole_array(
+                    ASRUtils::get_past_array_physical_cast(arg.m_right)) ||
+                !ASRUtils::is_integer(*ASRUtils::expr_type(arg.m_right)) ) {
+                return false;
+            }
+        } else if( !is_subscript(arg.m_right) ) {
+            return false;
+        } else if( arg.m_left == nullptr && arg.m_step == nullptr ) {
+            continue;
+        } else if( !is_subscript(arg.m_left) || !is_subscript(arg.m_step) ) {
+            return false;
+        }
+        v.dim = i;
+        n_vectors++;
+    }
+    return n_vectors == 1;
+}
+
+// The number of elements of `v` if it is known at compile time, or -1
+static int64_t get_constant_size(const Vector& v) {
+    if( v.args == nullptr ) {
+        return ASRUtils::get_fixed_size_of_array(ASRUtils::expr_type(v.base));
+    }
+    ASR::array_index_t& arg = v.args[v.dim];
+    if( ASRUtils::is_array(ASRUtils::expr_type(arg.m_right)) ) {
+        return ASRUtils::get_fixed_size_of_array(ASRUtils::expr_type(arg.m_right));
+    }
+    int64_t start = 0, end = 0, step = 0;
+    if( !ASRUtils::extract_value(ASRUtils::expr_value(arg.m_left), start) ||
+            !ASRUtils::extract_value(ASRUtils::expr_value(arg.m_right), end) ||
+            !ASRUtils::extract_value(ASRUtils::expr_value(arg.m_step), step) ||
+            step == 0 ) {
+        return -1;
+    }
+    return std::max<int64_t>(0, (end - start + step) / step);
+}
+
+static ASR::expr_t* get_size(const Vector& v, ASRUtils::ASRBuilder& b,
+        ASRUtils::ExprStmtDuplicator& duplicator, ASR::ttype_t* index_type) {
+    if( v.args == nullptr ) {
+        return b.ArraySize(v.base, b.i32(1), index_type);
+    }
+    ASR::array_index_t& arg = v.args[v.dim];
+    if( ASRUtils::is_array(ASRUtils::expr_type(arg.m_right)) ) {
+        return b.ArraySize(ASRUtils::get_past_array_physical_cast(arg.m_right),
+            b.i32(1), index_type);
+    }
+    return b.Div(b.Add(b.Sub(duplicator.duplicate_expr(arg.m_right),
+        duplicator.duplicate_expr(arg.m_left)), duplicator.duplicate_expr(arg.m_step)),
+        duplicator.duplicate_expr(arg.m_step));
+}
+
+// The element of `v` that `offset` elements precede
+static ASR::expr_t* get_element(const Vector& v, ASR::expr_t* offset,
+        ASRUtils::ASRBuilder& b, ASRUtils::ExprStmtDuplicator& duplicator) {
+    ASR::expr_t* base = duplicator.duplicate_expr(v.base);
+    if( v.args == nullptr ) {
+        return b.ArrayItem_01(base, {b.Add(b.ArrayLBound(v.base, 1), offset)});
+    }
+    std::vector<ASR::expr_t*> subscripts;
+    for( size_t i = 0; i < v.n_args; i++ ) {
+        ASR::array_index_t& arg = v.args[i];
+        if( i != v.dim ) {
+            subscripts.push_back(duplicator.duplicate_expr(arg.m_right));
+        } else if( ASRUtils::is_array(ASRUtils::expr_type(arg.m_right)) ) {
+            ASR::expr_t* vector = ASRUtils::get_past_array_physical_cast(arg.m_right);
+            subscripts.push_back(b.ArrayItem_01(duplicator.duplicate_expr(vector),
+                {b.Add(b.ArrayLBound(vector, 1), offset)}));
+        } else {
+            subscripts.push_back(b.Add(duplicator.duplicate_expr(arg.m_left),
+                b.Mul(offset, duplicator.duplicate_expr(arg.m_step))));
+        }
+    }
+    return b.ArrayItem_01(base, subscripts);
 }
 
 } // namespace VectorDesignator
@@ -12398,6 +12524,370 @@ public:
         for( int64_t i = 0; i < size; i++ ) {
             pass_result.push_back(al, b.Assignment(
                 get_element(target, b.i32(i), b, duplicator), sums[i]));
+        }
+    }
+};
+
+/*
+Accumulates a SUM over the last dimension of a section into the target of the
+assignment, instead of copying a section with a vector subscript and the
+result of SUM into temporaries:
+
+    c(:) = sum(x(:,idx), dim=2) / n
+
+becomes
+
+    c(:) = 0
+    do k = 1, size(idx)
+        c(:) = c(:) + x(:,idx(k))
+    end do
+    c(:) = c(:) / n
+
+It requires that nothing else in the value reads the target. A target of rank
+one that has at most four elements is computed element by element instead,
+
+    do i = 1, size(c)
+        s = 0
+        do k = 1, size(idx)
+            s = s + x(i,idx(k))
+        end do
+        c(i) = s / n
+    end do
+
+as each addition above waits for the previous one to be stored. The rest of
+the value may then read the target itself, but no other part of its storage.
+The elements are added in the same order as SUM adds them.
+*/
+class SumIntoTargetLowering: public PassUtils::PassVisitor<SumIntoTargetLowering> {
+private:
+    const DummiesSharingActualType& dummies_sharing_actual;
+    bool inside_where = false;
+
+    // The parts of the last subscript of the operand of SUM
+    struct LastDimension {
+        ASR::expr_t* vector = nullptr;
+        ASR::expr_t* start = nullptr;
+        ASR::expr_t* end = nullptr;
+        ASR::expr_t* step = nullptr;
+    };
+
+    static bool is_subscript(ASR::expr_t* x) {
+        return x != nullptr && PassUtils::is_reevaluable_integer_expr(x, true, true) &&
+            ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(x)) == 4;
+    }
+
+    static bool get_last_dimension(ASR::expr_t* array, LastDimension& last) {
+        if( !ASR::is_a<ASR::ArraySection_t>(*array) ) {
+            return false;
+        }
+        ASR::ArraySection_t* section = ASR::down_cast<ASR::ArraySection_t>(array);
+        ASR::expr_t* base = ASRUtils::get_past_array_physical_cast(section->m_v);
+        if( !(ASR::is_a<ASR::Var_t>(*base) ||
+              (ASR::is_a<ASR::StructInstanceMember_t>(*base) &&
+               !ASRUtils::is_array(ASRUtils::expr_type(
+                   ASR::down_cast<ASR::StructInstanceMember_t>(base)->m_v)))) ) {
+            return false;
+        }
+        for( size_t i = 0; i + 1 < section->n_args; i++ ) {
+            ASR::array_index_t& index = section->m_args[i];
+            if( !is_subscript(index.m_right) ||
+                (index.m_left && !is_subscript(index.m_left)) ||
+                (index.m_step && !is_subscript(index.m_step)) ) {
+                return false;
+            }
+        }
+        ASR::array_index_t& index = section->m_args[section->n_args - 1];
+        if( index.m_right == nullptr ) {
+            return false;
+        }
+        if( ASRUtils::is_array(ASRUtils::expr_type(index.m_right)) ) {
+            last.vector = ASRUtils::get_past_array_physical_cast(index.m_right);
+            return !index.m_left && !index.m_step &&
+                ASRUtils::is_integer(*ASRUtils::expr_type(last.vector)) &&
+                (ASR::is_a<ASR::Var_t>(*last.vector) ||
+                 (ASR::is_a<ASR::StructInstanceMember_t>(*last.vector) &&
+                  !ASRUtils::is_array(ASRUtils::expr_type(
+                      ASR::down_cast<ASR::StructInstanceMember_t>(last.vector)->m_v))));
+        }
+        last.start = index.m_left;
+        last.end = index.m_right;
+        last.step = index.m_step;
+        return is_subscript(last.start) && is_subscript(last.end) && is_subscript(last.step);
+    }
+
+    // Whether `x` is SUM of an array over its last dimension
+    static ASR::IntrinsicArrayFunction_t* as_sum_over_last_dimension(ASR::expr_t* x,
+            LastDimension& last) {
+        x = ASRUtils::get_past_array_physical_cast(x);
+        if( !ASR::is_a<ASR::IntrinsicArrayFunction_t>(*x) ) {
+            return nullptr;
+        }
+        ASR::IntrinsicArrayFunction_t* sum = ASR::down_cast<ASR::IntrinsicArrayFunction_t>(x);
+        int64_t dim = 0;
+        if( sum->m_arr_intrinsic_id !=
+                static_cast<int64_t>(ASRUtils::IntrinsicArrayFunctions::Sum) ||
+            sum->m_value != nullptr || !ASRUtils::is_array(sum->m_type) ||
+            sum->n_args != 2 || !sum->m_args[0] || !sum->m_args[1] ||
+            ASRUtils::is_array(ASRUtils::expr_type(sum->m_args[1])) ||
+            !ASRUtils::is_integer(*ASRUtils::expr_type(sum->m_args[1])) ||
+            !ASRUtils::extract_value(ASRUtils::expr_value(sum->m_args[1]), dim) ) {
+            return nullptr;
+        }
+        ASR::expr_t* array = ASRUtils::get_past_array_physical_cast(sum->m_args[0]);
+        return dim == ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(array)) &&
+            get_last_dimension(array, last) ? sum : nullptr;
+    }
+
+    // Finds the only SUM over a last dimension among the operands of the
+    // elementwise operations of `x`. No other operand may read the storage of
+    // the target, except as the designator of the target: then `reads_target`
+    // is set.
+    bool find_sum(ASR::expr_t*& x, ASR::expr_t* target, ASR::symbol_t* root,
+            ASR::symbol_t* component, ASR::expr_t**& sum, LastDimension& last,
+            bool& reads_target) {
+        if( LastDimension d; as_sum_over_last_dimension(x, d) ) {
+            if( sum != nullptr ) {
+                return false;
+            }
+            sum = &x;
+            last = d;
+            return true;
+        }
+        ASR::expr_t* d = ASRUtils::get_past_array_physical_cast(x);
+        switch( ASRUtils::is_array(ASRUtils::expr_type(d)) ? d->type : ASR::exprType::Var ) {
+            case ASR::exprType::RealBinOp: {
+                ASR::RealBinOp_t* op = ASR::down_cast<ASR::RealBinOp_t>(d);
+                return find_sum(op->m_left, target, root, component, sum, last,
+                        reads_target) &&
+                    find_sum(op->m_right, target, root, component, sum, last,
+                        reads_target);
+            }
+            case ASR::exprType::RealUnaryMinus: {
+                return find_sum(ASR::down_cast<ASR::RealUnaryMinus_t>(d)->m_arg,
+                    target, root, component, sum, last, reads_target);
+            }
+            default: {
+                if( contains_function_reference(d) ) {
+                    return false;
+                }
+                if( may_read_target_storage(d, root, component, &dummies_sharing_actual) ) {
+                    reads_target = true;
+                    return is_same_designator_as_target(d, target);
+                }
+                return true;
+            }
+        }
+    }
+
+    // The element of the elementwise operation `x` that `offset` elements
+    // precede, with `sum_value` for that of its operand `sum`, or nullptr if
+    // an operand cannot be indexed
+    ASR::expr_t* get_element_of_operation(ASR::expr_t* x, ASR::expr_t* sum,
+            ASR::expr_t* sum_value, ASR::expr_t* offset, ASR::ttype_t* element,
+            ASRUtils::ASRBuilder& b, ASRUtils::ExprStmtDuplicator& duplicator) {
+        if( x == sum ) {
+            return sum_value;
+        }
+        ASR::expr_t* d = ASRUtils::get_past_array_broadcast(
+            ASRUtils::get_past_array_physical_cast(x));
+        if( !ASRUtils::is_array(ASRUtils::expr_type(d)) ) {
+            return duplicator.duplicate_expr(d);
+        }
+        if( ASR::is_a<ASR::RealBinOp_t>(*d) ) {
+            ASR::RealBinOp_t* op = ASR::down_cast<ASR::RealBinOp_t>(d);
+            ASR::expr_t* left = get_element_of_operation(op->m_left, sum, sum_value,
+                offset, element, b, duplicator);
+            ASR::expr_t* right = get_element_of_operation(op->m_right, sum, sum_value,
+                offset, element, b, duplicator);
+            return left && right ? ASRUtils::EXPR(ASR::make_RealBinOp_t(al, d->base.loc,
+                left, op->m_op, right, ASRUtils::duplicate_type(al, element), nullptr))
+                : nullptr;
+        }
+        if( ASR::is_a<ASR::RealUnaryMinus_t>(*d) ) {
+            ASR::expr_t* arg = get_element_of_operation(
+                ASR::down_cast<ASR::RealUnaryMinus_t>(d)->m_arg, sum, sum_value,
+                offset, element, b, duplicator);
+            return arg ? ASRUtils::EXPR(ASR::make_RealUnaryMinus_t(al, d->base.loc,
+                arg, ASRUtils::duplicate_type(al, element), nullptr)) : nullptr;
+        }
+        VectorDesignator::Vector vector;
+        return VectorDesignator::get_vector(d, vector)
+            ? VectorDesignator::get_element(vector, offset, b, duplicator) : nullptr;
+    }
+
+public:
+    SumIntoTargetLowering(Allocator& al_,
+            const DummiesSharingActualType& dummies_sharing_actual_):
+        PassVisitor(al_, nullptr), dummies_sharing_actual(dummies_sharing_actual_) {}
+
+    void visit_Where(const ASR::Where_t& x) {
+        bool prev = inside_where;
+        inside_where = true;
+        PassVisitor::visit_Where(x);
+        inside_where = prev;
+    }
+
+    void visit_Assignment(const ASR::Assignment_t& x) {
+        ASR::ttype_t* type = ASRUtils::expr_type(x.m_target);
+        if( inside_where || x.m_overloaded != nullptr || x.m_move_allocation ||
+                current_scope == nullptr || !ASRUtils::is_array(type) ||
+                ASRUtils::is_allocatable(type) || ASRUtils::is_simd_array(x.m_target) ||
+                ASRUtils::is_assumed_rank_array(type) ||
+                !ASR::is_a<ASR::Real_t>(*ASRUtils::extract_type(type)) ) {
+            return;
+        }
+        if( is_device_scope(current_scope) ) {
+            return;
+        }
+        ASR::symbol_t* component = nullptr;
+        ASR::symbol_t* root = get_unaliased_assignment_root(x.m_target, component, true);
+        if( root == nullptr ) {
+            return;
+        }
+        ASR::expr_t** sum_ref = nullptr;
+        LastDimension last;
+        ASR::expr_t*& value = const_cast<ASR::Assignment_t&>(x).m_value;
+        bool reads_target = false;
+        if( !find_sum(value, x.m_target, root, component, sum_ref, last, reads_target) ||
+                sum_ref == nullptr ) {
+            return;
+        }
+        ASR::IntrinsicArrayFunction_t* sum = ASR::down_cast<ASR::IntrinsicArrayFunction_t>(
+            ASRUtils::get_past_array_physical_cast(*sum_ref));
+        ASR::expr_t* array = ASRUtils::get_past_array_physical_cast(sum->m_args[0]);
+        ASR::ttype_t* element = ASRUtils::extract_type(type);
+        int rank = ASRUtils::extract_n_dims_from_ttype(type);
+        if( rank != ASRUtils::extract_n_dims_from_ttype(sum->m_type) ||
+                !ASRUtils::types_equal(element, ASRUtils::extract_type(sum->m_type),
+                    x.m_target, *sum_ref) ||
+                !ASRUtils::types_equal(element,
+                    ASRUtils::extract_type(ASRUtils::expr_type(array)), x.m_target, array) ||
+                contains_function_reference(array) ||
+                may_read_target_storage(array, root, component,
+                    &dummies_sharing_actual) ) {
+            return;
+        }
+        VectorDesignator::Vector target;
+        bool in_scalars = rank == 1 && VectorDesignator::get_vector(x.m_target, target);
+        int64_t size = in_scalars ? VectorDesignator::get_constant_size(target) : -1;
+        if( size > VectorDesignator::max_size_in_scalars ) {
+            in_scalars = false;
+        }
+        if( reads_target && !in_scalars ) {
+            return;
+        }
+
+        const Location& loc = x.base.base.loc;
+        ASRUtils::ASRBuilder b(al, loc);
+        ASRUtils::ExprStmtDuplicator duplicator(al);
+        ASR::ttype_t* index_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+        SymbolTable* index_scope = get_scope_for_temporaries(current_scope);
+        std::string k_name = index_scope->get_unique_name("__libasr_sum_index_");
+        ASR::expr_t* k = PassUtils::create_auxiliary_variable(loc, k_name, al,
+            index_scope, index_type);
+        ASR::expr_t *count = nullptr, *index = nullptr;
+        if( last.vector ) {
+            count = b.ArraySize(last.vector, b.i32(1), index_type);
+            index = b.ArrayItem_01(duplicator.duplicate_expr(last.vector),
+                {b.Add(b.Sub(k, b.i32(1)), b.ArrayLBound(last.vector, 1))});
+        } else {
+            count = b.Div(b.Add(b.Sub(duplicator.duplicate_expr(last.end),
+                duplicator.duplicate_expr(last.start)), duplicator.duplicate_expr(last.step)),
+                duplicator.duplicate_expr(last.step));
+            index = b.Add(duplicator.duplicate_expr(last.start), b.Mul(
+                b.Sub(k, b.i32(1)), duplicator.duplicate_expr(last.step)));
+        }
+
+        // The section of the operand at the last subscript `index`
+        ASR::ArraySection_t* section = ASR::down_cast<ASR::ArraySection_t>(
+            duplicator.duplicate_expr(array));
+        ASR::array_index_t& last_index = section->m_args[section->n_args - 1];
+        last_index.m_left = nullptr;
+        last_index.m_right = index;
+        last_index.m_step = nullptr;
+        Vec<ASR::dimension_t> dims;
+        dims.reserve(al, rank);
+        for( int i = 0; i < rank; i++ ) {
+            ASR::dimension_t dim;
+            dim.loc = loc;
+            dim.m_start = nullptr;
+            dim.m_length = nullptr;
+            dims.push_back(al, dim);
+        }
+        section->m_type = ASRUtils::make_Array_t_util(al, loc,
+            ASRUtils::duplicate_type(al, element), dims.p, dims.size(),
+            ASR::abiType::Source, false, ASR::array_physical_typeType::DescriptorArray, true);
+
+        std::vector<ASR::stmt_t*> element_stmts;
+        if( in_scalars ) {
+            auto create_variable = [&](const std::string& prefix, ASR::ttype_t* t) {
+                std::string name = index_scope->get_unique_name(prefix);
+                return PassUtils::create_auxiliary_variable(loc, name, al, index_scope,
+                    ASRUtils::duplicate_type(al, t));
+            };
+            // The dimension of the operand that the target runs over
+            VectorDesignator::Vector operand;
+            operand.base = section->m_v;
+            operand.args = section->m_args;
+            operand.n_args = section->n_args;
+            for( size_t i = 0; i + 1 < section->n_args; i++ ) {
+                if( section->m_args[i].m_left || section->m_args[i].m_step ) {
+                    in_scalars = section->m_args[i].m_left && section->m_args[i].m_step;
+                    operand.dim = i;
+                }
+            }
+            ASR::expr_t* i = create_variable("__libasr_sum_element_", index_type);
+            ASR::expr_t* acc = create_variable("__libasr_sum_acc_", element);
+            ASR::expr_t* offset = b.Sub(i, b.i32(1));
+            ASR::expr_t* element_value = in_scalars ? get_element_of_operation(value,
+                *sum_ref, acc, offset, element, b, duplicator) : nullptr;
+            if( element_value ) {
+                ASR::expr_t* item = VectorDesignator::get_element(operand, offset, b,
+                    duplicator);
+                element_stmts.push_back(b.DoLoop(i, b.i32(1),
+                    VectorDesignator::get_size(target, b, duplicator, index_type), {
+                    b.Assignment(acc, b.f_t(0.0, element)),
+                    b.DoLoop(k, b.i32(1), count, {b.Assignment(acc, b.Add(acc, item))}),
+                    b.Assignment(VectorDesignator::get_element(target, offset, b,
+                        duplicator), element_value)}));
+            } else if( reads_target ) {
+                return;
+            }
+        }
+        pass_result.reserve(al, 3);
+        if( !element_stmts.empty() && size >= 0 ) {
+            pass_result.push_back(al, element_stmts[0]);
+            return;
+        }
+
+        auto assign = [&](ASR::expr_t* v) {
+            return ASRUtils::STMT(ASRUtils::make_Assignment_t_util(al, loc,
+                duplicator.duplicate_expr(x.m_target), v, nullptr, false, false));
+        };
+        std::vector<ASR::stmt_t*> array_stmts;
+        if( reads_target ) {
+            array_stmts.push_back(duplicator.duplicate_stmt(
+                const_cast<ASR::stmt_t*>(&x.base)));
+        } else {
+            array_stmts.push_back(assign(b.f_t(0.0, element)));
+            ASR::ttype_t* value_type = ASRUtils::duplicate_type(al, sum->m_type);
+            ASR::stmt_t* update = assign(ASRUtils::EXPR(ASR::make_RealBinOp_t(al, loc,
+                duplicator.duplicate_expr(x.m_target), ASR::binopType::Add,
+                &section->base, value_type, nullptr)));
+            array_stmts.push_back(b.DoLoop(k, b.i32(1), count, {update}));
+            if( sum_ref != &value ) {
+                *sum_ref = duplicator.duplicate_expr(x.m_target);
+                array_stmts.push_back(assign(value));
+            }
+        }
+        if( !element_stmts.empty() ) {
+            pass_result.push_back(al, b.If(b.LtE(
+                VectorDesignator::get_size(target, b, duplicator, index_type),
+                b.i32(VectorDesignator::max_size_in_scalars)), element_stmts, array_stmts));
+            return;
+        }
+        for( ASR::stmt_t* stmt : array_stmts ) {
+            pass_result.push_back(al, stmt);
         }
     }
 };
@@ -13191,6 +13681,8 @@ void pass_array_struct_temporary(Allocator &al, ASR::TranslationUnit_t &unit,
     if (!pass_options.bounds_checking) {
         VectorSubscriptSectionBinder subscript_sections(al);
         subscript_sections.visit_TranslationUnit(unit);
+        SumIntoTargetLowering sum_into_target(al, dummies_sharing_actual);
+        sum_into_target.visit_TranslationUnit(unit);
         SmallMatMulLowering small_matmul(al);
         small_matmul.visit_TranslationUnit(unit);
     }

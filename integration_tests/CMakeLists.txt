@@ -7631,6 +7631,7 @@ RUN(NAME vector_subscript_10 LABELS llvm) # operands that cannot be read in plac
 RUN(NAME component_update_01 LABELS gfortran llvm)
 RUN(NAME where_mask_02 LABELS gfortran llvm)
 RUN(NAME matmul_small_01 LABELS gfortran llvm)
+RUN(NAME sum_dim_target_01 LABELS gfortran llvm)
 RUN(NAME module_function_with_nopass LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME module_function_without_nopass LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 
