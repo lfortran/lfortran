@@ -409,6 +409,12 @@ ASR::expr_t* forwarded_optional_base(ASR::expr_t* expr) {
             expr = ASR::down_cast<ASR::StringPhysicalCast_t>(expr)->m_arg;
             continue;
         }
+        // A dummy procedure that is passed on to a dummy with another
+        // interface
+        if (ASR::is_a<ASR::FunctionPointerCast_t>(*expr)) {
+            expr = ASR::down_cast<ASR::FunctionPointerCast_t>(expr)->m_arg;
+            continue;
+        }
         ASR::expr_t* past = ASRUtils::get_past_array_physical_cast(expr);
         if (past != expr) {
             expr = past;
@@ -447,6 +453,14 @@ ASR::expr_t* rewrap_forwarded_optional(Allocator& al, ASR::expr_t* original,
             ASR::is_a<ASR::Var_t>(*cast->m_arg)
                 ? ASR::array_physical_typeType::DescriptorArray : cast->m_old,
             cast->m_new, cast->m_type, nullptr));
+    }
+    if (ASR::is_a<ASR::FunctionPointerCast_t>(*original)) {
+        ASR::FunctionPointerCast_t* cast =
+            ASR::down_cast<ASR::FunctionPointerCast_t>(original);
+        return ASRUtils::EXPR(ASR::make_FunctionPointerCast_t(
+            al, original->base.loc,
+            rewrap_forwarded_optional(al, cast->m_arg, replacement),
+            cast->m_to, cast->m_type, nullptr));
     }
     if (ASRUtils::is_stringToArray_cast(original)) {
         ASR::Cast_t* cast = ASR::down_cast<ASR::Cast_t>(original);
@@ -787,6 +801,9 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                     }
                     if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*unwrapped_arg_i)) {
                         unwrapped_arg_i = ASR::down_cast<ASR::ArrayPhysicalCast_t>(unwrapped_arg_i)->m_arg;
+                    }
+                    if (ASR::is_a<ASR::FunctionPointerCast_t>(*unwrapped_arg_i)) {
+                        unwrapped_arg_i = ASR::down_cast<ASR::FunctionPointerCast_t>(unwrapped_arg_i)->m_arg;
                     }
                     bool is_dummy_pointer = ASRUtils::is_pointer(func_arg_j->m_type);
                     bool is_data_pointer = ASRUtils::is_pointer(ASRUtils::expr_type(unwrapped_arg_i));
