@@ -8567,9 +8567,15 @@ public:
                 ASR::presenceType::Required, false));
             current_scope->add_symbol(tmp_name, tmp_sym);
             ASR::expr_t* tmp_var = ASRUtils::EXPR(ASR::make_Var_t(al, x.base.base.loc, tmp_sym));
-            current_body->push_back(al, ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
-                al, x.base.base.loc, tmp_var, m_selector, nullptr,
-                compiler_options.po.realloc_lhs_arrays, false)));
+            // The name of a pointer result is associated with what it points
+            // to; the value of any other result is copied.
+            current_body->push_back(al, ASRUtils::STMT(
+                ASRUtils::is_pointer(selector_type)
+                    ? ASRUtils::make_Associate_t_util(
+                        al, x.base.base.loc, tmp_var, m_selector)
+                    : ASRUtils::make_Assignment_t_util(
+                        al, x.base.base.loc, tmp_var, m_selector, nullptr,
+                        compiler_options.po.realloc_lhs_arrays, false)));
             m_selector = tmp_var;
         }
         Vec<ASR::stmt_t*> select_type_default;
