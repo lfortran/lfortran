@@ -3965,6 +3965,12 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
         src = "(uint" + std::to_string(kind * 8) + "_t)" + src;
     }
 
+    void visit_Parenthesis(const ASR::Parenthesis_t &x) {
+        self().visit_expr(*x.m_arg);
+        src = "(" + src + ")";
+        last_expr_precedence = 0;
+    }
+
     void visit_RealUnaryMinus(const ASR::RealUnaryMinus_t &x) {
         handle_UnaryMinus(x);
     }

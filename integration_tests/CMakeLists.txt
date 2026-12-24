@@ -3325,6 +3325,10 @@ RUN(NAME interface_34 LABELS gfortran llvm)
 RUN(NAME interface_35 LABELS gfortran llvm)
 RUN(NAME interface_36 LABELS gfortran llvm)
 
+RUN(NAME parenthesized_argument_01 LABELS gfortran llvm)
+RUN(NAME parenthesized_argument_02 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
+# GFortran does not copy these actual arguments
+RUN(NAME parenthesized_argument_03 LABELS llvm)
 RUN(NAME implicit_interface_01 LABELS gfortran llvmImplicit)
 RUN(NAME implicit_interface_02 LABELS gfortran llvmImplicit)
 RUN(NAME implicit_interface_03 LABELS gfortran llvmImplicit)
