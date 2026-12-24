@@ -18821,6 +18821,10 @@ static bool read_field(InputSource *inputSource, int read_width, bool advance_no
         *consumed_newline = read_character(inputSource) == '\n';
         inputSource->columns_past_end = 0;
     }
+    // The last record of an internal file ends without a newline
+    const bool internal_ended = inputSource->inputMethod == INPUT_STRING
+        && inputSource->str.len >= 0
+        && (int64_t)inputSource->str.pos >= inputSource->str.len;
     // A field does not continue in the next record of a direct access file: it
     // is padded with blanks as at the end of any other record
     long left = LONG_MAX;
@@ -18829,7 +18833,8 @@ static bool read_field(InputSource *inputSource, int read_width, bool advance_no
     }
     const bool past_record = read_width > left;
     const int line_width = past_record ? (int)left : read_width;
-    bool record_ended = *consumed_newline || (past_record && left <= 0);
+    bool record_ended = *consumed_newline || internal_ended
+        || (past_record && left <= 0);
     bool ended_by_comma = false;
     if (!record_ended && (inputSource->comma_ends_field
             && inputSource->record_has_comma && read_width > 0
@@ -18867,7 +18872,8 @@ static bool read_field(InputSource *inputSource, int read_width, bool advance_no
     }
 
     if (chunk && !record_ended) *chunk = (int32_t)(*field_len);
-    record_ended = *consumed_newline || past_record || (*field_len < read_width
+    record_ended = *consumed_newline || internal_ended || past_record
+        || (*field_len < read_width
         && !ended_by_comma && in_unterminated_record(inputSource)
         && input_eof(inputSource->file));
     if (advance_no && record_ended && *field_len != read_width) {
@@ -18876,11 +18882,13 @@ static bool read_field(InputSource *inputSource, int read_width, bool advance_no
 
     // PAD='NO': no blank padding, so a short record is an end-of-record
     // condition, or the end of the file for a last record without a newline.
+    // An internal file has no such newline.
+    const bool ends_record = *consumed_newline || internal_ended || past_record;
     if (pad_no && record_ended && read_width > 0 && *field_len < read_width) {
         if (iostat) {
-            *iostat = (*consumed_newline || past_record) ? -2 : -1;
+            *iostat = ends_record ? -2 : -1;
         } else {
-            fprintf(stderr, (*consumed_newline || past_record) ? "Runtime Error: End of record\n"
+            fprintf(stderr, ends_record ? "Runtime Error: End of record\n"
                 : "Runtime Error: End of file\n");
             error_exit();
         }
@@ -19752,10 +19760,10 @@ static void handle_read_X(InputSource *inputSource, int width,
             int32_t status = input_end_status(
                 inputSource->inputMethod == INPUT_FILE ? inputSource->file : NULL);
             // X transmits no characters, so it does not reach the end of the
-            // file (F2018 12.11.1). A field that follows does. In an internal
-            // file, this is known only for a scalar.
+            // file (F2018 12.11.1). A field that follows does. An array
+            // without elements has no record.
             bool in_record = inputSource->inputMethod == INPUT_FILE
-                || (inputSource->single_record && inputSource->str.pos > 0);
+                || inputSource->str.len >= 0;
             if (status == -1 && in_record) {
                 inputSource->columns_past_end += skip - i;
             } else if (iostat) {
@@ -19970,7 +19978,8 @@ static void handle_read_T(InputSource *inputSource, int position, bool *consumed
     }
 }
 
-static void handle_read_slash(InputSource *inputSource, int32_t *iostat, bool *consumed_newline)
+// Move to the next record. Returns false if there is none.
+static bool handle_read_slash(InputSource *inputSource, int32_t *iostat, bool *consumed_newline)
 {
     // For direct access files, advance to the next record boundary
     if (inputSource->inputMethod == INPUT_FILE && inputSource->file &&
@@ -19981,7 +19990,7 @@ static void handle_read_slash(InputSource *inputSource, int32_t *iostat, bool *c
         inputSource->record_start_pos = next_record;
         init_record_state(inputSource);
         *consumed_newline = false;
-        return;
+        return true;
     }
 
     if (!*consumed_newline) {
@@ -19990,11 +19999,16 @@ static void handle_read_slash(InputSource *inputSource, int32_t *iostat, bool *c
             c = read_character(inputSource);
         } while (c != '\n' && c != EOF);
         if (c == EOF) {
-            if (iostat) *iostat = input_end_status(
-                inputSource->inputMethod == INPUT_FILE ? inputSource->file : NULL);
             // No record follows the last one
             inputSource->pos_in_record = 0;
-            return;
+            if (iostat) {
+                *iostat = input_end_status(
+                    inputSource->inputMethod == INPUT_FILE ? inputSource->file : NULL);
+            } else {
+                fprintf(stderr, "Runtime Error: End of file\n");
+                error_exit();
+            }
+            return false;
         }
     }
     if (inputSource->inputMethod == INPUT_FILE && inputSource->file) {
@@ -20005,6 +20019,7 @@ static void handle_read_slash(InputSource *inputSource, int32_t *iostat, bool *c
         init_record_state(inputSource);
     }
     *consumed_newline = false;
+    return true;
 }
 
 
@@ -20523,7 +20538,7 @@ static void process_fmt_items_read(InputSource *inputSource,
                 break;
             case '/':
                 if (items_left) {
-                    handle_read_slash(inputSource, iostat, consumed_newline);
+                    if (!handle_read_slash(inputSource, iostat, consumed_newline)) return;
                 } else if (!handle_read_slash_after_items(inputSource, iostat,
                         consumed_newline, control)) {
                     return;
