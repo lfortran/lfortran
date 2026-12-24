@@ -4431,6 +4431,48 @@ end module
         }, false, true);
 }
 
+#if LLVM_VERSION_MAJOR >= 17
+TEST_CASE("LLVM loads the array elements that BTEST tests in the caller under --fast") {
+    std::string source = R"(module btest_element_m
+implicit none
+contains
+subroutine sum_signed(a, bits, s, m, n)
+    real(8), allocatable, intent(in) :: a(:)
+    integer, allocatable, intent(in) :: bits(:)
+    real(8), allocatable, intent(inout) :: s(:)
+    integer, intent(in) :: m, n
+    integer :: i, j
+    do i = 1, n
+        s(i) = 0
+        do j = 1, m
+            if (btest(bits(i), pos=j)) then
+                s(i) = s(i) - a(j)
+            else
+                s(i) = s(i) + a(j)
+            end if
+        end do
+    end do
+end subroutine
+end module
+)";
+    inspect_definitions(source, true, {{"sum_signed", "_m_sum_signed"}},
+        [&](const std::string &, llvm::Function &fn) {
+            // s(i) is in a register in the inner loop
+            llvm::DominatorTree dominators(fn);
+            llvm::LoopInfo loops(dominators);
+            size_t stores = 0;
+            for (llvm::BasicBlock &block: fn) {
+                for (llvm::Instruction &inst: block) {
+                    auto *store = llvm::dyn_cast<llvm::StoreInst>(&inst);
+                    stores += store && loops.getLoopDepth(&block) > 1 &&
+                        store->getValueOperand()->getType()->getScalarType()->isDoubleTy();
+                }
+            }
+            CHECK(stores == 0);
+        }, false, true);
+}
+#endif
+
 TEST_CASE("LLVM TBAA of local arrays and noalias allocations under --fast") {
     std::string source = R"(module tbaa_local_ir_m
 use iso_c_binding, only: c_loc, c_ptr
