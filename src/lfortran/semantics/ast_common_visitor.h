@@ -31493,7 +31493,10 @@ public:
     // dummy, say). The caller has no explicit interface to an external
     // procedure, so such a reference is made through an interface built
     // from its actuals, exactly as when the procedure is defined in another
-    // file. Integer kind mismatches keep their own handling.
+    // file. Integer kind mismatches of scalar dummies keep their own handling.
+    // A numeric actual may also be passed to a character dummy of constant
+    // length. The reference has no hidden length for such an actual, so no
+    // dummy of the procedure may have an assumed length.
     bool is_mismatched_external_procedure_call(ASR::symbol_t* proc,
             const Vec<ASR::call_arg_t> &args) {
         auto definition = external_procedure_definitions.find(proc);
@@ -31515,21 +31518,39 @@ public:
             return ASR::is_a<ASR::Integer_t>(*t) || ASR::is_a<ASR::Real_t>(*t) ||
                 ASR::is_a<ASR::Complex_t>(*t);
         };
+        auto element_type = [](ASR::expr_t* e) {
+            return ASRUtils::type_get_past_array(
+                ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(e)));
+        };
+        bool constant_lengths = true;
+        for (size_t i = 0; i < fn->n_args; i++) {
+            if (!ASR::is_a<ASR::Variable_t>(*ASR::down_cast<ASR::Var_t>(
+                    fn->m_args[i])->m_v)) {
+                continue;
+            }
+            ASR::ttype_t* t = element_type(fn->m_args[i]);
+            if (ASR::is_a<ASR::String_t>(*t)) {
+                ASR::expr_t* len = ASR::down_cast<ASR::String_t>(t)->m_len;
+                constant_lengths = constant_lengths && len != nullptr
+                    && ASRUtils::is_value_constant(len);
+            }
+        }
         for (size_t i = 0; i < args.size() && i < fn->n_args; i++) {
             if (args[i].m_value == nullptr ||
                     !ASR::is_a<ASR::Variable_t>(*ASR::down_cast<ASR::Var_t>(
                         fn->m_args[i])->m_v)) {
                 continue;
             }
-            ASR::ttype_t* actual_elem = ASRUtils::type_get_past_array(
-                ASRUtils::type_get_past_allocatable_pointer(
-                    ASRUtils::expr_type(args[i].m_value)));
-            ASR::ttype_t* dummy_elem = ASRUtils::type_get_past_array(
-                ASRUtils::type_get_past_allocatable_pointer(
-                    ASRUtils::expr_type(fn->m_args[i])));
+            ASR::ttype_t* actual_elem = element_type(args[i].m_value);
+            ASR::ttype_t* dummy_elem = element_type(fn->m_args[i]);
+            if (constant_lengths && is_numeric(actual_elem)
+                    && ASR::is_a<ASR::String_t>(*dummy_elem)) {
+                return true;
+            }
             if (is_numeric(actual_elem) && is_numeric(dummy_elem)
                     && !(ASR::is_a<ASR::Integer_t>(*actual_elem)
-                        && ASR::is_a<ASR::Integer_t>(*dummy_elem))
+                        && ASR::is_a<ASR::Integer_t>(*dummy_elem)
+                        && !ASRUtils::is_array(ASRUtils::expr_type(fn->m_args[i])))
                     && (actual_elem->type != dummy_elem->type
                         || ASRUtils::extract_kind_from_ttype_t(actual_elem)
                             != ASRUtils::extract_kind_from_ttype_t(dummy_elem))) {

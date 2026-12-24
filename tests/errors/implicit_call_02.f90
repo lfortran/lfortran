@@ -1,6 +1,6 @@
 ! Test: Array kind mismatch via implicit interface
-! With --implicit-interface --implicit-argument-casting, passing integer(8)
-! array to integer(4) parameter should produce semantic error.
+! With --implicit-interface but without --implicit-arg-casting, passing an
+! integer(8) array to an integer(4) dummy should produce a semantic error.
 program implicit_call_02
     implicit none
     integer(8) :: arr(2)

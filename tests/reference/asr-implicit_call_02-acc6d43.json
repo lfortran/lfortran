@@ -2,7 +2,7 @@
     "basename": "asr-implicit_call_02-acc6d43",
     "cmd": "lfortran --show-asr --implicit-interface --no-color {infile} -o {outfile}",
     "infile": "tests/errors/implicit_call_02.f90",
-    "infile_hash": "24e50b64e17b6d3a7a46f02ffb24d18897a171a4e81a77686a72a5d4",
+    "infile_hash": "3a7f7210f297733086b295b42765659f9aca19c5ef96d87914ab3425",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
