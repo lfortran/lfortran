@@ -6306,6 +6306,8 @@ RUN(NAME do_loop_20 LABELS gfortran llvm c cpp EXTRA_ARGS --fixed-form GFORTRAN_
 RUN(NAME do_loop_21 LABELS gfortran llvm c cpp wasm mlir x86)
 RUN(NAME do_loop_22 LABELS gfortran llvm c cpp wasm)
 RUN(NAME do_loop_23 LABELS gfortran llvm)
+RUN(NAME do_loop_24 LABELS gfortran llvm) # DO <label> without loop control
+RUN(NAME do_loop_25 LABELS gfortran llvm EXTRA_ARGS --fixed-form GFORTRAN_ARGS -ffixed-form -std=legacy) # DO <label> without loop control in fixed form
 RUN(NAME do_variable_after_loop_01 LABELS gfortran llvm)
 RUN(NAME do_loop_mlir_01 LABELS gfortran llvm mlir)
 RUN(NAME do_loop_array_copy_01 LABELS lean gfortran llvm c cpp mlir EXTRA_ARGS --fast)

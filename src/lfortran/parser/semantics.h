@@ -2567,6 +2567,23 @@ static inline void drop_trailing_matching_continue(
     }
 }
 
+// `DO <label>` without loop control
+static inline ast_t* labeled_endless_loop(Allocator &al,
+        LCompilers::diag::Diagnostics &diagnostics, Location &loc, int64_t label,
+        ast_t* trivia, Vec<ast_t*> body) {
+    if (label == 0) {
+        diagnostics.add(LCompilers::diag::Diagnostic(
+            "Zero is not a valid statement label",
+            LCompilers::diag::Level::Error, LCompilers::diag::Stage::Parser,
+            {LCompilers::diag::Label("", {loc})}));
+        throw LCompilers::LFortran::parser_local::ParserAbort();
+    }
+    drop_trailing_matching_continue(body, label);
+    return make_DoLoop_t(al, loc, 0, nullptr, label,
+        nullptr, nullptr, nullptr, nullptr,
+        STMTS(body), body.size(), trivia_cast(trivia), nullptr, nullptr);
+}
+
 static inline ast_t* inferred_do_loop(Allocator &al, Location &loc,
         ast_t* var, ast_t* start, ast_t* end, ast_t* increment,
         ast_t* trivia, Vec<ast_t*> body, int64_t end_label) {
