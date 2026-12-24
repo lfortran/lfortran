@@ -4476,6 +4476,10 @@ RUN(NAME char_array_pointer_04 LABELS gfortran llvm EXTRAFILES char_array_pointe
 
 RUN(NAME realloc_lhs_01 LABELS gfortran llvm
     EXTRA_ARGS --realloc-lhs-arrays)
+RUN(NAME realloc_lhs_character_01 LABELS gfortran llvm
+    EXTRA_ARGS --realloc-lhs-arrays)
+RUN(NAME realloc_lhs_character_02 LABELS llvm
+    EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME realloc_lhs_16 LABELS gfortran llvm
     EXTRA_ARGS --default-integer-kind=8 --realloc-lhs-arrays
     GFORTRAN_ARGS -fdefault-integer-8)
@@ -4827,6 +4831,7 @@ RUN(NAME string_compare_01 LABELS gfortran llvm)
 RUN(NAME string_compare_equal_len_01 LABELS gfortran llvm)
 RUN(NAME string_array_concat_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME string_array_concat_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
+RUN(NAME string_array_element_overlap_01 LABELS gfortran llvm)
 RUN(NAME string_array_concat_03 LABELS gfortran llvm)
 RUN(NAME string_array_concat_04 LABELS gfortran) # llvm: ICE in is_proper_array_of_strings_llvm_var
 
