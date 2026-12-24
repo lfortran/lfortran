@@ -49,6 +49,24 @@ static bool is_scalar_subscript(const ASR::array_index_t& index) {
         !is_vector_subscript(index);
 }
 
+// True if `x` is an inquiry with a scalar result whatever the rank of its
+// arguments is, so that they are not operands of an elementwise expression.
+static bool is_scalar_inquiry(const ASR::IntrinsicElementalFunction_t& x) {
+    switch (static_cast<ASRUtils::IntrinsicElementalFunctions>(x.m_intrinsic_id)) {
+        case ASRUtils::IntrinsicElementalFunctions::StorageSize:
+        case ASRUtils::IntrinsicElementalFunctions::SameTypeAs:
+        case ASRUtils::IntrinsicElementalFunctions::ExtendsTypeOf:
+            return true;
+        default:
+            return false;
+    }
+}
+
+static bool is_scalar_inquiry(const ASR::IntrinsicImpureFunction_t& x) {
+    return x.m_impure_intrinsic_id ==
+        static_cast<int64_t>(ASRUtils::IntrinsicImpureFunctions::Allocated);
+}
+
 class ArrayVarAddressReplacer: public ASR::BaseExprReplacer<ArrayVarAddressReplacer> {
 
     public:
@@ -101,6 +119,16 @@ class ArrayVarAddressReplacer: public ASR::BaseExprReplacer<ArrayVarAddressRepla
     void replace_Var(ASR::Var_t* x) {
         if( ASRUtils::is_array(ASRUtils::expr_type(&x->base)) ) {
             vars.push_back(al, current_expr);
+        }
+    }
+
+    void replace_PointerAssociated(ASR::PointerAssociated_t* /*x*/) {
+
+    }
+
+    void replace_IntrinsicElementalFunction(ASR::IntrinsicElementalFunction_t* x) {
+        if( !is_scalar_inquiry(*x) ) {
+            ASR::BaseExprReplacer<ArrayVarAddressReplacer>::replace_IntrinsicElementalFunction(x);
         }
     }
 
@@ -801,6 +829,22 @@ public:
         void visit_ArrayPhysicalCast(const ASR::ArrayPhysicalCast_t& x) {
             ASR::ArrayPhysicalCast_t *xx = const_cast<ASR::ArrayPhysicalCast_t*>(&x);
             push_expr_if_array((ASR::expr_t *)xx);
+        }
+
+        void visit_PointerAssociated(const ASR::PointerAssociated_t&) {}
+
+        void visit_IntrinsicImpureFunction(const ASR::IntrinsicImpureFunction_t& x) {
+            if (!is_scalar_inquiry(x)) {
+                ASR::BaseWalkVisitor<CollectComponentsFromElementalExpr>::
+                    visit_IntrinsicImpureFunction(x);
+            }
+        }
+
+        void visit_IntrinsicElementalFunction(const ASR::IntrinsicElementalFunction_t& x) {
+            if (!is_scalar_inquiry(x)) {
+                ASR::BaseWalkVisitor<CollectComponentsFromElementalExpr>::
+                    visit_IntrinsicElementalFunction(x);
+            }
         }
 
         void visit_StructInstanceMember(const ASR::StructInstanceMember_t& x) {
