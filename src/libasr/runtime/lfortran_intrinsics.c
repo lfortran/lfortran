@@ -20082,7 +20082,7 @@ LFORTRAN_API void _lfortran_string_array_formatted_read(
         memcpy(buf + pos, data + i * elem_len, (size_t)elem_len);
         pos += elem_len;
     }
-    buf[buf_len] = '\0';
+    if (buf_len >= 0) buf[buf_len] = '\0';
 
     InputSource inputSource = {INPUT_STRING, .str = {buf, buf_len, 0}, .record_start_pos = 0, .pos_in_record = 0, .record_length = saturate_to_long(elem_len), .access_id = 0, .record_len = 0};
 
