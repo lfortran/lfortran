@@ -5959,8 +5959,9 @@ public:
                             false);
                     }
                     dimension_attribute_error_check(dim.m_start);
-                    if (is_derived_type
-                            && !depends_on_pdt_kind_param(dim.m_start)) {
+                    // Fold a constant bound, as the length is: a scope that
+                    // uses the array need not reach the names in the bound.
+                    if (!depends_on_pdt_kind_param(dim.m_start)) {
                         ASR::expr_t* start_value = ASRUtils::expr_value(dim.m_start);
                         if (start_value != nullptr) {
                             dim.m_start = start_value;
