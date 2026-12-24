@@ -9432,6 +9432,12 @@ semantic error: an allocate-object must be a declared variable or a structure co
 7833 |     allocate(size(z))  ! {Error} an allocate-object must be a declared variable or a structure component
      |              ^^^^^^^ 
 
+semantic error: no specific procedure of the generic 'cc1_unmerged' matches the arguments
+    --> tests/errors/continue_compilation_1.f90:7866:14
+     |
+7866 |     print *, cc1_unmerged(1)  ! {Error} no specific procedure of the generic 'cc1_unmerged' matches the arguments
+     |              ^^^^^^^^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

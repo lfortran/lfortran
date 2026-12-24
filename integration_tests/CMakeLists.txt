@@ -3655,6 +3655,7 @@ RUN(NAME generic_name_12 LABELS gfortran llvm)
 RUN(NAME generic_name_13 LABELS gfortran llvm) # generic interface named lgt overloading the intrinsic with derived-type arguments (#3592)
 RUN(NAME generic_name_14 LABELS gfortran llvm)
 RUN(NAME generic_name_15 LABELS gfortran llvm)
+RUN(NAME generic_name_23 LABELS gfortran llvm EXTRAFILES generic_name_23b.f90 generic_name_23c.f90) # a generic interface and a procedure that it does not include are use associated with one name
 RUN(NAME generic_name_24 LABELS gfortran llvm) # private generic interfaces
 RUN(NAME generic_name_16 LABELS gfortran llvm)
 RUN(NAME generic_name_17 LABELS gfortran llvm)
