@@ -1600,6 +1600,11 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                 ASR::Associate_t* associate = ASR::down_cast<ASR::Associate_t>(&xx);
                 value = associate->m_value;
                 target = associate->m_target;
+                // The target is associated with what the result points to, so
+                // a temporary for the result is a pointer as well: an
+                // allocatable one would be deallocated, with that object,
+                // when the procedure returns.
+                is_pointer_return = ASRUtils::is_pointer(ASRUtils::expr_type(value));
                 // When the target and function result differ in polymorphism
                 // (class -> type or type -> class), return the result into a
                 // temporary of the function's return type and keep the
