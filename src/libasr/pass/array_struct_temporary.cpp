@@ -2876,6 +2876,40 @@ bool is_definable_array_substring(ASR::expr_t* value) {
         root->m_storage != ASR::storage_typeType::Parameter;
 }
 
+// The dummy arguments of the procedure `name`, of the type-bound one, or
+// of the interface of a procedure pointer or a dummy procedure; nullptr if they
+// are unknown
+ASR::expr_t** get_dummy_args(ASR::symbol_t* name) {
+    ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(name);
+    if (ASR::is_a<ASR::Function_t>(*sym) ||
+        ASR::is_a<ASR::StructMethodDeclaration_t>(*sym) ||
+        ASR::is_a<ASR::Variable_t>(*sym)) {
+        ASR::Function_t* func = ASRUtils::get_function(sym);
+        if (func) {
+            return func->m_args;
+        }
+    }
+    return nullptr;
+}
+
+// Whether the callee may define the actual argument through `dummy`,
+// which is nullptr without an explicit interface. A `value` dummy is the
+// callee's own copy, so nothing it does to the dummy reaches the actual.
+bool may_define_actual(ASR::Variable_t* dummy) {
+    return dummy == nullptr || (dummy->m_intent != ASRUtils::intent_in &&
+        !dummy->m_value_attr);
+}
+
+// Whether the temporary for `actual`, a strided designator (see
+// `is_strided_struct_designator`), is copied back after the call. A
+// vector-subscripted actual is not definable (F2018 15.5.2.4), so it is
+// never copied back out.
+bool is_copied_back(ASR::expr_t* actual, ASR::Variable_t* dummy) {
+    return may_define_actual(dummy) &&
+        ASRUtils::get_vector_subscripted_struct_base(
+            ASRUtils::get_past_array_physical_cast(actual)) == nullptr;
+}
+
 bool reads_elementwise_operands_in_place(ASR::exprType op) {
     switch (op) {
         case ASR::exprType::IntegerBinOp:
@@ -6478,24 +6512,12 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
     void copy_in_copy_out_argument(Vec<ASR::call_arg_t>& x_m_args_vec,
         ASR::call_arg_t& arg, ASR::Variable_t* dummy, const std::string& name_hint,
         bool is_elemental_call) {
-        // A `value` dummy is the callee's own copy, so nothing it does to the
-        // dummy reaches the actual argument. A vector-subscripted actual is
-        // not definable (F2018 15.5.2.4), so it is never copied back out.
-        bool is_definable = ASRUtils::get_vector_subscripted_struct_base(
-            ASRUtils::get_past_array_physical_cast(arg.m_value)) == nullptr;
-        bool copy_out = is_definable && may_define_actual(dummy);
+        bool copy_out = is_copied_back(arg.m_value, dummy);
         ASR::call_arg_t call_arg;
         call_arg.m_value = copy_in_copy_out_expr(arg.m_value, copy_out, name_hint,
             is_elemental_call);
         call_arg.loc = call_arg.m_value->base.loc;
         x_m_args_vec.push_back(al, call_arg);
-    }
-
-    // Whether the callee may define the actual argument through `dummy`,
-    // which is nullptr without an explicit interface
-    static bool may_define_actual(ASR::Variable_t* dummy) {
-        return dummy == nullptr || (dummy->m_intent != ASRUtils::intent_in &&
-            !dummy->m_value_attr);
     }
 
     // `is_call` tells whether the arguments are those of a procedure call,
@@ -7966,21 +7988,6 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             xx.m_type = ASRUtils::duplicate_type(al, x.m_type, &dims,
                 ASR::array_physical_typeType::DescriptorArray, true);
         }
-    }
-
-    // The dummy arguments of the procedure `name`, of the type-bound one, or
-    // of the interface of a procedure pointer or a dummy procedure.
-    ASR::expr_t** get_dummy_args(ASR::symbol_t* name) {
-        ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(name);
-        if (ASR::is_a<ASR::Function_t>(*sym) ||
-            ASR::is_a<ASR::StructMethodDeclaration_t>(*sym) ||
-            ASR::is_a<ASR::Variable_t>(*sym)) {
-            ASR::Function_t* func = ASRUtils::get_function(sym);
-            if (func) {
-                return func->m_args;
-            }
-        }
-        return nullptr;
     }
 
     template <typename T>
@@ -11055,6 +11062,46 @@ static bool expr_has_nonelemental_array_call(ASR::expr_t* expr) {
     return find.found;
 }
 
+// Assigns the array `value` to a new temporary in `body` and returns the
+// temporary. An allocatable or pointer function result is taken as it is.
+// Otherwise, unless its shape (and character length, if any) is constant, the
+// temporary is allocatable and its assignment sets `m_realloc_lhs = true`
+// so ReplaceExprWithTemporaryVisitor and array_op allocate it from the
+// simplified expression rather than sizing it prematurely here before
+// nested array intrinsics, reshapes, constructors, or call actuals have
+// been materialized. Such an assignment is added to `allocating_assignments`.
+ASR::expr_t* assign_array_to_new_temporary(Allocator& al, ASR::expr_t* value,
+        const std::string& name_hint, Vec<ASR::stmt_t*>*& body,
+        SymbolTable* scope, ExprsWithTargetType& exprs_with_target,
+        std::set<ASR::stmt_t*>& allocating_assignments) {
+    const Location& loc = value->base.loc;
+    ASR::ttype_t* type = ASRUtils::expr_type(value);
+    if( ASR::is_a<ASR::FunctionCall_t>(*value) &&
+            ASRUtils::is_allocatable_or_pointer(type) ) {
+        return create_and_allocate_temporary_variable_for_array(value,
+            name_hint, al, body, scope, exprs_with_target);
+    }
+    bool is_nonconst_char = ASRUtils::is_character(*type) &&
+        ASRUtils::get_fixed_string_len(type) < 0;
+    if( !ASRUtils::is_fixed_size_array(type) || is_nonconst_char ) {
+        type = ASRUtils::TYPE(ASRUtils::make_Allocatable_t_util(al, loc,
+            ASRUtils::create_array_type_with_empty_dims(al,
+                ASRUtils::extract_n_dims_from_ttype(type), type)));
+    }
+    type = normalize_string_temporary_type(al, loc, type, true);
+    ASR::expr_t* temporary = create_temporary_variable_for_array(al, loc,
+        scope, name_hint, type, value);
+    bool realloc_lhs = ASRUtils::is_allocatable(temporary);
+    ASR::stmt_t* assign = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
+        al, loc, ASRUtils::ExprStmtDuplicator(al).duplicate_expr(temporary),
+        value, nullptr, realloc_lhs, false));
+    if( realloc_lhs ) {
+        allocating_assignments.insert(assign);
+    }
+    body->push_back(al, assign);
+    return temporary;
+}
+
 // F2023 10.2.3.2: the mask of a WHERE construct is evaluated once, then its
 // statements are executed in order. A nonelemental function reference in an
 // assignment or in the mask of a nested construct (or masked ELSEWHERE) is
@@ -11700,41 +11747,12 @@ private:
         return temporary;
     }
 
-    // Assigns `value` to a new temporary when this statement is reached.
-    // An allocatable or pointer function result is taken as it is. Otherwise,
-    // unless its shape (and character length, if any) is constant, the
-    // temporary is allocatable and its assignment sets `m_realloc_lhs = true`
-    // so ReplaceExprWithTemporaryVisitor and array_op allocate it from the
-    // simplified expression rather than sizing it prematurely here before
-    // nested array intrinsics, reshapes, constructors, or call actuals have
-    // been materialized.
+    // Assigns `value` to a new temporary when this statement is reached
+    // (see assign_array_to_new_temporary).
     ASR::expr_t* save(ASR::expr_t* value, const std::string& name_hint) {
-        const Location& loc = value->base.loc;
-        ASR::ttype_t* type = ASRUtils::expr_type(value);
-        if( ASR::is_a<ASR::FunctionCall_t>(*value) &&
-                ASRUtils::is_allocatable_or_pointer(type) ) {
-            Vec<ASR::stmt_t*>* body = &pass_result;
-            return create_and_allocate_temporary_variable_for_array(value,
-                name_hint, al, body, current_scope, exprs_with_target);
-        }
-        bool is_nonconst_char = ASRUtils::is_character(*type) &&
-            ASRUtils::get_fixed_string_len(type) < 0;
-        if( !ASRUtils::is_fixed_size_array(type) || is_nonconst_char ) {
-            type = ASRUtils::TYPE(ASRUtils::make_Allocatable_t_util(al, loc,
-                ASRUtils::create_array_type_with_empty_dims(al,
-                    ASRUtils::extract_n_dims_from_ttype(type), type)));
-        }
-        type = normalize_string_temporary_type(al, loc, type, true);
-        ASR::expr_t* temporary = create_temporary_variable_for_array(al, loc,
-            current_scope, name_hint, type, value);
-        bool realloc_lhs = ASRUtils::is_allocatable(temporary);
-        ASR::stmt_t* assign = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
-            al, loc, duplicate(temporary), value, nullptr, realloc_lhs, false));
-        if( realloc_lhs ) {
-            saved_allocatable_assignments.insert(assign);
-        }
-        pass_result.push_back(al, assign);
-        return temporary;
+        Vec<ASR::stmt_t*>* body = &pass_result;
+        return assign_array_to_new_temporary(al, value, name_hint, body,
+            current_scope, exprs_with_target, saved_allocatable_assignments);
     }
 
     // Assigns each outermost nonelemental array call of `*expr` to a new
@@ -12169,6 +12187,347 @@ class TransformVariableInitialiser:
         n_body = body.size();
     }
 
+};
+
+// A strided component of an array of derived type is passed to a procedure in a
+// contiguous temporary, which is copied back after the statement if the
+// procedure may define the dummy argument (see ArgSimplifier). That is too late
+// for a function reference if the statement itself defines the component, as in
+// `w%y = f(w%y)`, or contains other statements, as `if (f(w%y) > 0) w%y = 1`:
+// the old values would replace the new ones.
+//
+// This visitor evaluates such a reference in an assignment of its own before the
+// statement, `t = f(w%y)`, so that the component is copied back directly after
+// the function returns. Both operands of `.and.` and `.or.` are evaluated, as for
+// any other reference to a function with side effects, and the condition of a
+// `do while` loop is evaluated in each iteration.
+//
+// References that are evaluated repeatedly by one statement (in an implied do
+// loop or in the body of a WHERE construct), or only under a condition (in the
+// branches of a conditional expression), are not changed.
+class FunctionArgumentCopyBack:
+    public ASR::CallReplacerOnExpressionsVisitor<FunctionArgumentCopyBack> {
+
+    private:
+
+    Allocator& al;
+    ExprsWithTargetType& exprs_with_target;
+    std::set<ASR::stmt_t*>& allocating_assignments;
+    Vec<ASR::stmt_t*>* current_body = nullptr;
+
+    static bool is_copied_back_argument(const ASR::FunctionCall_t& call, size_t i,
+            ASR::expr_t** dummies) {
+        ASR::expr_t* actual = call.m_args[i].m_value;
+        if( actual != nullptr && ASR::is_a<ASR::BufferCast_t>(*actual) ) {
+            actual = ASR::down_cast<ASR::BufferCast_t>(actual)->m_arg;
+        }
+        if( !is_strided_struct_designator(actual) ) {
+            return false;
+        }
+        ASR::Variable_t* dummy = dummies ?
+            ASRUtils::expr_to_variable_or_null(dummies[i]) : nullptr;
+        return !(dummy && ASRUtils::is_pointer(dummy->m_type)) &&
+            is_copied_back(actual, dummy);
+    }
+
+    // Whether an argument of `call` is copied back after the call
+    static bool has_copied_back_argument(const ASR::FunctionCall_t& call) {
+        if( call.m_value != nullptr ) {
+            return false;
+        }
+        ASR::expr_t** dummies = get_dummy_args(call.m_name);
+        for( size_t i = 0; i < call.n_args; i++ ) {
+            if( is_copied_back_argument(call, i, dummies) ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static bool contains_copied_back_argument(ASR::expr_t* expr) {
+        class Finder: public ASR::BaseWalkVisitor<Finder> {
+        public:
+            bool found = false;
+            Finder() { visit_compile_time_value = false; }
+            void visit_ttype(const ASR::ttype_t& /*x*/) {}
+            void visit_ImpliedDoLoop(const ASR::ImpliedDoLoop_t& /*x*/) {}
+            void visit_FunctionCall(const ASR::FunctionCall_t& x) {
+                if( has_copied_back_argument(x) ) {
+                    found = true;
+                    return;
+                }
+                for( size_t i = 0; i < x.n_args; i++ ) {
+                    if( x.m_args[i].m_value ) {
+                        visit_expr(*x.m_args[i].m_value);
+                    }
+                }
+            }
+        } finder;
+        finder.visit_expr(*expr);
+        return finder.found;
+    }
+
+    // Whether the arguments of `call`, the value of an assignment to `target`,
+    // may be copied back after the assignment: `target` is a variable that
+    // shares no storage with them.
+    static bool is_assigned_before_copy_back(ASR::expr_t* target,
+            const ASR::FunctionCall_t& call) {
+        if( !ASR::is_a<ASR::Var_t>(*target) ) {
+            return false;
+        }
+        ASR::Variable_t* variable = designator_root_variable(target);
+        if( variable == nullptr || variable->m_target_attr ||
+                ASRUtils::is_pointer(variable->m_type) ) {
+            return false;
+        }
+        ASR::expr_t** dummies = get_dummy_args(call.m_name);
+        for( size_t i = 0; i < call.n_args; i++ ) {
+            if( !is_copied_back_argument(call, i, dummies) ) {
+                continue;
+            }
+            ASR::expr_t* actual = call.m_args[i].m_value;
+            if( ASR::is_a<ASR::BufferCast_t>(*actual) ) {
+                actual = ASR::down_cast<ASR::BufferCast_t>(actual)->m_arg;
+            }
+            if( designator_root_variable(
+                    ASRUtils::get_past_array_physical_cast(actual)) == variable ) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Evaluates `call` before the current statement and returns the temporary
+    // with its value.
+    ASR::expr_t* evaluate_before_statement(ASR::expr_t* call) {
+        const Location& loc = call->base.loc;
+        const std::string name_hint = "_function_value_";
+        SymbolTable* scope = get_scope_for_temporaries(current_scope);
+        ASR::ttype_t* type = ASRUtils::expr_type(call);
+        ASR::ttype_t* element_type = ASRUtils::extract_type(type);
+        if( ASRUtils::is_array(type) ) {
+            return assign_array_to_new_temporary(al, call, name_hint,
+                current_body, scope, exprs_with_target, allocating_assignments);
+        }
+        bool is_unlimited_polymorphic =
+            ASRUtils::is_unlimited_polymorphic_type(element_type);
+        if( ASR::is_a<ASR::StructType_t>(*element_type) &&
+                !is_unlimited_polymorphic ) {
+            return create_and_allocate_temporary_variable_for_struct(call,
+                name_hint, al, current_body, scope, exprs_with_target, false);
+        }
+        ASR::expr_t* temporary = create_temporary_variable_for_scalar(al, call,
+            scope, name_hint, false);
+        ASR::Variable_t* variable = ASRUtils::EXPR2VAR(temporary);
+        if( ASRUtils::is_pointer(variable->m_type) ) {
+            current_body->push_back(al, ASRUtils::STMT(ASR::make_Associate_t(al, loc,
+                temporary, call, ASR::pointer_bounds_formType::NoPointerBounds)));
+            return temporary;
+        }
+        if( !ASRUtils::is_character(*variable->m_type) && !is_unlimited_polymorphic ) {
+            variable->m_type = ASRUtils::type_get_past_allocatable(variable->m_type);
+        }
+        assign(temporary, call);
+        return temporary;
+    }
+
+    void assign(ASR::expr_t* target, ASR::expr_t* value) {
+        current_body->push_back(al, ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
+            al, value->base.loc, target, value, nullptr, false, false)));
+    }
+
+    class Replacer: public ASR::BaseExprReplacer<Replacer> {
+
+        FunctionArgumentCopyBack& v;
+        // A reference that stays where it is; its arguments are replaced
+        ASR::expr_t* kept_call;
+
+        void replace(ASR::expr_t** expr) {
+            if( *expr == nullptr ) {
+                return;
+            }
+            ASR::expr_t** current_expr_copy = current_expr;
+            current_expr = expr;
+            replace_expr(*expr);
+            current_expr = current_expr_copy;
+        }
+
+        // `m_left` and `m_right` of a defined operation are arguments of the
+        // function reference `m_overloaded`, which alone is evaluated
+        template <typename T>
+        void replace_defined_operation(T* x) {
+            replace(&x->m_overloaded);
+        }
+
+        public:
+
+        Replacer(FunctionArgumentCopyBack& v_, ASR::expr_t* kept_call_):
+                v(v_), kept_call(kept_call_) {
+            call_replacer_on_value = false;
+        }
+
+        void replace_ttype(ASR::ttype_t* /*x*/) {}
+        void replace_StructConstant(ASR::StructConstant_t* /*x*/) {}
+        void replace_ImpliedDoLoop(ASR::ImpliedDoLoop_t* /*x*/) {}
+
+        void replace_IfExp(ASR::IfExp_t* x) {
+            replace(&x->m_test);
+        }
+
+        void replace_OverloadedCompare(ASR::OverloadedCompare_t* x) {
+            replace_defined_operation(x);
+        }
+        void replace_OverloadedBinOp(ASR::OverloadedBinOp_t* x) {
+            replace_defined_operation(x);
+        }
+        void replace_OverloadedBoolOp(ASR::OverloadedBoolOp_t* x) {
+            replace_defined_operation(x);
+        }
+        void replace_OverloadedUnaryMinus(ASR::OverloadedUnaryMinus_t* x) {
+            replace_defined_operation(x);
+        }
+        void replace_OverloadedStringConcat(ASR::OverloadedStringConcat_t* x) {
+            replace_defined_operation(x);
+        }
+
+        void replace_ArrayPhysicalCast(ASR::ArrayPhysicalCast_t* x) {
+            ASR::expr_t* arg = x->m_arg;
+            replace(&x->m_arg);
+            if( x->m_arg != arg ) {
+                *current_expr = rebuild_array_physical_cast(v.al, x, x->m_arg);
+            }
+        }
+
+        void replace_FunctionCall(ASR::FunctionCall_t* x) {
+            if( x->m_value != nullptr ) {
+                return;
+            }
+            replace_arguments(*x);
+            if( &x->base != kept_call && has_copied_back_argument(*x) ) {
+                *current_expr = v.evaluate_before_statement(&x->base);
+            }
+        }
+
+        // Replaces the arguments of a function reference or a CALL statement
+        template <typename T>
+        void replace_arguments(T& x) {
+            bool replaced_array = false;
+            for( size_t i = 0; i < x.n_args; i++ ) {
+                ASR::expr_t* actual = x.m_args[i].m_value;
+                replace(&x.m_args[i].m_value);
+                if( x.m_args[i].m_value != actual ) {
+                    x.m_dt = passed_object_dispatch(x.m_dt, actual,
+                        x.m_args[i].m_value);
+                    replaced_array = replaced_array ||
+                        ASRUtils::is_array(ASRUtils::expr_type(actual));
+                }
+            }
+            if( replaced_array ) {
+                ASRUtils::rematch_call_args(v.al, x);
+            }
+        }
+    };
+
+    void replace(ASR::expr_t** expr, ASR::expr_t* kept_call=nullptr) {
+        if( current_body == nullptr || *expr == nullptr ||
+                !contains_copied_back_argument(*expr) ) {
+            return;
+        }
+        Replacer replacer(*this, kept_call);
+        replacer.current_expr = expr;
+        replacer.replace_expr(*expr);
+    }
+
+    public:
+
+    FunctionArgumentCopyBack(Allocator& al_, ExprsWithTargetType& exprs_with_target_,
+            std::set<ASR::stmt_t*>& allocating_assignments_):
+            al(al_), exprs_with_target(exprs_with_target_),
+            allocating_assignments(allocating_assignments_) {
+        visit_expr_after_replacement = false;
+    }
+
+    void call_replacer() {
+        replace(current_expr);
+    }
+
+    void transform_stmts(ASR::stmt_t**& m_body, size_t& n_body) {
+        transform_stmts_impl(al, m_body, n_body, current_body, false,
+            [this](const ASR::stmt_t& stmt) { visit_stmt(stmt); });
+    }
+
+    void visit_Variable(const ASR::Variable_t& /*x*/) {}
+    void visit_ttype(const ASR::ttype_t& /*x*/) {}
+    void visit_Template(const ASR::Template_t& /*x*/) {}
+    void visit_ForAllSingle(const ASR::ForAllSingle_t& /*x*/) {}
+
+    void visit_Assignment(const ASR::Assignment_t& x) {
+        ASR::Assignment_t& xx = const_cast<ASR::Assignment_t&>(x);
+        if( x.m_overloaded != nullptr ) {
+            // The defined assignment is the call, whose arguments are the
+            // target and the value
+            ASR::SubroutineCall_t* call = ASR::down_cast<ASR::SubroutineCall_t>(
+                x.m_overloaded);
+            std::vector<ASR::expr_t*> actuals;
+            for( size_t i = 0; i < call->n_args; i++ ) {
+                actuals.push_back(call->m_args[i].m_value);
+            }
+            visit_SubroutineCall(*call);
+            for( size_t i = 0; i < call->n_args; i++ ) {
+                if( actuals[i] == x.m_value ) {
+                    xx.m_value = call->m_args[i].m_value;
+                }
+            }
+            return;
+        }
+        replace(&xx.m_target);
+        bool is_kept = x.m_move_allocation ||
+            (ASR::is_a<ASR::FunctionCall_t>(*x.m_value) &&
+             is_assigned_before_copy_back(x.m_target,
+                 *ASR::down_cast<ASR::FunctionCall_t>(x.m_value)));
+        replace(&xx.m_value, is_kept ? x.m_value : nullptr);
+    }
+
+    // The pointer is associated with the target of the function result
+    void visit_Associate(const ASR::Associate_t& x) {
+        ASR::Associate_t& xx = const_cast<ASR::Associate_t&>(x);
+        replace(&xx.m_target);
+        replace(&xx.m_value, x.m_value);
+    }
+
+    void visit_SubroutineCall(const ASR::SubroutineCall_t& x) {
+        if( current_body == nullptr ) {
+            return;
+        }
+        Replacer(*this, nullptr).replace_arguments(
+            const_cast<ASR::SubroutineCall_t&>(x));
+    }
+
+    void visit_Where(const ASR::Where_t& x) {
+        replace(&const_cast<ASR::Where_t&>(x).m_test);
+    }
+
+    void visit_WhileLoop(const ASR::WhileLoop_t& x) {
+        ASR::WhileLoop_t& xx = const_cast<ASR::WhileLoop_t&>(x);
+        Vec<ASR::stmt_t*> body; body.reserve(al, x.n_body + 2);
+        Vec<ASR::stmt_t*>* current_body_copy = current_body;
+        current_body = &body;
+        replace(&xx.m_test);
+        current_body = current_body_copy;
+        transform_stmts(xx.m_body, xx.n_body);
+        transform_stmts(xx.m_orelse, xx.n_orelse);
+        if( body.empty() ) {
+            return;
+        }
+        ASRUtils::ASRBuilder builder(al, x.base.base.loc);
+        body.push_back(al, builder.If(builder.Not(x.m_test), {builder.Exit()}, {}));
+        for( size_t i = 0; i < x.n_body; i++ ) {
+            body.push_back(al, x.m_body[i]);
+        }
+        xx.m_test = builder.logical_true();
+        xx.m_body = body.p;
+        xx.n_body = body.n;
+    }
 };
 
 class CheckNodeTypesInExpr: public ASR::BaseWalkVisitor<CheckNodeTypesInExpr> {
@@ -14220,6 +14579,9 @@ void pass_array_struct_temporary(Allocator &al, ASR::TranslationUnit_t &unit,
     }
     WhereArrayCallOrderer where_array_call_orderer(al, exprs_with_target,
         dummies_sharing_actual);
+    FunctionArgumentCopyBack function_argument_copy_back(al, exprs_with_target,
+        where_array_call_orderer.saved_allocatable_assignments);
+    function_argument_copy_back.visit_TranslationUnit(unit);
     where_array_call_orderer.visit_TranslationUnit(unit);
     InitialiseExprWithTarget init_expr_with_target(exprs_with_target);
     init_expr_with_target.visit_TranslationUnit(unit);
