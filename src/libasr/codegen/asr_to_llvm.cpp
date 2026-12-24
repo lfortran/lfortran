@@ -17179,6 +17179,16 @@ public:
             }
         }
         tmp = GetPointerCPtrUtil(tmp, x.m_arg);
+        ASR::ttype_t* target_type = ASRUtils::type_get_past_allocatable_pointer(x.m_type);
+        if (ASRUtils::is_array(target_type) &&
+                ASRUtils::extract_physical_type(target_type) ==
+                    ASR::array_physical_typeType::StringArraySinglePointer &&
+                ASR::is_a<ASR::ArrayItem_t>(*x.m_arg)) {
+            // The target is the `char*` of the characters that start at the
+            // element, not the address of the element's string descriptor.
+            tmp = llvm_utils->get_string_data(
+                ASRUtils::get_string_type(x.m_arg), tmp);
+        }
     }
 
     // C_LOC of an assumed-type (`type(*)`) dummy argument returns the address

@@ -23717,7 +23717,9 @@ public:
                         // For externals (implicit interface), force PointerArray to match the ABI.
                         // For known/internal procedures (including recursive self-calls), do not
                         // mutate the callee signature here; only rewrite the actual argument.
-                        if (callee_is_external_symbol) {
+                        // The `char*` array of a bind(c) procedure is already an address.
+                        if (callee_is_external_symbol && expected_phys !=
+                                ASR::array_physical_typeType::StringArraySinglePointer) {
                             expected_phys = ASR::array_physical_typeType::PointerArray;
                         }
                         // The actual argument is sequence associated with the dummy, so the
