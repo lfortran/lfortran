@@ -1,0 +1,13 @@
+{
+    "basename": "ast-fixed_form_17-519494f",
+    "cmd": "lfortran --fixed-form --show-ast --no-color {infile} -o {outfile}",
+    "infile": "tests/errors/fixed_form_17.f",
+    "infile_hash": "304f168721c0e820cb76d4a3c004b8892d2d4b8f50b603256fd706b4",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "ast-fixed_form_17-519494f.stderr",
+    "stderr_hash": "680ce58de336da07996c3eb8f678b30757efe5a55e8427aa5e6aae03",
+    "returncode": 2
+}
