@@ -22040,6 +22040,30 @@ public:
         }
     }
 
+    // The number of elements of an item of an array constructor or an
+    // implied-do loop. Returns -1 if it cannot be statically determined.
+    static int64_t compute_item_element_count(ASR::expr_t* item) {
+        // The type-spec or another item may convert the kind
+        while (ASR::is_a<ASR::Cast_t>(*item)) {
+            item = ASR::down_cast<ASR::Cast_t>(item)->m_arg;
+        }
+        if (ASR::is_a<ASR::ImpliedDoLoop_t>(*item)) {
+            return compute_implied_do_element_count(
+                ASR::down_cast<ASR::ImpliedDoLoop_t>(item));
+        } else if (ASR::is_a<ASR::ArrayConstructor_t>(*item)) {
+            return compute_array_constructor_element_count(
+                ASR::down_cast<ASR::ArrayConstructor_t>(item));
+        }
+        ASR::ttype_t* item_type = ASRUtils::expr_type(item);
+        if (ASRUtils::is_fixed_size_array(item_type)) {
+            return ASRUtils::get_fixed_size_of_array(item_type);
+        } else if (ASR::is_a<ASR::ArraySection_t>(*item)) {
+            return ASRUtils::get_fixed_size_of_ArraySection(
+                ASR::down_cast<ASR::ArraySection_t>(item));
+        }
+        return ASRUtils::is_array(item_type) ? -1 : 1;
+    }
+
     // Compute the total number of elements produced by an ImpliedDoLoop
     // when all loop bounds are compile-time constants. Returns -1 if
     // the size cannot be determined.
@@ -22063,18 +22087,9 @@ public:
         }
         int64_t elements_per_iter = 0;
         for (size_t i = 0; i < idl->n_values; i++) {
-            if (ASR::is_a<ASR::ImpliedDoLoop_t>(*idl->m_values[i])) {
-                int64_t inner = compute_implied_do_element_count(
-                    ASR::down_cast<ASR::ImpliedDoLoop_t>(idl->m_values[i]));
-                if (inner < 0) return -1;
-                elements_per_iter += inner;
-            } else if (ASRUtils::is_fixed_size_array(
-                           ASRUtils::expr_type(idl->m_values[i]))) {
-                elements_per_iter += ASRUtils::get_fixed_size_of_array(
-                    ASRUtils::expr_type(idl->m_values[i]));
-            } else {
-                elements_per_iter += 1;
-            }
+            int64_t value_count = compute_item_element_count(idl->m_values[i]);
+            if (value_count < 0) return -1;
+            elements_per_iter += value_count;
         }
         return n_iters * elements_per_iter;
     }
@@ -22085,24 +22100,9 @@ public:
             ASR::ArrayConstructor_t* ac) {
         int64_t total = 0;
         for (size_t i = 0; i < ac->n_args; i++) {
-            ASR::expr_t* elem = ac->m_args[i];
-            if (ASR::is_a<ASR::ImpliedDoLoop_t>(*elem)) {
-                int64_t idl_count = compute_implied_do_element_count(
-                    ASR::down_cast<ASR::ImpliedDoLoop_t>(elem));
-                if (idl_count < 0) return -1;
-                total += idl_count;
-            } else if (ASR::is_a<ASR::ArrayConstructor_t>(*elem)) {
-                int64_t inner = compute_array_constructor_element_count(
-                    ASR::down_cast<ASR::ArrayConstructor_t>(elem));
-                if (inner < 0) return -1;
-                total += inner;
-            } else if (ASRUtils::is_fixed_size_array(
-                           ASRUtils::expr_type(elem))) {
-                total += ASRUtils::get_fixed_size_of_array(
-                    ASRUtils::expr_type(elem));
-            } else {
-                total += 1;
-            }
+            int64_t item_count = compute_item_element_count(ac->m_args[i]);
+            if (item_count < 0) return -1;
+            total += item_count;
         }
         return total;
     }
@@ -25850,6 +25850,11 @@ public:
                 ASR::down_cast<ASR::ArraySection_t>(newshape_unwrapped));
         } else {
             newshape_size = ASRUtils::get_fixed_size_of_array(shape_type);
+            if (newshape_size < 0 && ASR::is_a<ASR::ArrayConstructor_t>(*newshape_unwrapped)) {
+                // An item may be a section of constant size: `[n, s(1:2)]`
+                newshape_size = compute_array_constructor_element_count(
+                    ASR::down_cast<ASR::ArrayConstructor_t>(newshape_unwrapped));
+            }
         }
         if (newshape_size < 0) {
             diag.add(Diagnostic("`shape` array in reshape intrinsic should be of constant size",

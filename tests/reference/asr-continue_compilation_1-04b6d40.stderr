@@ -8611,6 +8611,12 @@ semantic error: Call to impure intrinsic subroutine is not allowed inside a PURE
 7050 |     call getlog(cc1_gl_c)  ! {Error} Call to impure intrinsic subroutine is not allowed inside a PURE procedure
      |     ^^^^^^^^^^^^^^^^^^^^^ 
 
+semantic error: `shape` array in reshape intrinsic should be of constant size
+    --> tests/errors/continue_compilation_1.f90:7070:32
+     |
+7070 |     print *, reshape(cc1_rs_v, [integer(8) :: (cc1_rs_s(cc1_rs_i), cc1_rs_i=1,cc1_rs_n), cc1_rs_k(1:1)])  ! {Error} `shape` array in reshape intrinsic should be of constant size
+     |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not a constant size array
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
