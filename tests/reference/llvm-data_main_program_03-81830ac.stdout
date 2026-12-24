@@ -95,7 +95,7 @@ FINALIZE_SYMTABLE_data_main_program_03:           ; preds = %return
   ret i32 0
 }
 
-define internal void @data_main_program_03.__libasr_intent_out_reset_point(%point.3_class* %self) {
+define internal void @data_main_program_03.__libasr_intent_out_reset_point(%point.3_class* %self, i32* %is_element) {
 .entry:
   br label %return
 
