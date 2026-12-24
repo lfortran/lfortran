@@ -16686,6 +16686,29 @@ ASR::asr_t* make_SubroutineCall_t_util(
     return ASR::make_SubroutineCall_t(al, a_loc, a_name, a_original_name, a_args, n_args, a_dt, a_strict_bounds_checking);
 }
 
+ASR::expr_t* ASRBuilder::SubstringLen(ASR::expr_t* start, ASR::expr_t* end) {
+    LCOMPILERS_ASSERT(start && end)
+    ASR::ttype_t* type = type_get_past_allocatable_pointer(expr_type(start));
+    int64_t start_const = 0, end_const = 0;
+    bool is_start_const = extract_value(expr_value(start), start_const);
+    if (is_start_const && extract_value(expr_value(end), end_const)) {
+        return i_t(std::max<int64_t>(0, end_const - start_const + 1), type);
+    }
+    // A single character `(i:i)` and the whole string `(1:)` or `(:)` need no
+    // check.
+    bool is_single = ASR::is_a<ASR::Var_t>(*start) && ASR::is_a<ASR::Var_t>(*end) &&
+        ASR::down_cast<ASR::Var_t>(start)->m_v == ASR::down_cast<ASR::Var_t>(end)->m_v;
+    bool is_whole = ASR::is_a<ASR::StringLen_t>(*end) && is_start_const && start_const == 1;
+    if (is_single || is_whole) {
+        return Add(Sub(end, start), i_t(1, type));
+    }
+    // The difference of two bounds far out of range can overflow their kind.
+    // `create_extent` holds the length only once, so that a function call in a
+    // bound is not repeated and nested substrings do not grow exponentially.
+    ASR::expr_t* len = Add(Sub(i2i_t(end, int64), i2i_t(start, int64)), i_t(1, int64));
+    return i2i_t(Max::create_extent(al, len), type);
+}
+
 ASR::expr_t* find_first_array_arg_if_elemental(
     const ASR::Function_t* f,
     const Vec<ASR::call_arg_t>& args
