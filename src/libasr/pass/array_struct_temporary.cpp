@@ -6977,39 +6977,33 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         if (realloc_lhs && ASR::is_a<ASR::ArrayConstructor_t>(*xx.m_value) &&
             ASRUtils::is_allocatable(xx.m_target)
         ) {
-            // TODO: dealing with StructType would need thinking similar to the
-            // way `traverse_args` handles it, the only reason to not
-            // add it is because there is currently no integration test
-            // for it
-            if (!ASRUtils::is_struct(*ASRUtils::expr_type(xx.m_value))) {
-                ASR::symbol_t* target_sym = extract_symbol(xx.m_target);
-                bool create_temp_var_for_rhs = false;
-                Vec<ASR::expr_t*> array_vars; array_vars.reserve(al, 1);
-                ArrayVarCollector array_var_collector(al, array_vars);
-                array_var_collector.visit_expr(*xx.m_value);
-                // after collecting variables from RHS, we check whether
-                // there is any common variable
-                for (size_t i=0; i < array_vars.size(); i++) {
-                    ASR::symbol_t* sym = extract_symbol(array_vars[i]);
-                    if (sym && sym == target_sym) {
-                        create_temp_var_for_rhs = true;
-                    }
-                }
-                // An element of the variable, such as `u(i)%arr(j)` in
-                // `u(i)%arr = [(u(i)%arr(j), j=1,n)]` (left in a FORALL by
-                // implied_do_loops), is read after the reallocation too.
-                ASR::symbol_t* target_root = get_root_var(xx.m_target);
-                if (target_root &&
-                        ASRUtils::expr_references_symbol(xx.m_value, target_root)) {
+            ASR::symbol_t* target_sym = extract_symbol(xx.m_target);
+            bool create_temp_var_for_rhs = false;
+            Vec<ASR::expr_t*> array_vars; array_vars.reserve(al, 1);
+            ArrayVarCollector array_var_collector(al, array_vars);
+            array_var_collector.visit_expr(*xx.m_value);
+            // after collecting variables from RHS, we check whether
+            // there is any common variable
+            for (size_t i=0; i < array_vars.size(); i++) {
+                ASR::symbol_t* sym = extract_symbol(array_vars[i]);
+                if (sym && sym == target_sym) {
                     create_temp_var_for_rhs = true;
                 }
+            }
+            // An element of the variable, such as `u(i)%arr(j)` in
+            // `u(i)%arr = [(u(i)%arr(j), j=1,n)]` (left in a FORALL by
+            // implied_do_loops), is read after the reallocation too.
+            ASR::symbol_t* target_root = get_root_var(xx.m_target);
+            if (target_root &&
+                    ASRUtils::expr_references_symbol(xx.m_value, target_root)) {
+                create_temp_var_for_rhs = true;
+            }
 
-                if (create_temp_var_for_rhs) {
-                    visit_expr(*xx.m_value);
-                    std::string name_hint = "_assignment_";
-                    ASR::expr_t* array_var_temporary = call_create_and_allocate_temporary_variable(xx.m_value, al, current_body, name_hint, current_scope, exprs_with_target);
-                    xx.m_value = array_var_temporary;
-                }
+            if (create_temp_var_for_rhs) {
+                visit_expr(*xx.m_value);
+                std::string name_hint = "_assignment_";
+                ASR::expr_t* array_var_temporary = call_create_and_allocate_temporary_variable(xx.m_value, al, current_body, name_hint, current_scope, exprs_with_target);
+                xx.m_value = array_var_temporary;
             }
         }
         // F2018 10.2.1.3: the expression is evaluated before an allocated
