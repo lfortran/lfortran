@@ -1508,7 +1508,7 @@ namespace LCompilers {
                 bool through_components, bool non_pointer,
                 bool through_array_elements = false) {
             if (through_components) {
-                x = ASRUtils::get_past_array_physical_cast(x);
+                x = get_past_type_guard(ASRUtils::get_past_array_physical_cast(x));
             }
             switch (x->type) {
                 case ASR::exprType::Var: {

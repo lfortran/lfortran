@@ -4764,6 +4764,15 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             !ASR::is_a<ASR::ImpliedDoLoop_t>(*xx.m_value) ) {
             is_target_section_indexed_through_base = true;
         }
+        // The value of `b(idx) = b(idx) - a*s` is left as an operation by
+        // array_struct_temporary only if its operands can be read in place,
+        // so its elements are evaluated in the general loop below as well.
+        if( xx.m_overloaded == nullptr && !xx.m_move_allocation &&
+            ASRUtils::ElementwiseReduction::is_vector_subscripted_designator(xx.m_target) &&
+            ASRUtils::ElementwiseReduction::is_elementwise_operation_of(xx.m_value,
+                [](ASR::expr_t*) { return true; }, true, true) ) {
+            is_target_section_indexed_through_base = true;
+        }
         // `w(idx)%u = ...` and `... = w(idx)%u` index through `w(idx(i))%u`
         // in the same way.
         if( ( is_array_indexed_with_array_indices_check(xx.m_value) ) ||

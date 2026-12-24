@@ -9867,6 +9867,66 @@ namespace ElementwiseReduction {
             ASR::is_a<ASR::Complex_t>(*type) || ASR::is_a<ASR::Logical_t>(*type);
     }
 
+    // Whether `x` is a component of a scalar that the loop can evaluate again
+    // for each element, i.e. without a reference to a function, unlike
+    // `s(next())%a`
+    static inline bool is_component_of_scalar(ASR::expr_t* x) {
+        class FunctionReferenceFinder:
+                public ASR::BaseWalkVisitor<FunctionReferenceFinder> {
+            public:
+            bool found = false;
+            FunctionReferenceFinder() { visit_compile_time_value = false; }
+            void visit_FunctionCall(const ASR::FunctionCall_t& /*x*/) { found = true; }
+            void visit_ttype(const ASR::ttype_t& /*x*/) {}
+        };
+        if (!ASR::is_a<ASR::StructInstanceMember_t>(*x)) {
+            return false;
+        }
+        ASR::expr_t* base = ASR::down_cast<ASR::StructInstanceMember_t>(x)->m_v;
+        if (ASRUtils::is_array(ASRUtils::expr_type(base))) {
+            return false;
+        }
+        FunctionReferenceFinder finder;
+        finder.visit_expr(*base);
+        return !finder.found;
+    }
+
+    // Whether `x` is a selection with vector subscripts, such as `a(idx)` or
+    // `s%a(i, idx)`, that the loop indexes in place as `a(idx(k))`: its base
+    // and vector subscripts are variables or components of scalar ones, and
+    // its scalar subscripts can be evaluated again for each element.
+    static inline bool is_vector_subscripted_designator(ASR::expr_t* x) {
+        x = ASRUtils::get_past_array_physical_cast(x);
+        if (!ASR::is_a<ASR::ArrayItem_t>(*x) ||
+                !ASRUtils::is_vector_subscripted_selection(x) ||
+                ASRUtils::is_simd_array(x)) {
+            return false;
+        }
+        auto is_whole_array = [](ASR::expr_t* e) {
+            e = ASRUtils::get_past_array_physical_cast(e);
+            return ASR::is_a<ASR::Var_t>(*e) || is_component_of_scalar(e);
+        };
+        ASR::ArrayItem_t* item = ASR::down_cast<ASR::ArrayItem_t>(x);
+        if (!is_whole_array(item->m_v)) {
+            return false;
+        }
+        for (size_t i = 0; i < item->n_args; i++) {
+            ASR::expr_t* subscript = item->m_args[i].m_right;
+            if (item->m_args[i].m_left || item->m_args[i].m_step || !subscript) {
+                return false;
+            }
+            ASR::ttype_t* type = ASRUtils::expr_type(subscript);
+            if (!ASRUtils::is_integer(*type)) {
+                return false;
+            }
+            if (ASRUtils::is_array(type) ? !is_whole_array(subscript) :
+                    !PassUtils::is_reevaluable_integer_expr(subscript, true, true)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     // Whether the array `x` is a variable, or a section of one, that the
     // loop indexes in place.
     static inline bool is_designator(ASR::expr_t* x) {
@@ -9889,6 +9949,9 @@ namespace ElementwiseReduction {
             case ASR::exprType::StructInstanceMember: {
                 return !ASRUtils::is_array(ASRUtils::expr_type(
                     ASR::down_cast<ASR::StructInstanceMember_t>(x)->m_v));
+            }
+            case ASR::exprType::ArrayItem: {
+                return is_vector_subscripted_designator(x);
             }
             default: {
                 return false;
@@ -10121,16 +10184,19 @@ namespace ElementwiseReduction {
 
     // Whether `x` is lowered into a loop that accumulates the elements of its
     // operands: a reduction with a scalar result, an operand of which is an
-    // elementwise operation that would otherwise be evaluated into an array
-    // temporary.
+    // elementwise operation, or a selection with a vector subscript, that
+    // would otherwise be evaluated into an array temporary.
     static inline bool is_lowered_to_loop(ASR::IntrinsicArrayFunction_t* x) {
         ASR::expr_t *array = nullptr, *vector_b = nullptr, *mask = nullptr;
         if (!get_operands(x, array, vector_b, mask)) {
             return false;
         }
-        bool has_operation = (array && is_elementwise_operation(array)) ||
-            (vector_b && is_elementwise_operation(vector_b)) ||
-            (mask && is_elementwise_operation(mask));
+        bool has_operation = false;
+        for (ASR::expr_t* operand: {array, vector_b, mask}) {
+            has_operation = has_operation || (operand &&
+                (is_elementwise_operation(operand) ||
+                 is_vector_subscripted_designator(operand)));
+        }
         return has_operation && is_elementwise_operand(array) &&
             is_elementwise_operand(vector_b) && is_elementwise_operand(mask);
     }

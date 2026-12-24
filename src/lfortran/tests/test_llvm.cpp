@@ -13765,6 +13765,49 @@ end module
 #endif
 }
 
+TEST_CASE("Selections with vector subscripts are read in place under --fast") {
+    const std::string source = R"(
+module read_in_place_m
+    implicit none
+    type :: t
+        integer :: n
+        real(8), allocatable :: x(:), y(:)
+        integer, allocatable :: idx(:)
+    end type
+contains
+    subroutine reduce(a, s)
+        type(t), intent(in) :: a
+        real(8), intent(out) :: s
+        s = sum(a%x(a%idx)*a%y)
+    end subroutine
+    subroutine update(a, b, w)
+        class(t), intent(inout) :: a
+        class(t), intent(in) :: b
+        real(8), intent(in) :: w
+        select type (b)
+        type is (t)
+            associate (n => b%n)
+                a%x(:n) = w*b%x(:n) + a%x(:n)
+            end associate
+        end select
+    end subroutine
+end module
+)";
+    inspect_definitions(source, true, {{"reduce", "_reduce"}, {"update", "_update"}},
+        [](const std::string &procedure, llvm::Function &fn) {
+            CAPTURE(procedure);
+            for (llvm::BasicBlock &block: fn) {
+                for (llvm::Instruction &i: block) {
+                    auto *call = llvm::dyn_cast<llvm::CallInst>(&i);
+                    if (!call || !call->getCalledFunction()) continue;
+                    const std::string name = call->getCalledFunction()->getName().str();
+                    CAPTURE(name);
+                    CHECK(name.find("alloc") == std::string::npos);
+                }
+            }
+        });
+}
+
 TEST_CASE("In-place elementwise assignment to pointer array component avoids temporary allocation") {
     std::string source = R"(
 module ptr_inplace_mod

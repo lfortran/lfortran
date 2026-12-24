@@ -6775,6 +6775,9 @@ RUN(NAME entry_assumed_size_02 LABELS gfortran llvm EXTRA_ARGS --implicit-interf
 RUN(NAME entry_parameter_01 LABELS gfortran llvm)
 RUN(NAME entry_generic_01 LABELS gfortran llvm) # generics and operators used in a procedure with ENTRY
 RUN(NAME entry_print_leading_blank_01 LABELS gfortran llvm EXTRA_ARGS --leading-space) # leading blank in list-directed output in procedure with ENTRY (#15027)
+RUN(NAME entry_result_storage_01 LABELS gfortran llvm)
+RUN(NAME entry_result_storage_02 LABELS llvm) # wrong in GFortran (#16255)
+RUN(NAME entry_result_storage_03 LABELS llvm) # GFortran rejects the different lower bounds
 
 RUN(NAME character_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME character_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
@@ -7674,6 +7677,16 @@ RUN(NAME allocatable_loop_01 LABELS gfortran llvm)
 RUN(NAME arena_associate_01 LABELS gfortran llvm) # reallocated in ASSOCIATE
 RUN(NAME arena_associate_02 LABELS gfortran llvm) # nested constructs
 RUN(NAME segment_sum_01 LABELS gfortran llvm) # segments whose bounds reference a function with side effects
+RUN(NAME vector_subscript_05 LABELS gfortran llvm) # reductions of x(idx) without a temporary
+RUN(NAME vector_subscript_06 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays) # elementwise value with x(idx) operands
+RUN(NAME vector_subscript_07 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
+RUN(NAME vector_subscript_08 LABELS gfortran llvm) # reductions of x(idx(:n))
+RUN(NAME vector_subscript_09 LABELS gfortran llvm) # subscripts that are sections
+RUN(NAME vector_subscript_10 LABELS llvm) # operands that cannot be read in place; the ENTRY result is wrong in GFortran
+RUN(NAME component_update_01 LABELS gfortran llvm)
+RUN(NAME where_mask_02 LABELS gfortran llvm)
+RUN(NAME matmul_small_01 LABELS gfortran llvm)
+RUN(NAME sum_dim_target_01 LABELS gfortran llvm)
 RUN(NAME module_function_with_nopass LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME module_function_without_nopass LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 
@@ -9936,6 +9949,8 @@ RUN(NAME associate_char_len_01 LABELS gfortran llvm) # associate name of an assu
 RUN(NAME associate_73 LABELS llvm)
 RUN(NAME associate_74 LABELS llvm) # array assignments that read the target through the selector (#21524); wrong in GFortran
 RUN(NAME associate_75 LABELS gfortran llvm) # selectors that are components with a vector subscript are not changed by the construct
+RUN(NAME associate_76 LABELS gfortran llvm) # element of the selector of the target read by the value
+RUN(NAME associate_77 LABELS llvm) # gfortran overwrites elements before they are read
 RUN(NAME select_type_73 LABELS gfortran llvm)
 RUN(NAME intrinsics_fp_subnormal_01 LABELS gfortran llvm)
 RUN(NAME intrinsics_spacing_nearest_01 LABELS gfortran llvm)
