@@ -18722,8 +18722,16 @@ static bool read_field(InputSource *inputSource, int read_width, bool advance_no
         *consumed_newline = read_character(inputSource) == '\n';
         inputSource->columns_past_end = 0;
     }
-    bool record_ended = *consumed_newline;
-    if (!record_ended && read_line(*buffer, read_width + 1, inputSource) == NULL) {
+    // A field does not continue in the next record of a direct access file: it
+    // is padded with blanks as at the end of any other record
+    long left = LONG_MAX;
+    if (inputSource->inputMethod == INPUT_FILE && inputSource->access_id == 2) {
+        left = inputSource->record_len - inputSource->pos_in_record;
+    }
+    const bool past_record = read_width > left;
+    const int line_width = past_record ? (int)left : read_width;
+    bool record_ended = *consumed_newline || (past_record && left <= 0);
+    if (!record_ended && read_line(*buffer, line_width + 1, inputSource) == NULL) {
         int32_t status = input_end_status(inputSource->inputMethod == INPUT_FILE
             ? inputSource->file : NULL);
         // An earlier field may have taken the rest of a last record without a
@@ -18756,7 +18764,7 @@ static bool read_field(InputSource *inputSource, int read_width, bool advance_no
     }
 
     if (chunk && !record_ended) *chunk = (int32_t)(*field_len);
-    record_ended = *consumed_newline || (*field_len < read_width
+    record_ended = *consumed_newline || past_record || (*field_len < read_width
         && in_unterminated_record(inputSource)
         && input_eof(inputSource->file));
     if (advance_no && record_ended && *field_len != read_width) {
@@ -18767,9 +18775,9 @@ static bool read_field(InputSource *inputSource, int read_width, bool advance_no
     // condition, or the end of the file for a last record without a newline.
     if (pad_no && record_ended && read_width > 0 && *field_len < read_width) {
         if (iostat) {
-            *iostat = *consumed_newline ? -2 : -1;
+            *iostat = (*consumed_newline || past_record) ? -2 : -1;
         } else {
-            fprintf(stderr, *consumed_newline ? "Runtime Error: End of record\n"
+            fprintf(stderr, (*consumed_newline || past_record) ? "Runtime Error: End of record\n"
                 : "Runtime Error: End of file\n");
             error_exit();
         }

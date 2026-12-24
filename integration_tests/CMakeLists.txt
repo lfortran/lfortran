@@ -8410,6 +8410,8 @@ RUN(NAME merge_str_01 LABELS gfortran llvm)
 RUN(NAME merge_derived_01 LABELS gfortran llvm)
 RUN(NAME merge_derived_02 LABELS gfortran llvm)
 RUN(NAME io_direct_slash LABELS gfortran llvm)
+RUN(NAME read_direct_record_end_01 LABELS gfortran llvm) # a field wider than the rest of a direct access record
+RUN(NAME read_direct_record_end_02 LABELS llvm) # a field after the end of a direct access record; GFortran does not pad it
 RUN(NAME achar_kind_01 LABELS gfortran llvm)
 RUN(NAME ichar_01 LABELS gfortran llvm c cpp)
 RUN(NAME ichar_02 LABELS gfortran llvm c cpp)
