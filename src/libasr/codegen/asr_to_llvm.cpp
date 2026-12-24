@@ -5507,9 +5507,13 @@ public:
                 llvm::Value* np = llvm::ConstantPointerNull::get(llvm::Type::getInt8Ty(context)->getPointerTo());
                 llvm::Value* data_target = llvm_utils->create_gep2(llvm_utils->get_type_from_ttype_t_util(x.m_vars[i],
                     ASRUtils::expr_type(x.m_vars[i]), module.get()), target, 0);
-                llvm::Value* len = llvm_utils->create_gep2(llvm_utils->get_type_from_ttype_t_util(x.m_vars[i],
-                    ASRUtils::expr_type(x.m_vars[i]), module.get()), target, 1);
-                builder->CreateStore(llvm::ConstantInt::get(context, llvm::APInt(64, 0)), len);
+                // Only a deferred length becomes undefined. ALLOCATE relies on
+                // the length that any other pointer got at its declaration.
+                if (ASRUtils::get_string_type(sym_type)->m_len_kind == ASR::string_length_kindType::DeferredLength) {
+                    llvm::Value* len = llvm_utils->create_gep2(llvm_utils->get_type_from_ttype_t_util(x.m_vars[i],
+                        ASRUtils::expr_type(x.m_vars[i]), module.get()), target, 1);
+                    builder->CreateStore(llvm::ConstantInt::get(context, llvm::APInt(64, 0)), len);
+                }
                 builder->CreateStore(np, data_target);
             } else if(ASRUtils::is_class_type(ASRUtils::type_get_past_allocatable_pointer(sym_type))) {
                 disassociate_class_pointer(x.m_vars[i], target, tp);
