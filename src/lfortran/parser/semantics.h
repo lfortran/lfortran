@@ -2345,10 +2345,16 @@ static inline void repeat_list_add(Vec<ast_t*> &v, Allocator &al,
 }
 #define REPEAT_LIST_ADD(l, r, x) repeat_list_add(l, p.m_a, r, x)
 
-#define WHILE(cond, trivia, body, l) make_WhileLoop_t(p.m_a, l, 0, nullptr, \
-        /*test*/ EXPR(cond), \
-        /*body*/ STMTS(body), \
-        /*n_body*/ body.size(), trivia_cast(trivia), nullptr)
+static inline ast_t* while_loop(Allocator &al, const Location &loc,
+        ast_t* cond, ast_t* trivia, Vec<ast_t*> body, int64_t end_label,
+        const Location &end_loc) {
+    append_labeled_end(al, body, end_label, end_loc);
+    return make_WhileLoop_t(al, loc, 0, nullptr, EXPR(cond),
+        STMTS(body), body.size(), trivia_cast(trivia), nullptr);
+}
+
+#define WHILE(cond, trivia, body, end_label, end_loc, l) \
+        while_loop(p.m_a, l, cond, trivia, body, end_label, end_loc)
 
 // Splits `word`, a word of an OpenMP directive name, into the keywords it is
 // made of and appends them to `words`: blanks between the keywords of a

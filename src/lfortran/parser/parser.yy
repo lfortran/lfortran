@@ -2400,9 +2400,9 @@ select_type_body_statement
 
 while_statement
     : KW_DO comma_opt KW_WHILE "(" expr ")" sep statements enddo {
-            $$ = WHILE($5, TRIVIA_AFTER($7, @$), $8, @$); }
+            $$ = WHILE($5, TRIVIA_AFTER($7, @$), $8, $9, @9, @$); }
     | KW_DOWHILE "(" expr ")" sep statements enddo {
-                $$ = WHILE($3, TRIVIA_AFTER($5, @$), $6, @$); }
+            $$ = WHILE($3, TRIVIA_AFTER($5, @$), $6, $7, @7, @$); }
     ;
 
 do_statement
