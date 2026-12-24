@@ -3536,6 +3536,16 @@ public:
         BozRealContextGuard(bool& f, bool val) : flag(f), prev(f) { flag = val; }
         ~BozRealContextGuard() { flag = prev; }
     };
+    // Whether subscripts and substring bounds that reference a function are
+    // evaluated into a variable before the current statement, see
+    // visit_designator_bound.
+    bool evaluate_bounds_first = false;
+    struct EvaluateBoundsFirstGuard {
+        bool& flag;
+        bool prev;
+        EvaluateBoundsFirstGuard(bool& f, bool val) : flag(f), prev(f) { flag = val; }
+        ~EvaluateBoundsFirstGuard() { flag = prev; }
+    };
     ASR::expr_t* current_struct_type_var_expr = nullptr; // used for setting the struct symbol in `PointerNullConstant`
     std::string current_deferred_struct_type_name;
     struct NullContextScope {
@@ -21646,14 +21656,14 @@ public:
         ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(
             al, loc, compiler_options.po.default_integer_kind));
         if (substring.m_start) {
-            this->visit_expr(*substring.m_start);
-            l = CastingUtil::perform_casting(ASRUtils::EXPR(tmp), int_type, al, loc);
+            l = CastingUtil::perform_casting(
+                visit_designator_bound(*substring.m_start), int_type, al, loc);
         } else {
             l = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, int_type));
         }
         if (substring.m_end) {
-            this->visit_expr(*substring.m_end);
-            r = CastingUtil::perform_casting(ASRUtils::EXPR(tmp), int_type, al, loc);
+            r = CastingUtil::perform_casting(
+                visit_designator_bound(*substring.m_end), int_type, al, loc);
         } else {
             r = whole_string_end(string, string_type, loc);
         }
@@ -21729,6 +21739,25 @@ public:
             is_constant ? ASRUtils::expr_value(len) : nullptr));
     }
 
+    // Visits a subscript or a bound of an array section or a substring. The
+    // shape and the length of the designator refer to it again, so if it
+    // references a function, a statement that needs them besides the value
+    // sets `evaluate_bounds_first` to evaluate it once.
+    ASR::expr_t* visit_designator_bound(const AST::expr_t &x) {
+        this->visit_expr(x);
+        ASR::expr_t* bound = ASRUtils::EXPR(tmp);
+        if (evaluate_bounds_first && ASRUtils::expr_value(bound) == nullptr
+                && ASR::is_a<ASR::Integer_t>(*ASRUtils::expr_type(bound))
+                && ASRUtils::contains_function_reference(bound)) {
+            ASR::expr_t* bound_tmp = evaluate_into_temporary(bound);
+            if (bound_tmp != nullptr) {
+                bound = bound_tmp;
+                tmp = (ASR::asr_t*) bound;
+            }
+        }
+        return bound;
+    }
+
     ASR::asr_t* create_ArrayRef(const Location &loc, AST::fnarg_t* m_args,
         size_t n_args, AST::fnarg_t* m_subargs, size_t n_subargs,
         ASR::expr_t* v_expr, ASR::symbol_t *v, ASR::symbol_t *f2) {
@@ -21799,18 +21828,15 @@ public:
             ASR::expr_t *m_start, *m_end, *m_step;
             m_start = m_end = m_step = nullptr;
             if (m_args[i].m_start != nullptr) {
-                this->visit_expr(*(m_args[i].m_start));
-                m_start = ASRUtils::EXPR(tmp);
+                m_start = visit_designator_bound(*(m_args[i].m_start));
                 ai.loc = m_start->base.loc;
             }
             if (m_args[i].m_end != nullptr) {
-                this->visit_expr(*(m_args[i].m_end));
-                m_end = ASRUtils::EXPR(tmp);
+                m_end = visit_designator_bound(*(m_args[i].m_end));
                 ai.loc = m_end->base.loc;
             }
             if (m_args[i].m_step != nullptr) {
-                this->visit_expr(*(m_args[i].m_step));
-                m_step = ASRUtils::EXPR(tmp);
+                m_step = visit_designator_bound(*(m_args[i].m_step));
                 ai.loc = m_step->base.loc;
             }
             if (m_end == nullptr) {
@@ -22080,15 +22106,13 @@ public:
                                             1, int_type));
                 ASR::expr_t *l = nullptr, *r = nullptr, *step = nullptr;
                 if (m_subargs[0].m_start) {
-                    this->visit_expr(*(m_subargs[0].m_start));
-                    l = ASRUtils::EXPR(tmp);
+                    l = visit_designator_bound(*(m_subargs[0].m_start));
                     l = CastingUtil::perform_casting(l, int_type, al, loc);
                 } else {
                     l = const_1;
                 }
                 if (m_subargs[0].m_end) {
-                    this->visit_expr(*(m_subargs[0].m_end));
-                    r = ASRUtils::EXPR(tmp);
+                    r = visit_designator_bound(*(m_subargs[0].m_end));
                     r = CastingUtil::perform_casting(r, int_type, al, loc);
                 } else {
                     r = whole_string_end(v_Var, root_v_type, loc);
@@ -35968,6 +35992,8 @@ public:
         reject_conditional_expr_in_restricted_context(x.base.base.loc);
         this->visit_expr(*x.m_test);
         ASR::expr_t *test = cast_assumed_rank_selector(ASRUtils::EXPR(tmp));
+        // Only one of the two expressions is evaluated.
+        EvaluateBoundsFirstGuard bounds_guard(evaluate_bounds_first, false);
         this->visit_expr(*x.m_body);
         ASR::expr_t *body = cast_assumed_rank_selector(ASRUtils::EXPR(tmp));
         this->visit_expr(*x.m_orelse);
@@ -36559,13 +36585,11 @@ public:
         ASR::expr_t *l = nullptr, *r = nullptr, *step = nullptr;
 
         if (x.m_args[0].m_start != nullptr) {
-            this->visit_expr(*(x.m_args[0].m_start));
-            l = ASRUtils::EXPR(tmp);
+            l = visit_designator_bound(*(x.m_args[0].m_start));
             l = CastingUtil::perform_casting(l, int_type, al, loc);
         }
         if (x.m_args[0].m_end != nullptr) {
-            this->visit_expr(*(x.m_args[0].m_end));
-            r = ASRUtils::EXPR(tmp);
+            r = visit_designator_bound(*(x.m_args[0].m_end));
             r = CastingUtil::perform_casting(r, int_type, al, loc);
         } else {
             if (l != nullptr) is_item = false;
@@ -37202,6 +37226,7 @@ public:
     // Both are only used to give a bare `NULL()` actual argument its meaning.
     void visit_expr_list(AST::fnarg_t *ast_list, size_t n, Vec<ASR::call_arg_t>& call_args,
             ASR::symbol_t* proc = nullptr, bool has_receiver = false) {
+        EvaluateBoundsFirstGuard bounds_guard(evaluate_bounds_first, false);
         call_args.reserve(al, n);
         for (size_t i = 0; i < n; i++) {
             LCOMPILERS_ASSERT(ast_list[i].m_end != nullptr);
@@ -37460,6 +37485,18 @@ public:
         return !call_finder.found;
     }
 
+    // A name for a new variable that no scope visible from the current
+    // statement uses. Otherwise the variable could hide an entity of an
+    // enclosing scope which the statement references.
+    std::string get_unique_body_name(const std::string& base_name) {
+        std::string name = current_body_scope->get_unique_name(base_name);
+        for (int i = 1; current_body_scope->resolve_symbol(name) != nullptr; i++) {
+            name = current_body_scope->get_unique_name(
+                base_name + "_" + std::to_string(i));
+        }
+        return name;
+    }
+
     // `value` assigned to a fresh local variable, so that an expression which
     // must be evaluated exactly once can afterwards be read as many times as
     // there are components. Returns `nullptr` when the assignment cannot be
@@ -37477,21 +37514,35 @@ public:
         }
         const Location& loc = value->base.loc;
         ASR::ttype_t* type = ASRUtils::expr_type(value);
-        ASR::symbol_t* type_declaration = ASRUtils::import_struct_type(al,
-            ASRUtils::get_struct_sym_from_struct_expr(value), current_scope);
-        std::string tmp_name = current_scope->get_unique_name("lfortran_tmp");
+        if (ASRUtils::is_character(*type) && !ASRUtils::is_array(type)) {
+            // The declaration is evaluated at the start of the scoping unit,
+            // so a length known only now is that of the assigned value.
+            ASR::String_t* string = ASRUtils::get_string_type(type);
+            if (string->m_len == nullptr || !ASRUtils::is_value_constant(string->m_len)) {
+                type = ASRUtils::TYPE(ASRUtils::make_Allocatable_t_util(al, loc,
+                    ASRUtils::TYPE(ASR::make_String_t(al, loc, string->m_kind, nullptr,
+                        ASR::string_length_kindType::DeferredLength,
+                        ASR::string_physical_typeType::DescriptorString))));
+            }
+        }
+        ASR::symbol_t* type_declaration = nullptr;
+        if (ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(type))) {
+            type_declaration = ASRUtils::import_struct_type(al,
+                ASRUtils::get_struct_sym_from_struct_expr(value), current_scope);
+        }
+        std::string tmp_name = get_unique_body_name("lfortran_tmp");
         SetChar tmp_deps;
         tmp_deps.reserve(al, 1);
         ASRUtils::collect_variable_dependencies(al, tmp_deps, type, nullptr,
             nullptr, tmp_name);
         ASR::symbol_t* tmp_sym = ASR::down_cast<ASR::symbol_t>(
-            ASRUtils::make_Variable_t_util(al, loc, current_scope,
+            ASRUtils::make_Variable_t_util(al, loc, current_body_scope,
                 s2c(al, tmp_name), tmp_deps.p, tmp_deps.n,
                 ASR::intentType::Local, nullptr, nullptr,
                 ASR::storage_typeType::Default, type, type_declaration,
                 ASR::abiType::Source, ASR::accessType::Private,
                 ASR::presenceType::Required, false));
-        current_scope->add_symbol(tmp_name, tmp_sym);
+        current_body_scope->add_symbol(tmp_name, tmp_sym);
         ASR::expr_t* tmp_var = ASRUtils::EXPR(ASR::make_Var_t(al, loc, tmp_sym));
         body->push_back(al, ASRUtils::STMT(
             ASRUtils::make_Assignment_t_util(al, loc, tmp_var, value, nullptr,

@@ -6929,7 +6929,7 @@ public:
         // standard Fortran instead of an F2023 conditional expression.
         ASR::ttype_t* logical_type = ASRUtils::TYPE(ASR::make_Logical_t(
             al, loc, 4));
-        std::string tmp_name = current_scope->get_unique_name(
+        std::string tmp_name = get_unique_body_name(
             "lfortran_tmp_alloc_len");
         ASR::asr_t* tmp_sym = ASRUtils::make_Variable_t_util(
             al, loc, current_scope, s2c(al, tmp_name),
@@ -7261,7 +7261,71 @@ public:
         }
     }
 
+    // Visits the expression of SOURCE= or MOLD=. The value, the length and
+    // the shape are used separately and for each object, so the functions that
+    // they depend on are referenced before the statement, once.
+    ASR::expr_t* visit_allocate_source(const AST::expr_t& x) {
+        ASR::expr_t* source = nullptr;
+        {
+            EvaluateBoundsFirstGuard bounds_guard(evaluate_bounds_first, true);
+            this->visit_expr(x);
+            source = ASRUtils::EXPR(tmp);
+        }
+        ASR::ttype_t* type = ASRUtils::expr_type(source);
+        if (ASRUtils::is_array(type) || !ASRUtils::contains_function_reference(source)) {
+            return source;
+        }
+        type = ASRUtils::type_get_past_allocatable_pointer(type);
+        // Another function reference that is the whole source gets a
+        // temporary in visit_Allocate.
+        if (!ASRUtils::is_character(*type) && (ASR::is_a<ASR::FunctionCall_t>(*source)
+                || !(ASRUtils::is_integer(*type) || ASRUtils::is_real(*type)
+                    || ASRUtils::is_complex(*type) || ASRUtils::is_logical(*type)))) {
+            return source;
+        }
+        ASR::expr_t* source_tmp = evaluate_into_temporary(source);
+        return source_tmp != nullptr ? source_tmp : source;
+    }
+
+    // Whether several threads may execute the current statement at the same
+    // time and share the variables of the enclosing scoping unit.
+    bool in_parallel_construct() const {
+        return !open_omp_region_bodies.empty() ||
+            std::any_of(enclosing_loops.begin(), enclosing_loops.end(),
+                [](const std::pair<std::string, bool> &loop) { return loop.second; });
+    }
+
     void visit_Allocate(const AST::Allocate_t& x) {
+        if (!in_parallel_construct()) {
+            lower_allocate(x);
+            return;
+        }
+        // Each thread needs its own temporaries, so they and the statements
+        // that use them are put into a BLOCK.
+        SymbolTable *scope = al.make_new<SymbolTable>(current_scope);
+        Vec<ASR::stmt_t*> body;
+        body.reserve(al, 4);
+        {
+            CurrentBodyScope body_scope(*this, &body, scope);
+            lower_allocate(x);
+        }
+        if (scope->get_scope().empty()) {
+            for (ASR::stmt_t* stmt: body) {
+                current_body->push_back(al, stmt);
+            }
+            return;
+        }
+        if (tmp != nullptr) {
+            body.push_back(al, ASRUtils::STMT(tmp));
+        }
+        std::string name = current_scope->get_unique_name("__lfortran_allocate");
+        ASR::symbol_t *block = ASR::down_cast<ASR::symbol_t>(
+            ASR::make_Block_t(al, x.base.base.loc, scope, s2c(al, name), body.p, body.n));
+        current_scope->add_symbol(name, block);
+        tmp = ASR::make_BlockCall_t(al, x.base.base.loc, -1, block);
+    }
+
+    void lower_allocate(const AST::Allocate_t& x) {
         Vec<ASR::alloc_arg_t> alloc_args_vec;
         alloc_args_vec.reserve(al, x.n_args);
         ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, compiler_options.po.default_integer_kind));
@@ -7296,15 +7360,15 @@ public:
                 // The type parameter is evaluated once for the statement,
                 // so store it in a temporary shared by all the objects.
                 ASR::ttype_t* len_type = ASRUtils::expr_type(len_expr);
-                std::string tmp_name = current_scope->get_unique_name(
+                std::string tmp_name = get_unique_body_name(
                     "lfortran_tmp_alloc_len");
                 ASR::asr_t* tmp_sym = ASRUtils::make_Variable_t_util(
-                    al, x.base.base.loc, current_scope, s2c(al, tmp_name),
+                    al, x.base.base.loc, current_body_scope, s2c(al, tmp_name),
                     nullptr, 0, ASR::intentType::Local, nullptr, nullptr,
                     ASR::storage_typeType::Default, len_type, nullptr,
                     current_procedure_abi_type, ASR::Public,
                     ASR::presenceType::Required, false);
-                current_scope->add_symbol(tmp_name,
+                current_body_scope->add_symbol(tmp_name,
                     ASR::down_cast<ASR::symbol_t>(tmp_sym));
                 ASR::expr_t* tmp_var = ASRUtils::EXPR(ASR::make_Var_t(
                     al, x.base.base.loc, ASR::down_cast<ASR::symbol_t>(tmp_sym)));
@@ -7485,8 +7549,7 @@ public:
                 check_association_definable(errmsg);
             } else if( is_source ) {
                 source_cond = true;
-                this->visit_expr(*(x.m_keywords[i].m_value));
-                source = ASRUtils::EXPR(tmp);
+                source = visit_allocate_source(*(x.m_keywords[i].m_value));
                 if (ASRUtils::is_assumed_rank_array(ASRUtils::expr_type(source)) &&
                         ASR::is_a<ASR::Var_t>(*source)) {
                     std::string var_name = ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(source)->m_v);
@@ -7502,8 +7565,7 @@ public:
                 set_string_len_if_needed(x, alloc_args_vec, source_cond, source);
             } else if ( is_mold ) {
                 mold_cond = true;
-                this->visit_expr(*(x.m_keywords[i].m_value));
-                mold = ASRUtils::EXPR(tmp);
+                mold = visit_allocate_source(*(x.m_keywords[i].m_value));
                 set_string_len_if_needed(x, alloc_args_vec, mold_cond, mold);
             }
         }
@@ -7534,7 +7596,7 @@ public:
             // by a variable that is not defined yet at the declaration.
             ASR::ttype_t* source_type = ASRUtils::ExprStmtDuplicator(al)
                 .duplicate_ttype(ASRUtils::expr_type(source));
-            std::string tmp_name = current_scope->get_unique_name(
+            std::string tmp_name = get_unique_body_name(
                 "__lfortran_allocate_source_tmp");
             SetChar variable_dependencies_vec;
             variable_dependencies_vec.reserve(al, 1);
@@ -7545,13 +7607,13 @@ public:
                 type_decl = ASRUtils::import_struct_type(al, type_decl, current_scope);
             }
             ASR::asr_t* tmp_sym = ASRUtils::make_Variable_t_util(
-                al, x.base.base.loc, current_scope, s2c(al, tmp_name),
+                al, x.base.base.loc, current_body_scope, s2c(al, tmp_name),
                 variable_dependencies_vec.p, variable_dependencies_vec.size(),
                 ASR::intentType::Local, nullptr, nullptr,
                 ASR::storage_typeType::Default, source_type, type_decl,
                 current_procedure_abi_type, ASR::Public,
                 ASR::presenceType::Required, false);
-            current_scope->add_symbol(tmp_name,
+            current_body_scope->add_symbol(tmp_name,
                 ASR::down_cast<ASR::symbol_t>(tmp_sym));
             ASR::expr_t* tmp_var = ASRUtils::EXPR(ASR::make_Var_t(
                 al, x.base.base.loc, ASR::down_cast<ASR::symbol_t>(tmp_sym)));
