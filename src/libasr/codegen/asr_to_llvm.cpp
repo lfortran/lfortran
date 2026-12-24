@@ -19723,6 +19723,12 @@ public:
             if (bc->m_size != nullptr &&
                 ASRUtils::is_array(ASRUtils::expr_type(bc->m_source)) &&
                 !ASRUtils::is_string_only(ASRUtils::expr_type(bc->m_source))) {
+                if (ASRUtils::is_character(*target_type) &&
+                        ASRUtils::get_expr_element_byte_size(x.m_target) < 0) {
+                    throw CodeGenError("transfer() with a size argument to a "
+                        "character array of this kind and run-time length is "
+                        "not supported yet", x.base.base.loc);
+                }
                 int64_t ptr_loads_copy = ptr_loads;
 
                 ASR::ttype_t* source_type = ASRUtils::expr_type(bc->m_source);
@@ -20137,47 +20143,13 @@ public:
                         builder->CreateGEP(llvm::Type::getInt8Ty(context), src_i8, offset_bytes),
                         llvm::MaybeAlign(1), nbytes);
                 } else {
-                    // Source is FixedSizeArray with runtime dimensions
-                    // (e.g., after pass_array_by_data converted descriptor to
-                    // data pointer). Evaluate the result type upper bound
-                    // to get element count, then compute byte count.
-                    ASR::ttype_t* bc_result_type = bc->m_type;
-                    ASR::ttype_t* bc_result_unwrapped = ASRUtils::type_get_past_allocatable_pointer(bc_result_type);
-                    int64_t result_elem_size =
-                        ASRUtils::get_expr_element_byte_size(bc->m_mold);
-                    bool emitted = false;
-                    if (ASR::is_a<ASR::Array_t>(*bc_result_unwrapped)) {
-                        ASR::Array_t* res_arr = ASR::down_cast<ASR::Array_t>(bc_result_unwrapped);
-                        if (res_arr->n_dims > 0 && res_arr->m_dims[0].m_length) {
-                            // Evaluate the dimension length expression
-                            visit_expr_wrapper(res_arr->m_dims[0].m_length, true);
-                            llvm::Value* n_elements = tmp;
-                            llvm::Value* nbytes = builder->CreateMul(
-                                builder->CreateZExtOrTrunc(n_elements,
-                                    llvm::Type::getInt64Ty(context)),
-                                llvm::ConstantInt::get(
-                                    llvm::Type::getInt64Ty(context), result_elem_size));
-                            builder->CreateMemCpy(
-                                dest_i8, llvm::MaybeAlign(1),
-                                src_i8, llvm::MaybeAlign(1),
-                                nbytes);
-                            emitted = true;
-                        }
-                    }
-                    if (!emitted) {
-                        // Last resort: use target size if fixed
-                        int64_t tgt_elem_size =
-                            ASRUtils::get_expr_element_byte_size(x.m_target);
-                        int64_t tgt_n = ASRUtils::get_fixed_size_of_array(bc_tgt_type);
-                        if (tgt_n > 0) {
-                            int64_t nbytes = tgt_elem_size * tgt_n;
-                            builder->CreateMemCpy(
-                                dest_i8, llvm::MaybeAlign(1),
-                                src_i8, llvm::MaybeAlign(1),
-                                llvm::ConstantInt::get(
-                                    llvm::Type::getInt64Ty(context), nbytes));
-                        }
-                    }
+                    // The source has run-time dimensions but no descriptor
+                    // (e.g. after pass_array_by_data). Without SIZE the
+                    // result holds all of the source.
+                    builder->CreateMemCpy(
+                        dest_i8, llvm::MaybeAlign(1),
+                        src_i8, llvm::MaybeAlign(1),
+                        get_bitcast_source_bytes(bc->m_source, src_desc));
                 }
                 return;
             }

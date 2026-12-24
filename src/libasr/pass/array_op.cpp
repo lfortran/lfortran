@@ -3548,6 +3548,123 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         return nbytes;
     }
 
+    // Lowers `target = transfer(source, mold)` for a CHARACTER result whose
+    // element length `result_len` is only known at run time:
+    //
+    //     len = result_len
+    //     buffer = <all bytes of source>    ! unless source is a string
+    //     do i = lbound(target, 1), ubound(target, 1)
+    //         target(i) = buffer((i-lbound)*len+1 : (i-lbound)*len+len)
+    //     end do
+    //
+    // Elements past the end of the source are blank. Returns false if the size
+    // of the source is not known.
+    bool lower_runtime_length_bitcast(ASR::expr_t* target, ASR::BitCast_t* bc,
+            ASR::expr_t* result_len, const Location& loc) {
+        ASRUtils::ASRBuilder b(al, loc);
+        ASRUtils::ExprStmtDuplicator duplicator(al);
+        ASR::ttype_t* int64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
+        auto new_int64 = [&](const std::string& name) {
+            return b.Variable(current_scope, current_scope->get_unique_name(name),
+                int64_type, ASR::intentType::Local);
+        };
+        auto string_type = [&](ASR::expr_t* len) {
+            return b.String(len, ASR::string_length_kindType::ExpressionLength,
+                ASR::string_physical_typeType::DescriptorString, 1);
+        };
+        ASR::ttype_t* source_type = ASRUtils::expr_type(bc->m_source);
+        bool source_is_string = ASRUtils::is_string_only(source_type);
+
+        ASR::expr_t* source_nbytes = nullptr;
+        int64_t source_elem_bytes = get_element_byte_size(bc->m_source);
+        if( source_is_string || (source_elem_bytes <= 0 &&
+                ASRUtils::is_character(*source_type)) ) {
+            source_nbytes = ASRUtils::EXPR(ASR::make_StringLen_t(al, loc,
+                duplicator.duplicate_expr(bc->m_source), int64_type, nullptr));
+        } else if( source_elem_bytes > 0 ) {
+            source_nbytes = b.i64(source_elem_bytes);
+        } else {
+            return false;
+        }
+        if( ASRUtils::is_array(source_type) ) {
+            source_nbytes = b.Mul(ASRUtils::EXPR(ASRUtils::make_ArraySize_t_util(
+                al, loc, duplicator.duplicate_expr(bc->m_source), nullptr,
+                int64_type, nullptr, false)), source_nbytes);
+        }
+
+        ASR::expr_t* len = new_int64("__libasr_bitcast_len_");
+        pass_result.push_back(al, b.Assignment(len,
+            b.i2i_t(duplicator.duplicate_expr(result_len), int64_type)));
+        ASR::expr_t* nbytes = new_int64("__libasr_bitcast_nbytes_");
+        pass_result.push_back(al, b.Assignment(nbytes, source_nbytes));
+
+        ASR::expr_t* buffer = bc->m_source;
+        if( !source_is_string ) {
+            ASR::ttype_t* buffer_type = b.allocatable(b.String(nullptr,
+                ASR::string_length_kindType::DeferredLength,
+                ASR::string_physical_typeType::DescriptorString, 1));
+            buffer = b.Variable(current_scope,
+                current_scope->get_unique_name("__libasr_bitcast_buf_"),
+                buffer_type, ASR::intentType::Local);
+            pass_result.push_back(al, b.Allocate(buffer, nullptr, 0, nbytes));
+            pass_result.push_back(al, b.Assignment(buffer,
+                ASRUtils::EXPR(ASR::make_BitCast_t(al, loc, bc->m_source, buffer,
+                    nullptr, string_type(nbytes), nullptr))));
+        }
+
+        ASR::expr_t* index = b.Variable(current_scope,
+            current_scope->get_unique_name("__libasr_index_0_"),
+            get_index_type(loc), ASR::intentType::Local);
+        ASR::expr_t* start = new_int64("__libasr_bitcast_start_");
+        ASR::expr_t* end = b.Sub(b.Add(start, len), b.i64(1));
+        auto get_bound = [&](const std::string& bound) {
+            return PassUtils::get_bound(duplicator.duplicate_expr(target), 1,
+                bound, al, get_index_kind());
+        };
+        auto assign_item = [&](ASR::expr_t* value) {
+            Vec<ASR::array_index_t> indices;
+            indices.reserve(al, 1);
+            ASR::array_index_t array_index;
+            array_index.loc = loc;
+            array_index.m_left = nullptr;
+            array_index.m_right = index;
+            array_index.m_step = nullptr;
+            indices.push_back(al, array_index);
+            return b.Assignment(ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_util(
+                al, loc, duplicator.duplicate_expr(target), indices.p,
+                indices.size(), ASRUtils::extract_type(ASRUtils::expr_type(target)),
+                ASR::arraystorageType::ColMajor, nullptr)), value);
+        };
+        auto slice = [&](ASR::expr_t* last, ASR::expr_t* slice_len) {
+            return ASRUtils::EXPR(ASR::make_StringSection_t(al, loc,
+                duplicator.duplicate_expr(buffer), start, last, b.i64(1),
+                string_type(slice_len), nullptr));
+        };
+        pass_result.push_back(al, b.DoLoop(index, get_bound("lbound"),
+            get_bound("ubound"), {
+                b.Assignment(start, b.Add(b.Mul(b.i2i_t(
+                    b.Sub(index, get_bound("lbound")), int64_type), len), b.i64(1))),
+                b.If(b.LtE(end, nbytes), {
+                    assign_item(slice(end, len))
+                }, {
+                    b.If(b.LtE(start, nbytes), {
+                        assign_item(slice(nbytes,
+                            b.Add(b.Sub(nbytes, start), b.i64(1))))
+                    }, {
+                        assign_item(b.StringBlank(1))
+                    })
+                })
+            }));
+        if( !source_is_string ) {
+            Vec<ASR::expr_t*> dealloc_vars;
+            dealloc_vars.reserve(al, 1);
+            dealloc_vars.push_back(al, buffer);
+            pass_result.push_back(al, ASRUtils::STMT(ASR::make_ImplicitDeallocate_t(
+                al, loc, dealloc_vars.p, dealloc_vars.size())));
+        }
+        return true;
+    }
+
     // `transfer()` with CHARACTER on the array side cannot be scalarised into
     // an element-wise loop. The bytes of result element `i` start at byte
     // `i * storage_size(mold)/8` of the source, an offset that is not
@@ -3597,6 +3714,17 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             return false;
         }
         int64_t elem_bytes = target_elem_bytes;
+        if( target_is_string ) {
+            // The slices have the length of the mold, which can differ from
+            // the length of the target
+            ASR::expr_t* result_len = ASRUtils::get_string_type(bc->m_type)->m_len;
+            if( result_len ) {
+                elem_bytes = -1;
+                if( !ASRUtils::extract_value(result_len, elem_bytes) ) {
+                    return lower_runtime_length_bitcast(target, bc, result_len, loc);
+                }
+            }
+        }
         if( elem_bytes <= 0 ) {
             return false;
         }
@@ -4474,7 +4602,8 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                     ASRUtils::get_expr_element_byte_size(bc->m_source);
                 int64_t res_size =
                     ASRUtils::get_expr_element_byte_size(bc->m_mold);
-                if (src_size != res_size || (ASR::is_a<ASR::StructType_t>(
+                // -1 is an unknown size
+                if (src_size != res_size || src_size < 0 || (ASR::is_a<ASR::StructType_t>(
                         *ASRUtils::extract_type(bc->m_type)) &&
                         !is_struct_with_owning_component(bc->m_source) &&
                         is_contiguous_bitcast_target(x.m_target))) {

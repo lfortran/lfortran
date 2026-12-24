@@ -1885,10 +1885,16 @@ bool set_allocation_size(
                 result_elem_bytes_expr = b.i32(result_elem_bytes);
             } else if (result_elem_bytes < 0 && ASR::is_a<ASR::String_t>(*bc_result_elem)) {
                 int64_t char_kind = ASR::down_cast<ASR::String_t>(bc_result_elem)->m_kind;
-                result_elem_bytes_expr = b.StringLen(bit_cast->m_mold);
+                ASR::expr_t* result_len =
+                    ASR::down_cast<ASR::String_t>(bc_result_elem)->m_len;
+                result_elem_bytes_expr = result_len ? b.i2i_t(
+                    ASRUtils::ExprStmtDuplicator(al).duplicate_expr(result_len),
+                    int32) : b.StringLen(bit_cast->m_mold);
                 if (char_kind != 1) {
                     result_elem_bytes_expr = b.Mul(result_elem_bytes_expr, b.i32(char_kind));
                 }
+                // The size is not defined for a length of 0
+                result_elem_bytes_expr = b.Max(result_elem_bytes_expr, b.i32(1));
             }
             ASR::dimension_t* type_dims = nullptr;
             size_t type_n_dims = ASRUtils::extract_dimensions_from_ttype(
