@@ -19958,7 +19958,7 @@ static void process_fmt_items_read(InputSource *inputSource,
                     process_fmt_items_read(inputSource, iostat, chunk,
                         advance_no, fmt + group_start, group_len,
                         no_of_args, args, arg_idx, blank_mode,
-                        scale_factor, consumed_newline, false, decimal_mode,
+                        scale_factor, consumed_newline, pad_no, decimal_mode,
                         arr_cont);
                     if (iostat && *iostat != 0) return;
                 }
@@ -19967,7 +19967,7 @@ static void process_fmt_items_read(InputSource *inputSource,
                     process_fmt_items_read(inputSource, iostat, chunk,
                         advance_no, fmt + group_start, group_len,
                         no_of_args, args, arg_idx, blank_mode,
-                        scale_factor, consumed_newline, false, decimal_mode,
+                        scale_factor, consumed_newline, pad_no, decimal_mode,
                         arr_cont);
                     if (iostat && *iostat != 0) return;
                     if (*arg_idx >= no_of_args && !arr_cont->active) return;
