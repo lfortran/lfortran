@@ -1791,8 +1791,11 @@ RUN(NAME namelist_58 LABELS gfortran llvm) # automatic (non-constant dimension) 
 RUN(NAME namelist_59 LABELS gfortran llvm) # values written by a namelist WRITE read back unchanged
 RUN(NAME namelist_60 LABELS gfortran llvm) # "$" and "&" in text between namelist groups
 RUN(NAME namelist_iomsg_01 LABELS gfortran llvm)
+RUN(NAME namelist_element_01 LABELS gfortran llvm) # several values after an array element in namelist READ
 RUN(NAME namelist_null_01 LABELS gfortran llvm) # null values in namelist READ (#16994, #18215)
 RUN(NAME namelist_repeat_01 LABELS gfortran llvm) # r*c repeat counts with character constants (#20605)
+RUN(NAME namelist_stride_01 LABELS gfortran llvm) # namelist READ into arrays that are not contiguous (#21560)
+RUN(NAME namelist_stride_02 LABELS llvm) # namelist WRITE of arrays that are not contiguous (#16704)
 RUN(NAME nested_namelist_01 LABELS gfortran llvm)
 RUN(NAME nested_namelist_02 LABELS gfortran llvm)
 RUN(NAME nested_namelist_03 LABELS gfortran llvm)

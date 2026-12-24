@@ -23710,6 +23710,19 @@ static int64_t get_item_stride(const lfortran_nml_item_t *item) {
     return item->stride > 0 ? item->stride : get_element_size(item);
 }
 
+// The position in memory, in elements, of the element `index` (0-based, array
+// element order) of an array with the given extents and strides
+static int64_t nml_memory_index(int32_t rank, const int64_t *shape,
+                                const int64_t *dim_stride, int64_t index) {
+    if (dim_stride == NULL) return index;
+    int64_t position = 0;
+    for (int32_t d = 0; d < rank; d++) {
+        position += (index % shape[d]) * dim_stride[d];
+        index /= shape[d];
+    }
+    return position;
+}
+
 typedef struct {
     char *data;
     int64_t len;
@@ -23744,7 +23757,8 @@ static void write_nml_char_data(nml_writer_t *w, const char *str, int64_t len) {
 
 static void write_nml_value(nml_writer_t *w, const lfortran_nml_item_t *item, int64_t index) {
     char buf[128];
-    void *ptr = (char*)item->data + index * get_item_stride(item);
+    void *ptr = (char*)item->data + get_item_stride(item) *
+        nml_memory_index(item->rank, item->shape, item->dim_stride, index);
 
     switch (item->type) {
         case LFORTRAN_NML_INT1:
@@ -23906,7 +23920,8 @@ static void write_nml_nested_item(nml_writer_t *w, const lfortran_nml_item_t *it
             }
             inner /= size;
             int64_t idx = (k / inner) % size;
-            elem.data = (char*)elem.data + idx * level->stride;
+            elem.data = (char*)elem.data + level->stride *
+                nml_memory_index(level->rank, level->shape, level->dim_stride, idx);
             write_str_upper(w, level->name);
             write_char(w, '(');
             for (int32_t d = 0; d < level->rank; d++) {
@@ -23942,6 +23957,7 @@ static void namelist_write_impl(nml_writer_t *w,
             flat.shape = level->shape;
             flat.lbound = level->lbound;
             flat.stride = level->stride;
+            flat.dim_stride = level->dim_stride;
             flat.n_levels = 0;
             flat.levels = NULL;
             write_str(w, "  ");
@@ -24732,6 +24748,26 @@ static bool parse_nml_section(const char *subscripts, int32_t rank,
     return n == rank;
 }
 
+// True if the subscript list (up to its closing parenthesis) has no ':'
+static bool nml_is_element_subscript(const char *subscripts) {
+    size_t len = strcspn(subscripts, ":)");
+    return subscripts[len] == ')';
+}
+
+// Extension (GNU, DEC): the values after an array element designator, as in
+// `v(3) = 1, 2, 3`, continue with the following elements of the same array.
+// Extends the one-element section `sec` as far as compilers agree on the
+// order: up to the end of the array if only the last subscript is not at its
+// lower bound, and otherwise to the end of the first dimension whose subscript
+// is not. Beyond that they continue in array element order (DEC, g77) or with
+// the remaining rectangle (GFortran), so more values are an error.
+static void nml_extend_element(const int64_t *shape, nml_section_t *sec) {
+    for (int32_t d = 0; d < sec->rank; d++) {
+        sec->count[d] = shape[d] - sec->start[d];
+        if (sec->start[d] != 0) break;
+    }
+}
+
 typedef struct {
     lfortran_nml_item_t *item;
     nml_section_t level_sec[16];
@@ -24787,6 +24823,7 @@ static int match_nml_designator(const lfortran_nml_group_t *group,
             nml_full_section(it->levels[l].rank, it->levels[l].shape, &m->level_sec[l]);
         }
         nml_full_section(it->rank, it->shape, &m->leaf_sec);
+        bool leaf_is_element = false;
 
         for (int s = 0; s < des->n_subs; s++) {
             bool applied = false;
@@ -24806,10 +24843,20 @@ static int match_nml_designator(const lfortran_nml_group_t *group,
                                        it->shape, it->lbound, &m->leaf_sec)) {
                     return -1;
                 }
+                leaf_is_element = nml_is_element_subscript(des->sub_str[s]);
                 applied = true;
             }
             if (!applied) {
                 return -1;
+            }
+        }
+        if (leaf_is_element) {
+            bool one_parent = true;
+            for (int32_t l = 0; l < it->n_levels; l++) {
+                one_parent = one_parent && nml_section_size(&m->level_sec[l]) == 1;
+            }
+            if (one_parent) {
+                nml_extend_element(it->shape, &m->leaf_sec);
             }
         }
         count++;
@@ -24828,6 +24875,7 @@ typedef struct {
     int64_t elem_idx;
     int64_t total_elems;
     const int64_t *shape;
+    const int64_t *dim_stride;
     int64_t stride;
     int64_t base_offset; // byte offset inherited from enclosing levels
     int64_t cur_offset;  // byte offset of the current element
@@ -24846,6 +24894,7 @@ static void nml_frame_update_offset(nml_iter_frame_t *f) {
     int64_t offset = 0;
     int64_t multiplier = 1;
     for (int32_t d = 0; d < f->sec.rank; d++) {
+        if (f->dim_stride) multiplier = f->dim_stride[d];
         offset += (f->sec.start[d] + f->pos[d] * f->sec.step[d]) * multiplier;
         if (f->shape) multiplier *= f->shape[d];
     }
@@ -24913,6 +24962,7 @@ static bool nml_iter_descend(nml_value_iter_t *it) {
             child->elem_idx = 0;
             child->total_elems = total;
             child->shape = m->item->levels[next_level].shape;
+            child->dim_stride = m->item->levels[next_level].dim_stride;
             child->stride = m->item->levels[next_level].stride;
             child->base_offset = f->cur_offset;
             nml_frame_update_offset(child);
@@ -24933,6 +24983,7 @@ static bool nml_iter_descend(nml_value_iter_t *it) {
             child->elem_idx = 0;
             child->total_elems = total;
             child->shape = m->item->rank > 0 ? m->item->shape : NULL;
+            child->dim_stride = m->item->rank > 0 ? m->item->dim_stride : NULL;
             child->stride = get_item_stride(m->item);
             child->base_offset = f->cur_offset;
             nml_frame_update_offset(child);
