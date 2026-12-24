@@ -3166,6 +3166,177 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             return nullptr;
         }
 
+        // Adds the variables that `x` refers to to `variables`.
+        static void add_variables(ASR::expr_t* x, std::set<ASR::symbol_t*>& variables) {
+            class Collector : public ASR::BaseWalkVisitor<Collector> {
+                std::set<ASR::symbol_t*>& variables;
+            public:
+                Collector(std::set<ASR::symbol_t*>& variables_) : variables(variables_) {}
+                void visit_Var(const ASR::Var_t& x) {
+                    variables.insert(x.m_v);
+                }
+            } collector(variables);
+            collector.visit_expr(*x);
+        }
+
+        // The items of the READ input list before the one that is being
+        // expanded, and the variables of the implied DO loops around it
+        std::vector<ASR::expr_t*> read_items_before;
+        std::set<ASR::symbol_t*> read_loop_variables;
+
+        static bool has_pointer_component(ASR::expr_t* x) {
+            class PointerComponent : public ASR::BaseWalkVisitor<PointerComponent> {
+            public:
+                bool found = false;
+                void visit_StructInstanceMember(const ASR::StructInstanceMember_t& x) {
+                    found = found || ASRUtils::is_pointer(ASRUtils::symbol_type(x.m_m));
+                    ASR::BaseWalkVisitor<PointerComponent>::visit_StructInstanceMember(x);
+                }
+            } component;
+            component.visit_expr(*x);
+            return component.found;
+        }
+
+        // Whether only procedures with host access to it can refer to the
+        // variable of the input item `item` by themselves; adds the scope of
+        // the variable to `scopes`. False for a variable of a module or a
+        // common block, a pointer, a target and a component.
+        static bool is_local_read_item(ASR::expr_t* item, std::set<SymbolTable*>& scopes) {
+            if (ASR::is_a<ASR::ImpliedDoLoop_t>(*item)) {
+                ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(item);
+                for (size_t i = 0; i < idl->n_values; i++) {
+                    if (!is_local_read_item(idl->m_values[i], scopes)) return false;
+                }
+                return true;
+            }
+            if (ASR::is_a<ASR::ArrayItem_t>(*item)) {
+                item = ASR::down_cast<ASR::ArrayItem_t>(item)->m_v;
+            } else if (ASR::is_a<ASR::ArraySection_t>(*item)) {
+                item = ASR::down_cast<ASR::ArraySection_t>(item)->m_v;
+            }
+            if (!ASR::is_a<ASR::Var_t>(*item)) return false;
+            ASR::symbol_t* sym = ASR::down_cast<ASR::Var_t>(item)->m_v;
+            if (!ASR::is_a<ASR::Variable_t>(*sym)) return false;
+            ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(sym);
+            if (var->m_target_attr || ASRUtils::is_pointer(var->m_type)) return false;
+            ASR::asr_t* owner = var->m_parent_symtab->asr_owner;
+            if (!owner || !ASR::is_a<ASR::symbol_t>(*owner) ||
+                    !(ASR::is_a<ASR::Function_t>(*ASR::down_cast<ASR::symbol_t>(owner)) ||
+                      ASR::is_a<ASR::Block_t>(*ASR::down_cast<ASR::symbol_t>(owner)) ||
+                      ASR::is_a<ASR::Program_t>(*ASR::down_cast<ASR::symbol_t>(owner)))) {
+                return false;
+            }
+            scopes.insert(var->m_parent_symtab);
+            return true;
+        }
+
+        // Whether a function that `x` refers to may read a variable that an
+        // item of `read_items_before` defines, other than as its argument.
+        bool functions_may_read_items(ASR::expr_t* x) {
+            class Callees : public ASR::BaseWalkVisitor<Callees> {
+            public:
+                std::vector<ASR::symbol_t*> names;
+                void visit_FunctionCall(const ASR::FunctionCall_t& x) {
+                    names.push_back(x.m_name);
+                    ASR::BaseWalkVisitor<Callees>::visit_FunctionCall(x);
+                }
+                void visit_Var(const ASR::Var_t& x) {
+                    // A procedure that is an argument may be called
+                    if (!ASR::is_a<ASR::Variable_t>(
+                            *ASRUtils::symbol_get_past_external(x.m_v))) {
+                        names.push_back(x.m_v);
+                    }
+                }
+            } callees;
+            callees.visit_expr(*x);
+            if (callees.names.empty()) return false;
+            std::set<SymbolTable*> scopes;
+            for (ASR::expr_t* item : read_items_before) {
+                if (!is_local_read_item(item, scopes)) return true;
+            }
+            for (ASR::symbol_t* name : callees.names) {
+                ASR::symbol_t* callee = ASRUtils::symbol_get_past_external(name);
+                if (!ASR::is_a<ASR::Function_t>(*callee)) return true;
+                for (SymbolTable* scope = ASRUtils::symbol_parent_symtab(callee);
+                        scope; scope = scope->parent) {
+                    if (scopes.count(scope) > 0) return true;
+                }
+            }
+            return false;
+        }
+
+        // Whether the READ statement itself may define a variable that the
+        // value of `x` depends on, so that `x` cannot be evaluated before
+        // the statement (Fortran 2023 12.6.4.5.1).
+        bool may_depend_on_read_items(ASR::expr_t* x) {
+            if (references_any(x, read_loop_variables)) return true;
+            if (read_items_before.empty()) return false;
+            if (functions_may_read_items(x) || has_pointer_component(x)) return true;
+            std::set<ASR::symbol_t*> read, defined;
+            add_variables(x, read);
+            for (ASR::expr_t* item : read_items_before) {
+                add_variables(item, defined);
+            }
+            bool reads_variable = false;
+            for (ASR::symbol_t* sym : read) {
+                ASR::symbol_t* s = ASRUtils::symbol_get_past_external(sym);
+                if (!ASR::is_a<ASR::Variable_t>(*s)) continue;
+                reads_variable = true;
+                ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(s);
+                if (defined.count(sym) > 0 || var->m_target_attr ||
+                        ASRUtils::is_pointer(var->m_type)) {
+                    return true;
+                }
+            }
+            if (!reads_variable) return false;
+            // A pointer may be another name for a variable that `x` reads.
+            // Associate names and equivalenced variables are pointers here,
+            // also for variables without the TARGET attribute.
+            for (ASR::symbol_t* sym : defined) {
+                ASR::symbol_t* s = ASRUtils::symbol_get_past_external(sym);
+                if (ASR::is_a<ASR::Variable_t>(*s) && ASRUtils::is_pointer(
+                        ASR::down_cast<ASR::Variable_t>(s)->m_type)) {
+                    return true;
+                }
+            }
+            for (ASR::expr_t* item : read_items_before) {
+                if (has_pointer_component(item)) return true;
+            }
+            return false;
+        }
+
+        // Evaluates the vector subscript `vec`, e.g. `[(i, i=n,1,-1)]` or
+        // `n - v`, into an array before the READ statement and returns that
+        // array, or nullptr if this could change its value.
+        ASR::expr_t* evaluate_vector_subscript(ASR::expr_t* vec, const Location& loc) {
+            if (may_depend_on_read_items(vec)) return nullptr;
+            if (ASR::is_a<ASR::FunctionCall_t>(*vec) &&
+                    !ASRUtils::is_allocatable(ASRUtils::expr_type(vec))) {
+                // A function stores its result directly into the target of
+                // an assignment, which would have to be allocated before.
+                // An operand is returned into a temporary instead.
+                ASR::expr_t* zero = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                    al, loc, 0, ASRUtils::extract_type(ASRUtils::expr_type(vec))));
+                ASRUtils::make_ArrayBroadcast_t_util(al, loc, vec, zero);
+                vec = ASRUtils::EXPR(ASR::make_IntegerBinOp_t(al, loc, vec,
+                    ASR::binopType::Add, zero, ASRUtils::expr_type(vec), nullptr));
+            }
+            ASR::ttype_t* type = ASRUtils::TYPE(ASRUtils::make_Allocatable_t_util(
+                al, loc, ASRUtils::create_array_type_with_empty_dims(al, 1,
+                    ASRUtils::expr_type(vec))));
+            std::string name = current_scope->get_unique_name("__vsub_");
+            ASR::expr_t* array = PassUtils::create_auxiliary_variable(
+                loc, name, al, current_scope, type);
+            ASR::stmt_t* assign = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
+                al, loc, array, vec, nullptr, true, false));
+            visit_stmt(*assign);
+            if (!remove_original_statement) {
+                pass_result.push_back(al, assign);
+            }
+            remove_original_statement = false;
+            return array;
+        }
+
         struct LoopSpec {
             ASR::expr_t* iv;
             ASR::expr_t* start;
@@ -3208,7 +3379,11 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                     ASR::expr_t* elem_idx = decompose_vector_subscript(
                         arg.m_right, iv, start, end, step, loc);
                     if (!elem_idx) {
-                        return nullptr;
+                        ASR::expr_t* vec = evaluate_vector_subscript(arg.m_right, loc);
+                        if (!vec) {
+                            return nullptr;
+                        }
+                        elem_idx = decompose_vector_subscript(vec, iv, start, end, step, loc);
                     }
                     arg.m_left = nullptr;
                     arg.m_right = elem_idx;
@@ -3349,7 +3524,18 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 if (!values[i]) continue;
                 if (ASR::is_a<ASR::ImpliedDoLoop_t>(*values[i])) {
                     ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(values[i]);
-                    if (expand_noncontiguous_read_items(idl->m_values, idl->n_values)) {
+                    // An item of the loop follows all of them, of the
+                    // iteration before
+                    size_t n_before = read_items_before.size();
+                    std::set<ASR::symbol_t*> loop_variables = read_loop_variables;
+                    add_variables(idl->m_var, read_loop_variables);
+                    read_items_before.insert(read_items_before.end(),
+                        idl->m_values, idl->m_values + idl->n_values);
+                    bool loop_changed = expand_noncontiguous_read_items(
+                        idl->m_values, idl->n_values);
+                    read_items_before.resize(n_before);
+                    read_loop_variables = loop_variables;
+                    if (loop_changed) {
                         changed = true;
                         if (idl->n_values == 1) {
                             idl->m_type = ASRUtils::expr_type(idl->m_values[0]);
@@ -3373,6 +3559,7 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                         changed = true;
                     }
                 }
+                read_items_before.push_back(values[i]);
             }
             return changed;
         }
@@ -3386,7 +3573,9 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 values = sf->m_args;
                 n_values = sf->n_args;
             }
+            read_items_before.clear();
             expand_noncontiguous_read_items(values, n_values);
+            read_items_before.clear();
         }
 
         void visit_FileRead(const ASR::FileRead_t &x) {
