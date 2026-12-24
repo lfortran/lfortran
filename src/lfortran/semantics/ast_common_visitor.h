@@ -3360,6 +3360,10 @@ public:
     // (inner_PDT_name, sentinel_kind_arg_values).
     std::map<std::pair<SymbolTable*, std::string>,
              std::pair<std::string, std::vector<int64_t>>> m_pdt_pending_members;
+    // Maps (scope, specific intrinsic function name) -> the function that
+    // stands for it in that scope (see specific_intrinsic_wrapper)
+    std::map<std::pair<SymbolTable*, std::string>, ASR::symbol_t*>
+        specific_intrinsic_wrappers;
     bool is_body_visitor = false;
     // True while an executable statement other than DATA is visited, outside
     // the specification part of a BLOCK construct in it. A reference there is
@@ -11323,11 +11327,16 @@ public:
     // Returns nullptr if `name` is not a specific intrinsic function.
     ASR::symbol_t* specific_intrinsic_wrapper(const Location &loc,
             const std::string &name) {
-        // A valid Fortran name, because the Fortran backend writes it out
-        std::string wrapper_name = "lcompilers_specific_" + name;
         SymbolTable *scope = implicit_interface_scope();
-        ASR::symbol_t *wrapper = scope->get_symbol(wrapper_name);
+        ASR::symbol_t *&wrapper = specific_intrinsic_wrappers[{scope, name}];
         if (!wrapper) {
+            // A valid Fortran name, because the Fortran backend writes it out,
+            // that no entity of the scope or of its hosts has
+            std::string base_name = "lcompilers_specific_" + name;
+            std::string wrapper_name = base_name;
+            for (int i = 1; scope->resolve_symbol(wrapper_name); i++) {
+                wrapper_name = base_name + std::to_string(i);
+            }
             wrapper = create_specific_intrinsic_interface(loc, name,
                 wrapper_name, scope, /*is_wrapper=*/true);
         }
