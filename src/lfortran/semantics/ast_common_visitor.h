@@ -21532,8 +21532,11 @@ public:
                 ASR::Variable_t* endv = ASRUtils::EXPR2VAR(m_end);
                 if (ASR::is_a<ASR::String_t>(*root_v_type)) {
                     // For strings, only replace substring with single character when both
-                    // start and end are the same variable
-                    is_item = is_item && (startv == endv);
+                    // start and end are the same variable. The component of an
+                    // array of derived-type objects has a substring in each
+                    // element, so it stays a section, which has their shape.
+                    is_item = is_item && (startv == endv) &&
+                        !(v_expr && ASRUtils::is_array(ASRUtils::expr_type(v_expr)));
                     if( is_item ) {
                         m_start = nullptr;
                         m_step = nullptr;

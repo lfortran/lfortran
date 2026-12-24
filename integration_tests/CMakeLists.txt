@@ -8407,6 +8407,7 @@ RUN(NAME component_vector_subscript_section_01 LABELS gfortran llvm) # component
 RUN(NAME arrays_vector_subscript_shape_01 LABELS gfortran llvm)
 RUN(NAME arrays_vector_subscript_shape_02 LABELS gfortran llvm)
 RUN(NAME allocatable_component_scalar_assign_01 LABELS gfortran llvm)
+RUN(NAME component_array_substring_01 LABELS gfortran llvm) # substring with the same variable as both bounds of a component of an array
 RUN(NAME allocatable_oob_01 FAIL LABELS gfortran llvm NO_FAST GFORTRAN_ARGS -fcheck=bounds)
 
 RUN(NAME sync_all_01 LABELS llvm)
