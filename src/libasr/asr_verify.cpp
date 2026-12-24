@@ -1972,7 +1972,8 @@ public:
             if (sym == nullptr || !ASR::is_a<ASR::Function_t>(*sym)) continue;
             ASR::Function_t *final_proc = ASR::down_cast<ASR::Function_t>(sym);
             std::string which = "Final procedure '" +
-                std::string(x.m_member_functions[i]) + "' of '" +
+                ASRUtils::strip_genericprocedure_suffix(x.m_member_functions[i]) +
+                "' of '" +
                 std::string(x.m_name) + "'";
             require_id(final_proc->m_return_var == nullptr,
                 "asr.verify.struct.final_procedure_signature",
