@@ -3489,14 +3489,34 @@ public:
         return loops;
     }
 
+    // Whether the backend can read the input item `item` if the loops of the
+    // list are not expanded. In a loop, that is a scalar of intrinsic type
+    // that is not a pointer or allocatable.
+    static bool can_read_unexpanded(ASR::expr_t* item, bool in_loop) {
+        if (ASR::is_a<ASR::ImpliedDoLoop_t>(*item)) {
+            ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(item);
+            return std::all_of(idl->m_values, idl->m_values + idl->n_values,
+                [](ASR::expr_t* e) { return can_read_unexpanded(e, true); });
+        }
+        ASR::ttype_t* type = ASRUtils::expr_type(item);
+        if (!in_loop) {
+            return !ASR::is_a<ASR::ArraySection_t>(*item) &&
+                !(ASR::is_a<ASR::ArrayItem_t>(*item) && ASRUtils::is_array(type));
+        }
+        return !ASRUtils::is_array(type) && !ASRUtils::is_allocatable_or_pointer(type) &&
+            !ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(type));
+    }
+
     // Expands the implied-do loops of a READ input list. The list is kept
     // unexpanded if an item after an expanded loop refers to its variable, as
     // in `(a(i), i=1,2), b(i)`, as the variable gets its value after the
-    // statement then. The backend does a formatted READ as one
-    // data transfer that runs its loops. So such a READ also keeps its list if
-    // the expansion keeps a nested loop. The loops in `section_loops` stand
-    // for one array section each and are not expanded, as they can have many
-    // elements.
+    // statement then, or if such an item is a loop with the same variable, as
+    // the variable keeps the value from that loop. The backend does a formatted
+    // READ as one data transfer that runs its loops. So such a READ also keeps
+    // its list if the expansion keeps a nested loop. The loops in
+    // `section_loops` stand for one array section each and are not expanded, as
+    // they can have many elements. The rule about loops with the same variable
+    // applies only if the backend can run all loops of the list.
     void expand_implied_do_loops_for_read(Vec<ASR::expr_t*>& values,
             std::vector<ASR::stmt_t*>& post_stmts, bool formatted,
             const std::set<ASR::expr_t*>& section_loops) {
@@ -3506,6 +3526,10 @@ public:
         // The variables of the loops that have been expanded so far.
         std::vector<ASR::symbol_t*> vars;
         bool keep = false;
+        bool can_keep = std::all_of(values.p, values.p + values.size(),
+            [](ASR::expr_t* value) {
+                return can_read_unexpanded(value, false);
+            });
         for (size_t i = 0; i < values.size(); i++) {
             size_t first = expanded.size();
             size_t n_expanded_loops = expanded_post_stmts.size();
@@ -3520,8 +3544,9 @@ public:
                 std::vector<ASR::symbol_t*> own_vars;
                 collect_implied_do_vars(expanded[j], own_vars);
                 for (ASR::symbol_t* v : vars) {
-                    keep = keep || (std::find(own_vars.begin(), own_vars.end(), v)
-                            == own_vars.end() &&
+                    bool is_own = std::find(own_vars.begin(), own_vars.end(), v)
+                        != own_vars.end();
+                    keep = keep || (is_own ? can_keep :
                         ASRUtils::expr_references_symbol(expanded[j], v));
                 }
             }
