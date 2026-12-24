@@ -1336,13 +1336,27 @@ public:
                             || ast_type == AST::decl_typeType::TypeComplex) {
                         a_kind = compiler_options.po.default_real_kind;
                     }
-                    int a_len = -10;
+                    int a_len = 1;
                     if (attr_type->m_kind != nullptr) {
                        if (attr_type->n_kind == 1) {
-                          visit_expr(*attr_type->m_kind->m_value);
-                          ASR::expr_t* kind_expr = ASRUtils::EXPR(tmp);
+                          ASR::expr_t* kind_expr = nullptr;
+                          if (attr_type->m_kind->m_type == AST::kind_item_typeType::Value) {
+                             visit_expr(*attr_type->m_kind->m_value);
+                             kind_expr = ASRUtils::EXPR(tmp);
+                          }
+                          ASR::expr_t* kind_value = kind_expr
+                              ? ASRUtils::expr_value(kind_expr) : nullptr;
+                          if (kind_value == nullptr && (kind_expr == nullptr
+                                  || attr_type->m_type == AST::decl_typeType::TypeCharacter)) {
+                             diag.semantic_error_label("a length that is not constant "
+                                 "is not supported in an IMPLICIT statement yet",
+                                 {attr_type->m_kind->loc}, "not a constant length");
+                             throw SemanticAbort();
+                          }
                           if (attr_type->m_type == AST::decl_typeType::TypeCharacter) {
-                             a_len = ASRUtils::extract_len<SemanticAbort>(kind_expr, x.base.base.loc, diag);
+                             // A negative length means zero.
+                             a_len = std::max(0, ASRUtils::extract_len<SemanticAbort>(
+                                 kind_value, x.base.base.loc, diag));
                           } else {
                              a_kind = ASRUtils::extract_kind<SemanticAbort>(kind_expr, x.base.base.loc, diag);
                              i_kind = a_kind;
