@@ -6176,6 +6176,10 @@ RUN(NAME read_error_end_label_01 FAIL LABELS gfortran llvm)
 RUN(NAME read_nonadvance_eor_01 LABELS gfortran llvm) # non-advancing READ branches to EOR= (#17302)
 RUN(NAME read_nonadvance_eor_02 LABELS gfortran llvm) # EOR= with a FORMAT statement after the READ
 RUN(NAME read_nonadvance_eor_03 FAIL LABELS gfortran llvm) # end of file with EOR= only and a FORMAT statement after the READ
+RUN(NAME read_nonadvance_eor_04 LABELS gfortran llvm) # end of the last record of a file without a final newline (#21682)
+RUN(NAME read_last_record_slash_01 FAIL LABELS gfortran llvm) # a slash after the last record of a file
+RUN(NAME read_last_record_pad_01 FAIL LABELS gfortran llvm) # PAD='NO' and a field after the last record
+RUN(NAME read_pad_no_group_01 LABELS gfortran llvm) # PAD='NO' in a group of a format (#21503)
 RUN(NAME iomsg_deferred_char_01 LABELS gfortran llvm)
 RUN(NAME read_crlf_01 LABELS gfortran llvm)
 RUN(NAME read_real_hex_01 LABELS gfortran llvm) # reject C99 hexadecimal floating-point literals in real READ (#21238)
