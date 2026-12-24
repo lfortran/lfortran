@@ -1820,6 +1820,7 @@ RUN(NAME real16_parameter_findloc_01 LABELS llvm) # not gfortran: GFortran 15.3 
 RUN(NAME real16_parameter_norm2_01 LABELS gfortran llvm)
 RUN(NAME norm2_dim_real16_01 LABELS gfortran llvm) # norm2 with DIM of non-constant real(16) arrays (#17873)
 RUN(NAME real16_parameter_spread_01 LABELS gfortran llvm)
+RUN(NAME spread_named_copies_01 LABELS gfortran llvm EXTRAFILES spread_named_copies_01a.f90)
 RUN(NAME real16_parameter_cshift_01 LABELS gfortran llvm)
 RUN(NAME cshift_eoshift_shift_overflow_01 LABELS gfortran llvm) # cshift/eoshift folding with |shift| > size (#17875)
 RUN(NAME spread_int8_fold_01 LABELS gfortran llvm) # spread of an integer(8) PARAMETER array keeps 64-bit elements (#17874)
