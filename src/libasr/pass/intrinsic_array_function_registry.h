@@ -8835,21 +8835,23 @@ namespace Pack {
         fixed_size_array = checked_integer_cast<int>(ASRUtils::get_fixed_size_of_array(type_array));
         extract_value(array_dims[0].m_length, array_dim);
         if (mask_rank != 0) extract_value(mask_dims[0].m_length, mask_dim);
-        if (mask_rank == 0 && fixed_size_array != -1) {
+        // Only the evaluation at compile time needs a mask with the shape of
+        // the array. At run time the scalar is used as it is, because one
+        // copy per element would make the code as large as the array.
+        Vec<ASR::expr_t*> scalar_mask_args; scalar_mask_args.reserve(al, 3);
+        scalar_mask_args.push_back(al, array);
+        scalar_mask_args.push_back(al, mask);
+        if (is_vector_present) scalar_mask_args.push_back(al, vector);
+        if (mask_rank == 0 && fixed_size_array != -1 &&
+                all_args_evaluated(scalar_mask_args, false, false, true)) {
             Vec<ASR::expr_t*> mask_expr; mask_expr.reserve(al, fixed_size_array);
             for (int i = 0; i < fixed_size_array; i++) {
                 mask_expr.push_back(al, mask);
             }
-            if (all_args_evaluated(mask_expr)) {
-                ASR::ttype_t* mask_type = TYPE(ASR::make_Array_t(al, mask->base.loc, logical, array_dims, array_rank, ASR::array_physical_typeType::FixedSizeArray, ASR::memory_spaceType::Global));
-                mask = EXPR(ASRUtils::make_ArrayConstant_t_util(al, mask->base.loc,
-                        ASRUtils::set_ArrayConstant_data(mask_expr.p, mask_expr.n, logical),
-                        mask_type, ASR::arraystorageType::ColMajor));
-            } else {
-                mask = EXPR(ASR::make_ArrayConstructor_t(al, mask->base.loc, mask_expr.p, mask_expr.n,
-                    TYPE(ASR::make_Array_t(al, mask->base.loc, logical, array_dims, array_rank, ASR::array_physical_typeType::FixedSizeArray, ASR::memory_spaceType::Global)),
-                    nullptr, ASR::arraystorageType::ColMajor, nullptr));
-            }
+            ASR::ttype_t* mask_type = TYPE(ASR::make_Array_t(al, mask->base.loc, logical, array_dims, array_rank, ASR::array_physical_typeType::FixedSizeArray, ASR::memory_spaceType::Global));
+            mask = EXPR(ASRUtils::make_ArrayConstant_t_util(al, mask->base.loc,
+                    ASRUtils::set_ArrayConstant_data(mask_expr.p, mask_expr.n, logical),
+                    mask_type, ASR::arraystorageType::ColMajor));
             type_mask = expr_type(mask);
             mask_rank = checked_integer_cast<int>(extract_dimensions_from_ttype(type_mask, mask_dims));
         }

@@ -1130,6 +1130,8 @@ RUN(NAME array_03_pack LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME array_04_pack LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME array_05_pack LABELS gfortran llvm)
 RUN(NAME array_06_pack LABELS gfortran llvm)
+RUN(NAME array_intrinsic_size_args_01 LABELS gfortran llvm EXTRA_ARGS --fast --realloc-lhs-arrays)
+RUN(NAME array_07_pack LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays) # pack of fixed-size arrays with a scalar mask
 RUN(NAME array_02_transfer LABELS gfortran)
 RUN(NAME array_03_transfer LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME array_04_transfer LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
