@@ -6351,6 +6351,25 @@ public:
         }
         current_scope = current_scope_copy;
         generic_procedures.clear();
+        name_final_procedures();
+    }
+
+    // A type names its final subroutines as they were declared, before the
+    // procedures were defined. One with the name of a generic interface is
+    // stored with the genericprocedure suffix, so the types of this scope take
+    // that name.
+    void name_final_procedures() {
+        for (auto &item : current_scope->get_scope()) {
+            if (!ASR::is_a<ASR::Struct_t>(*item.second)) continue;
+            ASR::Struct_t *type = ASR::down_cast<ASR::Struct_t>(item.second);
+            for (size_t i = 0; i < type->n_member_functions; i++) {
+                std::string name = std::string(type->m_member_functions[i])
+                    + ASRUtils::genericprocedure_suffix;
+                if (current_scope->get_symbol(name) != nullptr) {
+                    type->m_member_functions[i] = s2c(al, name);
+                }
+            }
+        }
     }
 
     /* 
