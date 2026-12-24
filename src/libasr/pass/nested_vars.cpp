@@ -1853,7 +1853,7 @@ public:
             ASRUtils::make_Function_t_util(al, loc, scope, s2c(al, name), nullptr, 0,
                 args.p, args.size(), body.p, body.size(), return_var, type->m_abi,
                 ASR::accessType::Private, ASR::deftypeType::Implementation,
-                type->m_abi == ASR::abiType::BindC ? s2c(al, name) : nullptr,
+                nullptr,
                 type->m_elemental, type->m_pure, false, false, false, nullptr, 0,
                 false, false, false));
         host->add_symbol(name, thunk);
