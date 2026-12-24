@@ -28520,6 +28520,7 @@ public:
                         }
                     }
                     convert_boz_args_to_real(var_name, args);
+                    convert_boz_args_to_integer_kind(var_name, args);
                     fill_optional_kind_arg(var_name, args);
                     tmp = nullptr;
                     scalar_kind_arg(var_name, diag_var_name, args);
@@ -35782,6 +35783,56 @@ public:
         }
         for( size_t i = 0; i < n_boz_args; i++ ) {
             args.p[i] = boz_literal_to_real(args[i], kind);
+        }
+    }
+
+    // A BOZ literal constant among the integer arguments of these intrinsics
+    // is converted to the kind of the other ones, as if by the intrinsic INT.
+    void convert_boz_args_to_integer_kind(const std::string& intrinsic_name,
+            Vec<ASR::expr_t*>& args) {
+        size_t n_boz_args = 0;
+        if (intrinsic_name == "iand" || intrinsic_name == "ior"
+                || intrinsic_name == "ieor" || intrinsic_name == "dshiftl"
+                || intrinsic_name == "dshiftr") {
+            n_boz_args = 2;
+        } else if (intrinsic_name == "merge_bits") {
+            n_boz_args = 3;
+        }
+        n_boz_args = std::min(n_boz_args, args.size());
+        ASR::expr_t* integer_arg = nullptr;
+        for (size_t i = 0; i < n_boz_args && integer_arg == nullptr; i++) {
+            if (args[i] != nullptr && !is_boz_constant(args[i])
+                    && ASRUtils::is_integer(*ASRUtils::expr_type(args[i]))) {
+                integer_arg = args[i];
+            }
+        }
+        if (integer_arg == nullptr) {
+            return;
+        }
+        int kind = ASRUtils::extract_kind_from_ttype_t(
+            ASRUtils::expr_type(integer_arg));
+        for (size_t i = 0; i < n_boz_args; i++) {
+            if (!is_boz_constant(args[i])) {
+                continue;
+            }
+            const Location& loc = args[i]->base.loc;
+            ASR::ttype_t* type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, kind));
+            lf_int128 bits = ASRUtils::extract_int128_value(args[i]);
+            if (kind == 16) {
+                if (ASRUtils::extract_kind_from_ttype_t(
+                        ASRUtils::expr_type(args[i])) != 16) {
+                    // The bits of a shorter literal are zero extended.
+                    bits = lf_i128_from_u64(lf_i128_to_u64(bits));
+                }
+                args.p[i] = ASRUtils::make_IntegerConstant_i16(al, loc, bits, type);
+                continue;
+            }
+            // Keep the rightmost bits that fill the kind, as INT does.
+            int unused_bits = 64 - 8 * kind;
+            int64_t value = static_cast<int64_t>(
+                lf_i128_to_u64(bits) << unused_bits) >> unused_bits;
+            args.p[i] = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                al, loc, value, type, ASR::integerbozType::Decimal));
         }
     }
 
