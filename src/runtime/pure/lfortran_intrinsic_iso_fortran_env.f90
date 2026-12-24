@@ -68,6 +68,16 @@ type :: team_type
     type(__module_prif_prif_dummy_team_descriptor), pointer :: info => null()
 end type team_type
 
+! PRIF specifies that prif_event_type has storage size no greater than 64 bytes,
+! and should be default-initialized to all zero bits. The actual representation
+! is specific to the PRIF library and deliberately unknown when compiling user code.
+type :: event_type
+    private
+    integer(8) :: & ! 64-bytes of opaque zero-initialized data
+       __m1 = 0, __m2 = 0, __m3 = 0, __m4 = 0, &
+       __m5 = 0, __m6 = 0, __m7 = 0, __m8 = 0
+end type event_type
+
 contains
 function compiler_version() result(version)
     character(len=:), allocatable :: version

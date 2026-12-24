@@ -2378,6 +2378,8 @@ public:
                 external_procedures.push_back(item.first);
             }
         }
+        // The copy of a generic interface names the copies of its procedures.
+        symbol_duplicator.fixup_local_declarations(current_scope, old_scope);
 
         if (is_master) {
             // Create integer variable "entry__lcompilers"
@@ -3113,6 +3115,7 @@ public:
         record_procedure_references(current_scope, x.m_items, x.n_items);
         ContainedProcedureScope contained_procedures(*this, x.m_contains, x.n_contains);
         EntryArgsScope entry_args(*this, x.m_items, x.n_items);
+        DummyNamesScope dummy_names_scope_guard(*this, x);
         bool subroutine_has_alternate_returns = false;
         for (size_t i=0; i<x.n_args; i++) {
             char *arg=x.m_args[i].m_arg;
@@ -3799,6 +3802,7 @@ public:
         record_procedure_references(current_scope, x.m_items, x.n_items);
         ContainedProcedureScope contained_procedures(*this, x.m_contains, x.n_contains);
         EntryArgsScope entry_args(*this, x.m_items, x.n_items);
+        DummyNamesScope dummy_names_scope_guard(*this, x);
         for (size_t i=0; i<x.n_args; i++) {
             char *arg=x.m_args[i].m_arg;
             current_procedure_args.push_back(to_lower(arg));

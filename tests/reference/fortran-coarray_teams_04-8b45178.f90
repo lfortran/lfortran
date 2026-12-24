@@ -20,6 +20,7 @@ integer(4) :: n
 integer(4) :: s
 type(__module_4_prif_prif_team_type), dimension(2) :: ts
 call __module_4_prif_prif_init()
+call __module_4_prif_prif_this_image_no_coarray(this_image=__lfortran_caf_initial_image_index)
 call __module_4_prif_prif_sync_all()
 n = Mod(lcompilers_prif_this_image() - 1, 2) + 1
 call __module_4_prif_prif_form_team(int(n, kind=8), ts(1))

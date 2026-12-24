@@ -25,6 +25,8 @@
 "stmt.SyncImages" = "lowered:coarray"
 "stmt.SyncTeam" = "lowered:coarray"
 "stmt.FormTeam" = "lowered:coarray"
+"stmt.EventPost" = "lowered:coarray"
+"stmt.EventWait" = "lowered:coarray"
 "stmt.ChangeTeam" = "lowered:coarray"
 "stmt.SetInsert" = "helper:container runtime"
 "stmt.SetRemove" = "helper:container runtime"

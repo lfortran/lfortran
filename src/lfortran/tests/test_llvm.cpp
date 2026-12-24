@@ -4397,6 +4397,82 @@ std::string noalias_allocators(const std::string &source, bool fast,
     return result;
 }
 
+TEST_CASE("LLVM reads scalar operands of array expressions once under --fast") {
+    std::string source = R"(module scalar_operand_m
+implicit none
+type :: state_t
+    real(8), allocatable :: g(:,:), rho(:)
+end type
+contains
+subroutine divide(s, n)
+    type(state_t), intent(inout) :: s
+    integer, intent(in) :: n
+    integer :: j
+    do j = 1, n
+        s%g(:,j) = s%g(:,j)/s%rho(j)
+    end do
+end subroutine
+end module
+)";
+    inspect_definitions(source, true, {{"divide", "_m_divide"}},
+        [&](const std::string &, llvm::Function &fn) {
+            llvm::DominatorTree dominators(fn);
+            llvm::LoopInfo loops(dominators);
+            // LLVM divides by a value that changes in the loop, and multiplies
+            // by the reciprocal of others
+            size_t divisions = 0;
+            for (llvm::BasicBlock &block: fn) {
+                for (llvm::Instruction &inst: block) {
+                    divisions += inst.getOpcode() == llvm::Instruction::FDiv &&
+                        loops.getLoopDepth(&block) > 1;
+                }
+            }
+            CHECK(divisions == 0);
+        }, false, true);
+}
+
+#if LLVM_VERSION_MAJOR >= 17
+TEST_CASE("LLVM loads the array elements that BTEST tests in the caller under --fast") {
+    std::string source = R"(module btest_element_m
+implicit none
+contains
+subroutine sum_signed(a, bits, s, m, n)
+    real(8), allocatable, intent(in) :: a(:)
+    integer, allocatable, intent(in) :: bits(:)
+    real(8), allocatable, intent(inout) :: s(:)
+    integer, intent(in) :: m, n
+    integer :: i, j
+    do i = 1, n
+        s(i) = 0
+        do j = 1, m
+            if (btest(bits(i), pos=j)) then
+                s(i) = s(i) - a(j)
+            else
+                s(i) = s(i) + a(j)
+            end if
+        end do
+    end do
+end subroutine
+end module
+)";
+    inspect_definitions(source, true, {{"sum_signed", "_m_sum_signed"}},
+        [&](const std::string &, llvm::Function &fn) {
+            // s(i) is in a register in the inner loop
+            llvm::DominatorTree dominators(fn);
+            llvm::LoopInfo loops(dominators);
+            size_t stores = 0;
+            for (llvm::BasicBlock &block: fn) {
+                for (llvm::Instruction &inst: block) {
+                    auto *store = llvm::dyn_cast<llvm::StoreInst>(&inst);
+                    stores += store && loops.getLoopDepth(&block) > 1 &&
+                        store->getValueOperand()->getType()->getScalarType()->isDoubleTy();
+                }
+            }
+            CHECK(stores == 0);
+        }, false, true);
+}
+#endif
+
 TEST_CASE("LLVM TBAA of local arrays and noalias allocations under --fast") {
     std::string source = R"(module tbaa_local_ir_m
 use iso_c_binding, only: c_loc, c_ptr
@@ -13856,6 +13932,121 @@ end module
     compile_and_check(true);
 }
 
+#if LLVM_VERSION_MAJOR >= 17
+TEST_CASE("LLVM reads the fields of array descriptors one by one") {
+    const std::string ir = R"""(
+define i64 @extents(ptr %d, ptr %out) {
+  %v = load <2 x i64>, ptr %d, align 8, !tbaa !0
+  %e = extractelement <2 x i64> %v, i64 1
+  store <2 x i64> %v, ptr %out, align 8
+  ret i64 %e
+}
+define i32 @truncated(ptr %d) {
+  %v = load <2 x i64>, ptr %d, align 8, !tbaa !0
+  %p = bitcast <2 x i64> %v to <4 x i32>
+  %e = extractelement <4 x i32> %p, i64 2
+  ret i32 %e
+}
+define <2 x i64> @sum(ptr %d) {
+  %v = load <2 x i64>, ptr %d, align 8, !tbaa !0
+  %r = add <2 x i64> %v, %v
+  ret <2 x i64> %r
+}
+define <2 x i64> @data(ptr %d) {
+  %v = load <2 x i64>, ptr %d, align 8, !tbaa !3
+  ret <2 x i64> %v
+}
+!0 = !{!1, !1, i64 0}
+!1 = !{!"descriptor", !2, i64 0}
+!2 = !{!"root"}
+!3 = !{!4, !4, i64 0}
+!4 = !{!"data", !2, i64 0}
+)""";
+    LCompilers::LLVMEvaluator e;
+    std::unique_ptr<llvm::Module> m = e.parse_module(ir, "");
+    for (llvm::Function &f: *m) {
+        LCompilers::split_descriptor_loads(f);
+        std::string err;
+        llvm::raw_string_ostream os(err);
+        CHECK(!llvm::verifyFunction(f, &os));
+        size_t scalars = 0, vectors = 0;
+        for (llvm::BasicBlock &block: f) {
+            for (llvm::Instruction &i: block) {
+                if (!llvm::isa<llvm::LoadInst>(i)) continue;
+                (i.getType()->isVectorTy() ? vectors : scalars)++;
+            }
+        }
+        const std::string name = f.getName().str();
+        CAPTURE(name);
+        CHECK(scalars == (name == "data" ? 0u : 2u));
+        CHECK(vectors == (name == "data" ? 1u : 0u));
+    }
+}
+
+TEST_CASE("LLVM does not combine the loads of a short vector argument") {
+    const std::string ir = R"""(
+define double @short(ptr %x) {
+  %p1 = getelementptr double, ptr %x, i64 1
+  %p2 = getelementptr double, ptr %x, i64 2
+  %a = load double, ptr %x, align 8
+  %b = load double, ptr %p1, align 8
+  %c = load double, ptr %p2, align 8
+  %s = fadd double %a, %b
+  %r = fadd double %s, %c
+  ret double %r
+}
+define double @full(ptr %x) {
+  %p1 = getelementptr double, ptr %x, i64 1
+  %p2 = getelementptr double, ptr %x, i64 2
+  %p3 = getelementptr double, ptr %x, i64 3
+  %a = load double, ptr %x, align 8
+  %b = load double, ptr %p1, align 8
+  %c = load double, ptr %p2, align 8
+  %d = load double, ptr %p3, align 8
+  %s = fadd double %a, %b
+  %t = fadd double %s, %c
+  %r = fadd double %t, %d
+  ret double %r
+}
+define double @long(ptr %x) {
+  %p1 = getelementptr double, ptr %x, i64 1
+  %p2 = getelementptr double, ptr %x, i64 2
+  %p3 = getelementptr double, ptr %x, i64 3
+  %p4 = getelementptr double, ptr %x, i64 4
+  %a = load double, ptr %x, align 8
+  %b = load double, ptr %p1, align 8
+  %c = load double, ptr %p2, align 8
+  %d = load double, ptr %p3, align 8
+  %e = load double, ptr %p4, align 8
+  %s = fadd double %a, %b
+  %t = fadd double %s, %c
+  %u = fadd double %t, %d
+  %r = fadd double %u, %e
+  ret double %r
+}
+)""";
+    LCompilers::LLVMEvaluator e;
+    std::unique_ptr<llvm::Module> m = e.parse_module(ir, "");
+    auto count_atomic_loads = [](llvm::Function &f) {
+        size_t n = 0;
+        for (llvm::BasicBlock &block: f) {
+            for (llvm::Instruction &i: block) {
+                n += i.isAtomic();
+            }
+        }
+        return n;
+    };
+    for (llvm::Function &f: *m) {
+        llvm::DominatorTree dominators(f);
+        llvm::LoopInfo loops(dominators);
+        LCompilers::protect_short_vector_loads(f, loops);
+        CHECK(count_atomic_loads(f) == (f.getName() == "short" ? 3u : 0u));
+        LCompilers::unprotect_short_vector_loads(f);
+        CHECK(count_atomic_loads(f) == 0);
+    }
+}
+#endif
+
 TEST_CASE("Pow by +-1/3 lowers to cbrt/cbrtf under --fast") {
     std::string source = R"(
 module pow_cbrt_mod
@@ -14197,6 +14388,72 @@ end module
             CHECK(shared == 1);
             CHECK(local == 1);
         });
+}
+
+TEST_CASE("LLVM puts shared copy functions in a COMDAT only if the target has them") {
+    const std::string src = R"(
+module copy_functions_target_m
+    implicit none
+    type :: shared
+        integer :: n = 5
+    end type
+contains
+    subroutine show(x)
+        class(shared), intent(in) :: x
+        print *, x%n
+    end subroutine
+    subroutine call_show()
+        type(shared) :: s
+        call show(s)
+    end subroutine
+end module
+)";
+    struct TargetCase {
+        const char *triple;
+        const char *data_layout;
+        bool comdat;
+    };
+    const TargetCase targets[] = {
+        {"x86_64-unknown-linux-gnu",
+            "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128", true},
+        {"arm64-apple-darwin", "e-m:o-i64:64-i128:128-n32:64-S128", false},
+    };
+    for (const TargetCase &target : targets) {
+        CAPTURE(target.triple);
+        Allocator al(4 * 1024 * 1024);
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        LCompilers::diag::Diagnostics diagnostics;
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "copy_functions_target.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(src.size());
+        auto ast = LCompilers::LFortran::parse(al, src, diagnostics, co);
+        REQUIRE(ast.ok);
+        auto asr = LCompilers::LFortran::ast_to_asr(al, *ast.result,
+            diagnostics, nullptr, false, co, lm);
+        REQUIRE(asr.ok);
+        LCompilers::LLVMTargetConfig target_config;
+        target_config.triple = target.triple;
+        target_config.data_layout = target.data_layout;
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        llvm::LLVMContext context;
+        auto m = LCompilers::asr_to_llvm(*asr.result, diagnostics, context,
+            target_config, al, lpm, co, "main", "", "", lm);
+        REQUIRE(m.ok);
+        llvm::Function *copy = nullptr;
+        for (llvm::Function &f : *m.result->m_m) {
+            CAPTURE(f.getName().str());
+            if (!target.comdat) CHECK(!f.hasComdat());
+            if (f.getName() == "_copy_copy_functions_target_m.shared") copy = &f;
+        }
+        REQUIRE(copy != nullptr);
+        CHECK(copy->hasLinkOnceODRLinkage());
+        CHECK(copy->hasComdat() == target.comdat);
+    }
 }
 
 TEST_CASE("OpenMP pass skips procedures defined elsewhere in loaded modules") {

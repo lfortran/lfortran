@@ -4573,23 +4573,30 @@ namespace Anint {
         declare_basic_variables("_lcompilers_anint_" + type_to_str_python_expr(arg_types[0], new_args[0].m_value));
         fill_func_arg("a", arg_types[0]);
         auto result = declare(fn_name, return_type, ReturnVar);
+        // The type of the argument, so that a result of another kind is rounded only once
+        auto t = declare("t", arg_types[0], Local);
         /*
-        * if (x > 0) then
-        *     r = aint(x+0.5)
-        * else
-        *     r = aint(x-0.5)
+        * t = aint(a)
+        * if (abs(a - t) >= 0.5) then   ! a - t is exact, a + 0.5 is not
+        *     if (a > 0) then
+        *         t = t + 1
+        *     else
+        *         t = t - 1
+        *     end if
         * end if
+        * r = t
         */
-        // Make the calls one by one, so the helpers get the same names with every C++ compiler.
-        ASR::expr_t *aint_up = b.CallIntrinsic(scope, {arg_types[0]}, {b.Add(args[0], b.f_t(0.5, arg_types[0]))},
-                                    return_type, 0, Aint::instantiate_Aint);
-        ASR::expr_t *aint_down = b.CallIntrinsic(scope, {arg_types[0]}, {b.Sub(args[0], b.f_t(0.5, arg_types[0]))},
-                                    return_type, 0, Aint::instantiate_Aint);
-        body.push_back(al, b.If(b.Gt(args[0], b.f_t(0, arg_types[0])), {
-            b.Assignment(result, aint_up)
-        }, {
-            b.Assignment(result, aint_down)
-        }));
+        body.push_back(al, b.Assignment(t, b.CallIntrinsic(scope, {arg_types[0]}, {args[0]},
+            arg_types[0], 0, Aint::instantiate_Aint)));
+        body.push_back(al, b.If(b.GtE(b.CallIntrinsic(scope, {arg_types[0]}, {b.Sub(args[0], t)},
+                arg_types[0], 0, Abs::instantiate_Abs), b.f_t(0.5, arg_types[0])), {
+            b.If(b.Gt(args[0], b.f_t(0, arg_types[0])), {
+                b.Assignment(t, b.Add(t, b.f_t(1, arg_types[0])))
+            }, {
+                b.Assignment(t, b.Sub(t, b.f_t(1, arg_types[0])))
+            })
+        }, {}));
+        body.push_back(al, b.Assignment(result, b.r2r_t(t, return_type)));
 
         ASR::symbol_t *f_sym = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
             body, result, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);

@@ -1130,6 +1130,8 @@ RUN(NAME array_03_pack LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME array_04_pack LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME array_05_pack LABELS gfortran llvm)
 RUN(NAME array_06_pack LABELS gfortran llvm)
+RUN(NAME array_intrinsic_size_args_01 LABELS gfortran llvm EXTRA_ARGS --fast --realloc-lhs-arrays)
+RUN(NAME array_07_pack LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays) # pack of fixed-size arrays with a scalar mask
 RUN(NAME array_02_transfer LABELS gfortran)
 RUN(NAME array_03_transfer LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME array_04_transfer LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
@@ -1453,6 +1455,7 @@ RUN(NAME assumed_rank_32 LABELS gfortran llvm)
 RUN(NAME assumed_rank_33 LABELS gfortran llvm)
 RUN(NAME assumed_rank_34 LABELS gfortran llvm)
 RUN(NAME assumed_rank_pointer_associated_01 LABELS gfortran llvm)
+RUN(NAME associated_section_01 LABELS gfortran llvm) # an array section as the TARGET of ASSOCIATED
 RUN(NAME assumed_rank_logical_01 LABELS gfortran llvm)
 RUN(NAME assumed_rank_35 LABELS gfortran llvm)
 RUN(NAME assumed_rank_36 LABELS gfortran llvm)
@@ -1582,8 +1585,10 @@ RUN(NAME pointer_section_09 LABELS gfortran llvm)
 RUN(NAME pointer_section_10 LABELS gfortran llvm)
 RUN(NAME pointer_function_result_01 LABELS gfortran llvm)
 RUN(NAME pointer_function_result_02 LABELS gfortran llvm)
+RUN(NAME pointer_function_result_09 LABELS gfortran llvm)
 RUN(NAME pointer_function_result_03 LABELS gfortran llvm)
 RUN(NAME pointer_function_result_04 LABELS gfortran llvm)
+RUN(NAME pointer_function_result_08 LABELS gfortran llvm)
 RUN(NAME pointer_function_result_05 LABELS gfortran llvm)
 RUN(NAME pointer_function_result_06 LABELS gfortran llvm)
 RUN(NAME pointer_function_result_07 LABELS llvm)
@@ -1610,12 +1615,14 @@ RUN(NAME array_constructor_16 LABELS gfortran llvm EXTRA_ARGS --descriptor-index
 RUN(NAME array_constructor_17 FILE array_constructor_15 LABELS gfortran llvm EXTRA_ARGS --default-integer-kind=8 GFORTRAN_ARGS -fdefault-integer-8)
 RUN(NAME array_constructor_18 LABELS gfortran llvm) # real(16) arrays from default-real, real(8) and integer constants
 RUN(NAME array_constructor_20 LABELS gfortran llvm) # implied-do over derived-type function result nested in a function argument
+RUN(NAME array_constructor_component_item_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays) # [p%v(1)] with p an array of a derived type
 RUN(NAME array_constructor_char_len_01 LABELS gfortran llvm) # a character type-spec cuts or pads every element
 RUN(NAME array_constructor_char_len_03 LABELS gfortran llvm) # a deferred-length first element such as trim(s) sets the element length
 RUN(NAME array_constructor_char_len_04 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays) # a deferred-length array assigned such a constructor takes its length
 RUN(NAME array_constant_char_assumed_len_01 LABELS gfortran llvm) # constant array assigned to an explicit-shape character(len=*) dummy
 RUN(NAME array_constructor_22 LABELS gfortran llvm) # [pts%x] with pts not starting at 1 (#17259)
 RUN(NAME array_constructor_23 LABELS gfortran llvm) # [integer(ip) :: ...] with 1200 values: no long-lived GLR split
+RUN(NAME array_constructor_implied_do_size_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME array_constructor_24 LABELS gfortran llvm c cpp) # array constants assigned and passed as arguments (#16286)
 RUN(NAME array_constructor_25 LABELS gfortran llvm c cpp) # array constructors of variables, arrays and implied-do loops (#16286)
 RUN(NAME array_constructor_26 LABELS gfortran cpp) # array constructors and expressions in DO WHILE conditions (#16286)
@@ -1815,6 +1822,7 @@ RUN(NAME real16_parameter_findloc_01 LABELS llvm) # not gfortran: GFortran 15.3 
 RUN(NAME real16_parameter_norm2_01 LABELS gfortran llvm)
 RUN(NAME norm2_dim_real16_01 LABELS gfortran llvm) # norm2 with DIM of non-constant real(16) arrays (#17873)
 RUN(NAME real16_parameter_spread_01 LABELS gfortran llvm)
+RUN(NAME spread_named_copies_01 LABELS gfortran llvm EXTRAFILES spread_named_copies_01a.f90)
 RUN(NAME real16_parameter_cshift_01 LABELS gfortran llvm)
 RUN(NAME cshift_eoshift_shift_overflow_01 LABELS gfortran llvm) # cshift/eoshift folding with |shift| > size (#17875)
 RUN(NAME spread_int8_fold_01 LABELS gfortran llvm) # spread of an integer(8) PARAMETER array keeps 64-bit elements (#17874)
@@ -2505,6 +2513,7 @@ RUN(NAME intrinsics_326 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc) # minloc
 RUN(NAME intrinsics_327 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc) # transpose
 RUN(NAME intrinsics_328 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME intrinsics_329 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran) # idnint
+RUN(NAME intrinsics_anint_half_01 LABELS gfortran llvm) # anint, nint, dnint, idnint next to one half and of large whole numbers (#15074)
 RUN(NAME intrinsics_330 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc fortran) #amax0, max1
 RUN(NAME intrinsics_331 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran) # cshift
 RUN(NAME intrinsics_332 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
@@ -2708,6 +2717,7 @@ RUN(NAME intrinsics_511 LABELS gfortran llvm) # any(isnan()) of a component of a
 RUN(NAME intrinsics_512 LABELS gfortran llvm) # maxloc with mask of a component of an array of derived types (#11639)
 RUN(NAME findloc_dim_01 LABELS gfortran llvm) # findloc with dim uses mask and works for rank 3
 RUN(NAME findloc_dim_02 LABELS gfortran llvm) # findloc with dim of an allocatable array (#14454)
+RUN(NAME findloc_string_value_01 LABELS gfortran llvm) # findloc with a string VALUE that is not a variable, e.g. trim(s)
 RUN(NAME findloc_rank_01 LABELS gfortran llvm) # findloc without dim for arbitrary rank and mask (#17907)
 RUN(NAME maxloc_runtime_dim_01 LABELS gfortran llvm) # maxloc, minloc and findloc with a non-constant dim (#17228)
 RUN(NAME intrinsics_513 LABELS gfortran llvm) # selected_real_kind(16) is x87 kind 10 where that kind exists (#17414)
@@ -3174,6 +3184,7 @@ RUN(NAME select_type_42 LABELS gfortran llvm)
 RUN(NAME select_type_43 LABELS gfortran llvm)
 RUN(NAME select_type_44 LABELS gfortran llvm)
 RUN(NAME select_type_45 LABELS gfortran llvm)
+RUN(NAME select_type_nested_selector_01 LABELS gfortran llvm) # the selector is the associate name of an enclosing construct
 RUN(NAME select_type_46 LABELS gfortran llvm)
 RUN(NAME select_type_47 LABELS gfortran llvm)
 RUN(NAME select_type_48 LABELS gfortran llvm)
@@ -3256,6 +3267,7 @@ RUN(NAME forall_04 LABELS gfortran llvm)
 RUN(NAME forall_05 LABELS gfortran llvm)
 RUN(NAME forall_06 LABELS gfortran llvm)
 RUN(NAME forall_07 LABELS gfortran llvm)
+RUN(NAME forall_array_constructor_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME forall_08 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME forall_09 LABELS llvm EXTRA_ARGS --realloc-lhs-arrays) # GFortran assigns these FORALLs one index at a time
 RUN(NAME forall_10 LABELS llvm) # GFortran evaluates these vector subscripts one index at a time
@@ -3552,6 +3564,7 @@ RUN(NAME operator_overloading_09 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME operator_overloading_10 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME operator_overloading_11 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME operator_overloading_12 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
+RUN(NAME operator_overloading_chain_01 LABELS gfortran llvm) # long chains of user-defined operations
 RUN(NAME operator_overloading_13 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME operator_overloading_14 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME operator_overloading_15 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
@@ -4331,6 +4344,9 @@ RUN(NAME pointer_stmt_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) #
 RUN(NAME pointer_stmt_02 LABELS gfortran llvm EXTRA_ARGS --implicit-interface NO_STD_F23) # DIMENSION statement with a POINTER statement (#15291); --std=f23: #16169
 RUN(NAME pointer_stmt_03 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # a POINTER statement does not apply to a component (#15291)
 RUN(NAME pointer_stmt_04 LABELS gfortran llvm) # standalone POINTER statement on typed data objects without --implicit-interface (#15290)
+RUN(NAME pointer_stmt_shape_01 LABELS gfortran llvm) # array-spec in a POINTER and in a TARGET statement (#20028, #14377)
+RUN(NAME pointer_stmt_shape_02 LABELS gfortran llvm EXTRA_ARGS --implicit-typing) # the same for implicitly typed names (#21826)
+RUN(NAME pointer_stmt_shape_03 LABELS gfortran llvm) # assumed-rank dummy arguments in attribute statements (#17393)
 RUN(NAME allocate_pointer_associated_01 LABELS gfortran llvm) # allocate an already associated pointer (#16072, #13028)
 RUN(NAME char_array_pointer_01 LABELS gfortran llvm) # allocate an associated character-array pointer (#16206, #13623, #17885)
 RUN(NAME char_array_pointer_02 LABELS gfortran llvm) # c_f_pointer into an associated character-array pointer (#17884)
@@ -4512,6 +4528,7 @@ RUN(NAME associate_67 LABELS gfortran llvm)
 RUN(NAME associate_68 LABELS gfortran llvm)
 RUN(NAME associate_69 LABELS gfortran llvm) # value of an associate name used in a real expression argument
 RUN(NAME associate_70 LABELS gfortran llvm) # lower bounds of an associate name whose selector is an expression
+RUN(NAME associate_temporary_name_01 LABELS gfortran llvm) # temporaries in and around an ASSOCIATE construct of a contained procedure
 RUN(NAME associate_71 LABELS gfortran llvm) # element of an array component of an array of derived type as a selector
 
 RUN(NAME attr_dim_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
@@ -4789,6 +4806,9 @@ RUN(NAME host_assoc_18 LABELS gfortran llvm llvm_single_invocation
     EXTRAFILES host_assoc_18_module.f90 EXTRA_ARGS --separate-compilation --implicit-interface)
 RUN(NAME host_assoc_19 LABELS gfortran llvm)
 RUN(NAME host_assoc_20 LABELS gfortran llvm)
+RUN(NAME host_assoc_30 LABELS gfortran llvm EXTRA_ARGS --implicit-typing)
+RUN(NAME host_assoc_31 LABELS gfortran llvm NO_STD_F23) # 'n' is used before it is typed under implicit none, an extension
+RUN(NAME host_assoc_32 LABELS llvm EXTRA_ARGS --implicit-typing) # gfortran uses the variable of the host
 RUN(NAME host_assoc_21 LABELS gfortran llvm)
 RUN(NAME host_assoc_22 LABELS gfortran llvm EXTRA_ARGS --max-proc-thunks=512)
 # With --fast, `host` passes `get` with its frame instead of a thunk (#16665),
@@ -4923,6 +4943,8 @@ RUN(NAME file_77 LABELS gfortran llvm) # write to a never-opened unit goes to fo
 RUN(NAME file_78 LABELS gfortran llvm) # ACCESS='APPEND' is sequential, positioned at end (#19453)
 RUN(NAME file_79 LABELS gfortran llvm) # DELIM= does not apply to output with an explicit format
 RUN(NAME file_unit_pointer_01 LABELS gfortran llvm) # pointer and equivalenced units in READ and WRITE
+RUN(NAME file_unit_component_01 LABELS gfortran llvm) # units that are pointer or allocatable components
+RUN(NAME file_unit_element_01 LABELS gfortran llvm) # units that are array elements of all integer kinds
 
 RUN(NAME file_close_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME file_close_02 LABELS gfortran llvm)
@@ -5020,6 +5042,7 @@ RUN(NAME dummy_nonnull_deref_01 LABELS gfortran llvm
 RUN(NAME test_inquire_size LABELS gfortran llvm )
 RUN(NAME inquire_size_64 LABELS gfortran llvm EXTRAFILES inquire_size_64.c)
 RUN(NAME inquire_size_regions LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
+RUN(NAME inquire_pad_preconnected_01 LABELS gfortran llvm)
 RUN(NAME inquire_submodule_protected_01 LABELS gfortran llvm)
 RUN(NAME test_backspace_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc COPY_TO_BIN file_01_data.txt)
 RUN(NAME backspace_iomsg_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
@@ -5672,14 +5695,17 @@ RUN(NAME implied_do_loops17 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME implied_do_loops18 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME implied_do_loops19 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME implied_do_loops20 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
+RUN(NAME implied_do_kind_01 LABELS gfortran llvm)
 RUN(NAME implied_do_loops21 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME implied_do_loops22 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME implied_do_loops23 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME implied_do_loops24 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME implied_do_loops25 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
+RUN(NAME implied_do_type_spec_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME implied_do_loops26 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME implied_do_loops_strings LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME implied_do_loops_print LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
+RUN(NAME implied_do_item_size_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME implied_do_loops27 LABELS gfortran llvm)
 RUN(NAME implied_do_loops28 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME implied_do_loops29 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
@@ -5716,8 +5742,10 @@ RUN(NAME implied_do_loops58 LABELS gfortran llvm)
 RUN(NAME implied_do_loops59 LABELS gfortran llvm)
 RUN(NAME implied_do_loops60 LABELS gfortran llvm)
 RUN(NAME implied_do_loops61 LABELS gfortran llvm)
+RUN(NAME implied_do_item_size_02 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME implied_do_loops62 LABELS gfortran llvm)
 RUN(NAME implied_do_loops63 LABELS gfortran llvm)
+RUN(NAME implied_do_constant_loops_01 LABELS gfortran llvm) # constant loops beside each other with different variables
 RUN(NAME implied_do_loops64 LABELS gfortran llvm)
 RUN(NAME implied_do_loops65 LABELS gfortran llvm)
 RUN(NAME implied_do_loops66 LABELS gfortran llvm EXTRA_ARGS --fast --realloc-lhs-arrays) # substring length uses the implied-do variable (#20924, #20925, #17396)
@@ -6220,6 +6248,7 @@ RUN(NAME read_implied_do_auto_01 LABELS gfortran llvm) # implied-do READ into au
 RUN(NAME read_formatted_array_loop_01 LABELS gfortran llvm) # a formatted READ into an array in a loop does not use more stack on every iteration (#21414)
 RUN(NAME read_unconnected_unit_01 LABELS gfortran llvm)
 RUN(NAME write_direct_record_01 LABELS gfortran llvm) # REC= and record length of an unformatted direct access WRITE
+RUN(NAME write_direct_newline_01 LABELS gfortran llvm) # a newline character in the data of a formatted direct access WRITE
 RUN(NAME read_direct_no_record_01 LABELS gfortran llvm) # READ of a non-existing direct access record (#18643)
 RUN(NAME read_complex_part_01 LABELS gfortran llvm) # READ into a complex part designator (#19484)
 RUN(NAME read_seq_char_component_01 LABELS gfortran llvm)
@@ -6234,10 +6263,14 @@ RUN(NAME write_07 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME write_08 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME write_09 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME write_10 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
+RUN(NAME direct_access_rec_kind_01 LABELS gfortran llvm) # REC= of any integer kind
 RUN(NAME write_11 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME write_12 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME write_13 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME write_14 LABELS gfortran llvm)
+RUN(NAME write_err_label_01 LABELS gfortran llvm) # ERR= of a WRITE statement (#14557)
+RUN(NAME write_err_label_02 LABELS llvm) # ERR= of an internal WRITE past the end; GFortran stops with "End of file"
+RUN(NAME write_err_label_03 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp) # ERR= of a WRITE in a parallel region
 RUN(NAME write_15 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME write_16 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME write_17 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
@@ -6388,6 +6421,7 @@ RUN(NAME array_op_14 LABELS gfortran llvm)
 RUN(NAME array_op_15 LABELS gfortran llvm metal cuda NO_FAST_MATH)
 RUN(NAME array_op_16 LABELS gfortran llvm metal cuda NO_FAST_MATH)
 RUN(NAME array_op_17 LABELS gfortran llvm)
+RUN(NAME array_op_scalar_operand_01 LABELS gfortran llvm)
 RUN(NAME array_slice_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray c)
 RUN(NAME array_slice_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray)
 RUN(NAME array_slice_03 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray c)
@@ -6475,6 +6509,7 @@ RUN(NAME procedure_bounds_02 FAIL NO_FAST LABELS llvm) # run-time "Array shape m
 RUN(NAME procedure_pointer_abstract_02 LABELS gfortran llvm)
 RUN(NAME procedure_pointer_keyword_01 LABELS gfortran llvm)
 RUN(NAME procedure_pointer_keyword_02 LABELS gfortran llvm)
+RUN(NAME procedure_pointer_intrinsic_01 LABELS gfortran llvm) # specific intrinsic functions as procedure pointer targets
 RUN(NAME procedure_pointer_keyword_03 LABELS gfortran llvm)
 
 RUN(NAME allocated_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
@@ -6651,6 +6686,7 @@ RUN(NAME save_48 LABELS gfortran llvm EXTRAFILES save_48b.f90)
 RUN(NAME save_49 LABELS gfortran llvm EXTRAFILES save_49b.f90 EXTRA_ARGS --separate-compilation)
 RUN(NAME save_50 LABELS gfortran llvm)
 RUN(NAME save_51 LABELS gfortran llvm EXTRA_ARGS --detect-leaks)
+RUN(NAME save_59 LABELS gfortran llvm)
 RUN(NAME save_52 LABELS gfortran llvm EXTRA_ARGS --fast)
 RUN(NAME save_53 LABELS gfortran llvm) # SAVE statement without a list and automatic objects
 
@@ -6695,6 +6731,7 @@ RUN(NAME entry_37 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # FORMAT
 RUN(NAME entry_assumed_size_01 LABELS gfortran llvm) # assumed-size ENTRY-only dummies with explicit interfaces and modules (#17785)
 RUN(NAME entry_assumed_size_02 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # assumed-size ENTRY-only dummies with implicit interfaces (#17785)
 RUN(NAME entry_parameter_01 LABELS gfortran llvm)
+RUN(NAME entry_generic_01 LABELS gfortran llvm) # generics and operators used in a procedure with ENTRY
 RUN(NAME entry_print_leading_blank_01 LABELS gfortran llvm EXTRA_ARGS --leading-space) # leading blank in list-directed output in procedure with ENTRY (#15027)
 
 RUN(NAME character_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
@@ -6800,6 +6837,10 @@ RUN(NAME array_indices_array_item_assignment_5 LABELS gfortran llvm EXTRA_ARGS -
 
 RUN(NAME implicit_argument_casting_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc
     EXTRA_ARGS --implicit-arg-casting --legacy-array-sections
+    GFORTRAN_ARGS -fallow-argument-mismatch)
+
+RUN(NAME implicit_argument_casting_06 LABELS gfortran llvm
+    EXTRA_ARGS --implicit-interface --implicit-arg-casting --legacy-array-sections
     GFORTRAN_ARGS -fallow-argument-mismatch)
 
 RUN(NAME implicit_argument_casting_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc
@@ -7525,6 +7566,7 @@ RUN(NAME dble_01 LABELS gfortran llvm)
 RUN(NAME elemental_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME elemental_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME elemental_03 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
+RUN(NAME elemental_optional_allocatable_01 LABELS gfortran llvm) # allocatable array for an optional dummy of an elemental procedure (#16849, #21854)
 RUN(NAME elemental_04 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME elemental_05 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME elemental_06 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
@@ -8372,9 +8414,11 @@ RUN(NAME allocatable_component_reshape_unallocated_01 LABELS gfortran llvm EXTRA
 RUN(NAME allocatable_component_unnamed_unallocated_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME allocatable_component_vector_subscript_unallocated_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME allocatable_component_vector_subscript_shape_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
+RUN(NAME component_vector_subscript_section_01 LABELS gfortran llvm) # component of a section with a triplet and a vector subscript
 RUN(NAME arrays_vector_subscript_shape_01 LABELS gfortran llvm)
 RUN(NAME arrays_vector_subscript_shape_02 LABELS gfortran llvm)
 RUN(NAME allocatable_component_scalar_assign_01 LABELS gfortran llvm)
+RUN(NAME component_array_substring_01 LABELS gfortran llvm) # substring with the same variable as both bounds of a component of an array
 RUN(NAME allocatable_oob_01 FAIL LABELS gfortran llvm NO_FAST GFORTRAN_ARGS -fcheck=bounds)
 
 RUN(NAME sync_all_01 LABELS llvm)
@@ -8513,8 +8557,11 @@ RUN(NAME coarrays_98 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # coindexed objects
 RUN(NAME coarrays_99 EXTRA_ARGS --coarray=true NUM_IMAGES=2) # padded character puts; coarray components deallocated on return
 RUN(NAME coarrays_100 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # write-back of coindexed arguments of functions in IF, SELECT CASE, DO and DO WHILE heads
 RUN(NAME coarrays_102 EXTRA_ARGS --coarray=true)
+RUN(NAME coarrays_103 EXTRA_ARGS --coarray=true) # event post and event wait
+RUN(NAME coarrays_104 EXTRA_ARGS --coarray=true) # default initialization of derived-type coarrays
 RUN(NAME coarrays_110 EXTRA_ARGS --coarray=true NUM_IMAGES=4) # co_sum, co_max and co_min of non-contiguous sections
 RUN(NAME coarrays_116 EXTRA_ARGS --coarray=true) # associate names of coarrays
+RUN(NAME coarrays_117 EXTRA_ARGS --coarray=true NUM_IMAGES=6) # deliberately more images than cores to provoke a race
 RUN(NAME coarrays_122 EXTRA_ARGS --coarray=true) # coindexed reference to an associate name of a coarray
 RUN(NAME coarrays_126 EXTRA_ARGS --coarray=true) # coindexed reference to an associate name of a whole coarray or a section of one
 
@@ -9904,6 +9951,7 @@ RUN(NAME derived_types_cross_scope_call_01 LABELS gfortran llvm EXTRA_ARGS --imp
 RUN(NAME derived_types_local_self_ref_01 LABELS gfortran llvm)
 RUN(NAME class_prefix_return_01 LABELS gfortran llvm)
 RUN(NAME class_empty_struct_01 LABELS gfortran llvm)
+RUN(NAME module_array_bounds_01 LABELS gfortran llvm)
 RUN(NAME arrays_param_bounds_01 LABELS gfortran llvm)
 RUN(NAME monolithic_generic_name_01 LABELS gfortran llvm
     STATIC_LIBRARY_FILES monolithic_generic_name_01_mod.f90 monolithic_generic_name_01_sub.f90 monolithic_generic_name_01_cube.f90)

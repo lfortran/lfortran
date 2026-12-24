@@ -1013,6 +1013,17 @@ bool is_iso_c_funptr_type_symbol(SymbolTable* scope, ASR::symbol_t *sym)
 
 bool is_iso_fortran_env_team_type_symbol(SymbolTable* scope, ASR::symbol_t *sym)
 {
+    return is_iso_fortran_env_type_symbol(scope, sym, "team_type");
+}
+
+bool is_iso_fortran_env_event_type_symbol(SymbolTable* scope, ASR::symbol_t *sym)
+{
+    return is_iso_fortran_env_type_symbol(scope, sym, "event_type");
+}
+
+bool is_iso_fortran_env_type_symbol(SymbolTable* scope, ASR::symbol_t *sym,
+        const std::string &type_name)
+{
     if (sym == nullptr) {
         return false;
     }
@@ -1030,10 +1041,10 @@ bool is_iso_fortran_env_team_type_symbol(SymbolTable* scope, ASR::symbol_t *sym)
         }
     }
     if (iso_fortran_env == nullptr) {
-        // iso_fortran_env is not loaded, so team_type cannot be in use
+        // iso_fortran_env is not loaded, so its types cannot be in use
         return false;
     }
-    ASR::symbol_t *expected = iso_fortran_env->m_symtab->resolve_symbol("team_type");
+    ASR::symbol_t *expected = iso_fortran_env->m_symtab->resolve_symbol(type_name);
     LCOMPILERS_ASSERT(expected != nullptr);
     return ASRUtils::symbol_get_past_external(sym)
         == ASRUtils::symbol_get_past_external(expected);
@@ -6588,7 +6599,8 @@ ASR::expr_t* get_ImpliedDoLoop_size(Allocator& al, ASR::ImpliedDoLoop_t* implied
         implied_doloop_size = Max::create_extent(al, implied_doloop_size);
     }
     // The number of elements of one iteration: `const_elements` scalars and
-    // the elements of the nested loops and constructors,
+    // elements of arrays of constant size, and the elements of the other
+    // arrays and of the nested loops and constructors,
     // `implied_doloop_size_` (nullptr if there are none). False if the size
     // of one of these can only be computed with statements and
     // `iteration_stmts` is nullptr.
@@ -6608,8 +6620,21 @@ ASR::expr_t* get_ImpliedDoLoop_size(Allocator& al, ASR::ImpliedDoLoop_t* implied
                     ASR::down_cast<ASR::ArrayConstructor_t>(implied_doloop->m_values[i]),
                     iteration_stmts, clamp_sizes);
             } else {
-                const_elements += 1;
-                continue;
+                ASR::ttype_t* value_type = type_get_past_allocatable(
+                    type_get_past_pointer(expr_type(implied_doloop->m_values[i])));
+                if( !is_array(value_type) ) {
+                    const_elements += 1;
+                    continue;
+                }
+                if( is_fixed_size_array(value_type) ) {
+                    const_elements += get_fixed_size_of_array(value_type);
+                    continue;
+                }
+                // Passes replace expressions in place, so the size does not
+                // share any with the value.
+                ExprStmtDuplicator duplicator(al);
+                value_size = duplicator.duplicate_expr(
+                    get_size(implied_doloop->m_values[i], al));
             }
             if( value_size == nullptr ) {
                 return false;

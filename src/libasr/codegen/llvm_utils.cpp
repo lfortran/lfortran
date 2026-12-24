@@ -3343,11 +3343,14 @@ namespace LCompilers {
 
         llvm::Value* string_len = get_string_length(str_type, data);
         llvm::Value* string_data = get_string_data(str_type, data);
-        llvm::Value* actual_idx = builder->CreateMul(convert_kind(arr_idx, llvm::Type::getInt64Ty(context)), string_len);
+        // The offset does not overflow. Without `nsw`, LLVM may fold the offset
+        // zero into a GEP whose index wraps around, and LLVM 11 then takes
+        // that address for one outside of a numeric object.
+        llvm::Value* actual_idx = builder->CreateNSWMul(convert_kind(arr_idx, llvm::Type::getInt64Ty(context)), string_len);
         int kind = checked_integer_cast<int>(str_type->m_kind);
         if (kind > 1) {
             llvm::Value* kind_val = llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), kind);
-            actual_idx = builder->CreateMul(actual_idx, kind_val);
+            actual_idx = builder->CreateNSWMul(actual_idx, kind_val);
         }
         llvm::Value* desired_element =  builder->CreateGEP(llvm::Type::getInt8Ty(context), string_data, actual_idx);
         return desired_element;
@@ -11526,7 +11529,8 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
         llvm::Function* func = llvm::Function::Create(type,
             llvm::Function::LinkOnceODRLinkage, name, module);
         func->setVisibility(llvm::GlobalValue::HiddenVisibility);
-        if (llvm::Triple(module->getTargetTriple()).supportsCOMDAT()) {
+        // The target triple of `module` is set only after code generation
+        if (llvm_utils->odr_definitions_use_comdat) {
             func->setComdat(module->getOrInsertComdat(name));
         }
         return func;

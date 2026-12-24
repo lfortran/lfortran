@@ -436,6 +436,11 @@ class ASRToLLVMVisitor;
             LLVMSetInterface* set_api_sc;
 
             CompilerOptions &compiler_options;
+            // Whether a definition the linker may merge with identical definitions in
+            // other object files is placed in its own COMDAT. A COFF (Windows) linker
+            // merges them only then; a Mach-O object file has no COMDATs and merges
+            // weak definitions without one.
+            bool odr_definitions_use_comdat = true;
             std::map<uint64_t, llvm::Value*> &llvm_symtab; // llvm_symtab_value
 
 

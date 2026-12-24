@@ -1332,8 +1332,16 @@ static bool dtio_capture_formatted(int32_t unit_num, int32_t* iostat,
 static int32_t dtio_take_error(int32_t* iostat);
 static void dtio_report_formatted(int64_t len, int64_t cursor);
 static void clear_formatted_output_report(void);
+// Positions in a formatted output at which the format ended a record. If they
+// are not known, every newline character counts as the end of a record.
+typedef struct {
+    bool known;
+    int64_t* pos;
+    int64_t n;
+    int64_t capacity;
+} RecordEnds;
 static int64_t take_formatted_output_report(const char* ptr, int64_t len,
-    bool* keeps_record_open);
+    bool* keeps_record_open, RecordEnds* record_ends);
 static void flush_pending_spaces_before_write(int32_t unit_num, FILE* filep,
     bool has_data, bool starts_with_newline);
 static void update_pending_spaces_after_write(int32_t unit_num, FILE* filep,
@@ -1370,7 +1378,7 @@ LFORTRAN_API void _lfortran_printf(const char* format, const fchar* str, uint32_
     // Taken before `dtio_capture_formatted`, which drops the report.
     bool keeps_record_open;
     int64_t trailing_spaces = take_formatted_output_report(orig_str, orig_len,
-        &keeps_record_open);
+        &keeps_record_open, NULL);
     if (keeps_record_open) end_len = 0;
     // PRINT in a defined output procedure of a statement writing to unit 6.
     if (dtio_capture_formatted(6, NULL, (const char*)str, str_len)) {
@@ -5581,11 +5589,28 @@ static DTIO_Capture_Frame* dtio_find_capture_frame(int32_t unit_num) {
 //   T), so non-advancing WRITEs preserve the cursor position without emitting
 //   trailing blanks on advancing records (F2018 13.8.1.1);
 // - whether the format reached a `$` edit descriptor (an extension), which
-//   suppresses the end of the record.
+//   suppresses the end of the record;
+// - where the format ended a record (a slash edit descriptor or format
+//   reversion), which a newline character in the data does not do.
 static LFORTRAN_ARENA_TLS const char* last_formatted_ptr = NULL;
 static LFORTRAN_ARENA_TLS int64_t last_formatted_len = -1;
 static LFORTRAN_ARENA_TLS int64_t last_formatted_trailing_spaces = 0;
 static LFORTRAN_ARENA_TLS bool last_formatted_keeps_record_open = false;
+static LFORTRAN_ARENA_TLS RecordEnds last_formatted_record_ends = {0};
+
+static void add_record_end(RecordEnds* ends, int64_t pos) {
+    if (ends->n == ends->capacity) {
+        ends->capacity = ends->capacity > 0 ? 2 * ends->capacity : 8;
+        ends->pos = (int64_t*)internal_realloc(ends->pos,
+            (size_t)ends->capacity * sizeof(int64_t));
+    }
+    ends->pos[ends->n++] = pos;
+}
+
+static void free_record_ends(RecordEnds* ends) {
+    internal_free(ends->pos);
+    *ends = (RecordEnds){0};
+}
 
 // Reports that the formatter of a statement running inside a defined output
 // procedure produced an output `len` characters long that ended at
@@ -5597,37 +5622,48 @@ static void dtio_report_formatted(int64_t len, int64_t cursor) {
     frame->formatted_cursor = cursor;
 }
 
+// Takes over `record_ends`.
 static void report_formatted_output(const char* ptr, int64_t len, int64_t end_cursor,
-        bool keeps_record_open) {
+        bool keeps_record_open, RecordEnds record_ends) {
     last_formatted_ptr = ptr;
     last_formatted_len = len;
     last_formatted_trailing_spaces = (end_cursor > len) ? (end_cursor - len) : 0;
     last_formatted_keeps_record_open = keeps_record_open;
+    free_record_ends(&last_formatted_record_ends);
+    last_formatted_record_ends = record_ends;
     dtio_report_formatted(len, end_cursor);
 }
 
-static void clear_formatted_output_report(void) {
+static void reset_formatted_output_report(void) {
     last_formatted_ptr = NULL;
     last_formatted_len = -1;
     last_formatted_trailing_spaces = 0;
     last_formatted_keeps_record_open = false;
+    free_record_ends(&last_formatted_record_ends);
+}
+
+static void clear_formatted_output_report(void) {
+    reset_formatted_output_report();
     dtio_report_formatted(-1, 0);
 }
 
 // Takes the report of `report_formatted_output` for the output `ptr`, `len`
-// characters long. Returns its trailing blank positions.
+// characters long. Returns its trailing blank positions. If `record_ends` is
+// not NULL and there is a report, returns the ends of the records, which the
+// caller has to free, in `*record_ends`.
 static int64_t take_formatted_output_report(const char* ptr, int64_t len,
-        bool* keeps_record_open) {
+        bool* keeps_record_open, RecordEnds* record_ends) {
     int64_t spaces = 0;
     *keeps_record_open = false;
     if (last_formatted_ptr == ptr && last_formatted_len == len) {
         spaces = last_formatted_trailing_spaces;
         *keeps_record_open = last_formatted_keeps_record_open;
+        if (record_ends) {
+            *record_ends = last_formatted_record_ends;
+            last_formatted_record_ends = (RecordEnds){0};
+        }
     }
-    last_formatted_ptr = NULL;
-    last_formatted_len = -1;
-    last_formatted_trailing_spaces = 0;
-    last_formatted_keeps_record_open = false;
+    reset_formatted_output_report();
     return spaces;
 }
 
@@ -5647,10 +5683,7 @@ static bool dtio_capture_formatted(int32_t unit_num, int32_t* iostat,
         const char* str, int64_t str_len) {
     if (dtio_capture_depth == 0) return false;
     int64_t end_cursor = dtio_take_formatted_cursor(str_len);
-    last_formatted_ptr = NULL;
-    last_formatted_len = -1;
-    last_formatted_trailing_spaces = 0;
-    last_formatted_keeps_record_open = false;
+    reset_formatted_output_report();
     DTIO_Capture_Frame* frame = dtio_find_capture_frame(unit_num);
     if (frame == NULL) return false;
     if (str_len > 0 && str[0] == '\b') {
@@ -6344,7 +6377,8 @@ fast_done:
     if (final_len > 0) memcpy(res, out, (size_t)final_len);
     res[final_len] = '\0';
     *result_size = final_len;
-    report_formatted_output(res, final_len, end_cursor, false);
+    report_formatted_output(res, final_len, end_cursor, false,
+        (RecordEnds){.known = true});
     return res;
 }
 
@@ -6375,6 +6409,8 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
     (*result_size) = 0;
     int64_t result_len = 0;     // Current cursor position
     int64_t result_extent = 0;  // Max written position
+    // A defined output procedure may end records of its own
+    RecordEnds record_ends = {.known = n_dtio == 0};
 
     // Setup s_info
     struct serialization_info s_info;
@@ -6625,6 +6661,7 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                     result_len = content_end;
                 }
                 result[result_len] = '\0';
+                add_record_end(&record_ends, result_len);
                 result = write_to_result_at_pos(al, result, &result_extent, result_len, "\n", 1);
                 result_len += 1;
                 content_end = result_len;  // reset for next record
@@ -7550,6 +7587,7 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                     result_len = content_end;
                 }
                 result[result_len] = '\0';
+                add_record_end(&record_ends, result_len);
                 result = write_to_result_at_pos(al, result, &result_extent, result_len, "\n", 1);
                 result_len += 1;
                 content_end = result_len;
@@ -7591,7 +7629,10 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
 
     (*result_size) = result_extent;
     if (result[0] != '\b') {
-        report_formatted_output(result, result_extent, end_cursor, keeps_record_open);
+        report_formatted_output(result, result_extent, end_cursor, keeps_record_open,
+            record_ends);
+    } else {
+        free_record_ends(&record_ends);
     }
     return result;
 }
@@ -13719,7 +13760,7 @@ LFORTRAN_API void _lfortran_inquire(const fchar* f_name_data, int64_t f_name_len
             }
         }
         if (pad != NULL) {
-            if (unit_file_bin || get_file_name_from_unit(unit_num, &unit_file_bin) == NULL) {
+            if (unit_file_bin || !is_connected) {
                 _lfortran_copy_str_and_pad(pad, pad_len, "UNDEFINED", 9, 1);
             } else {
                 if (pad_mode == 0) {
@@ -21047,8 +21088,9 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
         char* str = va_arg(args, char*);
         int64_t str_len = va_arg(args, int64_t);
         bool keeps_record_open;
+        RecordEnds record_ends = {0};
         int64_t trailing_spaces = take_formatted_output_report(str, str_len,
-            &keeps_record_open);
+            &keeps_record_open, &record_ends);
         // `%S` marks a value of character kind > 1: it carries a kind after the
         // length, and its code units are written out as UTF-8.
         char* wide_encoded = NULL;
@@ -21098,9 +21140,10 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
         // write with no output list passes the terminator as its data.
         bool record_terminated = true;
         // For direct access formatted writes, handle record boundaries:
-        // The '/' edit descriptor produces '\n' in the formatted string.
+        // The '/' edit descriptor produces '\n' in the formatted string, which
+        // `record_ends` tells from a newline character in the data.
         // For direct access, each record must be exactly unit_recl bytes,
-        // padded with spaces, with no newline characters.
+        // padded with spaces, with no newline character added to it.
         // The 'end' parameter (normally '\n') is not appended for direct access
         // since records are fixed-length and don't use newline terminators.
         if (access_id == 2 && unit_recl > 0) {
@@ -21110,13 +21153,17 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
             memcpy(combined, str, str_len);
             combined[total_len] = '\0';
 
-            // Write each record segment (split at '\n')
+            // Write each record segment (split at the ends of the records)
             char* pad = (char*)internal_malloc(unit_recl);
             memset(pad, ' ', unit_recl);
 
             int64_t seg_start = 0;
+            int64_t next_end = 0;
             for (int64_t pos = 0; pos <= total_len; pos++) {
-                if (pos == total_len || combined[pos] == '\n') {
+                if (pos == total_len || (record_ends.known
+                        ? next_end < record_ends.n && record_ends.pos[next_end] == pos
+                        : combined[pos] == '\n')) {
+                    next_end++;
                     int64_t seg_len = pos - seg_start;
                     if (seg_len > unit_recl) seg_len = unit_recl;
                     fwrite(combined + seg_start, 1, seg_len, filep);
@@ -21179,6 +21226,7 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
         }
         if(iostat != NULL) *iostat = dtio_iostat;
         internal_free(wide_encoded);
+        free_record_ends(&record_ends);
         va_end(args);
     }
 }

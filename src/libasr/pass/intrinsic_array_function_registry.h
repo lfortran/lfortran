@@ -4019,9 +4019,15 @@ namespace Spread {
                 return nullptr;
             }
         }
+        // A constant `ncopies` gives the extent by value: a scope that uses the
+        // result need not reach the named constant.
+        ASR::expr_t *extent = ASRUtils::expr_value(ncopies);
+        if( extent == nullptr ) {
+            extent = ncopies;
+        }
         if( is_scalar ){
             Vec<ASR::dimension_t> result_dims; result_dims.reserve(al, 1);
-            result_dims.push_back(al, ArrIntrinsic::result_dim(b, ncopies));
+            result_dims.push_back(al, ArrIntrinsic::result_dim(b, extent));
             ret_type = ASRUtils::duplicate_type(al, ret_type, &result_dims);
         } else {
             bool is_dim_compile_time_constant = ASRUtils::is_value_constant(dim);
@@ -4035,7 +4041,7 @@ namespace Spread {
                 rdim.loc = source->base.loc;
                 rdim.m_start = b.i32(1);
                 rdim.m_length = Spread::get_result_dimension(
-                    al, loc, source, ncopies, it, dim,
+                    al, loc, source, extent, it, dim,
                     is_dim_compile_time_constant, diag);
                 result_dims.push_back(al, rdim);
             }
@@ -6484,7 +6490,15 @@ namespace FindLoc {
         });
     };
     array_type = assumed_length(array_type);
-    ASR::ttype_t* value_type = assumed_length(arg_types[1]);
+    ASR::ttype_t* value_type = arg_types[1];
+    if (ASRUtils::is_character(*value_type)) {
+        // A `value` with an allocatable type, e.g. the result of `trim`, may
+        // be passed as a temporary without that attribute
+        value_type = ASRUtils::TYPE(ASR::make_String_t(al, loc,
+            ASRUtils::extract_kind_from_ttype_t(value_type), nullptr,
+            ASR::string_length_kindType::AssumedLength,
+            ASR::string_physical_typeType::DescriptorString));
+    }
     ASR::ttype_t* array_elem_type = ASRUtils::extract_type(array_type);
     ASR::ttype_t* value_elem_type = ASRUtils::extract_type(value_type);
     bool has_mask_present = m_args.size() == 7;
@@ -8821,21 +8835,23 @@ namespace Pack {
         fixed_size_array = checked_integer_cast<int>(ASRUtils::get_fixed_size_of_array(type_array));
         extract_value(array_dims[0].m_length, array_dim);
         if (mask_rank != 0) extract_value(mask_dims[0].m_length, mask_dim);
-        if (mask_rank == 0 && fixed_size_array != -1) {
+        // Only the evaluation at compile time needs a mask with the shape of
+        // the array. At run time the scalar is used as it is, because one
+        // copy per element would make the code as large as the array.
+        Vec<ASR::expr_t*> scalar_mask_args; scalar_mask_args.reserve(al, 3);
+        scalar_mask_args.push_back(al, array);
+        scalar_mask_args.push_back(al, mask);
+        if (is_vector_present) scalar_mask_args.push_back(al, vector);
+        if (mask_rank == 0 && fixed_size_array != -1 &&
+                all_args_evaluated(scalar_mask_args, false, false, true)) {
             Vec<ASR::expr_t*> mask_expr; mask_expr.reserve(al, fixed_size_array);
             for (int i = 0; i < fixed_size_array; i++) {
                 mask_expr.push_back(al, mask);
             }
-            if (all_args_evaluated(mask_expr)) {
-                ASR::ttype_t* mask_type = TYPE(ASR::make_Array_t(al, mask->base.loc, logical, array_dims, array_rank, ASR::array_physical_typeType::FixedSizeArray, ASR::memory_spaceType::Global));
-                mask = EXPR(ASRUtils::make_ArrayConstant_t_util(al, mask->base.loc,
-                        ASRUtils::set_ArrayConstant_data(mask_expr.p, mask_expr.n, logical),
-                        mask_type, ASR::arraystorageType::ColMajor));
-            } else {
-                mask = EXPR(ASR::make_ArrayConstructor_t(al, mask->base.loc, mask_expr.p, mask_expr.n,
-                    TYPE(ASR::make_Array_t(al, mask->base.loc, logical, array_dims, array_rank, ASR::array_physical_typeType::FixedSizeArray, ASR::memory_spaceType::Global)),
-                    nullptr, ASR::arraystorageType::ColMajor, nullptr));
-            }
+            ASR::ttype_t* mask_type = TYPE(ASR::make_Array_t(al, mask->base.loc, logical, array_dims, array_rank, ASR::array_physical_typeType::FixedSizeArray, ASR::memory_spaceType::Global));
+            mask = EXPR(ASRUtils::make_ArrayConstant_t_util(al, mask->base.loc,
+                    ASRUtils::set_ArrayConstant_data(mask_expr.p, mask_expr.n, logical),
+                    mask_type, ASR::arraystorageType::ColMajor));
             type_mask = expr_type(mask);
             mask_rank = checked_integer_cast<int>(extract_dimensions_from_ttype(type_mask, mask_dims));
         }

@@ -34,6 +34,9 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
     SymbolTable* current_scope;
     ASR::expr_t* result_var;
     int result_counter;
+    // The start of the names of temporaries. `create_var` reuses a variable
+    // of the same name and type.
+    std::string name_prefix;
     std::map<ASR::expr_t*, ASR::expr_t*>& resultvar2value;
     bool realloc_lhs, allocate_target;
     const LCompilers::PassOptions& pass_options;
@@ -212,11 +215,16 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         ASR::dimension_t* m_dims = nullptr;
         size_t n_dims = ASRUtils::extract_dimensions_from_ttype(type, m_dims);
         if( n_dims > 0 && m_dims[0].m_length != nullptr ) {
-            ASR::expr_t* size = to_index_kind(m_dims[0].m_length);
+            // An extent is zero if the upper bound is below the lower bound
+            auto extent = [&](size_t d) {
+                return to_index_kind(ASRUtils::Max::create_extent(al,
+                    m_dims[d].m_length));
+            };
+            ASR::expr_t* size = extent(0);
             for( size_t d = 1; d < n_dims; d++ ) {
                 if( m_dims[d].m_length == nullptr ) break;
                 ASRUtils::ASRBuilder b(al, expr->base.loc);
-                size = b.Mul(size, to_index_kind(m_dims[d].m_length));
+                size = b.Mul(size, extent(d));
             }
             return size;
         }
@@ -352,10 +360,6 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         }
         int64_t const_elements = 0;
         ASR::expr_t* implied_doloop_size_ = nullptr;
-        // Track whether size came from a runtime expression (e.g. FunctionCall
-        // returning allocatable array) vs a nested ImpliedDoLoop/ArrayConstructor.
-        // The size of the latter may be counted with a loop.
-        bool has_runtime_array_size = false;
         // The number of elements of one iteration, `const_elements` and
         // `implied_doloop_size_` (nullptr if there are none). False if the
         // size of a nested loop or constructor can only be computed with
@@ -364,7 +368,6 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
                 bool clamp_sizes) -> bool {
             const_elements = 0;
             implied_doloop_size_ = nullptr;
-            has_runtime_array_size = false;
             for( size_t i = 0; i < implied_doloop->n_values; i++ ) {
                 if( ASR::is_a<ASR::ImpliedDoLoop_t>(*implied_doloop->m_values[i]) ) {
                     ASR::expr_t* idl_size = get_ImpliedDoLoop_size(
@@ -400,33 +403,13 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
                         if( ASRUtils::is_fixed_size_array(element_type) ) {
                             const_elements += ASRUtils::get_fixed_size_of_array(element_type);
                         } else {
-                            has_runtime_array_size = true;
                             ASR::expr_t* element_array_size = to_index_kind(
                                 get_array_expr_size(implied_doloop->m_values[i]));
-                            // The size expression may reference the loop variable
-                            // (e.g. size(a(i)%values())). Since this expression is
-                            // evaluated before the loop starts, replace the loop
-                            // variable with its start value so the index is valid.
-                            if (ASR::is_a<ASR::Var_t>(*implied_doloop->m_var)) {
-                                ASR::symbol_t* lv_sym = ASR::down_cast<ASR::Var_t>(
-                                    implied_doloop->m_var)->m_v;
-                                ASRUtils::ExprStmtDuplicator dup(al);
-                                element_array_size = dup.duplicate_expr(element_array_size);
-                                class ReplaceLoopVar : public ASR::BaseExprReplacer<ReplaceLoopVar> {
-                                public:
-                                    Allocator& al;
-                                    ASR::symbol_t* sym;
-                                    ASR::expr_t* replacement;
-                                    ReplaceLoopVar(Allocator& a, ASR::symbol_t* s, ASR::expr_t* r)
-                                        : al(a), sym(s), replacement(r) {}
-                                    void replace_Var(ASR::Var_t* x) {
-                                        if (x->m_v == sym) *current_expr = replacement;
-                                    }
-                                };
-                                ReplaceLoopVar replacer(al, lv_sym, implied_doloop->m_start);
-                                replacer.current_expr = &element_array_size;
-                                replacer.replace_expr(element_array_size);
-                            }
+                            // Passes replace expressions in place, so the size
+                            // does not share any with the value.
+                            ASRUtils::ExprStmtDuplicator duplicator(al);
+                            element_array_size = duplicator.duplicate_expr(
+                                element_array_size);
                             if( implied_doloop_size_ == nullptr ) {
                                 implied_doloop_size_ = element_array_size;
                             } else {
@@ -447,12 +430,12 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         if (ASR::is_a<ASR::Var_t>(*implied_doloop->m_var)) {
             loop_var_sym = ASR::down_cast<ASR::Var_t>(implied_doloop->m_var)->m_v;
         }
-        // A nested size that needs statements is taken to depend on the
-        // variable: its statements are put in the loop that counts the
-        // elements.
+        // The size of a value can depend on the variable, as in `(a(i:), i = 1, n)`:
+        // a loop then counts the elements. A nested size that needs
+        // statements is taken to depend on it: its statements are put in the
+        // loop that counts the elements.
         bool inner_depends_on_var = (loop_var_sym != nullptr && (!sized ||
             (implied_doloop_size_ != nullptr &&
-             !has_runtime_array_size &&
              ASRUtils::expr_references_symbol(implied_doloop_size_, loop_var_sym))));
 
         if (inner_depends_on_var) {
@@ -851,18 +834,25 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
             ASR::is_a<ASR::IntrinsicArrayFunction_t>(*arg) ) {
             return true;
         }
+        ASR::expr_t* inner = ASRUtils::get_past_array_physical_cast(arg);
+        while( ASR::is_a<ASR::Cast_t>(*inner) &&
+               ASRUtils::is_array(ASRUtils::expr_type(
+                   ASR::down_cast<ASR::Cast_t>(inner)->m_arg)) ) {
+            inner = ASRUtils::get_past_array_physical_cast(
+                ASR::down_cast<ASR::Cast_t>(inner)->m_arg);
+        }
+        // An element of an array component of an array, as in `w(2:3)%u(1)`,
+        // is shaped like `w(2:3)`. array_struct_temporary copies it.
+        if( ASR::is_a<ASR::ArrayItem_t>(*inner) &&
+            ASRUtils::struct_base_lending_shape(
+                ASR::down_cast<ASR::ArrayItem_t>(inner)) != nullptr ) {
+            return true;
+        }
         // For rank >= 2 array expressions that are not directly indexable
         // (e.g. unary minus `-b`, binary ops `a * 2.0`), PassUtils::visit_ArrayConstructor
         // cannot index them directly with ArrayItem. Defer to array_struct_temporary
         // + array_op which materialize them into a temporary variable first.
         if( ASRUtils::extract_n_dims_from_ttype(arg_type) > 1 ) {
-            ASR::expr_t* inner = ASRUtils::get_past_array_physical_cast(arg);
-            while( ASR::is_a<ASR::Cast_t>(*inner) &&
-                   ASRUtils::is_array(ASRUtils::expr_type(
-                       ASR::down_cast<ASR::Cast_t>(inner)->m_arg)) ) {
-                inner = ASRUtils::get_past_array_physical_cast(
-                    ASR::down_cast<ASR::Cast_t>(inner)->m_arg);
-            }
             if( !ASR::is_a<ASR::Var_t>(*inner) &&
                 !ASR::is_a<ASR::ArrayConstant_t>(*inner) &&
                 !ASR::is_a<ASR::ArraySection_t>(*inner) &&
@@ -874,11 +864,54 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         return false;
     }
 
+    static bool has_array_item(ASR::ImpliedDoLoop_t* idl) {
+        for( size_t i = 0; i < idl->n_values; i++ ) {
+            if( ASR::is_a<ASR::ImpliedDoLoop_t>(*idl->m_values[i])
+                    ? has_array_item(ASR::down_cast<ASR::ImpliedDoLoop_t>(idl->m_values[i]))
+                    : ASRUtils::is_array(ASRUtils::expr_type(idl->m_values[i])) ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Replaces each implied-do loop with an array item in the constructor
+    // `x`, which is left to array_struct_temporary, by a temporary. That
+    // pass evaluates an array item once, in front of the loop, where the
+    // variable of the loop is not defined.
+    void replace_loops_with_array_items(ASR::ArrayConstructor_t* x) {
+        for( size_t i = 0; i < x->n_args; i++ ) {
+            if( ASR::is_a<ASR::ArrayConstructor_t>(*x->m_args[i]) ) {
+                replace_loops_with_array_items(
+                    ASR::down_cast<ASR::ArrayConstructor_t>(x->m_args[i]));
+                continue;
+            }
+            if( !ASR::is_a<ASR::ImpliedDoLoop_t>(*x->m_args[i]) ||
+                    !has_array_item(ASR::down_cast<ASR::ImpliedDoLoop_t>(x->m_args[i])) ) {
+                continue;
+            }
+            Vec<ASR::expr_t*> args;
+            args.reserve(al, 1);
+            args.push_back(al, x->m_args[i]);
+            ASR::expr_t* loop = ASRUtils::EXPR(ASR::make_ArrayConstructor_t(al,
+                x->m_args[i]->base.loc, args.p, args.size(), x->m_type, nullptr,
+                x->m_storage_format, x->m_struct_var));
+            ASR::expr_t** current_expr_copy = current_expr;
+            bool allocate_target_copy = allocate_target;
+            current_expr = &(x->m_args[i]);
+            // The target of an assignment gets the size of `x`
+            allocate_target = false;
+            replace_ArrayConstructor(ASR::down_cast<ASR::ArrayConstructor_t>(loop));
+            allocate_target = allocate_target_copy;
+            current_expr = current_expr_copy;
+        }
+    }
+
     void replace_ArrayConstructor(ASR::ArrayConstructor_t* x) {
         // The statements that evaluate a constructor are put in front of
         // the FORALL, where its indices are not defined. A constructor that
-        // depends on them is left to array_struct_temporary, which runs
-        // after the FORALL is lowered to loops.
+        // depends on them is lowered by the forall pass, when the FORALL is
+        // a loop.
         if (depends_on_forall_index(&x->base)) {
             return;
         }
@@ -888,8 +921,10 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         // would expand these into invalid do-loops (e.g. lbound(expr, ...) or
         // ArrayItem on an expression). The downstream passes
         // (array_struct_temporary + array_op) handle these cases properly.
+        // Only its implied-do loops with array items are evaluated here.
         for( size_t i = 0; i < x->n_args; i++ ) {
             if( should_defer_array_constructor_arg(x->m_args[i]) ) {
+                replace_loops_with_array_items(x);
                 return;
             }
         }
@@ -977,7 +1012,7 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         } else if (x->n_args > 0 && x->m_args[0]) {
             struct_var = x->m_args[0];
         }
-        result_var = PassUtils::create_var(result_counter, "_array_constructor_",
+        result_var = PassUtils::create_var(result_counter, name_prefix + "_array_constructor_",
                         loc, result_type_, al, current_scope, struct_var);
         result_counter += 1;
         *current_expr = result_var;
@@ -1151,7 +1186,7 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         if (is_named_constant) {
             result_var = PassUtils::create_named_array_constant(al, x, current_scope);
         } else {
-            result_var = PassUtils::create_var(result_counter, "_array_constant_",
+            result_var = PassUtils::create_var(result_counter, name_prefix + "_array_constant_",
                             loc, result_type_, al, current_scope, struct_expr);
         }
         result_counter += 1;
@@ -1272,7 +1307,6 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
         ASR::expr_t* m_iostat = nullptr;
         ASR::expr_t* m_decimal = nullptr;
         ASR::expr_t* m_delim = nullptr;
-        ReplaceArrayConstant replacer;
         Vec<ASR::stmt_t*> pass_result;
         // Statements to put after the statement being visited
         Vec<ASR::stmt_t*> pass_result_after;
@@ -1282,15 +1316,17 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
 
     public:
 
+        ReplaceArrayConstant replacer;
+
         int get_index_kind() const {
             return pass_options.descriptor_index_64 ? 8 : 4;
         }
 
         ArrayConstantVisitor(Allocator& al_, const LCompilers::PassOptions& pass_options_) :
         al(al_), remove_original_statement(false),
+        parent_body(nullptr), pass_options(pass_options_),
         replacer(al_, pass_result, remove_original_statement,
-            resultvar2value, pass_options_.realloc_lhs_arrays, allocate_target, pass_options_),
-        parent_body(nullptr), pass_options(pass_options_) {
+            resultvar2value, pass_options_.realloc_lhs_arrays, allocate_target, pass_options_) {
             call_replacer_on_value = false;
             replacer.call_replacer_on_value = false;
             pass_result.n = 0;
@@ -3285,5 +3321,18 @@ void pass_replace_implied_do_loops(Allocator &al,
     u.visit_TranslationUnit(unit);
 }
 
+void replace_implied_do_loops(Allocator &al, SymbolTable *scope,
+    Vec<ASR::stmt_t*> &stmts, const std::string &name_prefix, int &counter,
+    const PassOptions &pass_options) {
+    ArrayConstantVisitor v(al, pass_options);
+    v.replacer.name_prefix = name_prefix;
+    v.replacer.result_counter = counter;
+    v.current_scope = scope;
+    ASR::stmt_t **body = stmts.p;
+    size_t n_body = stmts.size();
+    v.transform_stmts(body, n_body);
+    stmts.from_pointer_n(body, n_body);
+    counter = v.replacer.result_counter;
+}
 
 } // namespace LCompilers

@@ -7151,3 +7151,39 @@ subroutine cc1_open_recl()
     open(newunit=cc1_or_u, file='cc1.dat', access='stream', recl=80)  ! {Error} `recl` is not permitted with access='stream'
     open(newunit=cc1_or_u, file='cc1.dat', access='sequential', recl=80)
 end subroutine cc1_open_recl
+
+module cc1_image_control_specifiers_m
+    use iso_fortran_env, only: team_type
+contains
+    subroutine cc1_sync_all_stat_twice()
+        integer :: s, t
+        sync all (stat=s, stat=t)  ! {Error} `stat` specifier of `sync all` must not appear more than once
+    end subroutine
+    subroutine cc1_sync_memory_errmsg_twice()
+        character(len=20) :: m1, m2
+        sync memory (errmsg=m1, errmsg=m2)  ! {Error} `errmsg` specifier of `sync memory` must not appear more than once
+    end subroutine
+    subroutine cc1_sync_images_stat_twice()
+        integer :: s, t
+        character(len=20) :: m1
+        sync images (*, stat=s, errmsg=m1, stat=t)  ! {Error} `stat` specifier of `sync images` must not appear more than once
+    end subroutine
+    subroutine cc1_form_team_new_index_twice()
+        type(team_type) :: tm
+        form team (1, tm, new_index=1, new_index=2)  ! {Error} `new_index` specifier of `form team` must not appear more than once
+    end subroutine
+    subroutine cc1_sync_all_new_index()
+        sync all (new_index=1)  ! {Error} `new_index` is not a valid specifier of `sync all`
+    end subroutine
+end module
+
+! The array-spec of an entity in a POINTER or TARGET statement
+subroutine cc1_attr_stmt_shape(cc1_ats_r, cc1_ats_d)
+    implicit none
+    integer :: cc1_ats_p, cc1_ats_t(3), cc1_ats_r, cc1_ats_d(2), cc1_ats_l
+    pointer :: cc1_ats_p(4)  ! {Error} Pointer array 'cc1_ats_p' must have a deferred shape
+    target :: cc1_ats_t(3)  ! {Error} Duplicate DIMENSION attribute specified
+    pointer :: cc1_ats_r(..)  ! {Error} Pointer array 'cc1_ats_r' must have a deferred shape
+    target :: cc1_ats_d(..)  ! {Error} Duplicate DIMENSION attribute specified
+    target :: cc1_ats_l(..)  ! {Error} Assumed-rank variable 'cc1_ats_l' must be a dummy argument.
+end subroutine cc1_attr_stmt_shape

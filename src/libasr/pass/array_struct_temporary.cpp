@@ -1431,6 +1431,10 @@ bool set_allocation_size(
             break;
         }
         case ASR::exprType::IntrinsicArrayFunction: {
+            // The size gets its own copy of the arguments: the later passes
+            // replace function calls in place, which would also change the
+            // call that computes the value.
+            value = ASRUtils::ExprStmtDuplicator(al).duplicate_expr(value);
             ASR::IntrinsicArrayFunction_t* intrinsic_array_function =
                 ASR::down_cast<ASR::IntrinsicArrayFunction_t>(value);
             len_allocte_expr = intrinsic_array_result_len(al, loc, value);
@@ -2392,13 +2396,19 @@ ASR::expr_t* create_and_allocate_temporary_variable_for_array(
     if( allocate_size_reference == nullptr ) {
         allocate_size_reference = array_expr;
     }
+    std::string scoped_name_hint = name_hint;
     if( new_target ) {
         // The code generator considers the variables of a procedure, but not
         // those of an ASSOCIATE construct, for storage on the stack
-        current_scope = get_scope_for_temporaries(current_scope);
+        SymbolTable* procedure_scope = get_scope_for_temporaries(current_scope);
+        if( procedure_scope != current_scope ) {
+            // No temporary of the construct has this name, which would hide it
+            scoped_name_hint += "_outside_associate_";
+            current_scope = procedure_scope;
+        }
     }
     ASR::expr_t* array_var_temporary = create_temporary_variable_for_array_impl(
-        al, allocate_size_reference, current_scope, name_hint,
+        al, allocate_size_reference, current_scope, scoped_name_hint,
         is_pointer_required, override_physical_type, &exprs_with_target);
     if (ASRUtils::is_value_constant(ASRUtils::expr_value(allocate_size_reference))) {
         return array_var_temporary;
@@ -8798,6 +8808,29 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
         }
 
         replace_current_expr(x, "_array_section_");
+    }
+
+    // `associated(p, a(i::k))` asks for the storage of the section, so the
+    // section is bound to a pointer and not copied.
+    void replace_PointerAssociated(ASR::PointerAssociated_t* x) {
+        ASR::expr_t* target = x->m_tgt == nullptr ? nullptr :
+            ASRUtils::get_past_array_physical_cast(x->m_tgt);
+        if( target == nullptr || !ASR::is_a<ASR::ArraySection_t>(*target) ||
+            ASRUtils::is_array_indexed_with_array_indices(
+                ASR::down_cast<ASR::ArraySection_t>(target)) ) {
+            ASR::BaseExprReplacer<ReplaceExprWithTemporary>::replace_PointerAssociated(x);
+            return ;
+        }
+        ASR::expr_t** current_expr_copy = current_expr;
+        current_expr = &(x->m_ptr);
+        replace_expr(x->m_ptr);
+        ASR::BaseExprReplacer<ReplaceExprWithTemporary>::replace_ArraySection(
+            ASR::down_cast<ASR::ArraySection_t>(target));
+        x->m_tgt = target;
+        current_expr = &(x->m_tgt);
+        generate_associate_for_array_section(current_expr, al, target->base.loc,
+            current_scope, current_body);
+        current_expr = current_expr_copy;
     }
 
     void replace_StructInstanceMember(ASR::StructInstanceMember_t* x) {

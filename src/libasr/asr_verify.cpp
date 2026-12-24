@@ -7076,6 +7076,42 @@ public:
         BaseWalkVisitor<VerifyVisitor>::visit_SyncTeam(x);
     }
 
+    void verify_event_variable(const std::string &node, const Location &loc,
+            ASR::expr_t *event_var) {
+        // Like stat and errmsg, the event variable may reference an
+        // ExternalSymbol that is not resolved yet.
+        if (!check_external) return;
+        ASR::ttype_t *event_type = ASRUtils::expr_type(event_var);
+        require_with_loc(!ASRUtils::is_array(event_type),
+            node + "::m_event_var must be a scalar", loc);
+        require_with_loc(ASR::is_a<ASR::StructType_t>(*event_type),
+            node + "::m_event_var must be of a derived type", loc);
+        require_with_loc(ASRUtils::is_iso_fortran_env_event_type_symbol(current_symtab,
+                ASRUtils::get_struct_sym_from_struct_expr(event_var)),
+            node + "::m_event_var must be of type event_type from iso_fortran_env", loc);
+    }
+
+    void visit_EventPost(const EventPost_t &x) {
+        verify_event_variable("EventPost", x.base.base.loc, x.m_event_var);
+        verify_sync_stat_list("EventPost", x.base.base.loc, x.m_stat, x.m_errmsg);
+        BaseWalkVisitor<VerifyVisitor>::visit_EventPost(x);
+    }
+
+    void visit_EventWait(const EventWait_t &x) {
+        verify_event_variable("EventWait", x.base.base.loc, x.m_event_var);
+        require(!ASR::is_a<ASR::CoarrayRef_t>(*x.m_event_var),
+            "EventWait::m_event_var must not be coindexed");
+        if (x.m_until_count) {
+            ASR::ttype_t *until_count_type = ASRUtils::expr_type(x.m_until_count);
+            require(!ASRUtils::is_array(until_count_type),
+                "EventWait::m_until_count must be a scalar");
+            require(ASRUtils::is_integer(*until_count_type),
+                "EventWait::m_until_count must be of integer type");
+        }
+        verify_sync_stat_list("EventWait", x.base.base.loc, x.m_stat, x.m_errmsg);
+        BaseWalkVisitor<VerifyVisitor>::visit_EventWait(x);
+    }
+
     void visit_ChangeTeam(const ChangeTeam_t &x) {
         verify_sync_stat_list("ChangeTeam", x.base.base.loc, x.m_stat, x.m_errmsg);
         verify_sync_stat_list("ChangeTeam", x.base.base.loc, x.m_end_stat, x.m_end_errmsg, "m_end_stat", "m_end_errmsg");
