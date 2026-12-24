@@ -38,6 +38,7 @@
 #include <lfortran/parser/parser.h>
 #include <lfortran/semantics/ast_to_asr.h>
 #include <libasr/codegen/asr_to_llvm.h>
+#include <libasr/codegen/llvm_execution_scopes.h>
 #include <libasr/codegen/llvm_reductions.h>
 #include <libasr/codegen/llvm_rsqrt.h>
 #include <lfortran/pickle.h>
@@ -4506,6 +4507,106 @@ end module
             co.po.skip_removal_of_unused_procedures_in_pass_array_by_data = true;
         });
 }
+
+#if LLVM_VERSION_MAJOR >= 17
+TEST_CASE("The guard of LLVM alias scopes of one execution is removed and added") {
+    const std::string ir = R"""(
+define void @step(ptr %x, ptr %y) !lcompilers.execution_scope_guard !3 {
+  store i32 1, ptr %x, align 4, !alias.scope !4, !noalias !5
+  %a = load i32, ptr %y, align 4, !alias.scope !6, !noalias !7
+  store i32 %a, ptr %y, align 4, !alias.scope !9
+  ret void
+}
+!0 = distinct !{!0}
+!1 = distinct !{!1, !0, !"x"}
+!2 = distinct !{!2, !0, !"y"}
+!3 = distinct !{!3, !0, !"guard"}
+!4 = !{!1, !3}
+!5 = !{!2}
+!6 = !{!2, !3}
+!7 = !{!1}
+!8 = distinct !{!8, !10}
+!9 = !{!8}
+!10 = distinct !{!10}
+)""";
+    LCompilers::LLVMEvaluator e;
+    std::unique_ptr<llvm::Module> m = e.parse_module(ir, "");
+    llvm::Function &f = *m->getFunction("step");
+    auto scope_counts = [&]() {
+        std::string counts;
+        for (llvm::Instruction &i: f.getEntryBlock()) {
+            if (auto *list = i.getMetadata(llvm::LLVMContext::MD_alias_scope)) {
+                counts += std::to_string(list->getNumOperands());
+            }
+        }
+        return counts;
+    };
+    CHECK(scope_counts() == "221");
+    LCompilers::activate_execution_scopes(f);
+    CHECK(scope_counts() == "111");
+    LCompilers::deactivate_execution_scopes(f);
+    CHECK(scope_counts() == "221");
+}
+
+// The number of stores of real(8) values in the inner loops of `fn`.
+static size_t count_real_stores_in_inner_loops(llvm::Function &fn) {
+    llvm::DominatorTree dominators(fn);
+    llvm::LoopInfo loops(dominators);
+    size_t stores = 0;
+    for (llvm::BasicBlock &block: fn) {
+        for (llvm::Instruction &inst: block) {
+            llvm::StoreInst *store = llvm::dyn_cast<llvm::StoreInst>(&inst);
+            stores += store && loops.getLoopDepth(&block) > 1 &&
+                store->getValueOperand()->getType()->getScalarType()->isDoubleTy();
+        }
+    }
+    return stores;
+}
+
+TEST_CASE("LLVM keeps sums over array components in registers under --fast") {
+    std::string source = R"(module component_scopes_m
+implicit none
+type :: box_t
+    real(8), allocatable :: w(:,:), f(:)
+end type
+contains
+subroutine sum_component(b, s, m, n)
+    type(box_t), intent(in) :: b
+    real(8), allocatable, intent(inout) :: s(:)
+    integer, intent(in) :: m, n
+    integer :: i, j
+    do i = 1, n
+        s(i) = 0
+        do j = 1, m
+            s(i) = s(i) + b%w(j,i)*b%f(j)
+        end do
+    end do
+end subroutine
+subroutine sum_associated(b, s, m, n)
+    type(box_t), intent(in) :: b
+    real(8), allocatable, intent(inout) :: s(:)
+    integer, intent(in) :: m, n
+    integer :: i, j
+    associate (f => b%f)
+        do i = 1, n
+            s(i) = 0
+            do j = 1, m
+                s(i) = s(i) + b%w(j,i)*f(j)
+            end do
+        end do
+    end associate
+end subroutine
+end module
+)";
+    inspect_definitions(source, true, {
+            {"sum_component", "_m_sum_component"},
+            {"sum_associated", "_m_sum_associated"}},
+        [&](const std::string &procedure, llvm::Function &fn) {
+            CAPTURE(procedure);
+            CHECK(count_real_stores_in_inner_loops(fn) == 0);
+        }, false, true);
+}
+#endif
 
 TEST_CASE("LLVM TBAA of local arrays and noalias allocations under --fast") {
     std::string source = R"(module tbaa_local_ir_m
