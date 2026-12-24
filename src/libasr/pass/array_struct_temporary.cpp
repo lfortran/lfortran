@@ -12292,6 +12292,116 @@ public:
     }
 };
 
+/*
+Computes the product of a matrix and a vector whose result has at most four
+elements, a number known at compile time, in scalars:
+
+    c(:,d) = matmul(a, x(d,idx))
+
+becomes
+
+    s1 = 0; s2 = 0
+    do k = 1, size(idx)
+        t = x(d,idx(k))
+        s1 = s1 + a(1,k)*t; s2 = s2 + a(2,k)*t
+    end do
+    c(1,d) = s1; c(2,d) = s2
+
+instead of copying the vector and the result into temporaries that may have to
+be allocated. The target is assigned after the operands are read, so they may
+overlap.
+*/
+class SmallMatMulLowering: public PassUtils::PassVisitor<SmallMatMulLowering> {
+private:
+    bool inside_where = false;
+
+public:
+    SmallMatMulLowering(Allocator& al_): PassVisitor(al_, nullptr) {}
+
+    void visit_Where(const ASR::Where_t& x) {
+        bool prev = inside_where;
+        inside_where = true;
+        PassVisitor::visit_Where(x);
+        inside_where = prev;
+    }
+
+    void visit_Assignment(const ASR::Assignment_t& x) {
+        using namespace VectorDesignator;
+        ASR::expr_t* value = ASRUtils::get_past_array_physical_cast(x.m_value);
+        ASR::ttype_t* type = ASRUtils::expr_type(x.m_target);
+        if( inside_where || x.m_overloaded != nullptr || x.m_move_allocation ||
+                current_scope == nullptr || !ASRUtils::is_array(type) ||
+                ASRUtils::is_allocatable(type) ||
+                !ASR::is_a<ASR::Real_t>(*ASRUtils::extract_type(type)) ||
+                !ASR::is_a<ASR::IntrinsicArrayFunction_t>(*value) ||
+                is_device_scope(current_scope) ) {
+            return;
+        }
+        ASR::IntrinsicArrayFunction_t* matmul =
+            ASR::down_cast<ASR::IntrinsicArrayFunction_t>(value);
+        if( matmul->m_arr_intrinsic_id !=
+                static_cast<int64_t>(ASRUtils::IntrinsicArrayFunctions::MatMul) ||
+                matmul->m_value != nullptr || matmul->n_args != 2 ) {
+            return;
+        }
+        ASR::expr_t* matrix = ASRUtils::get_past_array_physical_cast(matmul->m_args[0]);
+        ASR::ttype_t* matrix_type = ASRUtils::expr_type(matrix);
+        Vector target, vector;
+        if( !is_whole_array(matrix) || ASRUtils::is_assumed_rank_array(matrix_type) ||
+                ASRUtils::extract_n_dims_from_ttype(matrix_type) != 2 ||
+                contains_function_reference(matrix) ||
+                !get_vector(x.m_target, target) ||
+                !get_vector(matmul->m_args[1], vector) ) {
+            return;
+        }
+        int64_t size = get_constant_size(target);
+        ASR::ttype_t* element = ASRUtils::extract_type(type);
+        int kind = ASRUtils::extract_kind_from_ttype_t(element);
+        for( ASR::expr_t* operand : {matrix, vector.base} ) {
+            ASR::ttype_t* t = ASRUtils::extract_type(ASRUtils::expr_type(operand));
+            if( !ASR::is_a<ASR::Real_t>(*t) ||
+                    ASRUtils::extract_kind_from_ttype_t(t) != kind ) {
+                return;
+            }
+        }
+        if( size < 1 || size > max_size_in_scalars ) {
+            return;
+        }
+
+        const Location& loc = x.base.base.loc;
+        ASRUtils::ASRBuilder b(al, loc);
+        ASRUtils::ExprStmtDuplicator duplicator(al);
+        ASR::ttype_t* index_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+        SymbolTable* scope = get_scope_for_temporaries(current_scope);
+        auto create_variable = [&](const std::string& prefix, ASR::ttype_t* t) {
+            std::string name = scope->get_unique_name(prefix);
+            return PassUtils::create_auxiliary_variable(loc, name, al, scope,
+                ASRUtils::duplicate_type(al, t));
+        };
+        ASR::expr_t* k = create_variable("__libasr_matmul_index_", index_type);
+        ASR::expr_t* factor = create_variable("__libasr_matmul_factor_", element);
+        pass_result.reserve(al, 2 * size + 1);
+        std::vector<ASR::stmt_t*> body = {b.Assignment(factor,
+            get_element(vector, b.Sub(k, b.i32(1)), b, duplicator))};
+        std::vector<ASR::expr_t*> sums;
+        for( int64_t i = 0; i < size; i++ ) {
+            ASR::expr_t* sum = create_variable("__libasr_matmul_sum_", element);
+            sums.push_back(sum);
+            pass_result.push_back(al, b.Assignment(sum, b.f_t(0.0, element)));
+            ASR::expr_t* item = b.ArrayItem_01(duplicator.duplicate_expr(matrix),
+                {b.Add(b.ArrayLBound(matrix, 1), b.i32(i)),
+                 b.Add(b.ArrayLBound(matrix, 2), b.Sub(k, b.i32(1)))});
+            body.push_back(b.Assignment(sum, b.Add(sum, b.Mul(item, factor))));
+        }
+        pass_result.push_back(al, b.DoLoop(k, b.i32(1),
+            get_size(vector, b, duplicator, index_type), body));
+        for( int64_t i = 0; i < size; i++ ) {
+            pass_result.push_back(al, b.Assignment(
+                get_element(target, b.i32(i), b, duplicator), sums[i]));
+        }
+    }
+};
+
 class DisjointSectionAssignGuard: public PassUtils::PassVisitor<DisjointSectionAssignGuard> {
 public:
     ExprsWithTargetType& exprs_with_target;
@@ -13081,6 +13191,8 @@ void pass_array_struct_temporary(Allocator &al, ASR::TranslationUnit_t &unit,
     if (!pass_options.bounds_checking) {
         VectorSubscriptSectionBinder subscript_sections(al);
         subscript_sections.visit_TranslationUnit(unit);
+        SmallMatMulLowering small_matmul(al);
+        small_matmul.visit_TranslationUnit(unit);
     }
     WhereArrayCallOrderer where_array_call_orderer(al, exprs_with_target,
         dummies_sharing_actual);
