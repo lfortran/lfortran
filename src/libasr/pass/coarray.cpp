@@ -3041,42 +3041,6 @@ class PRIFInterface {
             }
         }
 
-        // Nothing is emitted here for a saved coarray. Every one of them is
-        // bound to the storage its companion holds by the startup initializer
-        // of the unit that owns it, which runs before anything can observe it
-        // -- a coarray a procedure declares as well, since `hoist_saved_pointer`
-        // put its pointer where that initializer can reach it. Binding one
-        // again on entry to a scope would only repeat work already done.
-        void allocate_coarrays(SymbolTable *scope) {
-            for (auto &item : scope->get_scope()) {
-                ASR::symbol_t *sym = item.second;
-                if (!ASR::is_a<ASR::Variable_t>(*sym)) continue;
-                ASR::Variable_t *var = ASR::down_cast<ASR::Variable_t>(sym);
-                if (var->n_codims == 0) continue;
-                ASR::ttype_t *orig_type = original_types.count(sym) ? original_types[sym] : var->m_type;
-                if (ASRUtils::is_allocatable(orig_type)) continue;
-
-                if (has_save_attribute(var)) continue;
-                // A coarray dummy is associated with its actual argument.
-                if (ASRUtils::is_arg_dummy(var->m_intent)) continue;
-
-                // Nothing is left for this pass to do here. A coarray that is
-                // neither allocatable nor saved has no storage to refer to, and
-                // allocating one at this point would put a PRIF collective in a
-                // procedure body: after startup the only coarray allocations are
-                // the ones an ALLOCATE statement lowers to. Emitting one here
-                // would miscompile the program rather than merely under-implement
-                // it, so stop instead.
-                if (var->m_intent != ASR::intentType::Local) {
-                    throw LCompilersException(
-                        "coarray dummy arguments are not implemented yet");
-                }
-                throw LCompilersException(
-                    "a coarray must be a dummy argument or have the allocatable "
-                    "or save attribute; this is not yet diagnosed during semantics");
-            }
-        }
-
         // The name of this translation unit's initializer, built from the
         // procedures that declare its saved coarrays. It is private to the
         // translation unit, so another one's of the same name cannot clash
@@ -6640,19 +6604,6 @@ class CoarrayInitVisitor : public ASR::BaseWalkVisitor<CoarrayInitVisitor> {
             // Insert prif_init() call first
             prif.emit_prif_init_call(loc, new_body);
 
-            // Allocate coarrays for all used modules first
-            for (auto &item : prif.get_global_scope()->get_scope()) {
-                if (ASR::is_a<ASR::Module_t>(*item.second)) {
-                    ASR::Module_t *mod = ASR::down_cast<ASR::Module_t>(item.second);
-                    if (prif.coarrays_defined_elsewhere(
-                            (ASR::asr_t*)&mod->base)) continue;
-                    prif.allocate_coarrays(mod->m_symtab);
-                }
-            }
-
-            // Allocate coarrays in Program scope
-            prif.allocate_coarrays(xx.m_symtab);
-
             // Need to synchronize all the images after completing 
             // initialization of any save coarrays allocated above,
             // to prevent potential races with coindexed access below.
@@ -6686,9 +6637,7 @@ class CoarrayInitVisitor : public ASR::BaseWalkVisitor<CoarrayInitVisitor> {
 
         void visit_Function(const ASR::Function_t &x) {
             // Nothing is prepended to a procedure's body: a saved coarray it
-            // declares is allocated and bound by a startup initializer, and
-            // the rest are rejected here.
-            prif.allocate_coarrays(x.m_symtab);
+            // declares is allocated and bound by a startup initializer.
             for (auto &item : x.m_symtab->get_scope()) {
                 visit_symbol(*item.second);
             }

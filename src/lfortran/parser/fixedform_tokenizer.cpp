@@ -1332,6 +1332,11 @@ struct FixedFormRecursiveDescent {
             return true;
         }
 
+        if (is_labeled_do_while(cur)) {
+            lex_do(cur);
+            return true;
+        }
+
         if (next_is(cur, "where(")) {
             lex_where(cur);
             return true;
@@ -1776,10 +1781,17 @@ struct FixedFormRecursiveDescent {
         unsigned char *tmp = cur;
         if (!try_name(tmp)) return false;
         if (!try_next(tmp, ":")) return false;
-        unsigned char *tmp2 = tmp;
-        if (!is_do_loop(tmp2)) return false;
+        if (!is_do_loop(tmp) && !is_labeled_do_while(tmp)) return false;
         do_pos = tmp;
         return true;
+    }
+
+    // `do label [,] while (`, which is lexed like any other labeled do loop
+    bool is_labeled_do_while(unsigned char *cur) {
+        if (!try_next(cur, "do")) return false;
+        if (!try_integer(cur)) return false;
+        try_next(cur, ","); // Optional comma
+        return next_is(cur, "while(");
     }
 
     bool is_named_do_while(unsigned char *cur, unsigned char *&do_pos) {

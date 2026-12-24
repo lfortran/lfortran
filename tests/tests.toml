@@ -4198,6 +4198,10 @@ filename = "errors/continue_compilation_external_procedure.f90"
 semantics_only_cc = true
 
 [[test]]
+filename = "errors/continue_compilation_attribute_stmt.f90"
+semantics_only_cc = true
+
+[[test]]
 filename = "errors/continue_compilation_private_component.f90"
 semantics_only_cc = true
 
@@ -4267,6 +4271,11 @@ semantics_only_cc = true
 filename = "errors/implicit_none_host_01.f90"
 semantics_only_cc = true
 options = "--std=f23"
+
+[[test]]
+filename = "errors/intrinsic_stmt_variable_01.f90"
+semantics_only_cc = true
+options = "--implicit-typing"
 
 [[test]]
 filename = "errors/namelist_implicit_type_01.f90"
@@ -6709,6 +6718,11 @@ semantics_only_cc = true
 options = "--implicit-typing"
 
 [[test]]
+filename = "errors/implicit_typing9.f90"
+semantics_only_cc = true
+options = "--implicit-typing"
+
+[[test]]
 filename = "external2.f90"
 asr_implicit_interface_and_typing = true
 
@@ -7684,6 +7698,11 @@ asr = true
 [[test]]
 filename = "errors/program_variable.f90"
 asr = true
+
+[[test]]
+filename = "errors/program_name_01.f90"
+semantics_only_cc = true
+options = "--implicit-typing --implicit-interface"
 
 [[test]]
 filename = "errors/data_implied_do1.f90"

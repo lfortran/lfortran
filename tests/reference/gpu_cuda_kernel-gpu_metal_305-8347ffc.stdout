@@ -1,7 +1,7 @@
 #include <stdint.h>
 
 struct leaf_t {
-    long m_;
+    long m_[11];
 };
 
 // The lanes of an iteration are consecutive threads of a warp, or,

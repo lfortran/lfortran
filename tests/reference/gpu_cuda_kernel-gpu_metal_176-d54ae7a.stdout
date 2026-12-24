@@ -1,7 +1,7 @@
 #include <stdint.h>
 
 struct tensor_t {
-    long values_;
+    long values_[8];
 };
 
 // The lanes of an iteration are consecutive threads of a warp, or,

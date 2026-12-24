@@ -1558,6 +1558,9 @@ public:
             populate_implicit_dictionary(a_loc, implicit_dictionary);
             process_implicit_statements(x, implicit_dictionary);
             implicit_stack.push_back(implicit_dictionary);
+            // The body visitor needs the rules of this module for its DATA
+            // statements.
+            implicit_mapping[get_hash(tmp0)] = implicit_dictionary;
         } else {
             for (size_t i=0; i<x.n_items; i++) {
                 if (!AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Implicit)) continue;
@@ -1782,14 +1785,14 @@ public:
             const std::string &module_name,
             const std::map<std::string, ASR::ttype_t*> &module_implicit_dictionary) {
         // Procedures with the INTRINSIC attribute have no symbol of their own
-        // in the module. An intrinsic procedure that a used module makes
-        // public has no symbol here either, so an intrinsic procedure name
-        // that a plain USE statement can bring in is accepted as well.
+        // in the module. An intrinsic procedure is also accessible without
+        // that attribute, so the name of one is accepted as well. A procedure
+        // of an intrinsic module such as ieee_arithmetic has no symbol here
+        // either, but only a USE statement makes it accessible.
         auto is_fortran_intrinsic = [&](const std::string &name) {
             return !is_non_fortran_registry_intrinsic(name) &&
                 (is_intrinsic_registry_function(name) ||
                  is_intrinsic_registry_subroutine(name) ||
-                 intrinsic_procedures.is_intrinsic(name) ||
                  name == "dble" || name == "float" || name == "dfloat" ||
                  name == "loc");
         };
@@ -1843,7 +1846,9 @@ public:
                 std::string name = to_lower(d->m_syms[j].m_name);
                 if (current_scope->get_symbol(name) != nullptr ||
                         intrinsic_names.count(name) > 0 ||
-                        (use_without_only && is_fortran_intrinsic(name))) {
+                        is_fortran_intrinsic(name) ||
+                        (use_without_only &&
+                            intrinsic_procedures.is_intrinsic(name))) {
                     continue;
                 }
                 auto implicit_type = module_implicit_dictionary.find(
@@ -1916,11 +1921,32 @@ public:
         in_submodule = false;
     }
 
+    // Whether the array bounds or the character length of a variable of type
+    // `type` depend on a value that is only known at run time, so that its
+    // storage cannot be static (an automatic data object).
+    static bool has_runtime_size(ASR::ttype_t *type) {
+        if (ASRUtils::is_allocatable(type) || ASRUtils::is_pointer(type)) {
+            return false;
+        }
+        if (ASRUtils::is_array(type) && !ASRUtils::is_fixed_size_array(type)) {
+            return true;
+        }
+        ASR::ttype_t *element_type = ASRUtils::extract_type(type);
+        if (!ASR::is_a<ASR::String_t>(*element_type)) {
+            return false;
+        }
+        ASR::String_t *string = ASR::down_cast<ASR::String_t>(element_type);
+        return string->m_len != nullptr
+            && !ASRUtils::is_value_constant(ASRUtils::expr_value(string->m_len));
+    }
+
     void handle_save() {
         if (default_storage_save) {
             /*
                 Iterate over all variables in the symbol table
-                and set the storageType to Save
+                and set the storageType to Save. A SAVE statement without a
+                list applies to the allowed items only (Fortran 2023 8.6.14),
+                which automatic data objects are not.
             */
             for (auto &it: current_scope->get_scope()) {
                 ASR::symbol_t* sym = it.second;
@@ -1928,6 +1954,7 @@ public:
                     ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(sym);
                     // A named constant (PARAMETER) must stay a constant
                     if (var->m_storage == ASR::storage_typeType::Parameter) continue;
+                    if (has_runtime_size(var->m_type)) continue;
                     var->m_storage = ASR::storage_typeType::Save;
                 }
             }
@@ -3031,11 +3058,6 @@ public:
         // external function call in a program that also has a CONTAINS section)
         // would wrongly be seen as having no interface.
         std::vector<std::string> saved_external_procedures = external_procedures;
-        // Pending `optional` statements apply only to the scoping unit in
-        // which they appear: start empty and restore the host's entries once
-        // this procedure (possibly an interface body) has been processed.
-        std::map<std::string, ASR::presenceType> saved_assgnd_presence = assgnd_presence;
-        assgnd_presence.clear();
         std::set<std::string> deferred_ifaces = deferred_procedure_interfaces(
             x.m_items, x.n_items);
         if (x.n_temp_args > 0) {
@@ -3429,7 +3451,11 @@ public:
                 throw SemanticAbort();
             }
         }
-        ASR::symbol_t* existing_sym_check = parent_scope->resolve_symbol(sym_name);
+        // An interface body declares its procedure in the scope of the interface
+        // block, where it hides a generic interface of the host.
+        ASR::symbol_t* existing_sym_check = is_interface
+            ? parent_scope->get_symbol(sym_name)
+            : parent_scope->resolve_symbol(sym_name);
         if (existing_sym_check) {
             existing_sym_check = ASRUtils::symbol_get_past_external(existing_sym_check);
         }
@@ -3529,7 +3555,6 @@ public:
         external_procedures = saved_external_procedures;
         explicit_intrinsic_procedures_mapping[hash] = explicit_intrinsic_procedures;
         explicit_intrinsic_procedures = saved_explicit_intrinsic_procedures;
-        assgnd_presence = saved_assgnd_presence;
         if (subroutine_contains_entry_function(sym_name, x.m_items, x.n_items)) {
             /*
                 This subroutine contains an entry function, create
@@ -3719,11 +3744,6 @@ public:
         // procedure (dropping its explicitly declared type). This mirrors the
         // handling in visit_Subroutine.
         std::vector<std::string> saved_external_procedures = external_procedures;
-        // Pending `optional` statements apply only to the scoping unit in
-        // which they appear: start empty and restore the host's entries once
-        // this procedure (possibly an interface body) has been processed.
-        std::map<std::string, ASR::presenceType> saved_assgnd_presence = assgnd_presence;
-        assgnd_presence.clear();
         OperatorProcedureScope operator_procedure_scope(*this, x.n_temp_args > 0);
         std::set<std::string> deferred_ifaces = deferred_procedure_interfaces(
             x.m_items, x.n_items);
@@ -4411,7 +4431,11 @@ public:
             deftype = ASR::deftypeType::Interface;
         }
 
-        ASR::symbol_t* existing_sym_check = parent_scope->resolve_symbol(sym_name);
+        // An interface body declares its procedure in the scope of the interface
+        // block, where it hides a generic interface of the host.
+        ASR::symbol_t* existing_sym_check = is_interface
+            ? parent_scope->get_symbol(sym_name)
+            : parent_scope->resolve_symbol(sym_name);
         if (existing_sym_check) {
             existing_sym_check = ASRUtils::symbol_get_past_external(existing_sym_check);
         }
@@ -4587,7 +4611,6 @@ public:
         external_procedures = saved_external_procedures;
         explicit_intrinsic_procedures_mapping[hash] = explicit_intrinsic_procedures;
         explicit_intrinsic_procedures = saved_explicit_intrinsic_procedures;
-        assgnd_presence = saved_assgnd_presence;
         if (subroutine_contains_entry_function(sym_name, x.m_items, x.n_items)) {
             /*
                 This subroutine contains an entry function, create

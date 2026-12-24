@@ -7,7 +7,6 @@
 #include <libasr/pass/pass_utils.h>
 #include <libasr/runtime/lfortran_float128_quadmath.h>
 
-#include <algorithm>
 #include <cstring>
 #include <iomanip>
 #include <sstream>
@@ -371,23 +370,7 @@ class ASRBuilder {
 
     // The length of the substring `(start:end)`: `end - start + 1`, but zero if
     // `start` is greater than `end` (F2023 9.4.1).
-    ASR::expr_t* SubstringLen(ASR::expr_t* start, ASR::expr_t* end) {
-        LCOMPILERS_ASSERT(start && end)
-        ASR::ttype_t* type = ASRUtils::expr_type(start);
-        int64_t start_const = 0, end_const = 0;
-        if (ASRUtils::extract_value(ASRUtils::expr_value(start), start_const) &&
-                ASRUtils::extract_value(ASRUtils::expr_value(end), end_const)) {
-            return i_t(std::max<int64_t>(0, end_const - start_const + 1), type);
-        }
-        ASR::expr_t* len = Add(Sub(end, start), i_t(1, type));
-        // A single character `(i:i)` and the whole string `(1:)` or `(:)`
-        // need no check.
-        bool is_single = ASR::is_a<ASR::Var_t>(*start) && ASR::is_a<ASR::Var_t>(*end) &&
-            ASR::down_cast<ASR::Var_t>(start)->m_v == ASR::down_cast<ASR::Var_t>(end)->m_v;
-        bool is_whole = ASR::is_a<ASR::StringLen_t>(*end) &&
-            ASRUtils::extract_value(ASRUtils::expr_value(start), start_const) && start_const == 1;
-        return is_single || is_whole ? len : Max(len, i_t(0, type));
-    }
+    ASR::expr_t* SubstringLen(ASR::expr_t* start, ASR::expr_t* end);
 
     inline ASR::expr_t* StringSection(ASR::expr_t* s, ASR::expr_t* start, ASR::expr_t* end) {
         int character_kind = ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(s));

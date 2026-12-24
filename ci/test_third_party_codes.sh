@@ -239,9 +239,9 @@ time_section "🧪 Testing Fiats" '
     rm -rf build
     # Fiats computes some of its loops in real(8), which is on the
     # unsupported list for Metal (it has no 64-bit float), so
-    # --gpu-allow-cpu-fallback runs those `do concurrent` loops on the CPU
+    # --gpu-cpu-fallback runs those `do concurrent` loops on the CPU
     # with a warning; every other loop is offloaded.
-    fpm test --compiler=lfortran --flag --cpp --flag --separate-compilation --flag --realloc-lhs-arrays --flag "--gpu=metal --gpu-allow-cpu-fallback"
+    fpm test --compiler=lfortran --flag --cpp --flag --separate-compilation --flag --realloc-lhs-arrays --flag "--gpu=metal --gpu-cpu-fallback"
   fi
 
   print_success "Done with Fiats"
@@ -471,7 +471,7 @@ time_section "🧪 Testing Numerical Methods Fortran" '
   assert_git_commit a252989e64b3f8d5d2f930dca18411c104ea85f8
 
   print_subsection "Building project"
-  FC="$FC --no-array-bounds-checking --realloc-lhs-arrays" make
+  FC="$FC --no-bounds-check --realloc-lhs-arrays" make
 
   run_test test_fix_point.exe
   run_test test_integrate_one.exe
@@ -579,7 +579,7 @@ time_section "🧪 Building featom (build-only)" '
   git checkout 87872a3266ceeee61a7244e6ecd134dc3bda790f
   export LIBRARY_PATH="$CONDA_PREFIX/lib:${LIBRARY_PATH:-}"
   # Build-only smoke test for now; runtime tests can be added later.
-  FPM_FFLAGS="--cpp --realloc-lhs-arrays --mangle-underscore-external" LFORTRAN_LINKER=gcc fpm build --compiler=lfortran
+  FPM_FFLAGS="--cpp --realloc-lhs-arrays --mangle=underscore-ext" LFORTRAN_LINKER=gcc fpm build --compiler=lfortran
 
   print_success "Done with featom (build-only)"
   cd ..

@@ -2058,7 +2058,10 @@ static inline std::string::size_type _lfortran_cpp_str_len(int64_t n)
 
     void visit_StringLen(const ASR::StringLen_t &x) {
         this->visit_expr(*x.m_arg);
-        if (ASR::is_a<ASR::StringConstant_t>(*x.m_arg)) {
+        if (ASRUtils::is_array(ASRUtils::expr_type(x.m_arg))) {
+            // All elements have the same length
+            src += "->data->operator[](0)";
+        } else if (ASR::is_a<ASR::StringConstant_t>(*x.m_arg)) {
             src = "std::string(" + src + ")";
         } else if (last_expr_precedence > 2) {
             src = "(" + src + ")";

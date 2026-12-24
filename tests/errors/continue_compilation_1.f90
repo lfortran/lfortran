@@ -2226,7 +2226,7 @@ end subroutine common_object_allocatable_error
 
 subroutine common_object_coarray_error()
     implicit none
-    integer :: c[*]
+    integer, save :: c[*]
     common /cc1_coarray_blk/ c  ! {Error} coarray 'c' cannot be in a common block
 end subroutine common_object_coarray_error
 
@@ -7059,3 +7059,95 @@ contains
         cc1_gl_n = 1
     end subroutine getlog
 end subroutine cc1_getlog_shadow
+
+! The size of the shape is not constant if a loop has run-time bounds, also when
+! the type-spec converts the loop
+subroutine cc1_reshape_shape_size(cc1_rs_v, cc1_rs_s, cc1_rs_n)
+    integer, intent(in) :: cc1_rs_v(6), cc1_rs_s(3), cc1_rs_n
+    integer(8) :: cc1_rs_k(1)
+    integer :: cc1_rs_i
+    cc1_rs_k = 1
+    print *, reshape(cc1_rs_v, [integer(8) :: (cc1_rs_s(cc1_rs_i), cc1_rs_i=1,cc1_rs_n), cc1_rs_k(1:1)])  ! {Error} `shape` array in reshape intrinsic should be of constant size
+end subroutine cc1_reshape_shape_size
+
+! Without a USE statement, only the names of intrinsic procedures are accepted
+! in addition to the entities of the module.
+module cc1_access_stmt_no_use_m
+    implicit none
+    private :: aint, sqrt
+    private :: cc1_asn_missing  ! {Error} 'cc1_asn_missing' in a private statement is not declared in module 'cc1_access_stmt_no_use_m'
+    public :: ieee_value  ! {Error} 'ieee_value' in a public statement is not declared in module 'cc1_access_stmt_no_use_m'
+    private :: newunit  ! {Error} 'newunit' in a private statement is not declared in module 'cc1_access_stmt_no_use_m'
+end module
+
+! An array operand of a defined operation has the rank of the dummy argument.
+module cc1_op_rank_m
+    implicit none
+    type :: cc1_opr_t
+        integer :: i = 0
+    end type
+    interface operator(+)
+        module procedure cc1_opr_vector
+    end interface
+    interface operator(==)
+        module procedure cc1_opr_vector
+    end interface
+    interface operator(.and.)
+        module procedure cc1_opr_vector
+    end interface
+    interface operator(-)
+        module procedure cc1_opr_any
+    end interface
+contains
+    integer function cc1_opr_vector(i, a)
+        integer, intent(in) :: i
+        type(cc1_opr_t), intent(in) :: a(:)
+        cc1_opr_vector = i + sum(a%i)
+    end function
+    integer function cc1_opr_any(a, b)
+        type(cc1_opr_t), intent(in) :: a
+        class(*), intent(in) :: b(:)
+        cc1_opr_any = a%i + size(b)
+    end function
+    subroutine cc1_opr_use(s, a, k)
+        type(cc1_opr_t), intent(in) :: s, a(:, :)
+        integer, intent(in) :: k(:, :)
+        integer :: n
+        n = 4 + a  ! {Error} Operator `+` undefined for the types in the expression `integer(4) + cc1_opr_t[:, :]`
+        n = 4 == a  ! {Error} Operands of comparison operator '==' are not comparable: integer == cc1_opr_t[:, :]
+        n = 4 .and. a  ! {Error} Left operand must be LOGICAL or LOGICAL array
+        n = s - k  ! {Error} Operator `-` undefined for the types in the expression `cc1_opr_t - integer(4)[:, :]`
+        n = s - 5  ! {Error} Operator `-` undefined for the types in the expression `cc1_opr_t - integer(4)`
+    end subroutine
+end module
+
+! An elemental `operator(//)` with an array operand has an array result.
+module cc1_elemental_concat_m
+    implicit none
+    type :: cc1_str
+        integer :: n
+    end type
+    interface operator(//)
+        module procedure cat
+    end interface
+contains
+    elemental type(cc1_str) function cat(a, b)
+        type(cc1_str), intent(in) :: a, b
+        cat%n = 10*a%n + b%n
+    end function
+end module
+
+subroutine cc1_elemental_concat()
+    use cc1_elemental_concat_m
+    implicit none
+    type(cc1_str) :: a(2), s
+    s = a // s  ! {Error} an array cannot be assigned to a scalar
+    s = s // a  ! {Error} an array cannot be assigned to a scalar
+end subroutine
+
+! RECL= is for direct and sequential access only.
+subroutine cc1_open_recl()
+    integer :: cc1_or_u
+    open(newunit=cc1_or_u, file='cc1.dat', access='stream', recl=80)  ! {Error} `recl` is not permitted with access='stream'
+    open(newunit=cc1_or_u, file='cc1.dat', access='sequential', recl=80)
+end subroutine cc1_open_recl
