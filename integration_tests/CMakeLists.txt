@@ -4924,6 +4924,7 @@ RUN(NAME file_78 LABELS gfortran llvm) # ACCESS='APPEND' is sequential, position
 RUN(NAME file_79 LABELS gfortran llvm) # DELIM= does not apply to output with an explicit format
 RUN(NAME file_unit_pointer_01 LABELS gfortran llvm) # pointer and equivalenced units in READ and WRITE
 RUN(NAME file_unit_component_01 LABELS gfortran llvm) # units that are pointer or allocatable components
+RUN(NAME file_unit_element_01 LABELS gfortran llvm) # units that are array elements of all integer kinds
 
 RUN(NAME file_close_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME file_close_02 LABELS gfortran llvm)
