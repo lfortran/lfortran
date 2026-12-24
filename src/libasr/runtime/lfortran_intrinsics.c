@@ -18124,6 +18124,7 @@ typedef struct {
             const fchar *buf;
             const int64_t len;
             size_t pos;
+            size_t record_start;  // the current element of an internal file
         } str;
     };
     long record_start_pos;  // -1 when records cannot be read again
@@ -18145,11 +18146,10 @@ typedef struct {
     size_t record_text_len, record_text_cap, record_text_pos;
 } InputSource;
 
-// Record lengths are stored as long, which is 32-bit on Windows. Only
-// INPUT_FILE reads consume record_length (to clamp T/TL and line positions);
-// LONG_MAX is already their "unbounded record" sentinel. Internal (string)
-// reads never consume it, so saturating a longer string length cannot change
-// any read result.
+// Record lengths are stored as long, which is 32-bit on Windows. They clamp
+// T/TL and line positions; LONG_MAX is already the "unbounded record" sentinel
+// of INPUT_FILE reads. The position of a T is an int, so saturating a longer
+// string length cannot change any read result.
 static inline long saturate_to_long(int64_t value) {
     if (value > LONG_MAX) return LONG_MAX;
     if (value < LONG_MIN) return LONG_MIN;
@@ -19829,6 +19829,7 @@ static void init_record_state(InputSource *inputSource)
         }
     } else if (inputSource->inputMethod == INPUT_STRING) {
         // For strings, scan from current position to find newline or end of buffer
+        inputSource->str.record_start = inputSource->str.pos;
         inputSource->record_length = saturate_to_long(inputSource->str.len - (int64_t)inputSource->str.pos);
         for (size_t i = inputSource->str.pos; i < (size_t)inputSource->str.len; i++) {
             if (inputSource->str.buf[i] == '\n') {
@@ -19888,11 +19889,12 @@ static void handle_read_TL(InputSource *inputSource, int width, bool *consumed_n
     inputSource->columns_past_end = 0;
 
     if (inputSource->inputMethod == INPUT_STRING) {
-        if (inputSource->str.pos >= move_left) {
-            inputSource->str.pos -= move_left;
-        } else {
-            inputSource->str.pos = 0;
-        }
+        // The newline that ended the record is not a column of it
+        size_t start = inputSource->str.record_start;
+        size_t column = inputSource->str.pos - start;
+        if (*consumed_newline && column > 0) column--;
+        inputSource->str.pos = start
+            + (column > (size_t)move_left ? column - move_left : 0);
         *consumed_newline = false;
     } else if (inputSource->inputMethod == INPUT_FILE) {
         if (inputSource->file) {
@@ -19934,11 +19936,11 @@ static void handle_read_T(InputSource *inputSource, int position, bool *consumed
     inputSource->columns_past_end = 0;
     
     if (inputSource->inputMethod == INPUT_STRING) {
-        int target_pos = position - 1;
-        if (target_pos > (int)inputSource->str.len) {
-            target_pos = (int)inputSource->str.len;
+        long column = position - 1;
+        if (column > inputSource->record_length) {
+            column = inputSource->record_length;
         }
-        inputSource->str.pos = target_pos;
+        inputSource->str.pos = inputSource->str.record_start + (size_t)column;
         *consumed_newline = false;
     } else if (inputSource->inputMethod == INPUT_FILE) {
         if (inputSource->file) {
