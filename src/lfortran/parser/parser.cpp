@@ -1250,18 +1250,48 @@ bool in_format_statement(const std::string &out)
     return out.compare(p, 7, "format(") == 0;
 }
 
-// Only used in fixed-form, in a FORMAT statement, with `pos` at a digit.
-// If an nH edit descriptor starts at `pos`, copies its count (without
-// blanks) and `h`, then the next n characters verbatim: they are character
-// data, so their blanks, case and quotes are kept. Like a character literal,
-// the text continues on a continuation line, and a line that ends before
-// the line length `line_length` (see `past_line_length`) is padded with
-// blanks. Returns false, copying nothing, if `pos` does not start an nH edit
-// descriptor.
+// Only used in fixed-form. Returns true if a Hollerith constant can start
+// after the statement text at the end of `out`: where an operand or a DATA
+// value starts. Other digits before an `h`, as in `do 10 h = 1, 2` or
+// `real*4 h`, belong to a label or a length.
+bool can_start_hollerith_constant(const std::string &out)
+{
+    if (out.empty()) return false;
+    char c = out.back();
+    if (c == '*') {
+        size_t p = out.rfind('\n');
+        p = (p == std::string::npos) ? 0 : p + 1;
+        while (p < out.size() && (out[p] == ' ' || is_num(out[p]))) p++;
+        return out.compare(p, 4, "data") == 0;
+    }
+    if (c == '.') {
+        return out.size() > 1 && std::isalpha((unsigned char) out[out.size()-2]);
+    }
+    return c == '(' || c == ',' || c == '/' || c == '=' || c == '<' || c == '>';
+}
+
+// Only used in fixed-form, with `pos` at a digit. If an nH edit descriptor or
+// a Hollerith constant starts at `pos`, copies its count (without blanks) and
+// `h`, then the next n characters verbatim: they are character data, so their
+// blanks, case and quotes are kept. Like a character literal, the text
+// continues on a continuation line, and a line that ends before the line
+// length `line_length` (see `past_line_length`) is padded with blanks. The
+// text of a constant is written as a character literal, `4h'a''b '`, so that
+// the tokenizer finds its end. Returns false, copying nothing, if `pos` does
+// not start an nH edit descriptor or constant.
 bool copy_hollerith_fixed_form(std::string &out, const std::string &s,
     size_t &pos, int &col, int line_length, LocationManager &lm,
-    bool c_preprocessor, diag::Diagnostics &diagnostics)
+    bool c_preprocessor, diag::Diagnostics &diagnostics, bool is_constant)
 {
+    auto map_location = [&]() {
+        lm.files.back().out_start.push_back(source_offset(out.size()));
+        lm.files.back().in_start.push_back(source_offset(pos));
+    };
+    auto finish_constant = [&]() {
+        if (!is_constant) return;
+        out += '\'';
+        map_location();
+    };
     size_t p = pos;
     int c = col;
     uint64_t n = 0;
@@ -1285,6 +1315,10 @@ bool copy_hollerith_fixed_form(std::string &out, const std::string &s,
     out += 'h';
     pos++;
     col++;
+    if (is_constant) {
+        out += '\'';
+        map_location();
+    }
     uint64_t i = 0;
     while (i < n) {
         bool line_end = pos >= s.size() || s[pos] == '\n'
@@ -1295,27 +1329,31 @@ bool copy_hollerith_fixed_form(std::string &out, const std::string &s,
             if (pad >= n - i) {
                 // The text ends in the blanks that pad the line
                 out.append(n - i, ' ');
-                lm.files.back().out_start.push_back(source_offset(out.size()));
-                lm.files.back().in_start.push_back(source_offset(pos));
+                map_location();
+                finish_constant();
                 return true;
             }
             // The text continues on the next continuation line
             if (!skip_to_continuation_text(s, pos, line_length,
                     lm.files.back(), c_preprocessor, diagnostics)) {
+                finish_constant();
                 return true;
             }
             out.append(pad, ' ');
             i += pad;
             col = 7;
-            lm.files.back().out_start.push_back(source_offset(out.size()));
-            lm.files.back().in_start.push_back(source_offset(pos));
+            map_location();
             continue;
         }
+        bool quote = is_constant && s[pos] == '\'';
         out += s[pos];
+        if (quote) out += '\'';
         pos++;
         col++;
         i++;
+        if (quote) map_location();
     }
+    finish_constant();
     return true;
 }
 
@@ -1373,8 +1411,13 @@ bool copy_rest_of_line(std::string &out, const std::string &s, size_t &pos,
                     || out.back() == '/' || out.back() == ':')
                 && in_format_statement(out)
                 && copy_hollerith_fixed_form(out, s, pos, col, line_length,
-                    lm, c_preprocessor, diagnostics)) {
+                    lm, c_preprocessor, diagnostics, false)) {
             // An nH edit descriptor was copied
+        } else if (is_num(s[pos]) && can_start_hollerith_constant(out)
+                && !in_format_statement(out)
+                && copy_hollerith_fixed_form(out, s, pos, col, line_length,
+                    lm, c_preprocessor, diagnostics, true)) {
+            // A Hollerith constant was copied
         } else {
             // Copy the character, but covert to lowercase
             out += tolower(s[pos]);
@@ -1984,6 +2027,7 @@ std::string token2text(const int token)
         T(TK_INTEGER, "integer")
         T(TK_REAL, "real")
         T(TK_BOZ_CONSTANT, "BOZ constant")
+        T(TK_HOLLERITH, "Hollerith constant")
 
         T(TK_PLUS, "+")
         T(TK_MINUS, "-")

@@ -35,6 +35,7 @@ static const std::unordered_map<std::string, yytokentype> &identifier_token_map(
     {"tk_label", TK_LABEL},
     {"tk_real", TK_REAL},
     {"boz_constant", TK_BOZ_CONSTANT},
+    {"hollerith_constant", TK_HOLLERITH},
     {"plus", TK_PLUS},
     {"minus", TK_MINUS},
     {"*", TK_STAR},

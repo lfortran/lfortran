@@ -3419,8 +3419,30 @@ public:
         }
     };
 
-    void visit_data_stmt_value(AST::expr_t &e) {
+    // The type of the object that is given the value of a Hollerith constant,
+    // null where the constant is used as a character string.
+    ASR::ttype_t* hollerith_type_ = nullptr;
+    // DATA visits a value several times and repeated values for each element.
+    std::set<uint32_t> warned_hollerith_locations;
+
+    // Sets `hollerith_type_` for the constants visited in its lifetime. The
+    // shape of `type` does not matter.
+    struct HollerithTypeScope {
+        ASR::ttype_t *&type;
+        ASR::ttype_t *previous;
+        HollerithTypeScope(CommonVisitor &v, ASR::ttype_t *type_)
+                : type{v.hollerith_type_}, previous{v.hollerith_type_} {
+            type = type_;
+        }
+        ~HollerithTypeScope() { type = previous; }
+        HollerithTypeScope(const HollerithTypeScope &) = delete;
+        HollerithTypeScope &operator=(const HollerithTypeScope &) = delete;
+    };
+
+    // Visits a value in a DATA statement for an object of type `object_type`.
+    void visit_data_stmt_value(AST::expr_t &e, ASR::ttype_t *object_type) {
         DataStmtValueScope data_val_scope(*this);
+        HollerithTypeScope hollerith_scope(*this, object_type);
         this->visit_expr(e);
     }
     bool _declaring_variable = false;
@@ -6089,12 +6111,13 @@ public:
         }
     }
 
-    bool check_equal_value(AST::expr_t** values, size_t n_values) {
+    bool check_equal_value(AST::expr_t** values, size_t n_values,
+            ASR::ttype_t *object_type) {
         if (n_values == 0) {
             return false;
         }
 
-        this->visit_data_stmt_value(*values[0]);
+        this->visit_data_stmt_value(*values[0], object_type);
         ASR::expr_t* value = ASRUtils::EXPR(tmp);
         ASR::expr_t* expression_value = ASRUtils::expr_value(value);
         if (!expression_value) {
@@ -6102,7 +6125,7 @@ public:
         }
 
         for (size_t i = 1; i < n_values; i++) {
-            this->visit_data_stmt_value(*values[i]);
+            this->visit_data_stmt_value(*values[i], object_type);
             ASR::expr_t* value_ = ASRUtils::EXPR(tmp);
             ASR::expr_t* expression_value_ = ASRUtils::expr_value(value_);
             if (!expression_value_) {
@@ -6496,7 +6519,7 @@ public:
         // merges its values into the variable's full-size initializer;
         // the equal-value broadcast here would initialize the whole array.
         if (!ASR::is_a<ASR::ArraySection_t>(*object) &&
-                check_equal_value(a->m_value, a->n_value)) {
+                check_equal_value(a->m_value, a->n_value, array_type->m_type)) {
             /*
                 Case:
                 integer :: x(5)
@@ -6518,7 +6541,7 @@ public:
             if ((is_real) &&(AST::is_a<AST::BOZ_t>(*a->m_value[curr_value]))) {
                 current_variable_type_ = array_type->m_type;
             }
-            this->visit_data_stmt_value(*a->m_value[curr_value++]);
+            this->visit_data_stmt_value(*a->m_value[curr_value++], array_type->m_type);
             ASR::expr_t* value = ASRUtils::EXPR(tmp);
             current_variable_type_ = temp_current_variable_type_;
             ImplicitCastRules::set_converted_value(al, x.base.base.loc, &value,
@@ -6680,7 +6703,7 @@ public:
                 else{
                     current_variable_type_ = temp_current_variable_type_;
                 }
-                this->visit_data_stmt_value(*a->m_value[j]);
+                this->visit_data_stmt_value(*a->m_value[j], array_type->m_type);
                 ASR::expr_t* value = ASRUtils::EXPR(tmp);
                 if (ASR::is_a<ASR::String_t>(*array_type->m_type)) {
                     ASR::String_t* target_str_type = ASR::down_cast<ASR::String_t>(array_type->m_type);
@@ -7267,7 +7290,8 @@ public:
                         (AST::is_a<AST::BOZ_t>(*data_stmt_set->m_value[value_index]))) {
                         current_variable_type_ = ASRUtils::expr_type(duplicatedExpr);
                     }
-                    this->visit_data_stmt_value(*data_stmt_set->m_value[value_index++]);
+                    this->visit_data_stmt_value(*data_stmt_set->m_value[value_index++],
+                        ASRUtils::expr_type(duplicatedExpr));
                     ASR::expr_t* value = ASRUtils::EXPR(tmp);
                     current_variable_type_ = temp_current_variable_type_;
                     // The value is converted to the type of the object, as
@@ -8315,7 +8339,7 @@ public:
         } else if (ASRUtils::is_pointer(obj_type)) {
             current_variable_type_ = obj_type;
         }
-        this->visit_data_stmt_value(*a->m_value[j++]);
+        this->visit_data_stmt_value(*a->m_value[j++], obj_type);
         current_variable_type_ = temp_current_variable_type_;
         ASR::expr_t* value = ASRUtils::EXPR(tmp);
         // The parser ensures object is a TK_NAME
@@ -12396,6 +12420,8 @@ public:
                                         // If it fails (e.g., semantic error), don't create the parameter
                                         // to avoid creating parameters without symbolic_value in continue-compilation mode
                                         try {
+                                            HollerithTypeScope hollerith_scope(*this,
+                                                ASRUtils::symbol_type(sym_));
                                             visit_restricted_expr(*s.m_initializer,
                                                 RestrictedExprContext::InitExpr);
                                             ASR::expr_t* init_val = ASRUtils::EXPR(tmp);
@@ -15834,6 +15860,7 @@ public:
                     try {
                         HiddenDerivedTypeComponents hidden_components(
                             current_scope, is_derived_type, hidden_derived_type_components);
+                        HollerithTypeScope hollerith_scope(*this, type);
                         visit_restricted_expr(*s.m_initializer,
                             RestrictedExprContext::InitExpr);
                     } catch (const SemanticAbort &) {
@@ -36059,6 +36086,73 @@ public:
         }
     }
 
+    // A Hollerith constant has no type: its characters, padded with blanks or
+    // truncated on the right, are the internal representation of a numeric
+    // object that is given its value. Elsewhere it is a character string.
+    void visit_Hollerith(const AST::Hollerith_t &x) {
+        const Location &loc = x.base.base.loc;
+        std::string text(x.m_s);
+        if (warned_hollerith_locations.insert(loc.first).second) {
+            diag.semantic_warning_label("a Hollerith constant is a legacy extension",
+                {loc}, "Use a character constant instead");
+        }
+        ASR::ttype_t *type = hollerith_type_ ? ASRUtils::extract_type(
+            hollerith_type_) : nullptr;
+        if (type == nullptr || ASR::is_a<ASR::String_t>(*type)) {
+            tmp = hollerith_string(text, loc);
+        } else {
+            tmp = hollerith_number(text, type, loc);
+        }
+    }
+
+    // The scalar of type `type` whose internal representation is `text`,
+    // padded with blanks or truncated on the right.
+    ASR::asr_t* hollerith_number(std::string text, ASR::ttype_t *type,
+            const Location &loc) {
+        int kind = ASRUtils::extract_kind_from_ttype_t(type);
+        bool is_complex = ASR::is_a<ASR::Complex_t>(*type);
+        bool is_real = is_complex || ASR::is_a<ASR::Real_t>(*type);
+        if ((!is_real && !ASR::is_a<ASR::Integer_t>(*type))
+                || kind > 8 || (is_real && kind != 4 && kind != 8)) {
+            diag.add(Diagnostic("a Hollerith constant cannot give a value of type "
+                + ASRUtils::type_to_str_fortran_symbol(type, nullptr, true) + " yet",
+                Level::Error, Stage::Semantic, {Label("", {loc})}));
+            throw SemanticAbort();
+        }
+        text.resize(is_complex ? 2 * kind : kind, ' ');
+        // The bits of the number of `kind` bytes that starts at `start`, on a
+        // little-endian target.
+        auto bits = [&](int start) {
+            uint64_t value = 0;
+            for (int i = kind - 1; i >= 0; i--) {
+                value = (value << 8) | (unsigned char) text[start + i];
+            }
+            return value;
+        };
+        if (is_complex) {
+            return ASR::make_ComplexConstant_t(al, loc,
+                boz_bits_as_real(bits(0), kind), boz_bits_as_real(bits(kind), kind),
+                type);
+        }
+        if (is_real) {
+            return ASR::make_RealConstant_t(al, loc,
+                boz_bits_as_real(bits(0), kind), type);
+        }
+        int shift = 64 - 8 * kind;
+        return ASR::make_IntegerConstant_t(al, loc,
+            static_cast<int64_t>(bits(0) << shift) >> shift, type,
+            ASR::integerbozType::Decimal);
+    }
+
+    ASR::asr_t* hollerith_string(const std::string &text, const Location &loc) {
+        ASR::ttype_t *type = ASRUtils::TYPE(ASR::make_String_t(al, loc, 1,
+            ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, text.size(),
+                ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)))),
+            ASR::string_length_kindType::ExpressionLength,
+            ASR::string_physical_typeType::DescriptorString));
+        return ASR::make_StringConstant_t(al, loc, s2c(al, text), type);
+    }
+
     int64_t resolve_num_kind(const AST::Num_t &x) {
         int64_t ikind = compiler_options.po.default_integer_kind;
         if (x.m_kind) {
@@ -36430,6 +36524,66 @@ public:
         return ASR::down_cast<ASR::Variable_t>(dummy);
     }
 
+    // An actual argument that is a Hollerith constant. A numeric array gets
+    // the elements that its characters fill. The characters are padded with
+    // blanks to the size of the dummy argument if that is constant, otherwise,
+    // or if the dummy argument is not known, to a multiple of the largest
+    // numeric storage size. A dummy argument of assumed length gets the
+    // characters as they are.
+    ASR::expr_t* visit_hollerith_arg(AST::expr_t &ast_arg, ASR::Variable_t* dummy) {
+        bool is_array = dummy && ASRUtils::is_array(dummy->m_type);
+        HollerithTypeScope hollerith_scope(*this, dummy ? dummy->m_type : nullptr);
+        this->visit_expr(ast_arg);
+        const Location &loc = ast_arg.base.loc;
+        std::string text(AST::down_cast<AST::Hollerith_t>(&ast_arg)->m_s);
+        ASR::ttype_t *type = dummy ? ASRUtils::extract_type(dummy->m_type) : nullptr;
+        bool is_string = type && ASR::is_a<ASR::String_t>(*type);
+        if (dummy && !is_array && !is_string) return ASRUtils::EXPR(tmp);
+        if (dummy && (!is_array || ASRUtils::is_fixed_size_array(dummy->m_type))) {
+            // The dummy argument may be longer than the text
+            int64_t length = 0;
+            if (!is_string) {
+                length = ASRUtils::extract_kind_from_ttype_t(type)
+                    * (ASR::is_a<ASR::Complex_t>(*type) ? 2 : 1);
+            } else if (ASR::down_cast<ASR::String_t>(type)->m_len) {
+                ASRUtils::extract_value(
+                    ASR::down_cast<ASR::String_t>(type)->m_len, length);
+            }
+            if (is_array) length *= ASRUtils::get_fixed_size_of_array(dummy->m_type);
+            if (length > (int64_t) text.size()) text.resize(length, ' ');
+            if (!is_array && (length > 0 || ASR::down_cast<ASR::String_t>(type)->m_len_kind
+                    == ASR::string_length_kindType::AssumedLength)) {
+                tmp = hollerith_string(text, loc);
+                return ASRUtils::EXPR(tmp);
+            }
+        }
+        if (is_array && !ASR::is_a<ASR::StringConstant_t>(*ASRUtils::EXPR(tmp))) {
+            size_t size = ASRUtils::extract_kind_from_ttype_t(type)
+                * (ASR::is_a<ASR::Complex_t>(*type) ? 2 : 1);
+            Vec<ASR::expr_t*> elements;
+            elements.reserve(al, text.size() / size + 1);
+            for (size_t i = 0; i < text.size(); i += size) {
+                elements.push_back(al, ASRUtils::EXPR(
+                    hollerith_number(text.substr(i, size), type, loc)));
+            }
+            ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+            Vec<ASR::dimension_t> dims;
+            dims.reserve(al, 1);
+            ASR::dimension_t dim;
+            dim.loc = loc;
+            dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, int_type));
+            dim.m_length = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc,
+                elements.size(), int_type));
+            dims.push_back(al, dim);
+            return ASRUtils::EXPR(ASRUtils::make_ArrayConstructor_t_util(al, loc,
+                elements.p, elements.size(), ASRUtils::make_Array_t_util(al, loc,
+                    type, dims.p, dims.size()), ASR::arraystorageType::ColMajor));
+        }
+        text.resize((text.size() + 7) / 8 * 8, ' ');
+        tmp = hollerith_string(text, loc);
+        return ASRUtils::EXPR(tmp);
+    }
+
     // Visit an actual argument expression `ast_arg` whose corresponding dummy
     // argument (if known) is `dummy`. Sets the context for a bare `NULL()`
     // actual argument, and returns `nullptr` when `NULL()` represents an
@@ -36449,6 +36603,10 @@ public:
             // the dummy argument is not present.
             return nullptr;
         }
+        if( AST::is_a<AST::Hollerith_t>(*ast_arg) ) {
+            return visit_hollerith_arg(*ast_arg, dummy);
+        }
+        HollerithTypeScope hollerith_scope(*this, nullptr);
         ASR::ttype_t* prev_variable_type = current_variable_type_;
         ASR::expr_t* prev_struct_type_var_expr = current_struct_type_var_expr;
         if( null_dummy != nullptr ) {

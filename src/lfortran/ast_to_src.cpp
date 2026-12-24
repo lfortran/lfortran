@@ -4196,6 +4196,14 @@ public:
     }
 
 
+    void visit_Hollerith(const Hollerith_t &x) {
+        std::string text(x.m_s);
+        s = syn(gr::String);
+        s += std::to_string(text.size()) + "h" + text;
+        s += syn();
+        last_expr_precedence = 13;
+    }
+
     void visit_Complex(const Complex_t &x){
         std::string r;
         s = syn(gr::Complex);

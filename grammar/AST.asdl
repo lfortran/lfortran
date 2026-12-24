@@ -221,6 +221,7 @@ expr
     | String(string s, string? kind)
     | Substring(string s, fnarg* args)
     | BOZ(string s)
+    | Hollerith(string s)
     | Name(identifier id, struct_member* member)
     | Logical(bool value, string? kind)
     | DataImpliedDo(expr* object_list, decl_attribute? type,
