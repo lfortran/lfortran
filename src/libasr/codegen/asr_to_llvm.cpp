@@ -16403,6 +16403,13 @@ public:
                 }
                 arr_descr->reset_array_details(
                     desc_array_type, array_desc, arg_array_desc, lbs.p, lengths.p, n_dims);
+                if (n_dims > 1 && m_dims[0].m_length != nullptr &&
+                        m_dims[n_dims - 1].m_length == nullptr &&
+                        ASRUtils::is_unlimited_polymorphic_type(symbol_type) &&
+                        !ASRUtils::is_assumed_type_dummy(v)) {
+                    set_assumed_size_strides(desc_array_type, array_desc,
+                        arg_array_desc, n_dims);
+                }
                 if (ASRUtils::is_assumed_type_dummy(v)) {
                     arr_descr->copy_scalar_metadata(
                         desc_array_type, arg_array_desc,
@@ -16424,6 +16431,109 @@ public:
         }
         finalize_intent_out_array_args(x);
         declare_local_vars(x);
+    }
+
+    // `desc` is the local descriptor of an assumed-size CLASS(*) dummy of rank
+    // `n_dims` > 1, with the declared extents and the strides of the actual,
+    // whose descriptor is `actual`. If the rank or a leading extent of the
+    // actual differs from the declared one, those strides do not belong to
+    // the dummy: its elements follow each other in array element order
+    // (F2018 15.5.2.11), so derive its strides from the declared extents and
+    // the step between the elements of the actual, and its last extent from
+    // their number. An actual whose elements are not evenly spaced cannot be
+    // described by the shape of the dummy; its last extent is kept.
+    void set_assumed_size_strides(llvm::Type* desc_type, llvm::Value* desc,
+            llvm::Value* actual, int n_dims) {
+        llvm::Type* i1 = llvm::Type::getInt1Ty(context);
+        llvm::Type* i32 = llvm::Type::getInt32Ty(context);
+        llvm::Type* index_type = arr_descr->get_index_type();
+        llvm::Constant* zero = llvm::ConstantInt::get(index_type, 0);
+        llvm::Constant* one = llvm::ConstantInt::get(index_type, 1);
+        llvm::Value* dims = arr_descr->get_pointer_to_dimension_descriptor_array(
+            desc_type, desc);
+        llvm::Value* actual_dims = arr_descr->get_pointer_to_dimension_descriptor_array(
+            desc_type, actual);
+        auto dim = [&](llvm::Value* first, int i) {
+            return arr_descr->get_pointer_to_dimension_descriptor(first,
+                llvm::ConstantInt::get(i32, i));
+        };
+        llvm::Value* rank = builder->CreateZExtOrTrunc(
+            arr_descr->get_rank(desc_type, actual), i32);
+        llvm::Value* has_data = builder->CreateIsNotNull(llvm_utils->CreateLoad2(
+            llvm::cast<llvm::StructType>(desc_type)->getElementType(0),
+            arr_descr->get_pointer_to_data(desc_type, actual)));
+        // The leading extents are compared only if the ranks are equal.
+        llvm::Value* differs = llvm_utils->CreateAlloca(
+            i1, nullptr, "shape_differs");
+        builder->CreateStore(has_data, differs);
+        llvm_utils->create_if_else(builder->CreateICmpEQ(rank,
+                llvm::ConstantInt::get(i32, n_dims)), [&]() {
+            llvm::Value* any = llvm::ConstantInt::getFalse(context);
+            for (int i = 0; i < n_dims - 1; i++) {
+                any = builder->CreateOr(any, builder->CreateICmpNE(
+                    arr_descr->get_dimension_size(dim(dims, i)),
+                    arr_descr->get_dimension_size(dim(actual_dims, i))));
+            }
+            builder->CreateStore(builder->CreateAnd(has_data, any), differs);
+        }, []() {});
+        llvm_utils->create_if_else(llvm_utils->CreateLoad2(
+                i1, differs), [&]() {
+            llvm::Value* size = llvm_utils->CreateAlloca(index_type, nullptr, "actual_size");
+            llvm::Value* step = llvm_utils->CreateAlloca(index_type, nullptr, "actual_step");
+            llvm::Value* even = llvm_utils->CreateAlloca(i1, nullptr, "actual_is_even");
+            llvm::Value* i = llvm_utils->CreateAlloca(i32, nullptr, "actual_dim");
+            builder->CreateStore(one, size);
+            builder->CreateStore(one, step);
+            builder->CreateStore(llvm::ConstantInt::getTrue(context), even);
+            builder->CreateStore(llvm::ConstantInt::get(i32, 0), i);
+            create_loop(nullptr, [&]() {
+                return builder->CreateICmpSLT(llvm_utils->CreateLoad2(i32, i), rank);
+            }, [&]() {
+                llvm::Value* k = llvm_utils->CreateLoad2(i32, i);
+                llvm::Value* actual_dim =
+                    arr_descr->get_pointer_to_dimension_descriptor(actual_dims, k);
+                llvm::Value* extent = arr_descr->get_dimension_size(actual_dim);
+                llvm::Value* stride = arr_descr->get_stride(actual_dim);
+                llvm::Value* old_size = llvm_utils->CreateLoad2(index_type, size);
+                llvm::Value* old_step = llvm_utils->CreateLoad2(index_type, step);
+                // The first dimension with several elements gives the step.
+                // The stride of a dimension with one element is not used.
+                llvm::Value* has_several = builder->CreateICmpSGT(extent, one);
+                llvm::Value* is_first = builder->CreateICmpEQ(old_size, one);
+                builder->CreateStore(builder->CreateSelect(
+                    builder->CreateAnd(has_several, is_first), stride, old_step), step);
+                builder->CreateStore(builder->CreateAnd(
+                    llvm_utils->CreateLoad2(i1, even),
+                    builder->CreateOr(
+                        builder->CreateOr(builder->CreateNot(has_several), is_first),
+                        builder->CreateICmpEQ(stride,
+                            builder->CreateMul(old_step, old_size)))), even);
+                builder->CreateStore(builder->CreateMul(old_size, extent), size);
+                builder->CreateStore(builder->CreateAdd(k,
+                    llvm::ConstantInt::get(i32, 1)), i);
+            });
+            llvm::Value* stride = llvm_utils->CreateLoad2(index_type, step);
+            llvm::Value* leading_size = one;
+            for (int j = 0; j < n_dims; j++) {
+                builder->CreateStore(stride, arr_descr->get_stride(dim(dims, j), false));
+                if (j == n_dims - 1) break;
+                llvm::Value* extent = arr_descr->get_dimension_size(dim(dims, j));
+                stride = builder->CreateMul(stride, extent);
+                leading_size = builder->CreateMul(leading_size, extent);
+            }
+            // Round up, for an incomplete last part.
+            llvm::Value* divisor = builder->CreateSelect(
+                builder->CreateICmpSGT(leading_size, zero), leading_size, one);
+            llvm::Value* last_extent = arr_descr->get_dimension_size(
+                dim(dims, n_dims - 1), false);
+            builder->CreateStore(builder->CreateSelect(
+                llvm_utils->CreateLoad2(i1, even),
+                builder->CreateSDiv(builder->CreateAdd(
+                    llvm_utils->CreateLoad2(index_type, size),
+                    builder->CreateSub(divisor, one)), divisor),
+                llvm_utils->CreateLoad2(index_type, last_extent)), last_extent);
+            arr_descr->update_folded_offset(desc_type, desc, n_dims);
+        }, []() {});
     }
 
     /**
@@ -36958,8 +37068,23 @@ public:
                         s_m_args0_type, dummy->m_type_declaration, module.get());
                     llvm::Type* array_data_type = llvm_utils->get_el_type(
                         nullptr, ASRUtils::extract_type(s_m_args0_type), module.get(), dummy->m_type_declaration);
-                    llvm::Value* unlimited_polymorphic_type_array = arr_descr->create_descriptor_alloca(
-                        array_type);
+                    // The descriptor gets the rank and the dimensions of the
+                    // actual, which can have more of them than an assumed-size
+                    // dummy declares.
+                    llvm::Type* desc_alloc_type = array_type;
+                    std::vector<llvm::Type*> fields =
+                        llvm::cast<llvm::StructType>(array_type)->elements().vec();
+                    llvm::Type* actual_dims_type =
+                        llvm::cast<llvm::StructType>(actual_array_type)->getElementType(
+                            LLVMArrUtils::SimpleCMODescriptor::FIELD_DIMS);
+                    if (actual_dims_type->getArrayNumElements() > fields[
+                            LLVMArrUtils::SimpleCMODescriptor::FIELD_DIMS]->getArrayNumElements()) {
+                        fields[LLVMArrUtils::SimpleCMODescriptor::FIELD_DIMS] = actual_dims_type;
+                        desc_alloc_type = llvm::StructType::get(context, fields);
+                    }
+                    llvm::Value* unlimited_polymorphic_type_array = builder->CreateBitCast(
+                        arr_descr->create_descriptor_alloca(desc_alloc_type),
+                        array_type->getPointerTo());
                     llvm::Value* array_data = llvm_utils->CreateAlloca(array_data_type);
                     builder->CreateStore(
                         array_data, arr_descr->get_pointer_to_data(array_type, unlimited_polymorphic_type_array));
