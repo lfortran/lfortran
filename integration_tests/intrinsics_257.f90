@@ -35,30 +35,28 @@ program intrinsics_257
     print *, i9
     if (abs(i9 - (-7.00000000,16.0000000)) > 1e-6) error stop
 
-    ! One unit in the last place of the real(4) products is up to 1.5e-5, and
-    ! the last multiplication may be fused with the subtraction
     print *, product(ar1)
     if (product(ar1) /= 126) error stop
     print *, product(ar2)
-    if (abs(product(ar2) - 200.879974) > 1e-4 ) error stop
+    if (abs(product(ar2) - 200.879974) >1e-6 ) error stop
     print *, product(ar3)
     ! if (abs(product(ar3) - (-755.000000,-540.000000)) > 1e-6) error stop ! wrong answer
     print *, product(ar1, mask = mask)
     if (product(ar1, mask = mask) /= 63) error stop
     print *, product(ar2, mask = mask)
-    if (abs(product(ar2, mask = mask) - 64.7999954) > 1e-4) error stop
+    if (abs(product(ar2, mask = mask) - 64.7999954) > 1e-6) error stop
     print *, product(ar3, mask = mask)
     ! if (abs(product(ar3, mask = mask) - (-177.000000, 56.0000000)) > 1e-6) error stop
     print *, product(ar1, dim = dim)
     if (product(ar1, dim = dim) /= 126) error stop
     print *, product(ar2, dim = dim)
-    if (abs(product(ar2, dim = dim) - 200.879974) > 1e-4) error stop
+    if (abs(product(ar2, dim = dim) - 200.879974) > 1e-6) error stop
     print *, product(ar3, dim = dim)
     ! if (abs(product(ar3, dim = dim) - (-755.000000,-540.000000)) > 1e-6) error stop
     print *, product(ar1, mask = mask, dim = dim)
     if (product(ar1, mask = mask, dim = dim) /= 63) error stop
     print *, product(ar2, mask = mask, dim = dim)
-    if (abs(product(ar2, mask = mask, dim = dim) - 64.7999954) > 1e-4) error stop
+    if (abs(product(ar2, mask = mask, dim = dim) - 64.7999954) > 1e-6) error stop
     print *, product(ar3, mask = mask, dim = dim)
     ! if (abs(product(ar3, mask = mask, dim = dim) - (-177.000000,56.0000000)) > 1e-6) error stop
 
