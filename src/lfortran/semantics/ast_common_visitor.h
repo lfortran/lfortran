@@ -36315,89 +36315,32 @@ public:
             ASR::symbol_t* generic=nullptr) {
         bool is_binary = (second_operand != nullptr);
 
-        ASR::Struct_t *first_struct = nullptr;
-        ASR::ttype_t* first_operand_type = ASRUtils::type_get_past_allocatable_pointer(
-            ASRUtils::expr_type(first_operand));
-        if (ASR::is_a<ASR::StructType_t>(*first_operand_type)) {
-            ASR::symbol_t* first_struct_sym = ASRUtils::symbol_get_past_external(
-                ASRUtils::get_struct_sym_from_struct_expr(first_operand));
-            if (first_struct_sym != nullptr &&
-                ASR::is_a<ASR::Struct_t>(*ASRUtils::symbol_get_past_external(first_struct_sym))) {
-                first_struct = ASR::down_cast<ASR::Struct_t>(
-                    ASRUtils::symbol_get_past_external(first_struct_sym));
-            }
-        }
+        // Interface operators are stored as `~~op`. The bare name `op` must
+        // not be looked up: it is a specific procedure when the operator and
+        // one of its procedures are both called `op`, and the procedure would
+        // be called for every operand type. Type-bound generics are
+        // `~def_op~op` on the type.
+        const std::string new_op = update_custom_op_name(op);
+        ASR::symbol_t* op_sym = generic != nullptr ? generic
+            : current_scope->resolve_symbol(to_lower(new_op));
 
-        ASR::Struct_t *second_struct = nullptr;
-        if (is_binary) {
-            ASR::ttype_t* second_operand_type = ASRUtils::type_get_past_allocatable_pointer(
-                ASRUtils::expr_type(second_operand));
-            if (ASR::is_a<ASR::StructType_t>(*second_operand_type)) {
-                ASR::symbol_t* second_struct_sym = ASRUtils::symbol_get_past_external(
-                    ASRUtils::get_struct_sym_from_struct_expr(second_operand));
-                if (second_struct_sym != nullptr &&
-                    ASR::is_a<ASR::Struct_t>(*ASRUtils::symbol_get_past_external(second_struct_sym))) {
-                    second_struct = ASR::down_cast<ASR::Struct_t>(
-                        ASRUtils::symbol_get_past_external(second_struct_sym));
-                }
+        // F2023 10.1.6.1: the operation can be defined by the interface
+        // operator and by the type-bound operators of both operands.
+        std::vector<ASR::symbol_t*> operators;
+        auto add_operator = [&](ASR::symbol_t* sym) {
+            if (sym != nullptr && std::find(operators.begin(), operators.end(),
+                    sym) == operators.end()) {
+                operators.push_back(sym);
             }
+        };
+        if (generic == nullptr) {
+            add_operator(ASRUtils::type_bound_generic(first_operand, "~def_op~" + op));
         }
-
-        std::string new_op = op;
-        ASR::symbol_t* op_sym = nullptr;
-        ASR::symbol_t* operator_sym = nullptr;
-        if (generic != nullptr) {
-            op_sym = generic;
-            operator_sym = ASRUtils::symbol_get_past_external(generic);
+        add_operator(ASRUtils::symbol_get_past_external(op_sym));
+        if (generic == nullptr && is_binary) {
+            add_operator(ASRUtils::type_bound_generic(second_operand, "~def_op~" + op));
         }
-
-        // Interface operators are stored as `~~op`. Do not look the operator
-        // up under the bare name when an operand is a derived type: that name
-        // is a specific procedure when the operator and one of its procedures
-        // are both called `op`, and the procedure would be called for every
-        // operand type. Type-bound generics are `~def_op~op` on the type.
-        if (first_struct == nullptr && operator_sym == nullptr) {
-            new_op = update_custom_op_name(new_op);
-            op_sym = current_scope->resolve_symbol(to_lower(new_op));
-            operator_sym = ASRUtils::symbol_get_past_external(op_sym);
-        }
-
-        if (first_struct != nullptr && operator_sym == nullptr) {
-            // Walk up the inheritance chain to find the operator
-            ASR::Struct_t* cur_struct = first_struct;
-            while (cur_struct != nullptr) {
-                operator_sym = cur_struct->m_symtab->resolve_symbol("~def_op~" + op);
-                if (operator_sym != nullptr) break;
-                if (cur_struct->m_parent != nullptr) {
-                    cur_struct = ASR::down_cast<ASR::Struct_t>(
-                        ASRUtils::symbol_get_past_external(cur_struct->m_parent));
-                } else {
-                    break;
-                }
-            }
-            if (operator_sym == nullptr) {
-                // The operator is not type-bound; try resolving as a regular
-                // custom operator (with the "~~" prefix) in the current scope.
-                std::string prefixed_op = update_custom_op_name(op);
-                op_sym = current_scope->resolve_symbol(to_lower(prefixed_op));
-                operator_sym = ASRUtils::symbol_get_past_external(op_sym);
-            }
-        }
-
-        if (operator_sym == nullptr && second_struct != nullptr) {
-            // Try the RHS struct's inheritance chain
-            ASR::Struct_t* cur_struct = second_struct;
-            while (cur_struct != nullptr) {
-                operator_sym = cur_struct->m_symtab->resolve_symbol("~def_op~" + op);
-                if (operator_sym != nullptr) break;
-                if (cur_struct->m_parent != nullptr) {
-                    cur_struct = ASR::down_cast<ASR::Struct_t>(
-                        ASRUtils::symbol_get_past_external(cur_struct->m_parent));
-                } else {
-                    break;
-                }
-            }
-        }
+        ASR::symbol_t* operator_sym = operators.empty() ? nullptr : operators[0];
 
         if (operator_sym == nullptr) {
             diag.add(Diagnostic(
@@ -36510,7 +36453,6 @@ public:
             ));
             throw SemanticAbort();
         }
-        ASR::CustomOperator_t* gen_proc = ASR::down_cast<ASR::CustomOperator_t>(operator_sym);
         bool matched = false;
         // The operand must have the type and the rank of the dummy argument.
         auto operand_matches = [](const ASR::Function_t* func, ASR::expr_t* dummy,
@@ -36527,23 +36469,24 @@ public:
         // procedures (which broadcast over array actuals) if none matched.
         // Otherwise an elemental scalar overload declared before a rank-1
         // overload would be wrongly selected for an array actual argument.
-        std::vector<size_t> proc_order;
-        for (size_t i = 0; i < gen_proc->n_procs; ++i) {
-            if (!ASRUtils::is_elemental(gen_proc->m_procs[i])) proc_order.push_back(i);
-        }
-        for (size_t i = 0; i < gen_proc->n_procs; ++i) {
-            if (ASRUtils::is_elemental(gen_proc->m_procs[i])) proc_order.push_back(i);
-        }
-        for (size_t oi = 0; oi < proc_order.size(); ++oi) {
-            size_t i = proc_order[oi];
-            ASR::symbol_t* proc;
-            ASR::StructMethodDeclaration_t* binding =
-                ASRUtils::type_bound_specific_binding(gen_proc->m_procs[i], nullptr);
-            if (binding != nullptr) {
-                proc = binding->m_proc;
-            } else {
-                proc = gen_proc->m_procs[i];
+        // Each item is a generic operator and one of its specific procedures.
+        std::vector<std::pair<ASR::symbol_t*, ASR::symbol_t*>> specifics;
+        for (bool elemental : {false, true}) {
+            for (ASR::symbol_t* sym : operators) {
+                if (!ASR::is_a<ASR::CustomOperator_t>(*sym)) continue;
+                ASR::CustomOperator_t* gen_proc =
+                    ASR::down_cast<ASR::CustomOperator_t>(sym);
+                for (size_t i = 0; i < gen_proc->n_procs; ++i) {
+                    if (ASRUtils::is_elemental(gen_proc->m_procs[i]) == elemental) {
+                        specifics.push_back({sym, gen_proc->m_procs[i]});
+                    }
+                }
             }
+        }
+        for (auto &[operator_generic, specific] : specifics) {
+            ASR::StructMethodDeclaration_t* binding =
+                ASRUtils::type_bound_specific_binding(specific, nullptr);
+            ASR::symbol_t* proc = binding != nullptr ? binding->m_proc : specific;
 
             if (!ASR::is_a<ASR::Function_t>(*ASRUtils::symbol_get_past_external(proc))) {
                 diag.add(Diagnostic("User operator procedure must be a FUNCTION",
@@ -36584,9 +36527,9 @@ public:
             }
             std::string func_name = to_lower(func->m_name);
             ASR::symbol_t* call_sym = nullptr;
-            if (op_sym != nullptr && !ASRUtils::is_type_bound_generic(operator_sym)
-                    && binding == nullptr) {
-                call_sym = gen_proc->m_procs[i];
+            bool is_type_bound = ASRUtils::is_type_bound_generic(operator_generic);
+            if (!is_type_bound && binding == nullptr) {
+                call_sym = specific;
             } else {
                 call_sym = ASRUtils::import_type_bound_specific(al, current_scope,
                     proc, to_lower(new_op));
@@ -36598,79 +36541,10 @@ public:
                     current_scope, call_sym, current_function_dependencies, s2c(al, func_name)
                 );
             }
-            tmp = ASRUtils::make_FunctionCall_t_util(al, loc, call_sym, op_sym, a_args.p, a_args.size(), return_type, nullptr, nullptr, current_scope, current_function_dependencies,
+            tmp = ASRUtils::make_FunctionCall_t_util(al, loc, call_sym, is_type_bound ? nullptr : op_sym, a_args.p, a_args.size(), return_type, nullptr, nullptr, current_scope, current_function_dependencies,
                 compiler_options.implicit_argument_casting);
             matched = true;
             break;
-        }
-
-        if (!matched && is_binary && second_struct != nullptr) {
-            // Try the RHS struct's inheritance chain for the operator
-            ASR::symbol_t* rhs_operator_sym = nullptr;
-            ASR::Struct_t* cur_struct = second_struct;
-            while (cur_struct != nullptr) {
-                rhs_operator_sym = cur_struct->m_symtab->resolve_symbol("~def_op~" + op);
-                if (rhs_operator_sym != nullptr) break;
-                if (cur_struct->m_parent != nullptr) {
-                    cur_struct = ASR::down_cast<ASR::Struct_t>(
-                        ASRUtils::symbol_get_past_external(cur_struct->m_parent));
-                } else {
-                    break;
-                }
-            }
-            if (rhs_operator_sym != nullptr && ASR::is_a<ASR::CustomOperator_t>(*rhs_operator_sym)) {
-                ASR::CustomOperator_t* rhs_gen_proc = ASR::down_cast<ASR::CustomOperator_t>(rhs_operator_sym);
-                for (size_t i = 0; i < rhs_gen_proc->n_procs; ++i) {
-                    ASR::symbol_t* proc;
-                    ASR::StructMethodDeclaration_t* binding =
-                        ASRUtils::type_bound_specific_binding(rhs_gen_proc->m_procs[i], nullptr);
-                    if (binding != nullptr) {
-                        proc = binding->m_proc;
-                    } else {
-                        proc = rhs_gen_proc->m_procs[i];
-                    }
-                    if (!ASR::is_a<ASR::Function_t>(*ASRUtils::symbol_get_past_external(proc)))
-                        continue;
-                    ASR::Function_t* func = ASR::down_cast<ASR::Function_t>(ASRUtils::symbol_get_past_external(proc));
-                    if (func->n_args != 2) continue;
-                    bool args_match = operand_matches(func, func->m_args[0], first_operand)
-                        && operand_matches(func, func->m_args[1], second_operand);
-                    if (!args_match) continue;
-
-                    Vec<ASR::call_arg_t> a_args;
-                    a_args.reserve(al, 2);
-                    a_args.push_back(al, { first_operand->base.loc, first_operand });
-                    a_args.push_back(al, { second_operand->base.loc, second_operand });
-
-                    ASR::ttype_t* return_type = nullptr;
-                    ASR::expr_t* first_array_arg = ASRUtils::find_first_array_arg_if_elemental(func, a_args);
-                    if (first_array_arg) {
-                        ASR::dimension_t* array_dims;
-                        size_t array_n_dims = ASRUtils::extract_dimensions_from_ttype(
-                            ASRUtils::expr_type(first_array_arg), array_dims);
-                        Vec<ASR::dimension_t> new_dims;
-                        new_dims.from_pointer_n_copy(al, array_dims, array_n_dims);
-                        return_type = ASRUtils::duplicate_type(
-                            al, ASRUtils::get_FunctionType(func)->m_return_var_type, &new_dims);
-                    } else {
-                        return_type = ASRUtils::duplicate_type(
-                            al, ASRUtils::expr_type(func->m_return_var));
-                    }
-                    std::string func_name = to_lower(func->m_name);
-                    ASR::symbol_t* call_sym = ASRUtils::import_type_bound_specific(al,
-                        current_scope, proc, to_lower(new_op));
-                    if (ASRUtils::symbol_parent_symtab(call_sym)->get_counter()
-                            != current_scope->get_counter()) {
-                        ADD_ASR_DEPENDENCIES_WITH_NAME(
-                            current_scope, call_sym, current_function_dependencies, s2c(al, func_name)
-                        );
-                    }
-                    tmp = ASRUtils::make_FunctionCall_t_util(al, loc, call_sym, op_sym, a_args.p, a_args.size(), return_type, nullptr, nullptr, current_scope, current_function_dependencies,
-                        compiler_options.implicit_argument_casting);
-                    matched = true;
-                    break;
-                }
-            }
         }
 
         if (!matched && op_sym != nullptr) {

@@ -1623,6 +1623,10 @@ static inline bool is_type_bound_generic(ASR::symbol_t *sym) {
         && ASR::is_a<ASR::Struct_t>(*ASR::down_cast<ASR::symbol_t>(owner));
 }
 
+// The type-bound generic `name` of the derived type of `operand`, which may be
+// an array, or of the nearest type that it extends; null if there is none.
+ASR::symbol_t* type_bound_generic(ASR::expr_t* operand, const std::string &name);
+
 // Whether `sym` is a symbol of `scope` or of a scope that contains it.
 static inline bool is_symbol_of_scope_chain(SymbolTable *scope, ASR::symbol_t *sym) {
     SymbolTable *sym_scope = symbol_parent_symtab(sym);

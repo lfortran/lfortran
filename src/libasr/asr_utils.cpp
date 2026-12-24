@@ -3260,6 +3260,24 @@ ASR::asr_t* getStructInstanceMember_t(Allocator& al, const Location& loc,
     }
 }
 
+ASR::symbol_t* type_bound_generic(ASR::expr_t* operand, const std::string &name) {
+    if (!ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(
+            ASRUtils::expr_type(operand)))) {
+        return nullptr;
+    }
+    ASR::symbol_t* struct_sym = ASRUtils::symbol_get_past_external(
+        ASRUtils::get_struct_sym_from_struct_expr(operand));
+    while (struct_sym != nullptr && ASR::is_a<ASR::Struct_t>(*struct_sym)) {
+        ASR::Struct_t* struct_t = ASR::down_cast<ASR::Struct_t>(struct_sym);
+        ASR::symbol_t* generic = struct_t->m_symtab->get_symbol(name);
+        if (generic != nullptr) {
+            return generic;
+        }
+        struct_sym = ASRUtils::symbol_get_past_external(struct_t->m_parent);
+    }
+    return nullptr;
+}
+
 ASR::symbol_t* host_generic(ASR::symbol_t* generic, const std::string &name,
         bool is_function) {
     SymbolTable* scope = ASRUtils::symbol_parent_symtab(generic);
