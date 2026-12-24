@@ -35255,6 +35255,27 @@ public:
         return arg_val;
     }
 
+    // Whether the procedure `callee` that the compiler generated, such as the
+    // implementation of BTEST, receives an array element in a copy. The load
+    // of the element is then in the caller, where it gets the alias
+    // information of the array (see add_variable_alias_scopes). After
+    // inlining, a load through the dummy argument would have none, so that
+    // no store in a loop could be moved past it.
+    bool receives_copy_of_element(const ASR::symbol_t *callee,
+            const ASR::Variable_t *dummy, ASR::ttype_t *element_type) const {
+        return alias_info_enabled() && dummy != nullptr &&
+            ASR::is_a<ASR::Function_t>(*callee) &&
+            ASRUtils::is_compiler_generated_name(
+                ASR::down_cast<ASR::Function_t>(callee)->m_name) &&
+            dummy->m_intent == ASR::intentType::In &&
+            dummy->m_presence == ASR::presenceType::Required &&
+            !dummy->m_value_attr && !dummy->m_target_attr &&
+            (ASR::is_a<ASR::Integer_t>(*element_type) ||
+                ASR::is_a<ASR::Real_t>(*element_type) ||
+                ASR::is_a<ASR::Logical_t>(*element_type)) &&
+            ASRUtils::types_equal(dummy->m_type, element_type, nullptr, nullptr);
+    }
+
     template <typename T>
     std::vector<llvm::Value*> convert_call_args(const T &x, bool skip_self = false, size_t skip_self_idx = 0) {
         std::vector<llvm::Value *> args;
@@ -36357,6 +36378,14 @@ public:
                                 ASRUtils::extract_type(orig_arg->m_type))) {
                             value = convert_class_to_type(x.m_args[i].m_value, nullptr,
                                 orig_arg->m_type_declaration, orig_arg->m_type, value);
+                        }
+                        if (receives_copy_of_element(func_subrout, orig_arg, arg_type)) {
+                            llvm::Type *element_type = llvm_utils->get_type_from_ttype_t_util(
+                                x.m_args[i].m_value, arg_type, module.get());
+                            llvm::AllocaInst *copy = get_call_arg_alloca(element_type);
+                            builder->CreateStore(
+                                llvm_utils->CreateLoad2(element_type, value), copy);
+                            value = copy;
                         }
                         use_value = true;
                     } else if ( (ASR::is_a<ASR::ComplexRe_t>(*x.m_args[i].m_value) ||
