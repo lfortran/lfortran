@@ -3234,6 +3234,9 @@ public:
         }
     }
 
+    // For OPEN and WRITE. The conditions with a negative status, end of file
+    // and end of record, belong to input statements only: the runtime gives
+    // one for a WRITE past the end of an internal file, which is an error.
     void emit_err_label_jump(int64_t err_label, ASR::expr_t* a_iostat,
             const Location& loc, std::vector<ASR::asr_t*>& tmp_vec) {
         if (err_label == -1) return;
@@ -3244,7 +3247,7 @@ public:
         ASR::ttype_t* cmp_type = ASRUtils::TYPE(ASR::make_Logical_t(
             al, loc, compiler_options.po.default_integer_kind));
         ASR::expr_t* err_test = ASRUtils::EXPR(ASR::make_IntegerCompare_t(
-            al, loc, a_iostat, ASR::cmpopType::Gt, zero, cmp_type, nullptr));
+            al, loc, a_iostat, ASR::cmpopType::NotEq, zero, cmp_type, nullptr));
         Vec<ASR::stmt_t*> body; body.reserve(al, 1);
         body.push_back(al, ASRUtils::STMT(ASR::make_GoTo_t(
             al, loc, err_label, s2c(al, std::to_string(err_label)))));
@@ -4512,6 +4515,41 @@ public:
         if (dtio_through_formatter && n_values > 0) {
             build_dtio_write_bindings(a_values_vec, dtio_bindings, loc);
         }
+        // The status that decides the ERR= branch of a WRITE without IOSTAT= is
+        // local to a BLOCK around the statement and the branch, also when the
+        // containing region executes concurrently.
+        bool has_write_err_label = _type == AST::decl_stmtType::Write
+            && err_label != -1;
+        bool has_write_status_block = has_write_err_label && !iostat_explicit;
+        SymbolTable* status_scope = has_write_status_block
+            ? al.make_new<SymbolTable>(current_scope) : current_scope;
+        size_t write_status_begin = tmp_vec.size();
+        auto declare_status_variable = [&](const std::string& name,
+                ASR::ttype_t* type) -> ASR::symbol_t* {
+            SymbolTable* scope = current_scope;
+            current_scope = status_scope;
+            ASR::symbol_t* status = declare_implicit_variable2(
+                loc, name, ASRUtils::intent_local, type);
+            current_scope = scope;
+            return status;
+        };
+        // Emit the ERR= branch after the statements in `tmp_vec`.
+        auto emit_write_err_branch = [&](ASR::expr_t* status) {
+            emit_err_label_jump(err_label, status, loc, tmp_vec);
+            if (!has_write_status_block) return;
+            Vec<ASR::stmt_t*> body;
+            body.reserve(al, tmp_vec.size() - write_status_begin);
+            for (size_t i = write_status_begin; i < tmp_vec.size(); i++) {
+                body.push_back(al, ASRUtils::STMT(tmp_vec[i]));
+            }
+            tmp_vec.resize(write_status_begin);
+            std::string name = current_scope->get_unique_name("__lfortran_write");
+            ASR::symbol_t* block = ASR::down_cast<ASR::symbol_t>(
+                ASR::make_Block_t(al, loc, status_scope,
+                    s2c(al, name), body.p, body.n));
+            current_scope->add_symbol(name, block);
+            tmp_vec.push_back(ASR::make_BlockCall_t(al, loc, -1, block));
+        };
         std::string tmp_iostat_name;
         ASR::expr_t* dtio_tmp_iostat = nullptr;
         bool dtio_iostat_copyback = false;
@@ -4631,10 +4669,7 @@ public:
                     current_scope->get_unique_name("lfortran_tmp_iostat");
 
                 ASR::symbol_t* iostat_sym =
-                    declare_implicit_variable2(
-                        loc, tmp_iostat_name,
-                        ASRUtils::intent_local,
-                        int_type);
+                    declare_status_variable(tmp_iostat_name, int_type);
 
                 a_tmp_iostat =
                     ASRUtils::EXPR(ASR::make_Var_t(al, loc, iostat_sym));
@@ -4908,7 +4943,7 @@ public:
                     dtio_hoisted_unit_sym = nullptr;
                 }
                 if (!tmp_iostat_name.empty()) {
-                    current_scope->erase_symbol(tmp_iostat_name);
+                    status_scope->erase_symbol(tmp_iostat_name);
                 }
                 dtio_tmp_iostat = nullptr;
                 dtio_iostat_copyback = false;
@@ -4967,11 +5002,11 @@ public:
         bool has_read_labels = _type == AST::decl_stmtType::Read
             && (end_label != -1 || err_label != -1 || eor_label != -1);
         bool inserted_iostat = false;
-        if (has_read_labels && a_iostat == nullptr) {
+        if ((has_read_labels || has_write_err_label) && a_iostat == nullptr) {
             ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
             std::string iostat_name = current_scope->get_unique_name("__lfortran_iostat");
-            ASR::symbol_t* iostat_sym = declare_implicit_variable2(
-                loc, iostat_name, ASRUtils::intent_local, int_type);
+            ASR::symbol_t* iostat_sym =
+                declare_status_variable(iostat_name, int_type);
             a_iostat = ASRUtils::EXPR(ASR::make_Var_t(al, loc, iostat_sym));
             inserted_iostat = true;
         }
@@ -5047,7 +5082,14 @@ public:
                         tmp_vec.push_back((ASR::asr_t*)s);
                     }
                 }
-                if (has_read_labels) {
+                if (has_write_err_label) {
+                    if (tmp != nullptr) {
+                        tmp_vec.push_back(tmp);
+                        tmp = nullptr;
+                    }
+                    emit_write_err_branch(a_iostat);
+                }
+                if (has_read_labels || has_write_err_label) {
                     tmp_vec.insert(tmp_vec.end(), newline_for_advance.begin(), newline_for_advance.end());
                 }
                 return;
@@ -5181,7 +5223,8 @@ public:
             // of being silently swallowed. Reuse dtio_tmp_iostat when
             // default_integer_kind == 4; otherwise bridge through an integer(4)
             // temporary.
-            bool capture_non_dtio_iostat = iostat_explicit || has_read_labels;
+            bool capture_non_dtio_iostat = iostat_explicit || has_read_labels
+                || has_write_err_label;
             ASR::symbol_t* non_dtio_i32_iostat_sym = nullptr;
             if (capture_non_dtio_iostat && default_int_kind != 4) {
                 for (size_t vi = 0; vi < multi_unformatted_overloads.size(); vi++) {
@@ -5190,8 +5233,8 @@ public:
                             ASR::make_Integer_t(al, loc, 4));
                         std::string name = current_scope->get_unique_name(
                             "__lfortran_unfmt_iostat");
-                        non_dtio_i32_iostat_sym = declare_implicit_variable2(
-                            loc, name, ASRUtils::intent_local, i32_type);
+                        non_dtio_i32_iostat_sym =
+                            declare_status_variable(name, i32_type);
                         break;
                     }
                 }
@@ -5320,6 +5363,9 @@ public:
             if (has_read_labels) {
                 emit_read_end_err_label_jumps(end_label, err_label, eor_label,
                     iostat_explicit ? a_iostat : dtio_tmp_iostat, loc, tmp_vec);
+            }
+            if (has_write_err_label) {
+                emit_write_err_branch(iostat_explicit ? a_iostat : dtio_tmp_iostat);
             }
             for (ASR::stmt_t* s : post_stmts) {
                 tmp_vec.push_back((ASR::asr_t*)s);
@@ -5498,6 +5544,14 @@ public:
         }
         for (ASR::stmt_t* s : post_stmts) {
             tmp_vec.push_back((ASR::asr_t*)s);
+        }
+        if (has_write_err_label) {
+            // The jump comes after the statement that copies the status to
+            // IOSTAT=. A defined output procedure returns its status in its
+            // own variable when the WRITE has no IOSTAT=.
+            emit_write_err_branch(
+                overloaded_stmt != nullptr && !iostat_explicit
+                    ? dtio_tmp_iostat : a_iostat);
         }
         tmp_vec.insert(tmp_vec.end(), newline_for_advance.begin(), newline_for_advance.end());
         tmp = nullptr;
