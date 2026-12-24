@@ -10925,6 +10925,8 @@ public:
         f->m_access = access;
         ASR::FunctionType_t *ftype = ASRUtils::get_FunctionType(f);
         ftype->m_deftype = ASR::deftypeType::Interface;
+        // The interface may be that of a separate module procedure
+        ftype->m_module = false;
         ftype->m_bindc_name = nullptr;
         if (abi == ASR::abiType::BindC) {
             ftype->m_abi = ASR::abiType::BindC;
