@@ -1821,11 +1821,13 @@ namespace Abs {
                     b.Assignment(result, b.i_neg(args[0], arg_types[0]))
                 }));
             } else {
-                body.push_back(al, b.If(b.GtE(args[0], b.f_t(0, arg_types[0])), {
-                    b.Assignment(result, args[0])
-                }, {
-                    b.Assignment(result, b.f_neg(args[0], arg_types[0]))
-                }));
+                // Not `x >= 0`, which keeps the sign of a negative zero
+                Vec<ASR::expr_t*> abs_args; abs_args.reserve(al, 1);
+                abs_args.push_back(al, args[0]);
+                body.push_back(al, b.Assignment(result,
+                    EXPR(ASR::make_IntrinsicElementalFunction_t(al, loc,
+                        static_cast<int64_t>(IntrinsicElementalFunctions::Abs),
+                        abs_args.p, 1, overload_id, arg_types[0], nullptr))));
             }
         } else {
             // Complex type: abs(x) = hypot(real(x), aimag(x))
