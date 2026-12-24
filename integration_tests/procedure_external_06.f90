@@ -26,14 +26,10 @@ if (chosen(4) /= 8) error stop 7
 call remember(1)
 call remember(2)
 shadowed = 7
-block
-    procedure() :: shadowed
-    type(pair), pointer :: shadowed => null()
-    if (associated(shadowed)) error stop 8
-    shadowed => make_pair
-    v = shadowed(5)
-end block
+call hide_host_variable()
 if (v%first /= 5 .or. v%second /= 6) error stop 9
+call hide_in_block()
+if (v%first /= 7 .or. v%second /= 8) error stop 12
 if (shadowed /= 7) error stop 10
 print *, "ok"
 contains
@@ -43,6 +39,25 @@ procedure() :: kept
 integer(8), pointer, save :: kept
 if (step == 1) kept => twice
 if (kept(step) /= 2*step) error stop 11
+end subroutine
+
+! In the main program, GFortran 15 takes the name in the BLOCK for an external
+! procedure.
+subroutine hide_host_variable()
+procedure() :: shadowed
+type(pair), pointer :: shadowed => null()
+if (associated(shadowed)) error stop 8
+shadowed => make_pair
+v = shadowed(5)
+end subroutine
+
+subroutine hide_in_block()
+block
+    procedure() :: shadowed
+    type(pair), pointer :: shadowed
+    shadowed => make_pair
+    v = shadowed(7)
+end block
 end subroutine
 end program
 
