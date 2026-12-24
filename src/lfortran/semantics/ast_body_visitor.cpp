@@ -6049,7 +6049,26 @@ public:
         ASR::ttype_t* target_type = ASRUtils::expr_type(target);
         {
             NullContextScope null_ctx(*this, target_type, target);
-            this->visit_expr(*(x.m_value));
+            tmp = nullptr;
+            // The name of a specific intrinsic function as the target of
+            // a procedure pointer needs no INTRINSIC attribute
+            if (ASR::is_a<ASR::FunctionType_t>(
+                        *ASRUtils::type_get_past_pointer(target_type))
+                    && AST::is_a<AST::Name_t>(*x.m_value)
+                    && AST::down_cast<AST::Name_t>(x.m_value)->n_member == 0) {
+                std::string name = to_lower(
+                    AST::down_cast<AST::Name_t>(x.m_value)->m_id);
+                if (!current_scope->resolve_symbol(name)) {
+                    ASR::symbol_t* wrapper = specific_intrinsic_wrapper(
+                        x.m_value->base.loc, name);
+                    if (wrapper) {
+                        tmp = ASR::make_Var_t(al, x.m_value->base.loc, wrapper);
+                    }
+                }
+            }
+            if (!tmp) {
+                this->visit_expr(*(x.m_value));
+            }
         }
         ASR::expr_t* value = ASRUtils::EXPR(tmp);
         // Inside a `select rank (arr)` block the selector keeps its assumed-rank
