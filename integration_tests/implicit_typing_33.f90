@@ -1,6 +1,6 @@
 ! A DATA statement of a module uses the implicit typing rules of that module,
 ! not the default rules or those of an earlier program unit.
-module implicit_typing_30_none
+module implicit_typing_33_none
   implicit none
   real :: w
 contains
@@ -14,7 +14,7 @@ contains
   end subroutine
 end module
 
-module implicit_typing_30_real8
+module implicit_typing_33_real8
   implicit real(8) (a-h, o-z)
   integer :: n(4)
   character(2) :: names(3)
@@ -22,7 +22,7 @@ module implicit_typing_30_real8
   data (names(k), k = 1, 3) /'H ', 'He', 'Li'/
 end module
 
-module implicit_typing_30_integer
+module implicit_typing_33_integer
   implicit integer (a-z)
   integer :: m(4), t(2, 3)
   real :: r(3)
@@ -43,7 +43,7 @@ contains
   end function
 end module
 
-submodule (implicit_typing_30_integer) implicit_typing_30_sub
+submodule (implicit_typing_33_integer) implicit_typing_33_sub
   implicit integer (a-z)
   integer :: u(3)
   data (u(y), y = 1, 3) /10, 20, 30/
@@ -57,10 +57,10 @@ contains
   end subroutine
 end submodule
 
-program implicit_typing_30
-  use implicit_typing_30_none, only: call_set, w
-  use implicit_typing_30_real8, only: n, names
-  use implicit_typing_30_integer, only: m, t, r, sum_m, total
+program implicit_typing_33
+  use implicit_typing_33_none, only: call_set, w
+  use implicit_typing_33_real8, only: n, names
+  use implicit_typing_33_integer, only: m, t, r, sum_m, total
   implicit none
   integer :: s
   call call_set(-2.5)
