@@ -6778,6 +6778,7 @@ RUN(NAME c_ptr_22 LABELS gfortran llvm)
 RUN(NAME c_ptr_23 LABELS gfortran llvm)
 RUN(NAME c_ptr_bindc_dummy_01 LABELS gfortran llvm EXTRAFILES c_ptr_bindc_dummy_01c.c) # C and Fortran bind(c) callees
 RUN(NAME c_ptr_bindc_dummy_02 LABELS gfortran llvm EXTRAFILES c_ptr_bindc_dummy_02a.f90 c_ptr_bindc_dummy_02c.c) # procedures and interfaces in different files
+RUN(NAME c_ptr_bindc_dummy_03 LABELS gfortran llvm) # TARGET dummies passed to POINTER dummies
 RUN(NAME c_ptr_24 LABELS gfortran llvm)
 RUN(NAME c_ptr_25 LABELS gfortran llvm)
 RUN(NAME c_ptr_26 LABELS gfortran llvm)
