@@ -4406,6 +4406,7 @@ RUN(NAME block_37 LABELS gfortran llvm)
 RUN(NAME block_38 LABELS gfortran llvm EXTRA_ARGS --implicit-typing)
 RUN(NAME block_39 LABELS gfortran llvm)
 RUN(NAME block_40 LABELS gfortran llvm) # pointers of a BLOCK with a null() initializer are saved
+RUN(NAME block_procedure_pointer_01 LABELS llvm)
 RUN(NAME block_pure_01 LABELS gfortran llvm)
 RUN(NAME associate_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME associate_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)

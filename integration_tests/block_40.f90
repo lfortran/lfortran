@@ -5,17 +5,7 @@ module block_40_mod
     type :: item
         integer :: k = 0
     end type
-    abstract interface
-        integer function func(i)
-            integer, intent(in) :: i
-        end function
-    end interface
 contains
-    integer function twice(i)
-        integer, intent(in) :: i
-        twice = 2*i
-    end function
-
     recursive subroutine count(k, n)
         integer, intent(in) :: k
         integer, intent(inout) :: n
@@ -48,32 +38,27 @@ program block_40
             character(:), pointer :: pd => null()
             type(item), pointer :: pt => null()
             class(item), pointer :: pp => null()
-            procedure(func), pointer :: pf => null()
             integer, pointer :: other
             nullify(other)
             if (i == 1) then
                 if (associated(p) .or. associated(pa)) error stop
                 if (associated(pc) .or. associated(pd)) error stop
                 if (associated(pt) .or. associated(pp)) error stop
-                if (associated(pf)) error stop
                 p => x
                 pa => a
                 pc => c
                 pd => c
                 pt => t
                 pp => t
-                pf => twice
             else
                 if (.not. associated(p, x)) error stop
                 if (.not. associated(pa, a)) error stop
                 if (.not. associated(pc) .or. .not. associated(pd)) error stop
                 if (.not. associated(pt, t) .or. .not. associated(pp)) error stop
-                if (.not. associated(pf)) error stop
                 if (p /= 3 .or. sum(pa) /= 6) error stop
                 if (pc /= "abcd" .or. pd /= "abcd") error stop
                 pt%k = pt%k + 1
                 if (pp%k /= i - 1) error stop
-                if (pf(i) /= 2*i) error stop
             end if
             if (associated(other)) error stop
         end block
