@@ -24719,7 +24719,10 @@ static bool nml_ieq_n(const char *a, const char *b, size_t n) {
 
 // Scan records from `reader` until the requested namelist group header
 // (&group_name or legacy $group_name) is found outside comments, quoted
-// strings, and earlier namelist groups. On success, leaves `*line_ptr`
+// strings, and earlier namelist groups. An earlier group is one whose header
+// is the first nonblank text of a record or follows the end of another group;
+// a '$' or '&' inside other text, as in "speed (m$s)", does not start a group
+// and must not hide the groups after it. On success, leaves `*line_ptr`
 // positioned immediately after the group name and returns true.
 static bool nml_find_group(nml_reader_t *reader, char **line_buf, char **line_ptr,
                            size_t *line_len, int64_t *read_len,
@@ -24728,9 +24731,17 @@ static bool nml_find_group(nml_reader_t *reader, char **line_buf, char **line_pt
     bool in_group = false;
     char group_delim = '\0';
     char in_quote = '\0';
+    // Only blanks, ',' or ';' since the start of the record or the end of a
+    // group. The end can also be that of a group that was not skipped: '/' or
+    // &end.
+    bool header_allowed = false;
 
     while ((*read_len = nml_getline(reader, line_buf, line_len)) != -1) {
         char *p = *line_buf;
+        header_allowed = true;
+        if (strncmp(p, "\xEF\xBB\xBF", 3) == 0) {
+            p += 3;  // UTF-8 byte order mark
+        }
         while (*p) {
             if (in_quote) {
                 if (*p == in_quote) {
@@ -24759,6 +24770,7 @@ static bool nml_find_group(nml_reader_t *reader, char **line_buf, char **line_pt
                 }
                 if (*p == '/') {
                     in_group = false;
+                    header_allowed = true;
                     group_delim = '\0';
                     p++;
                     continue;
@@ -24769,6 +24781,7 @@ static bool nml_find_group(nml_reader_t *reader, char **line_buf, char **line_pt
                             !isalnum((unsigned char)p[3]) && p[3] != '_') {
                         p += 3;
                         in_group = false;
+                        header_allowed = true;
                         group_delim = '\0';
                     }
                     continue;
@@ -24780,6 +24793,7 @@ static bool nml_find_group(nml_reader_t *reader, char **line_buf, char **line_pt
                         p += 3;
                     }
                     in_group = false;
+                    header_allowed = true;
                     group_delim = '\0';
                     continue;
                 }
@@ -24804,12 +24818,21 @@ static bool nml_find_group(nml_reader_t *reader, char **line_buf, char **line_pt
                         *line_ptr = p;
                         return true;
                     }
-                    in_group = true;
+                    if (name_len == 3 && nml_ieq_n(name_start, "end", 3)) {
+                        header_allowed = true;
+                        continue;
+                    }
+                    in_group = header_allowed;
                     group_delim = delim;
                 }
+                header_allowed = false;
                 continue;
             }
 
+            if (!isspace((unsigned char)*p)) {
+                header_allowed = *p == '/' ||
+                    (header_allowed && (*p == ',' || *p == ';'));
+            }
             p++;
         }
     }
