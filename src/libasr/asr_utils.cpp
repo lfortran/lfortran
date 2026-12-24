@@ -18571,6 +18571,21 @@ ASR::symbol_t* SymbolDuplicator::duplicate_Struct(ASR::Struct_t* struct_type_t,
     SymbolTable* destination_symtab) {
     SymbolTable* struct_type_symtab = al.make_new<SymbolTable>(destination_symtab);
     duplicate_SymbolTable(struct_type_t->m_symtab, struct_type_symtab);
+    // The scope of a type has no procedures. The copy of an interface that
+    // import_type_declaration made for a procedure pointer component belongs
+    // to the scope that declares the type.
+    std::vector<std::pair<std::string, ASR::Function_t*>> interfaces;
+    for (auto &item : struct_type_symtab->get_scope()) {
+        if (ASR::is_a<ASR::Function_t>(*item.second)) {
+            interfaces.push_back({item.first,
+                ASR::down_cast<ASR::Function_t>(item.second)});
+        }
+    }
+    for (auto &item : interfaces) {
+        struct_type_symtab->erase_symbol(item.first);
+        item.second->m_symtab->parent = destination_symtab;
+        destination_symtab->add_symbol(item.first, &item.second->base);
+    }
     // Component duplication may import type declarations under fresh
     // `ExternalSymbol` names (e.g. `1_<type>`), so rebuild `m_dependencies`
     // from the duplicated members rather than copying stale names.
