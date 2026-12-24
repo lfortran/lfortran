@@ -13890,6 +13890,121 @@ end module
     compile_and_check(true);
 }
 
+#if LLVM_VERSION_MAJOR >= 17
+TEST_CASE("LLVM reads the fields of array descriptors one by one") {
+    const std::string ir = R"""(
+define i64 @extents(ptr %d, ptr %out) {
+  %v = load <2 x i64>, ptr %d, align 8, !tbaa !0
+  %e = extractelement <2 x i64> %v, i64 1
+  store <2 x i64> %v, ptr %out, align 8
+  ret i64 %e
+}
+define i32 @truncated(ptr %d) {
+  %v = load <2 x i64>, ptr %d, align 8, !tbaa !0
+  %p = bitcast <2 x i64> %v to <4 x i32>
+  %e = extractelement <4 x i32> %p, i64 2
+  ret i32 %e
+}
+define <2 x i64> @sum(ptr %d) {
+  %v = load <2 x i64>, ptr %d, align 8, !tbaa !0
+  %r = add <2 x i64> %v, %v
+  ret <2 x i64> %r
+}
+define <2 x i64> @data(ptr %d) {
+  %v = load <2 x i64>, ptr %d, align 8, !tbaa !3
+  ret <2 x i64> %v
+}
+!0 = !{!1, !1, i64 0}
+!1 = !{!"descriptor", !2, i64 0}
+!2 = !{!"root"}
+!3 = !{!4, !4, i64 0}
+!4 = !{!"data", !2, i64 0}
+)""";
+    LCompilers::LLVMEvaluator e;
+    std::unique_ptr<llvm::Module> m = e.parse_module(ir, "");
+    for (llvm::Function &f: *m) {
+        LCompilers::split_descriptor_loads(f);
+        std::string err;
+        llvm::raw_string_ostream os(err);
+        CHECK(!llvm::verifyFunction(f, &os));
+        size_t scalars = 0, vectors = 0;
+        for (llvm::BasicBlock &block: f) {
+            for (llvm::Instruction &i: block) {
+                if (!llvm::isa<llvm::LoadInst>(i)) continue;
+                (i.getType()->isVectorTy() ? vectors : scalars)++;
+            }
+        }
+        const std::string name = f.getName().str();
+        CAPTURE(name);
+        CHECK(scalars == (name == "data" ? 0u : 2u));
+        CHECK(vectors == (name == "data" ? 1u : 0u));
+    }
+}
+
+TEST_CASE("LLVM does not combine the loads of a short vector argument") {
+    const std::string ir = R"""(
+define double @short(ptr %x) {
+  %p1 = getelementptr double, ptr %x, i64 1
+  %p2 = getelementptr double, ptr %x, i64 2
+  %a = load double, ptr %x, align 8
+  %b = load double, ptr %p1, align 8
+  %c = load double, ptr %p2, align 8
+  %s = fadd double %a, %b
+  %r = fadd double %s, %c
+  ret double %r
+}
+define double @full(ptr %x) {
+  %p1 = getelementptr double, ptr %x, i64 1
+  %p2 = getelementptr double, ptr %x, i64 2
+  %p3 = getelementptr double, ptr %x, i64 3
+  %a = load double, ptr %x, align 8
+  %b = load double, ptr %p1, align 8
+  %c = load double, ptr %p2, align 8
+  %d = load double, ptr %p3, align 8
+  %s = fadd double %a, %b
+  %t = fadd double %s, %c
+  %r = fadd double %t, %d
+  ret double %r
+}
+define double @long(ptr %x) {
+  %p1 = getelementptr double, ptr %x, i64 1
+  %p2 = getelementptr double, ptr %x, i64 2
+  %p3 = getelementptr double, ptr %x, i64 3
+  %p4 = getelementptr double, ptr %x, i64 4
+  %a = load double, ptr %x, align 8
+  %b = load double, ptr %p1, align 8
+  %c = load double, ptr %p2, align 8
+  %d = load double, ptr %p3, align 8
+  %e = load double, ptr %p4, align 8
+  %s = fadd double %a, %b
+  %t = fadd double %s, %c
+  %u = fadd double %t, %d
+  %r = fadd double %u, %e
+  ret double %r
+}
+)""";
+    LCompilers::LLVMEvaluator e;
+    std::unique_ptr<llvm::Module> m = e.parse_module(ir, "");
+    auto count_atomic_loads = [](llvm::Function &f) {
+        size_t n = 0;
+        for (llvm::BasicBlock &block: f) {
+            for (llvm::Instruction &i: block) {
+                n += i.isAtomic();
+            }
+        }
+        return n;
+    };
+    for (llvm::Function &f: *m) {
+        llvm::DominatorTree dominators(f);
+        llvm::LoopInfo loops(dominators);
+        LCompilers::protect_short_vector_loads(f, loops);
+        CHECK(count_atomic_loads(f) == (f.getName() == "short" ? 3u : 0u));
+        LCompilers::unprotect_short_vector_loads(f);
+        CHECK(count_atomic_loads(f) == 0);
+    }
+}
+#endif
+
 TEST_CASE("Pow by +-1/3 lowers to cbrt/cbrtf under --fast") {
     std::string source = R"(
 module pow_cbrt_mod
