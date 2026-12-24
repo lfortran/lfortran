@@ -8,11 +8,12 @@ program coarrays_117
     integer :: me, np, j, k
     me = this_image()
     np = num_images()
-    if (np > n) error stop
-    do j = 1, np
-        if (j /= me) b(me)[j] = me
-    end do
-    b(me) = me
+    if (me <= n) then
+        do j = 1, np
+            if (j /= me) b(me)[j] = me
+        end do
+        b(me) = me
+    end if
     sync all
     do k = 1, n
         if (k <= np) then
