@@ -20156,7 +20156,26 @@ public:
                 llvm::Value* source_ptr = tmp;
 
                 llvm::Value* src_data = nullptr;
-                if (source_ptype == ASR::array_physical_typeType::FixedSizeArray) {
+                if (ASRUtils::is_character(*source_type) &&
+                        !ASRUtils::is_inline_character_struct_member(bc->m_source)) {
+                    // The characters are behind the string descriptor
+                    src_data = llvm_utils->get_stringArray_data(
+                        source_type, source_ptr);
+                    if (source_ptype ==
+                            ASR::array_physical_typeType::DescriptorArray) {
+                        llvm::Value* offset = arr_descr->get_offset(
+                            llvm_utils->get_type_from_ttype_t_util(
+                                bc->m_source, source_type_, module.get()),
+                            source_ptr);
+                        llvm::Type* i64_type = llvm::Type::getInt64Ty(context);
+                        src_data = llvm_utils->create_ptr_gep2(
+                            llvm::Type::getInt8Ty(context), src_data,
+                            builder->CreateNSWMul(
+                                builder->CreateSExtOrTrunc(offset, i64_type),
+                                builder->CreateSExtOrTrunc(
+                                    get_string_length(bc->m_source), i64_type)));
+                    }
+                } else if (source_ptype == ASR::array_physical_typeType::FixedSizeArray) {
                     llvm::Type* src_llvm = llvm_utils->get_type_from_ttype_t_util(
                         bc->m_source, source_type_, module.get());
                     src_data = llvm_utils->create_gep2(src_llvm, source_ptr, 0);
