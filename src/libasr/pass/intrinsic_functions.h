@@ -8779,19 +8779,22 @@ namespace StringConcat {
         // Only pass declared type lengths (m_len) from the call site (needed when
         // a fixed-length dummy like CHARACTER*1 receives a longer actual whose
         // descriptor carries the actual's length). When m_len is null (deferred or
-        // assumed length), compute len(s1)/len(s2) inside the helper so each
-        // operand expression is evaluated exactly once.
+        // assumed length) or references a function, as for `s(1:f())`, compute
+        // len(s1)/len(s2) inside the helper so each operand expression and
+        // each function in its length is evaluated exactly once.
         ASR::String_t* s1_type = ASR::down_cast<ASR::String_t>(ASRUtils::extract_type(arg_types[0]));
         ASR::String_t* s2_type = ASR::down_cast<ASR::String_t>(ASRUtils::extract_type(arg_types[1]));
+        bool use_s1_len = s1_type->m_len && !contains_function_reference(s1_type->m_len);
+        bool use_s2_len = s2_type->m_len && !contains_function_reference(s2_type->m_len);
         ASRUtils::ExprStmtDuplicator duplicator(al);
-        ASR::expr_t* s1_len_arg = s1_type->m_len
+        ASR::expr_t* s1_len_arg = use_s1_len
             ? b.i2i_t(duplicator.duplicate_expr(s1_type->m_len), int32)
             : b.i32(0);
-        ASR::expr_t* s2_len_arg = s2_type->m_len
+        ASR::expr_t* s2_len_arg = use_s2_len
             ? b.i2i_t(duplicator.duplicate_expr(s2_type->m_len), int32)
             : b.i32(0);
-        ASR::expr_t* use_s1_len_arg = s1_type->m_len ? b.logical_true() : b.logical_false();
-        ASR::expr_t* use_s2_len_arg = s2_type->m_len ? b.logical_true() : b.logical_false();
+        ASR::expr_t* use_s1_len_arg = use_s1_len ? b.logical_true() : b.logical_false();
+        ASR::expr_t* use_s2_len_arg = use_s2_len ? b.logical_true() : b.logical_false();
 
         // Build call_args with explicit lengths and flags
         Vec<ASR::call_arg_t> call_args;

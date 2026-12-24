@@ -2378,12 +2378,46 @@ ASR::expr_t* create_and_declare_temporary_variable_for_scalar(
     return scalar_var_temporary;
 }
 
+// The length of the temporary for a concatenation of arrays is computed from
+// its operands. Evaluates a scalar operand whose length references a function,
+// as in `a // s(1:f())`, before the current statement, so that the function is
+// not referenced again for the length.
+static void evaluate_scalar_operands_of_concatenation_once(ASR::expr_t* expr,
+    Allocator& al, Vec<ASR::stmt_t*>*& current_body, SymbolTable* current_scope,
+    ExprsWithTargetType& exprs_with_target) {
+    if (!ASR::is_a<ASR::IntrinsicElementalFunction_t>(*expr)) {
+        return;
+    }
+    ASR::IntrinsicElementalFunction_t* concat =
+        ASR::down_cast<ASR::IntrinsicElementalFunction_t>(expr);
+    if (concat->m_intrinsic_id != static_cast<int64_t>(
+            ASRUtils::IntrinsicElementalFunctions::StringConcat)) {
+        return;
+    }
+    for (size_t i = 0; i < concat->n_args; i++) {
+        ASR::expr_t* operand = concat->m_args[i];
+        if (ASRUtils::is_array(ASRUtils::expr_type(operand))) {
+            evaluate_scalar_operands_of_concatenation_once(operand, al,
+                current_body, current_scope, exprs_with_target);
+            continue;
+        }
+        ASR::expr_t* length = ASRUtils::get_string_type(operand)->m_len;
+        if (ASRUtils::contains_function_reference(length ? length : operand)) {
+            concat->m_args[i] = create_and_declare_temporary_variable_for_scalar(
+                operand, "_scalar_operand_", al, current_body, current_scope,
+                exprs_with_target);
+        }
+    }
+}
+
 ASR::expr_t* create_and_allocate_temporary_variable_for_array(
     ASR::expr_t* array_expr, const std::string& name_hint, Allocator& al,
     Vec<ASR::stmt_t*>*& current_body, SymbolTable* current_scope,
     ExprsWithTargetType& exprs_with_target, bool is_pointer_required=false,
     ASR::expr_t* allocate_size_reference=nullptr, bool override_physical_type=false) {
     array_expr = get_past_defined_operation(array_expr);
+    evaluate_scalar_operands_of_concatenation_once(array_expr, al, current_body,
+        current_scope, exprs_with_target);
     const Location& loc = array_expr->base.loc;
     // The temporary is allocated with the shape of an elementwise operation
     // or a selection with vector subscripts, so the assignment only defines

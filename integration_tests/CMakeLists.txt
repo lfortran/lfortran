@@ -828,6 +828,7 @@ RUN(NAME expr_14 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc wasm c fortr
 RUN(NAME expr_15 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm c fortran)
 RUN(NAME string_concat_deferred_len LABELS gfortran llvm)
 RUN(NAME string_concat_evaluation_01 LABELS gfortran llvm)
+RUN(NAME string_concat_evaluation_02 LABELS gfortran llvm)
 RUN(NAME string_concat_01 LABELS gfortran llvm cpp)
 RUN(NAME string_section_zero_len_01 LABELS gfortran llvm)
 RUN(NAME string_section_zero_len_02 LABELS gfortran llvm)
