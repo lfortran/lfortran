@@ -7497,6 +7497,8 @@ RUN(NAME vector_subscript_01 LABELS gfortran llvm) # lbound, ubound and size of 
 RUN(NAME vector_subscript_03 LABELS gfortran llvm) # element of a nested vector subscript, A(B(V)) and A(B(V(i:j)))
 RUN(NAME vector_subscript_04 LABELS gfortran llvm) # function actual b(k(t(:,1))) with default bounds checks (#18540)
 RUN(NAME contiguous_result_01 LABELS gfortran llvm)
+RUN(NAME any_all_blocks_01 LABELS gfortran llvm)
+RUN(NAME where_complex_01 LABELS gfortran llvm)
 RUN(NAME module_function_with_nopass LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME module_function_without_nopass LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 
