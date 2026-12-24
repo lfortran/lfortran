@@ -3661,15 +3661,8 @@ public:
                     break;
                 }
                 case ASR::ttypeType::Real: {
-                    // check if it is a double precision
-                    int64_t a_kind = ASR::down_cast<ASR::Real_t>(t)->m_kind;
-                    if (a_kind == 8) {
-                        ttype = AST::decl_typeType::TypeDoublePrecision;
-                        break;
-                    } else {
-                        ttype = AST::decl_typeType::TypeReal;
-                        break;
-                    }
+                    ttype = AST::decl_typeType::TypeReal;
+                    break;
                 }
                 case ASR::ttypeType::Complex: {
                     ttype = AST::decl_typeType::TypeComplex;
@@ -3691,7 +3684,18 @@ public:
                     throw SemanticAbort();
                 }
             }
-            AST::ast_t* r_ast = AST::make_AttrType_t(al, loc, ttype, nullptr, 0, nullptr, nullptr, AST::symbolType::None);
+            // The kind of the implicit type, or the length of a character
+            int64_t kind_or_len = ASRUtils::extract_kind_from_ttype_t(t);
+            if (ASR::is_a<ASR::String_t>(*t)) {
+                ASRUtils::extract_value(ASR::down_cast<ASR::String_t>(t)->m_len, kind_or_len);
+            }
+            AST::kind_item_t* kind = al.allocate<AST::kind_item_t>();
+            kind->loc = loc;
+            kind->m_id = nullptr;
+            kind->m_value = AST::down_cast<AST::expr_t>(
+                AST::make_Num_t(al, loc, kind_or_len, nullptr));
+            kind->m_type = AST::kind_item_typeType::Value;
+            AST::ast_t* r_ast = AST::make_AttrType_t(al, loc, ttype, kind, 1, nullptr, nullptr, AST::symbolType::None);
             AST::decl_attribute_t* r_attr = AST::down_cast<AST::decl_attribute_t>(r_ast);
             r = AST::down_cast<AST::AttrType_t>(r_attr);
         }
