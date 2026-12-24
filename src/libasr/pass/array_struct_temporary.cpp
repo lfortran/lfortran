@@ -1886,10 +1886,16 @@ bool set_allocation_size(
                 result_elem_bytes_expr = b.i32(result_elem_bytes);
             } else if (result_elem_bytes < 0 && ASR::is_a<ASR::String_t>(*bc_result_elem)) {
                 int64_t char_kind = ASR::down_cast<ASR::String_t>(bc_result_elem)->m_kind;
-                result_elem_bytes_expr = b.StringLen(bit_cast->m_mold);
+                ASR::expr_t* result_len =
+                    ASR::down_cast<ASR::String_t>(bc_result_elem)->m_len;
+                result_elem_bytes_expr = result_len ? b.i2i_t(
+                    ASRUtils::ExprStmtDuplicator(al).duplicate_expr(result_len),
+                    int32) : b.StringLen(bit_cast->m_mold);
                 if (char_kind != 1) {
                     result_elem_bytes_expr = b.Mul(result_elem_bytes_expr, b.i32(char_kind));
                 }
+                // The size is not defined for a length of 0
+                result_elem_bytes_expr = b.Max(result_elem_bytes_expr, b.i32(1));
             }
             ASR::dimension_t* type_dims = nullptr;
             size_t type_n_dims = ASRUtils::extract_dimensions_from_ttype(
@@ -4450,6 +4456,28 @@ class TargetStorageReadFinder: public ASR::BaseWalkVisitor<TargetStorageReadFind
 
     void visit_ttype(const ASR::ttype_t& /*x*/) {}
 };
+
+// Whether `value` is an array result of TRANSFER whose source or size may read
+// the storage of `target`, e.g. in `arr = transfer(arr(1), mold)`. The
+// assignment may reallocate `target` before it reads them.
+bool is_bitcast_reading_target(ASR::expr_t* value, ASR::expr_t* target) {
+    if( !ASR::is_a<ASR::BitCast_t>(*value) ||
+        !ASRUtils::is_array(ASRUtils::expr_type(value)) ) {
+        return false;
+    }
+    ASR::symbol_t* component = nullptr;
+    ASR::symbol_t* root = get_unaliased_assignment_root(target, component);
+    if( root == nullptr ) {
+        return true;
+    }
+    TargetStorageReadFinder finder(root, component);
+    ASR::BitCast_t* bit_cast = ASR::down_cast<ASR::BitCast_t>(value);
+    finder.visit_expr(*bit_cast->m_source);
+    if( bit_cast->m_size ) {
+        finder.visit_expr(*bit_cast->m_size);
+    }
+    return finder.found;
+}
 
 // In `z = matmul(x, w) + b`, the matmul result has the shape of the value
 // and is read once per element, at the position of that element, so it can be
@@ -9791,6 +9819,9 @@ class ReplaceExprWithTemporaryVisitor:
              ASR::is_a<ASR::ArrayItem_t>(*x.m_value) ||
              ASR::is_a<ASR::StructInstanceMember_t>(*x.m_value)) &&
             is_common_symbol_present_in_lhs_and_rhs(al, lhs_array_var, x.m_value, dummies_sharing_actual);
+        is_self_ref_allocatable_array = is_self_ref_allocatable_array ||
+            (lhs_array_var && ASRUtils::is_allocatable(x.m_target) &&
+             is_bitcast_reading_target(x.m_value, x.m_target));
 
         ASR::expr_t* value_before_replacement = x.m_value;
         // The value of a defined assignment is evaluated into a temporary
