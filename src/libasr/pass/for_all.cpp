@@ -785,8 +785,9 @@ public:
         for (auto &level : levels) {
             if (!level.first) continue;
             ASR::expr_t *v = level.first->m_v;
-            ASR::symbol_t *idx = new_variable("index",
-                allocatable_array(ASRUtils::expr_type(v), 1), nullptr);
+            // A shared index of an OpenMP region is a pointer.
+            ASR::symbol_t *idx = new_variable("index", allocatable_array(
+                ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(v)), 1), nullptr);
             allocate(idx, {}, nullptr);
             evaluate_body.push_back(b.Assignment(element(idx, position), dup.duplicate_expr(v)));
             indices.push_back({v, idx});
@@ -803,7 +804,8 @@ public:
         for (size_t j = 0; j < target_subscripts.size(); j++) {
             if (!stored_subscripts[j]) continue;
             ASR::expr_t **slot = target_subscripts[j];
-            ASR::ttype_t *slot_type = ASRUtils::expr_type(*slot);
+            ASR::ttype_t *slot_type = ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(*slot));
             if (!subscript_extents[j]) {
                 ASR::symbol_t *sub = new_variable("subscript",
                     allocatable_array(slot_type, 1), nullptr);
