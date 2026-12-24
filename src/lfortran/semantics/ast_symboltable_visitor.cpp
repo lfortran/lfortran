@@ -1566,6 +1566,8 @@ public:
             if( !unsupported_sym_name.empty() ) {
                 throw LCompilersException("'" + unsupported_sym_name + "' is not supported yet for declaring with use.");
             }
+            use_imports[current_scope].push_back({m, m->m_name, "", "",
+                x.base.base.loc, true, submodule_proc_names});
             current_submodule_scope = current_scope;
             submodule_host_symbols.clear();
             for (const auto &item : current_scope->get_scope()) {

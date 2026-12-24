@@ -39,3 +39,7 @@ contains
         l = .false.
     end subroutine
 end module
+
+module generic_name_23_reexport
+    use generic_name_23_square, only: area
+end module
