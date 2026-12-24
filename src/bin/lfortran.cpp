@@ -3187,6 +3187,15 @@ struct MonolithicLinkScanResult {
     // The number of `archive_units` that precede the last object or source file
     size_t n_units_before_last_object = 0;
     std::vector<bool> consumed_link_inputs;
+    // The archives that were read. One that is given again is not read again.
+    struct Archive {
+        bool has_asr_members;
+        bool has_native_members;
+        size_t end;
+    };
+    std::map<std::filesystem::path, Archive> archives;
+    // The `archive_ends` of archives with ASR that are given again
+    std::unordered_set<size_t> repeated_archive_ends;
     bool has_foreign_native_file = false;
     bool has_foreign_native_library = false;
 
@@ -3204,6 +3213,17 @@ int inspect_archive_for_asr(
         MonolithicLinkScanResult &scan,
         bool &has_asr_members,
         bool &has_native_members) {
+    std::error_code ec;
+    std::filesystem::path file = std::filesystem::canonical(archive_path, ec);
+    if (ec) file = archive_path;
+    auto known_archive = scan.archives.find(file);
+    if (known_archive != scan.archives.end()) {
+        const MonolithicLinkScanResult::Archive &known = known_archive->second;
+        has_asr_members = known.has_asr_members;
+        has_native_members = known.has_native_members;
+        if (has_asr_members) scan.repeated_archive_ends.insert(known.end);
+        return 0;
+    }
     has_asr_members = false;
     has_native_members = false;
     llvm::Error err = llvm::Error::success();
@@ -3267,6 +3287,7 @@ int inspect_archive_for_asr(
         return 1;
     }
     scan.archive_ends.resize(scan.archive_units.size(), scan.archive_units.size());
+    scan.archives[file] = {has_asr_members, has_native_members, scan.archive_units.size()};
     return 0;
 }
 
@@ -3419,6 +3440,48 @@ int scan_monolithic_link_inputs(
     return 0;
 }
 
+// Returns the selected archive members that a linker extracts when it reads each
+// archive once, at its first mention. Those that are needed only for a submodule
+// or for native code are left out.
+std::unordered_set<const MonolithicASRUnit *> members_of_first_mentions(
+        const MonolithicLinkScanResult &scan,
+        const std::vector<const MonolithicASRUnit *> &selected,
+        const std::map<std::string, size_t> &contested) {
+    std::unordered_set<const MonolithicASRUnit *> members;
+    std::unordered_set<std::string> needed_globals;
+    std::unordered_set<std::string> needed_modules;
+    auto add_needs = [&](const MonolithicASRUnit &u) {
+        needed_globals.insert(u.manifest.needed_globals.begin(), u.manifest.needed_globals.end());
+        needed_modules.insert(u.manifest.needed_modules.begin(), u.manifest.needed_modules.end());
+    };
+    for (const MonolithicASRUnit &u : scan.direct_units) add_needs(u);
+    const std::unordered_set<const MonolithicASRUnit *> is_selected(selected.begin(), selected.end());
+    size_t i = scan.n_units_before_last_object;
+    while (i < scan.archive_units.size()) {
+        const size_t begin = i;
+        bool changed = false;
+        for (; i < scan.archive_ends[begin]; i++) {
+            const MonolithicASRUnit &u = scan.archive_units[i];
+            if (!is_selected.count(&u) || members.count(&u)) continue;
+            const LCompilers::ASRObjectManifest &m = u.manifest;
+            if (std::any_of(m.defined_modules.begin(), m.defined_modules.end(),
+                    [&](const std::string &dm) { return needed_modules.count(dm) != 0; })
+                || std::any_of(m.defined_globals.begin(), m.defined_globals.end(),
+                    [&](const std::string &dg) {
+                        auto first = contested.find(dg);
+                        return needed_globals.count(dg) != 0
+                            && (first == contested.end() || first->second == i);
+                    })) {
+                members.insert(&u);
+                add_needs(u);
+                changed = true;
+            }
+        }
+        if (changed) i = begin;
+    }
+    return members;
+}
+
 // Reports a definition that the merge takes from an archive member with ASR,
 // although a linker can use another one: a second body of a module procedure, or
 // a native definition. The latter is safe only if it comes later, and if all
@@ -3429,14 +3492,27 @@ int scan_monolithic_link_inputs(
 // index of the first definition, which is the selected one. A linker that reads
 // each archive once uses it only if it is needed by then. An interface that is
 // declared and not used counts as needed too.
+//
+// Without `is_replaced`, only a repeated archive is the reason for the check.
+// An input that cannot be read and bodies are not checked then.
 bool has_ambiguous_archive_definition(
         const MonolithicLinkScanResult &scan,
         const std::vector<const MonolithicASRUnit *> &selected,
-        const std::map<std::string, size_t> &contested) {
+        const std::map<std::string, size_t> &contested, bool is_replaced) {
     auto report = [](const std::string &name) {
         std::cerr << "error: more than one definition of '" << name
             << "' in linked object files and archives" << std::endl;
         return true;
+    };
+    std::unordered_set<const MonolithicASRUnit *> first_members;
+    if (!scan.repeated_archive_ends.empty()) {
+        first_members = members_of_first_mentions(scan, selected, contested);
+    }
+    // Whether a linker can extract the member only at a later mention of its archive
+    auto is_late = [&](const MonolithicASRUnit *u) {
+        return scan.repeated_archive_ends.count(
+                scan.archive_ends[static_cast<size_t>(u - scan.archive_units.data())]) != 0
+            && first_members.count(u) == 0;
     };
     for (const auto &[name, definition] : contested) {
         bool is_needed_in_time = false;
@@ -3450,6 +3526,7 @@ bool has_ambiguous_archive_definition(
                 // Any copy of a repeated member can be the one that a linker uses
                 is_needed_in_time = static_cast<size_t>(u - scan.archive_units.data())
                         < scan.archive_ends[definition]
+                    && !is_late(u)
                     && std::count_if(selected.begin(), selected.end(),
                         [&](const MonolithicASRUnit *v) {
                             return v->payload == u->payload;
@@ -3466,9 +3543,11 @@ bool has_ambiguous_archive_definition(
             ? static_cast<size_t>(selected[i] - scan.archive_units.data()) : 0;
         auto is_ambiguous = [&](size_t foreign_position) {
             return is_archive_member && (foreign_position <= position
+                || is_late(selected[i])
                 || position < scan.n_units_before_last_object);
         };
-        if (!scan.unread_input.empty() && is_ambiguous(scan.unread_input_position)) {
+        if (is_replaced && !scan.unread_input.empty()
+                && is_ambiguous(scan.unread_input_position)) {
             std::cerr << "error: '" << selected[i]->origin << "' must come before '"
                 << scan.unread_input << "', and after all object and source files, because '"
                 << scan.unread_input << "' may have other definitions" << std::endl;
@@ -3478,7 +3557,8 @@ bool has_ambiguous_archive_definition(
             size_t colon = dg.find(':');
             std::string name = colon == std::string::npos ? dg : dg.substr(colon + 1);
             if (LCompilers::startswith(name, "__lcompilers_")) continue;
-            if (LCompilers::startswith(dg, "body:") && !bodies.insert(name).second) {
+            if (is_replaced && LCompilers::startswith(dg, "body:")
+                    && !bodies.insert(name).second) {
                 return report(name);
             }
             for (const std::string &symbol : {name, name + "_"}) {
@@ -3496,6 +3576,34 @@ bool has_ambiguous_archive_definition(
                     return report(dm);
                 }
             }
+        }
+    }
+    return false;
+}
+
+// Reports two different bodies of a separate module procedure. If a member of a
+// repeated archive is selected, a linker can use another one than the merge.
+bool has_competing_bodies(
+        const MonolithicLinkScanResult &scan,
+        const std::vector<const MonolithicASRUnit *> &selected) {
+    std::unordered_map<std::string, const MonolithicASRUnit *> bodies;
+    for (const MonolithicASRUnit *u : selected) {
+        for (const std::string &dg : u->manifest.defined_globals) {
+            if (!LCompilers::startswith(dg, "body:")) continue;
+            const MonolithicASRUnit *first = bodies.emplace(dg, u).first->second;
+            if (first->payload == u->payload) continue;
+            std::string name = dg.substr(dg.find(':') + 1);
+            for (const LCompilers::ASRObjectSubmoduleEntry &sub : u->manifest.defined_submodules) {
+                const std::string prefix =
+                    LCompilers::ASRUtils::mangle_module_prefix(sub.root_module);
+                if (LCompilers::startswith(name, prefix)) {
+                    name = sub.root_module + "::" + name.substr(prefix.size());
+                    break;
+                }
+            }
+            std::cerr << "error: duplicate module procedure '" << name
+                << "' in linked object files" << std::endl;
+            return true;
         }
     }
     return false;
@@ -3675,10 +3783,17 @@ bool select_monolithic_units(
             }
         }
     }
-    // These links used to stop with a duplicate procedure. Accept them only if
+    const bool uses_repeated_archive = std::any_of(
+        selected.begin() + scan.direct_units.size(), selected.end(),
+        [&](const MonolithicASRUnit *u) {
+            return scan.repeated_archive_ends.count(
+                scan.archive_ends[static_cast<size_t>(u - scan.archive_units.data())]) != 0;
+        });
+    if (uses_repeated_archive && has_competing_bodies(scan, selected)) return false;
+    // These links used to stop with a duplicate definition. Accept them only if
     // no other definition is a guess.
-    return !is_replaced || !has_ambiguous_archive_definition(
-        scan, selected, contested);
+    return !(is_replaced || uses_repeated_archive)
+        || !has_ambiguous_archive_definition(scan, selected, contested, is_replaced);
 }
 
 void merge_monolithic_compile_options(

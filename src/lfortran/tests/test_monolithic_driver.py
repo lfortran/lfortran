@@ -1435,6 +1435,112 @@ def test_monolithic_first_archive_definition(lfortran, workdir):
     return failures
 
 
+def test_monolithic_repeated_archive(lfortran, workdir):
+    # An archive that is given again counts once, at its first mention, also if
+    # two archives define the same procedure.
+    failures = []
+    ar = None if os.name == "nt" else shutil.which("ar")
+    if ar is None:
+        return failures
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        function = "integer function {name}()\n    {name} = {value}\nend function\n"
+        caller = (
+            "integer function {name}()\n    integer, external :: {callee}, f\n"
+            "    {name} = 10*{callee}() + f()\nend function\n"
+        )
+        body = (
+            "submodule (t) {name}\ncontains\n    module procedure p\n        p = {value}\n"
+            "    end procedure\nend submodule\n"
+        )
+        sources = {
+            "t.f90": "module t\n    interface\n        module integer function p()\n"
+                "        end function\n    end interface\nend module\n",
+            "main_t.f90": "use t\nprint *, p()\nend\n",
+            "ta.f90": body.format(name="ta", value=1),
+            "tb.f90": body.format(name="tb", value=2),
+            "main.f90": "integer, external :: upper\nprint *, upper()\nend\n",
+            "upper.f90": caller.format(name="upper", callee="lower"),
+            "lower.f90": caller.format(name="lower", callee="last"),
+            "last.f90": function.format(name="last", value=3),
+            "f1.f90": function.format(name="f", value=1),
+            "f2.f90": function.format(name="f", value=2),
+        }
+        for name, text in sources.items():
+            with open(os.path.join(cwd, name), "w") as f:
+                f.write(text)
+            for prefix, mode in [("", []), ("n_", ["--separate-compilation"])]:
+                failures += expect_ok(
+                    [lfortran, "--no-color", "--implicit-interface", *mode, "-c", name,
+                     "-o", f"{prefix}{name[:-4]}.o"], cwd, f"compile {name}",
+                )
+        for lib, members in [
+            ("libupper.a", ["upper.o", "f1.o"]),
+            ("liblower.a", ["lower.o", "last.o", "f2.o"]),
+            ("libta.a", ["ta.o"]),
+            ("libtb.a", ["tb.o"]),
+            # With a native member, so the linker reads the archive too
+            ("libmixed.a", ["lower.o", "n_last.o", "f2.o"]),
+            ("libshort.a", ["lower.o", "f2.o"]),
+            ("libn_last.a", ["n_last.o"]),
+            ("libn_f.a", ["n_f1.o"]),
+            ("libhigh.a", ["upper.o"]),
+            ("libn_upper.a", ["n_upper.o", "n_f1.o"]),
+            ("libn_lower.a", ["n_lower.o", "n_last.o", "n_f2.o"]),
+        ]:
+            failures += expect_ok([ar, "rcs", lib] + members, cwd, f"archive {lib}")
+        if failures:
+            return failures
+        os.symlink("libupper.a", os.path.join(cwd, "liblink.a"))
+        upper = os.path.join(cwd, "libupper.a")
+        separate = ["--separate-compilation", "n_main.o", "-L."]
+        for inputs, expected in [
+            (["main.o", "-L.", "-lupper", "-lupper", "-llower"], "311"),
+            (["main.o", "-L.", "-lupper", "-llower", "-lupper", "-llower"], "311"),
+            (["main.o", "-L.", "-lupper", "-llower", "-llower"], "311"),
+            (["main.f90", "-L.", "-lupper", "-lupper", "-llower"], "311"),
+            (["main.o", "-L.", "-lupper", "-llower", "-lupper", "-llower", "-lm"], "311"),
+            # GNU ld needs nothing from the first library when it reads it, and
+            # uses `f` of the second one
+            (["main.o", "-L.", "-llower", "-lupper", "-llower", "-lupper"],
+                "more than one definition of 'f'"),
+            # The native `f` comes first, but the merge would use the other one
+            (["main.o", "-L.", "-ln_f", "-lhigh", "-llower", "-ln_f", "-lhigh"],
+                "more than one definition of 'f'"),
+            (["main.o", "-L.", "-lm", "-lhigh", "-llower", "-lhigh"], "322"),
+            # The body to use is not certain, except if the repeated library is not used
+            (["main_t.o", "t.o", "libtb.a", "libta.a", "libtb.a"],
+                "duplicate module procedure 't::p'"),
+            (["main_t.o", "t.o", "libta.a", "libta.a"], "1"),
+            (["main_t.o", "t.o", "libta.a", "libtb.a", "libupper.a", "libupper.a"], "1"),
+            (["main.o", "libupper.a", "-L.", "-lupper", "./liblower.a"], "311"),
+            (["main.o", "-L.", "-lupper", upper, "liblink.a", "-llower"], "311"),
+            (["main.o", "libupper.a", "libmixed.a", "libupper.a", "libmixed.a"], "311"),
+            (["main.o", "libupper.a", "libshort.a", "libn_last.a", "libupper.a",
+              "libshort.a", "libn_last.a"], "311"),
+            (separate + ["-ln_upper", "-ln_upper", "-ln_lower"], "311"),
+            (separate + ["-ln_upper", "libn_lower.a", "libn_upper.a", "-ln_lower"], "311"),
+        ]:
+            exe = os.path.join(cwd, "app")
+            p = run_cmd([lfortran, "--no-color", "--implicit-interface", *inputs, "-o", exe], cwd)
+            if not expected.isdigit():
+                if p.returncode == 0 or expected not in p.stdout:
+                    failures.append(
+                        f"{' '.join(inputs)}: expected {expected!r}, "
+                        f"got rc={p.returncode}:\n{p.stdout}"
+                    )
+                continue
+            if p.returncode != 0:
+                failures.append(f"{' '.join(inputs)}: rc={p.returncode}:\n{p.stdout}")
+                continue
+            p = run_cmd([exe], cwd)
+            if p.returncode != 0 or p.stdout.split() != [expected]:
+                failures.append(
+                    f"{' '.join(inputs)}: expected {expected}, "
+                    f"got rc={p.returncode} out={p.stdout!r}"
+                )
+    return failures
+
+
 def test_monolithic_object_replaces_archive_procedure(lfortran, workdir):
     # An archive member is not extracted for a procedure that an object file
     # defines. The link still stops if a definition is there twice, or if
@@ -2668,6 +2774,9 @@ def main():
         args.lfortran, args.workdir
     )
     failures += test_monolithic_first_archive_definition(
+        args.lfortran, args.workdir
+    )
+    failures += test_monolithic_repeated_archive(
         args.lfortran, args.workdir
     )
     failures += test_monolithic_object_replaces_archive_procedure(
