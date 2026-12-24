@@ -3552,13 +3552,14 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
     // element length `result_len` is only known at run time:
     //
     //     len = result_len
-    //     buffer = <all bytes of source>    ! unless source is a string
+    //     buffer = <all bytes of source>    ! unless source is a constant
     //     do i = lbound(target, 1), ubound(target, 1)
     //         target(i) = buffer((i-lbound)*len+1 : (i-lbound)*len+len)
     //     end do
     //
-    // Elements past the end of the source are blank. Returns false if the size
-    // of the source is not known.
+    // Elements past the end of the source are blank. The buffer is needed also
+    // for a string, which can overlap the target. Returns false if the size of
+    // the source is not known.
     bool lower_runtime_length_bitcast(ASR::expr_t* target, ASR::BitCast_t* bc,
             ASR::expr_t* result_len, const Location& loc) {
         ASRUtils::ASRBuilder b(al, loc);
@@ -3599,7 +3600,8 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         pass_result.push_back(al, b.Assignment(nbytes, source_nbytes));
 
         ASR::expr_t* buffer = bc->m_source;
-        if( !source_is_string ) {
+        bool needs_buffer = !ASR::is_a<ASR::StringConstant_t>(*bc->m_source);
+        if( needs_buffer ) {
             ASR::ttype_t* buffer_type = b.allocatable(b.String(nullptr,
                 ASR::string_length_kindType::DeferredLength,
                 ASR::string_physical_typeType::DescriptorString, 1));
@@ -3607,7 +3609,8 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                 current_scope->get_unique_name("__libasr_bitcast_buf_"),
                 buffer_type, ASR::intentType::Local);
             pass_result.push_back(al, b.Allocate(buffer, nullptr, 0, nbytes));
-            pass_result.push_back(al, b.Assignment(buffer,
+            pass_result.push_back(al, b.Assignment(buffer, source_is_string ?
+                bc->m_source :
                 ASRUtils::EXPR(ASR::make_BitCast_t(al, loc, bc->m_source, buffer,
                     nullptr, string_type(nbytes), nullptr))));
         }
@@ -3655,7 +3658,7 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                     })
                 })
             }));
-        if( !source_is_string ) {
+        if( needs_buffer ) {
             Vec<ASR::expr_t*> dealloc_vars;
             dealloc_vars.reserve(al, 1);
             dealloc_vars.push_back(al, buffer);

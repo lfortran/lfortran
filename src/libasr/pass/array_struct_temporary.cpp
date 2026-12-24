@@ -4212,6 +4212,28 @@ class TargetStorageReadFinder: public ASR::BaseWalkVisitor<TargetStorageReadFind
     void visit_ttype(const ASR::ttype_t& /*x*/) {}
 };
 
+// Whether `value` is an array result of TRANSFER whose source or size may read
+// the storage of `target`, e.g. in `arr = transfer(arr(1), mold)`. The
+// assignment may reallocate `target` before it reads them.
+bool is_bitcast_reading_target(ASR::expr_t* value, ASR::expr_t* target) {
+    if( !ASR::is_a<ASR::BitCast_t>(*value) ||
+        !ASRUtils::is_array(ASRUtils::expr_type(value)) ) {
+        return false;
+    }
+    ASR::symbol_t* component = nullptr;
+    ASR::symbol_t* root = get_unaliased_assignment_root(target, component);
+    if( root == nullptr ) {
+        return true;
+    }
+    TargetStorageReadFinder finder(root, component);
+    ASR::BitCast_t* bit_cast = ASR::down_cast<ASR::BitCast_t>(value);
+    finder.visit_expr(*bit_cast->m_source);
+    if( bit_cast->m_size ) {
+        finder.visit_expr(*bit_cast->m_size);
+    }
+    return finder.found;
+}
+
 // In `z = matmul(x, w) + b`, the matmul result has the shape of the value
 // and is read once per element, at the position of that element, so it can be
 // computed into `z` itself (`z = matmul(x, w); z = z + b`) instead of into a
@@ -9546,6 +9568,9 @@ class ReplaceExprWithTemporaryVisitor:
              ASR::is_a<ASR::ArrayItem_t>(*x.m_value) ||
              ASR::is_a<ASR::StructInstanceMember_t>(*x.m_value)) &&
             is_common_symbol_present_in_lhs_and_rhs(al, lhs_array_var, x.m_value, dummies_sharing_actual);
+        is_self_ref_allocatable_array = is_self_ref_allocatable_array ||
+            (lhs_array_var && ASRUtils::is_allocatable(x.m_target) &&
+             is_bitcast_reading_target(x.m_value, x.m_target));
 
         ASR::expr_t* value_before_replacement = x.m_value;
         // The value of a defined assignment is evaluated into a temporary
