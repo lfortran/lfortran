@@ -23534,7 +23534,7 @@ static void write_nml_value(nml_writer_t *w, const lfortran_nml_item_t *item, in
         }
 
         case LFORTRAN_NML_REAL4:
-            lf_c_snprintf(buf, sizeof(buf), "%.7E", *(float*)ptr);
+            lf_c_snprintf(buf, sizeof(buf), "%.8E", *(float*)ptr);
             write_str(w, buf);
             break;
 
@@ -23560,7 +23560,7 @@ static void write_nml_value(nml_writer_t *w, const lfortran_nml_item_t *item, in
 
         case LFORTRAN_NML_COMPLEX4: {
             struct _lfortran_complex_32 *c = ptr;
-            lf_c_snprintf(buf, sizeof(buf), "(%.7E,%.7E)", c->re, c->im);
+            lf_c_snprintf(buf, sizeof(buf), "(%.8E,%.8E)", c->re, c->im);
             write_str(w, buf);
             break;
         }
