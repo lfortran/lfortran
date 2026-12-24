@@ -2378,6 +2378,8 @@ public:
                 external_procedures.push_back(item.first);
             }
         }
+        // The copy of a generic interface names the copies of its procedures.
+        symbol_duplicator.fixup_local_declarations(current_scope, old_scope);
 
         if (is_master) {
             // Create integer variable "entry__lcompilers"
