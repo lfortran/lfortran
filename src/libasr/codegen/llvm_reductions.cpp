@@ -908,12 +908,14 @@ a vector, so the loads cannot be split later: SLP must not see them as simple
 loads. They are `unordered` while the vectorizers run, which has no effect on
 the generated code of an aligned scalar load, and simple again afterwards.
 
-Only loads outside of loops qualify, of at most four elements of an argument.
-Procedures that read more, such as the vertices of a cell, gain from SLP.
+Only loads outside of loops qualify, of exactly three elements of an argument:
+SLP can combine only two of them, and a third operation remains. Two or four
+elements fill a vector, and procedures that read more, such as the vertices of
+a cell, gain from SLP.
 */
 bool protect_short_vector_loads(llvm::Function &f, const llvm::LoopInfo &loops) {
 #if LLVM_VERSION_MAJOR >= 17
-    const size_t max_elements = 4;
+    const size_t n_elements = 3;
     auto get_argument = [](const llvm::Value *address) -> const llvm::Value * {
         const llvm::Value *base = llvm::getUnderlyingObject(address);
         if (llvm::isa<llvm::Argument>(base)) {
@@ -952,7 +954,7 @@ bool protect_short_vector_loads(llvm::Function &f, const llvm::LoopInfo &loops) 
                 load->getPointerOperand(), offset, layout);
             elements.insert({base, offset});
         }
-        if (elements.size() < 2 || elements.size() > max_elements) {
+        if (elements.size() != n_elements) {
             continue;
         }
         for (llvm::LoadInst *load : loads) {

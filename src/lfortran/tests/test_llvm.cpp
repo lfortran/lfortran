@@ -13866,6 +13866,19 @@ define double @short(ptr %x) {
   %r = fadd double %s, %c
   ret double %r
 }
+define double @full(ptr %x) {
+  %p1 = getelementptr double, ptr %x, i64 1
+  %p2 = getelementptr double, ptr %x, i64 2
+  %p3 = getelementptr double, ptr %x, i64 3
+  %a = load double, ptr %x, align 8
+  %b = load double, ptr %p1, align 8
+  %c = load double, ptr %p2, align 8
+  %d = load double, ptr %p3, align 8
+  %s = fadd double %a, %b
+  %t = fadd double %s, %c
+  %r = fadd double %t, %d
+  ret double %r
+}
 define double @long(ptr %x) {
   %p1 = getelementptr double, ptr %x, i64 1
   %p2 = getelementptr double, ptr %x, i64 2
