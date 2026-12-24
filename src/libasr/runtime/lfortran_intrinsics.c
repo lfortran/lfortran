@@ -13244,6 +13244,21 @@ static int64_t inquire_file_size(FILE *fp)
     return size;
 }
 
+// Returns whether the file exists. It is not opened: that waits for the other
+// end of a named pipe, and it fails without the permission to read the file.
+static bool find_file(const char *path, int64_t *size)
+{
+#if defined(_WIN32)
+    struct _stat64 st;
+    if (_stat64(path, &st) != 0) return false;
+#else
+    struct stat st;
+    if (stat(path, &st) != 0) return false;
+#endif
+    *size = st.st_size;
+    return true;
+}
+
 static int64_t inquire_file_position(FILE *fp)
 {
 #if defined(_WIN32)
@@ -13320,16 +13335,10 @@ LFORTRAN_API void _lfortran_inquire(const fchar* f_name_data, int64_t f_name_len
         if (name != NULL) {
             _lfortran_copy_str_and_pad(name, name_len, c_f_name_data, strlen(c_f_name_data), 1);
         }
-        FILE *fp = fopen(c_f_name_data, "rb");
-
-        if (fp != NULL) {
-            *exists = true;
-            if (size != NULL) {
-                *size = inquire_file_size(fp);
-            }
-            fclose(fp); // close the file
-        } else {
-            *exists = false;
+        int64_t file_size;
+        *exists = find_file(c_f_name_data, &file_size);
+        if (*exists && size != NULL) {
+            *size = file_size;
         }
         int u_num = -1;
         for(int i=0; i<=last_index_used; i++) {
@@ -13346,7 +13355,7 @@ LFORTRAN_API void _lfortran_inquire(const fchar* f_name_data, int64_t f_name_len
             *number = u_num;
         }
         
-        fp = get_file_pointer_from_unit(u_num, &unit_file_bin, &access_id, NULL, &write_access, &delim_mode, &blank_zero, &unit_recl, &sign_mode, &decimal_mode, &encoding_mode, &round_mode_val, &pad_mode);
+        FILE *fp = get_file_pointer_from_unit(u_num, &unit_file_bin, &access_id, NULL, &write_access, &delim_mode, &blank_zero, &unit_recl, &sign_mode, &decimal_mode, &encoding_mode, &round_mode_val, &pad_mode);
         if (fp) read_access = find_unit(u_num)->read_access;
         bool is_connected = (u_num != -1 && fp != NULL);
         if (write != NULL) {
