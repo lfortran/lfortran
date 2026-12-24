@@ -35620,6 +35620,7 @@ public:
                                     // Every CPtr variable is held as a void**
                                     tmp = convert_cptr_call_arg(tmp, true, *orig_arg);
                                 } else if ( orig_arg_intent != ASRUtils::intent_out &&
+                                        !LLVM::is_llvm_pointer(*orig_arg->m_type) &&
                                         (arg->m_intent == intent_local ||
                                          LLVM::is_cptr_dummy_passed_by_value(*arg)) ) {
                                     // Local variable of type
