@@ -1358,7 +1358,12 @@ struct FixedFormRecursiveDescent {
         }
 
         if (is_block_construct(cur)) {
-            lex_block(cur, continue_compilation);
+            lex_block_or_associate(cur, "block", continue_compilation);
+            return true;
+        }
+
+        if (next_is(cur, "associate(")) {
+            lex_block_or_associate(cur, "associate", continue_compilation);
             return true;
         }
 
@@ -1810,9 +1815,9 @@ struct FixedFormRecursiveDescent {
 
     /*
     If the statement starts with `name:` followed by an IF, SELECT CASE,
-    SELECT RANK, WHERE, DO CONCURRENT or BLOCK construct, returns true and
-    sets `construct_pos` to the position after the `:`. Named DO loops are
-    handled by is_named_do_loop() and is_named_do_while().
+    SELECT RANK, WHERE, DO CONCURRENT, BLOCK or ASSOCIATE construct, returns
+    true and sets `construct_pos` to the position after the `:`. Named DO
+    loops are handled by is_named_do_loop() and is_named_do_while().
     */
     bool is_named_construct(unsigned char *cur, unsigned char *&construct_pos) {
         unsigned char *tmp = cur;
@@ -1820,7 +1825,8 @@ struct FixedFormRecursiveDescent {
         if (!try_next(tmp, ":")) return false;
         if (next_is(tmp, "if(") || next_is(tmp, "selectcase(")
                 || next_is(tmp, "selectrank(") || next_is(tmp, "where(")
-                || next_is(tmp, "doconcurrent(") || is_block_construct(tmp)) {
+                || next_is(tmp, "doconcurrent(") || next_is(tmp, "associate(")
+                || is_block_construct(tmp)) {
             construct_pos = tmp;
             return true;
         }
@@ -2038,21 +2044,23 @@ struct FixedFormRecursiveDescent {
         tokenize_line(cur);
     }
 
-    void lex_block(unsigned char *&cur, bool continue_compilation = false) {
-        push_token_advance(cur, "block");
+    // Lex a BLOCK or an ASSOCIATE construct, `keyword` is its first word
+    void lex_block_or_associate(unsigned char *&cur,
+            const std::string &keyword, bool continue_compilation = false) {
+        push_token_advance(cur, keyword);
         tokenize_line(cur);
-        while (!is_construct_stmt(cur, "endblock")) {
+        while (!is_construct_stmt(cur, "end" + keyword)) {
             if (!lex_body_statement(cur, continue_compilation)) {
                 Location loc;
                 loc.first = source_offset(cur - string_start + loc_offset);
                 loc.last = source_offset(cur - string_start + loc_offset);
                 diag.add(diag::Diagnostic(
-                    "Expected a statement inside block construct",
+                    "Expected a statement inside " + keyword + " construct",
                     diag::Level::Error, diag::Stage::Tokenizer, {diag::Label("", {loc})}));
                 throw parser_local::TokenizerAbort();
             }
         }
-        push_token_advance(cur, "endblock");
+        push_token_advance(cur, "end" + keyword);
         tokenize_line(cur);
     }
 
