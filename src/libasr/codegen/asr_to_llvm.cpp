@@ -29901,7 +29901,7 @@ public:
         builder->CreateCall(fn, {mode});
     }
 
-    // A POS= seek reports a failed access mode through IOSTAT=. Skip the data
+    // A POS= or REC= seek reports a failed access mode through IOSTAT=. Skip the data
     // transfer then: it would otherwise reposition and run, clearing the
     // error. Without IOSTAT= the runtime has already exited, so the statement
     // runs unconditionally. Returns the block to resume emission in, or null
@@ -32932,6 +32932,7 @@ public:
 
         if (x.m_rec && !is_string) {
             emit_seek_record_from_rec(x.m_rec, unit, iostat);
+            pos_error_guard = enter_pos_error_guard(iostat);
         }
 
         if (x.m_pos && !is_string) {
