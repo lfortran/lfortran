@@ -11526,7 +11526,8 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
         llvm::Function* func = llvm::Function::Create(type,
             llvm::Function::LinkOnceODRLinkage, name, module);
         func->setVisibility(llvm::GlobalValue::HiddenVisibility);
-        if (llvm::Triple(module->getTargetTriple()).supportsCOMDAT()) {
+        // The target triple of `module` is set only after code generation
+        if (llvm_utils->odr_definitions_use_comdat) {
             func->setComdat(module->getOrInsertComdat(name));
         }
         return func;

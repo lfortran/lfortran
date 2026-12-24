@@ -2225,14 +2225,14 @@ public:
             target_config.data_layout);
         common_block_storage_coalesces = !llvm::Triple(
             target_config.triple).isOSBinFormatWasm();
-        odr_definitions_use_comdat = llvm::Triple(
+        llvm_utils->odr_definitions_use_comdat = llvm::Triple(
             target_config.triple).supportsCOMDAT();
         // Match the x86 prefer-no-gather policy in resolve_llvm_target_config.
         prefer_scalar_gathers = LLVM_VERSION_MAJOR >= 19 &&
             llvm::Triple(target_config.triple).getArch()
             == llvm::Triple::x86_64 && compiler_options.po.assume_no_runtime_errors();
         large_common_block_uses_weak_comdat = common_block_storage_coalesces
-            && odr_definitions_use_comdat
+            && llvm_utils->odr_definitions_use_comdat
             && target_config.uses_x86_64_elf_large_data();
     }
 
@@ -2243,11 +2243,6 @@ public:
     // zero storage every unit defines into one. A WebAssembly object file
     // does not, so there the storage is an ordinary definition.
     bool common_block_storage_coalesces = true;
-    // Whether a definition the linker may merge with identical definitions in
-    // other object files is placed in its own COMDAT. A COFF (Windows) linker
-    // merges them only then; a Mach-O object file has no COMDATs and merges
-    // weak definitions without one.
-    bool odr_definitions_use_comdat = true;
     bool prefer_scalar_gathers = false;
     // The length from which a sum with indirect reads over a segment (see
     // is_segmented_gather) is split into independent sums
@@ -16375,7 +16370,7 @@ public:
         if (ASRUtils::get_FunctionType(x)->m_abi == ASR::abiType::Intrinsic
                 || ASRUtils::is_intrinsic_symbol(&x.base)) {
             F->setLinkage(llvm::Function::WeakODRLinkage);
-            if (odr_definitions_use_comdat) {
+            if (llvm_utils->odr_definitions_use_comdat) {
                 F->setComdat(module->getOrInsertComdat(F->getName()));
             }
         }
