@@ -2059,7 +2059,10 @@ public:
     // after crtbegin.o instead of SHN_COMMON.
     bool large_common_block_uses_weak_comdat = false;
 
+    // visit_expr_wrapper() has already loaded the target of a numeric or
+    // logical component if ptr_loads was 2: then `llvm_value` is no pointer.
     #define load_non_array_non_character_pointers(expr, type, llvm_value) if( ASR::is_a<ASR::StructInstanceMember_t>(*expr) && \
+        llvm_value->getType()->isPointerTy() && \
         !ASRUtils::is_array(type) && \
         LLVM::is_llvm_pointer(*type) && \
         !ASRUtils::is_character(*type) ) { \
@@ -22948,17 +22951,22 @@ public:
         }
     }
 
-    // Whether `x` references a function whose result is a scalar pointer of
-    // numeric or logical type.
-    static bool is_scalar_pointer_function_result(ASR::expr_t* x) {
-        if (!ASR::is_a<ASR::FunctionCall_t>(*x)) {
-            return false;
-        }
+    // Whether `x` is a scalar pointer or allocatable of numeric or logical
+    // type that is the result of a function or a component of a structure.
+    static bool is_scalar_pointer_result_or_member(ASR::expr_t* x) {
         ASR::ttype_t* type = ASRUtils::expr_type(x);
-        if (!ASRUtils::is_pointer(type) || ASRUtils::is_array(type)) {
+        if (ASRUtils::is_array(type)) {
             return false;
         }
-        switch (ASRUtils::type_get_past_pointer(type)->type) {
+        if (ASR::is_a<ASR::FunctionCall_t>(*x)) {
+            if (!ASRUtils::is_pointer(type)) {
+                return false;
+            }
+        } else if (!ASR::is_a<ASR::StructInstanceMember_t>(*x) ||
+                !LLVM::is_llvm_pointer(*type)) {
+            return false;
+        }
+        switch (ASRUtils::type_get_past_allocatable_pointer(type)->type) {
             case ASR::ttypeType::Integer:
             case ASR::ttypeType::UnsignedInteger:
             case ASR::ttypeType::Real:
@@ -22981,9 +22989,15 @@ public:
         // A call with a scalar pointer result gives the address of the
         // target, as a pointer variable does with one load. Where the value
         // is wanted (ptr_loads 2, as for a pointer variable), load the target.
-        if (load_ref && ptr_loads > 1 && is_scalar_pointer_function_result(x)) {
+        // A scalar pointer or allocatable component gives the address of the
+        // component, so the address of the target is loaded first.
+        if (load_ref && ptr_loads > 1 && is_scalar_pointer_result_or_member(x) &&
+                !ASRUtils::is_value_constant(ASRUtils::expr_value(x))) {
             llvm::Type* target_llvm_type = llvm_utils->get_type_from_ttype_t_util(x,
-                ASRUtils::type_get_past_pointer(ASRUtils::expr_type(x)), module.get());
+                ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(x)), module.get());
+            if (ASR::is_a<ASR::StructInstanceMember_t>(*x)) {
+                tmp = llvm_utils->CreateLoad2(target_llvm_type->getPointerTo(), tmp, is_volatile);
+            }
             tmp = llvm_utils->CreateLoad2(target_llvm_type, tmp, is_volatile);
             return;
         }

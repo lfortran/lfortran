@@ -5139,7 +5139,8 @@ public:
                 }
             }
         }  else {
-            ASR::ttype_t* dim_expr_type = ASRUtils::expr_type(dim_expr);
+            ASR::ttype_t* dim_expr_type = ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(dim_expr));
             if (dim_expr_type->type != ASR::ttypeType::Integer) {
                 error = true;
             } else if (!is_named_constant_expr(dim_expr)) {
