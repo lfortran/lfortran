@@ -20551,8 +20551,11 @@ static void common_formatted_read(InputSource *inputSource,
             c = read_character(inputSource);
             read_any = read_any || (c != EOF);
         } while (c != '\n' && c != EOF);
-        if (c == EOF && !read_any && !failed && (!has_items ||
-                (control.slash_after_items && inputSource->access_id != 2))) {
+        // A slash edit in a direct access file only selects the next record
+        bool needs_record = inputSource->access_id == 2
+            ? !has_items && !control.slash_after_items
+            : !has_items || control.slash_after_items;
+        if (c == EOF && !read_any && !failed && needs_record) {
             if (iostat) {
                 *iostat = input_end_status(inputSource->inputMethod == INPUT_FILE
                     ? inputSource->file : NULL);

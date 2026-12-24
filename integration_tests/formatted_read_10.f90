@@ -160,6 +160,20 @@ goto 40
 30 error stop
 40 continue
 
+! Direct access: after the last record, a slash selects a record that is not read
+open(newunit=u, status="scratch", access="direct", form="formatted", recl=3)
+write(u, '(a3)', rec=1) "aaa"
+write(u, '(a3)', rec=2) "bbb"
+read(u, '(/)', rec=1, iostat=ios)
+if (ios /= 0) error stop
+read(u, '(/)', rec=2, iostat=ios)
+if (ios /= 0) error stop
+read(u, '(a3,/)', rec=2, iostat=ios) a
+if (ios /= 0 .or. a /= "bbb") error stop
+read(u, '(a3,/,a3)', rec=1, iostat=ios) a, b
+if (ios /= 0 .or. a /= "aaa" .or. b /= "bbb") error stop
+close(u)
+
 ! Internal files
 rec = "xyz"
 read(rec, '(a3,//)', iostat=ios) a
