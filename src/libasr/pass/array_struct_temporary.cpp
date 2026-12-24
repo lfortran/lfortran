@@ -8800,6 +8800,29 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
         replace_current_expr(x, "_array_section_");
     }
 
+    // `associated(p, a(i::k))` asks for the storage of the section, so the
+    // section is bound to a pointer and not copied.
+    void replace_PointerAssociated(ASR::PointerAssociated_t* x) {
+        ASR::expr_t* target = x->m_tgt == nullptr ? nullptr :
+            ASRUtils::get_past_array_physical_cast(x->m_tgt);
+        if( target == nullptr || !ASR::is_a<ASR::ArraySection_t>(*target) ||
+            ASRUtils::is_array_indexed_with_array_indices(
+                ASR::down_cast<ASR::ArraySection_t>(target)) ) {
+            ASR::BaseExprReplacer<ReplaceExprWithTemporary>::replace_PointerAssociated(x);
+            return ;
+        }
+        ASR::expr_t** current_expr_copy = current_expr;
+        current_expr = &(x->m_ptr);
+        replace_expr(x->m_ptr);
+        ASR::BaseExprReplacer<ReplaceExprWithTemporary>::replace_ArraySection(
+            ASR::down_cast<ASR::ArraySection_t>(target));
+        x->m_tgt = target;
+        current_expr = &(x->m_tgt);
+        generate_associate_for_array_section(current_expr, al, target->base.loc,
+            current_scope, current_body);
+        current_expr = current_expr_copy;
+    }
+
     void replace_StructInstanceMember(ASR::StructInstanceMember_t* x) {
         ASR::StructInstanceMember_t* innermost = x;
         while( ASR::is_a<ASR::StructInstanceMember_t>(*innermost->m_v) ) {

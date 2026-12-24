@@ -1453,6 +1453,7 @@ RUN(NAME assumed_rank_32 LABELS gfortran llvm)
 RUN(NAME assumed_rank_33 LABELS gfortran llvm)
 RUN(NAME assumed_rank_34 LABELS gfortran llvm)
 RUN(NAME assumed_rank_pointer_associated_01 LABELS gfortran llvm)
+RUN(NAME associated_section_01 LABELS gfortran llvm) # an array section as the TARGET of ASSOCIATED
 RUN(NAME assumed_rank_logical_01 LABELS gfortran llvm)
 RUN(NAME assumed_rank_35 LABELS gfortran llvm)
 RUN(NAME assumed_rank_36 LABELS gfortran llvm)

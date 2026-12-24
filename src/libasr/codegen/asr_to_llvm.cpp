@@ -17732,6 +17732,33 @@ public:
         }
     }
 
+    // Whether the arrays of two descriptors that start at the same address are
+    // the same array elements in the same order and not of size zero. The
+    // stride of a dimension with one element does not matter.
+    llvm::Value* have_same_elements(llvm::Type* type, llvm::Value* desc,
+            llvm::Type* other_type, llvm::Value* other_desc, int rank) {
+        llvm::Value* dims = arr_descr->get_pointer_to_dimension_descriptor_array(type, desc);
+        llvm::Value* other_dims = arr_descr->get_pointer_to_dimension_descriptor_array(
+            other_type, other_desc);
+        llvm::Value* result = builder->getTrue();
+        for (int i = 0; i < rank; i++) {
+            llvm::Value* dim = arr_descr->get_pointer_to_dimension_descriptor(
+                dims, builder->getInt32(i));
+            llvm::Value* other_dim = arr_descr->get_pointer_to_dimension_descriptor(
+                other_dims, builder->getInt32(i));
+            llvm::Value* extent = arr_descr->get_dimension_size(dim);
+            llvm::Value* same_stride = builder->CreateOr(
+                builder->CreateICmpEQ(extent, llvm::ConstantInt::get(extent->getType(), 1)),
+                builder->CreateICmpEQ(arr_descr->get_stride(dim),
+                    arr_descr->get_stride(other_dim)));
+            result = builder->CreateAnd(result, builder->CreateAnd(same_stride,
+                builder->CreateAnd(
+                    builder->CreateICmpEQ(extent, arr_descr->get_dimension_size(other_dim)),
+                    builder->CreateICmpSGT(extent, llvm::ConstantInt::get(extent->getType(), 0)))));
+        }
+        return result;
+    }
+
     void visit_PointerAssociated(const ASR::PointerAssociated_t& x) {
         if (x.m_value) {
             this->visit_expr_wrapper(x.m_value, true);
@@ -17742,6 +17769,10 @@ public:
         ASR::ttype_t* p_type = ASRUtils::expr_type(x.m_ptr);
         llvm::Value *ptr, *nptr;
         llvm::Type* ptr_array_inner_type = nullptr;
+        // The descriptor of a pointer array of known rank
+        llvm::Value* ptr_desc = nullptr;
+        // The string descriptor of the data of a character pointer array
+        llvm::Value* ptr_string = nullptr;
         bool ptr_is_class_array = false;
         int64_t ptr_loads_copy = ptr_loads;
         ptr_loads = 0;
@@ -17772,12 +17803,14 @@ public:
                     ptr = llvm_utils->CreateLoad2(p_llvm_type, ptr);
                 }
                 if (ptr_is_char_desc_array) {
+                    ptr_desc = ptr;
                     llvm::Type* string_type = llvm_utils->get_StringType(
                         ASRUtils::extract_type(p_type))->getPointerTo();
-                    ptr = string_data(llvm_utils->CreateLoad2(string_type,
+                    ptr_string = llvm_utils->CreateLoad2(string_type,
                         arr_descr->get_pointer_to_data(x.m_ptr,
                             ASRUtils::type_get_past_allocatable_pointer(p_type),
-                            ptr, module.get())));
+                            ptr, module.get()));
+                    ptr = string_data(ptr_string);
                 } else if (x.m_tgt) {
                     ptr = llvm_utils->get_stringArray_data(p_type, ptr);
                 } else {
@@ -17846,6 +17879,7 @@ public:
             ASRUtils::extract_physical_type(p_type) ==
             ASR::array_physical_typeType::DescriptorArray) {
             LCOMPILERS_ASSERT(ASR::is_a<ASR::Pointer_t>(*p_type));
+            ptr_desc = ptr;
             ptr = arr_descr->get_pointer_to_data(x.m_ptr,
                 ASRUtils::type_get_past_allocatable_pointer(p_type), ptr, module.get());
             ptr_array_inner_type = llvm_utils->get_type_from_ttype_t_util(x.m_ptr,
@@ -17991,6 +18025,7 @@ public:
                         x.m_tgt, tgt_type, module.get());
                     nptr = llvm_utils->CreateLoad2(tgt_llvm_type, nptr);
                 }
+                llvm::Value* tgt_desc = nullptr;
                 if( ASRUtils::is_array(ASRUtils::expr_type(x.m_tgt)) ) {
                     ASR::array_physical_typeType tgt_ptype = ASRUtils::extract_physical_type(
                         ASRUtils::expr_type(x.m_tgt));
@@ -18017,6 +18052,7 @@ public:
                                 tgt_type, module.get());
                             nptr = llvm_utils->CreateLoad2(array_type_desc, nptr);
                         }
+                        tgt_desc = nptr;
                         nptr = llvm_utils->CreateLoad2(array_inner_type->getPointerTo(),
                             arr_descr->get_pointer_to_data(x.m_tgt,
                                 ASRUtils::type_get_past_allocatable_pointer(tgt_type), nptr, module.get()));
@@ -18047,7 +18083,33 @@ public:
                     nptr = llvm_utils->create_gep2(tgt_class_type, nptr, 1);
                     nptr = llvm_utils->CreateLoad2(llvm_utils->i8_ptr, nptr);
                 }
-                builder->CreateStore(builder->CreateICmpEQ(to_int64(ptr), to_int64(nptr)), res);
+                llvm::Value* same_address = builder->CreateICmpEQ(
+                    to_int64(ptr), to_int64(nptr));
+                builder->CreateStore(same_address, res);
+                int rank = ASRUtils::extract_n_dims_from_ttype(p_type);
+                if (ptr_desc != nullptr && tgt_desc != nullptr &&
+                        ASRUtils::extract_n_dims_from_ttype(tgt_type) == rank) {
+                    // The descriptor of a disassociated target may be undefined
+                    llvm_utils->create_if_else(same_address, [&]() {
+                        auto descriptor_type = [&](ASR::expr_t* e) {
+                            return llvm_utils->get_type_from_ttype_t_util(e,
+                                ASRUtils::type_get_past_allocatable_pointer(
+                                    ASRUtils::expr_type(e)), module.get());
+                        };
+                        llvm::Value* same_elements = have_same_elements(
+                            descriptor_type(x.m_ptr), ptr_desc,
+                            descriptor_type(x.m_tgt), tgt_desc, rank);
+                        if (ptr_is_char_desc_array) {
+                            // Elements of length zero have no storage
+                            llvm::Value* length = llvm_utils->get_string_length(
+                                ASRUtils::get_string_type(p_type), ptr_string);
+                            same_elements = builder->CreateAnd(same_elements,
+                                builder->CreateICmpNE(length,
+                                    llvm::ConstantInt::get(length->getType(), 0)));
+                        }
+                        builder->CreateStore(same_elements, res);
+                    }, []() {});
+                }
             } else {
                 if (!ASRUtils::is_array(p_type) &&
                     ASRUtils::is_class_type(ASRUtils::extract_type(p_type))) {
