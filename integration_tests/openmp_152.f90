@@ -1,6 +1,6 @@
 ! An associate name is private to each execution of the construct in a parallel
 ! region, also if its selector is a module or saved variable
-module openmp_148_m
+module openmp_152_m
     implicit none
     integer :: a(1000) = 1
     integer, save :: counter = 0
@@ -49,8 +49,8 @@ contains
     end function
 end module
 
-program openmp_148
-    use openmp_148_m
+program openmp_152
+    use openmp_152_m
     implicit none
     integer :: r
     r = inside()
