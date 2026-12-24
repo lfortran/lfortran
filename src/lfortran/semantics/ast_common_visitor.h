@@ -10328,6 +10328,105 @@ public:
         }
     }
 
+    // The sets that plan_equivalence_groups could not plan
+    std::set<const AST::equi_t*> unplanned_equivalence_sets;
+
+    static bool is_substring(const ASR::expr_t &e) {
+        return ASR::is_a<ASR::StringSection_t>(e) || ASR::is_a<ASR::StringItem_t>(e);
+    }
+
+    // Fortran 2023 8.10.1.1: the bounds of a substring that is an equivalence
+    // object are constant expressions, and its length is not zero. They also
+    // lie within the string.
+    void check_equivalence_substring(ASR::expr_t *object, const Location &loc) {
+        if (!is_substring(*object)) return;
+        ASR::expr_t *string = nullptr, *start = nullptr, *end = nullptr;
+        if (ASR::is_a<ASR::StringSection_t>(*object)) {
+            ASR::StringSection_t *section = ASR::down_cast<ASR::StringSection_t>(object);
+            string = section->m_arg;
+            start = section->m_start;
+            end = section->m_end;
+        } else {
+            ASR::StringItem_t *item = ASR::down_cast<ASR::StringItem_t>(object);
+            string = item->m_arg;
+            start = end = item->m_idx;
+        }
+        int64_t length = 0;
+        if (!ASRUtils::extract_value(ASRUtils::get_string_type(string)->m_len, length)) {
+            // An automatic length is not an error of the substring.
+            return;
+        }
+        int64_t first = 1, last = length;
+        if ((start != nullptr && !ASRUtils::extract_value(start, first))
+                || (end != nullptr && !ASRUtils::extract_value(end, last))) {
+            diag.semantic_error_label("the bounds of a substring in EQUIVALENCE "
+                "must be constant", {loc}, "not a constant substring");
+            throw SemanticAbort();
+        }
+        if (first > last) {
+            diag.semantic_error_label("a substring of length zero cannot be an "
+                "equivalence object", {loc}, "not allowed in EQUIVALENCE");
+            throw SemanticAbort();
+        }
+        if (first < 1 || last > length) {
+            diag.semantic_error_label("the substring (" + std::to_string(first)
+                + ":" + std::to_string(last) + ") is outside of the string, "
+                "which has length " + std::to_string(length), {loc},
+                "not allowed in EQUIVALENCE");
+            throw SemanticAbort();
+        }
+    }
+
+    // Whether the EQUIVALENCE of the substring `substring` and `object`, a
+    // set that is lowered alone, can be lowered: `object` is a scalar
+    // variable of intrinsic type that lies within the string.
+    static bool is_scalar_within_substring(ASR::expr_t *substring, ASR::expr_t *object) {
+        ASR::ttype_t *type = ASRUtils::expr_type(object);
+        int64_t element = 0, character = 0;
+        ASR::Variable_t *string = ASRUtils::get_storage_designator_offset(
+            substring, element, character);
+        if (string == nullptr || !ASR::is_a<ASR::Var_t>(*object)
+                || !(ASR::is_a<ASR::Integer_t>(*type) || ASR::is_a<ASR::Logical_t>(*type)
+                    || ASR::is_a<ASR::Real_t>(*type) || ASR::is_a<ASR::Complex_t>(*type)
+                    || ASR::is_a<ASR::String_t>(*type))) {
+            return false;
+        }
+        int64_t size = ASRUtils::get_type_byte_size(type);
+        if (!ASR::is_a<ASR::String_t>(*type)
+                && ASRUtils::extract_kind_from_ttype_t(type) == 10) {
+            // The largest size of kind 10 on any target
+            size = ASR::is_a<ASR::Complex_t>(*type) ? 32 : 16;
+        }
+        int64_t position = common_designator_byte_offset(string, element, character);
+        return size > 0 && position >= 0
+            && position + size <= ASRUtils::get_type_byte_size(string->m_type);
+    }
+
+    // Reports a substring in the EQUIVALENCE set `set`, which is lowered
+    // alone, unless that is supported.
+    void check_equivalence_set_substrings(const AST::equi_t &set) {
+        std::vector<ASR::expr_t*> objects;
+        const Location *substring = nullptr;
+        for (size_t i = 0; i < set.n_set_list; i++) {
+            ensure_local_equivalence_variable(*set.m_set_list[i]);
+            this->visit_expr(*set.m_set_list[i]);
+            objects.push_back(ASRUtils::EXPR(tmp));
+            check_equivalence_substring(objects[i], set.m_set_list[i]->base.loc);
+            if (is_substring(*objects[i])) substring = &set.m_set_list[i]->base.loc;
+        }
+        if (substring == nullptr || (objects.size() == 2
+                && unplanned_equivalence_sets.count(&set)
+                && !(in_module && !in_Subroutine)
+                && (is_substring(*objects[0])
+                    ? is_scalar_within_substring(objects[0], objects[1])
+                    : is_scalar_within_substring(objects[1], objects[0])))) {
+            return;
+        }
+        diag.semantic_error_label("a substring is not supported in this "
+            "EQUIVALENCE set yet", {*substring}, "substring in EQUIVALENCE");
+        throw SemanticAbort();
+    }
+
     // Safe arithmetic helpers for COMMON/EQUIVALENCE byte offset calculations.
     static bool checked_add_i64(int64_t a, int64_t b, int64_t &out) {
         if (b > 0 && a > std::numeric_limits<int64_t>::max() - b) return false;
@@ -10888,6 +10987,7 @@ public:
     // constant subscripts within its bounds.
     ASR::Variable_t* equivalence_common_object(ASR::expr_t *designator,
             const Location &loc) {
+        check_equivalence_substring(designator, loc);
         ASR::expr_t *base = designator;
         if (ASR::is_a<ASR::StringSection_t>(*base)) {
             base = ASR::down_cast<ASR::StringSection_t>(base)->m_arg;
@@ -10933,7 +11033,7 @@ public:
     // The variables that EQUIVALENCE sets connect, directly or through other
     // sets: `storage` contains the storage of the `aliases`, which start at
     // the given byte positions of it. It is one of the variables, or an
-    // integer array made for the group.
+    // array of integers or characters made for the group.
     struct EquivalenceGroup {
         ASR::Variable_t *storage = nullptr;
         std::vector<std::pair<ASR::Variable_t*, int64_t>> aliases;
@@ -10973,7 +11073,7 @@ public:
     // common block. Sets that share a variable, in one or in several
     // EQUIVALENCE statements, are one group. A group is not planned, and its
     // sets are lowered one by one, when it has an object that is not a whole
-    // variable or an array element of a variable that
+    // variable, an array element or a substring of a variable that
     // is_equivalence_group_variable accepts.
     // `initialized` are the variables that DATA statements initialize.
     void plan_equivalence_groups(const std::vector<const AST::equi_t*> &sets,
@@ -11001,7 +11101,10 @@ public:
             }
             auto group = std::make_shared<EquivalenceGroup>();
             try {
-                if (!plan_equivalence_group(connected, initialized, *group)) continue;
+                if (!plan_equivalence_group(connected, initialized, *group)) {
+                    unplanned_equivalence_sets.insert(connected.begin(), connected.end());
+                    continue;
+                }
             } catch (SemanticAbort &e) {
                 if (!compiler_options.continue_compilation) throw e;
                 // The error is reported: do not lower the sets.
@@ -11031,16 +11134,16 @@ public:
                 this->visit_expr(*set->m_set_list[m]);
                 int64_t element = 0, character = 0;
                 ASR::expr_t *object = ASRUtils::EXPR(tmp);
+                check_equivalence_substring(object, set->m_set_list[m]->base.loc);
                 ASR::Variable_t *v = ASRUtils::get_storage_designator_offset(
                     object, element, character);
                 if (v == nullptr || v->m_parent_symtab != current_scope
-                        || !(ASR::is_a<ASR::Var_t>(*object)
-                            || ASR::is_a<ASR::ArrayItem_t>(*object))
                         || !is_equivalence_group_variable(*v)) {
                     return false;
                 }
-                objects.push_back({v, element * ASRUtils::get_type_byte_size(
-                    ASRUtils::type_get_past_array(v->m_type))});
+                int64_t position = common_designator_byte_offset(v, element, character);
+                if (position < 0) return false;
+                objects.push_back({v, position});
             }
             int64_t origin = 0;
             for (const auto &object : objects) {
@@ -11110,8 +11213,6 @@ public:
         int64_t first = 0;
         if (group.storage != nullptr) {
             first = positions[group.storage];
-        } else if (character_storage) {
-            return false;
         } else {
             first = positions[variables[0]];
             int64_t last = first;
@@ -11120,13 +11221,28 @@ public:
                 last = std::max(last, positions[v]
                     + ASRUtils::get_type_byte_size(v->m_type));
             }
-            // The largest integers that every variable starts at
-            int64_t kind = std::gcd(last - first, (int64_t) 8);
-            for (ASR::Variable_t *v : variables) {
-                kind = std::gcd(kind, positions[v] - first);
+            const Location &loc = sets[0]->m_set_list[0]->base.loc;
+            ASR::ttype_t *type = nullptr;
+            if (character_storage && std::all_of(variables.begin(), variables.end(),
+                    [](ASR::Variable_t *v) {
+                        return ASRUtils::get_string_type(v->m_type)->m_kind == 1;
+                    })) {
+                ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc,
+                    compiler_options.po.default_integer_kind));
+                type = ASRUtils::TYPE(ASR::make_String_t(al, loc, 1,
+                    ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, int_type)),
+                    ASR::string_length_kindType::ExpressionLength,
+                    ASR::string_physical_typeType::DescriptorString));
+            } else {
+                // The largest integers that every variable starts at
+                int64_t kind = std::gcd(last - first, (int64_t) 8);
+                for (ASR::Variable_t *v : variables) {
+                    kind = std::gcd(kind, positions[v] - first);
+                }
+                type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, kind));
             }
-            group.storage = make_equivalence_storage(kind, (last - first) / kind,
-                sets[0]->m_set_list[0]->base.loc);
+            group.storage = make_equivalence_storage(type,
+                (last - first) / ASRUtils::get_type_byte_size(type), loc);
         }
         for (ASR::Variable_t *v : variables) {
             if (v != group.storage) {
@@ -11136,9 +11252,9 @@ public:
         return true;
     }
 
-    // Declares an array of `n` integers of kind `kind` in the current scope,
-    // the storage of an EquivalenceGroup.
-    ASR::Variable_t* make_equivalence_storage(int64_t kind, int64_t n,
+    // Declares an array of `n` elements of type `elem_type` in the current
+    // scope, the storage of an EquivalenceGroup.
+    ASR::Variable_t* make_equivalence_storage(ASR::ttype_t *elem_type, int64_t n,
             const Location &loc) {
         ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc,
             compiler_options.po.default_integer_kind));
@@ -11150,7 +11266,7 @@ public:
         dim.m_length = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, n, int_type));
         dims.push_back(al, dim);
         ASR::ttype_t *type = ASRUtils::make_Array_t_util(al, loc,
-            ASRUtils::TYPE(ASR::make_Integer_t(al, loc, kind)), dims.p, dims.size());
+            elem_type, dims.p, dims.size());
         std::string name = current_scope->get_unique_name(
             "__lcompilers_equivalence_storage");
         ASR::symbol_t *storage = ASR::down_cast<ASR::symbol_t>(
@@ -14955,6 +15071,7 @@ public:
                             continue;
                         }
                         if (eq->m_args[i].n_set_list >= 2) {
+                          check_equivalence_set_substrings(eq->m_args[i]);
                           size_t n_set = eq->m_args[i].n_set_list;
                           AST::expr_t *anchor = eq->m_args[i].m_set_list[n_set - 1];
                           ensure_local_equivalence_variable(*anchor);
