@@ -37,3 +37,13 @@ subroutine save_statement()
     procedure() :: f
     save :: f
 end subroutine
+
+subroutine save_twice()
+    real, pointer, save :: f
+    procedure(), save :: f
+end subroutine
+
+subroutine optional_twice(f)
+    procedure(), pointer, optional :: f
+    real, optional :: f
+end subroutine

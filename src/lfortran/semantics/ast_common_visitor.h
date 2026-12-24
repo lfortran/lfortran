@@ -3642,7 +3642,8 @@ public:
     }
     // global save variable
     bool is_global_save_enabled = false;
-    std::set<std::string> explicit_save_symbols;
+    // One element for each time that a name gets the SAVE attribute
+    std::multiset<std::string> explicit_save_symbols;
     // SAVE statement names with no implicit type, waiting for their type declaration
     struct SavedBeforeDeclaration {
         SymbolTable *scope;
@@ -4951,12 +4952,15 @@ public:
             nullptr, AST::symbolType::None));
     }
 
-    // Whether `v` has no attribute that a function name cannot have.
-    static bool is_plain_scalar_variable(const ASR::Variable_t &v) {
+    // Whether `v` has no attribute that a function name cannot have. A
+    // procedure pointer may also have the SAVE attribute.
+    static bool is_plain_scalar_variable(const ASR::Variable_t &v,
+            bool allow_save=false) {
         return v.m_type != nullptr && !ASRUtils::is_array(v.m_type)
             && !ASRUtils::is_pointer(v.m_type)
             && !ASRUtils::is_allocatable(v.m_type)
-            && v.m_storage == ASR::storage_typeType::Default
+            && (v.m_storage == ASR::storage_typeType::Default || (allow_save
+                && v.m_storage == ASR::storage_typeType::Save))
             && v.m_symbolic_value == nullptr && v.n_codims == 0
             && v.m_common_block == nullptr && !v.m_target_attr;
     }
@@ -14390,16 +14394,22 @@ public:
                 // procedure pointer.
                 bool only_access_attributes = true;
                 bool only_procedure_pointer_attributes = true;
+                // Whether all attributes may be added to a procedure pointer
+                // that is already declared.
+                bool only_addable_attributes = true;
                 bool has_pointer_attribute = false;
                 bool has_save_attribute = false;
+                bool has_optional_attribute = false;
                 for (size_t a = 0; a < x.n_attributes; a++) {
                     if (AST::is_a<AST::AttrIntent_t>(*x.m_attributes[a])) {
                         only_access_attributes = false;
+                        only_addable_attributes = false;
                         continue;
                     }
                     if (!AST::is_a<AST::SimpleAttribute_t>(*x.m_attributes[a])) {
                         only_access_attributes = false;
                         only_procedure_pointer_attributes = false;
+                        only_addable_attributes = false;
                         continue;
                     }
                     AST::simple_attributeType attr = AST::down_cast<
@@ -14412,13 +14422,26 @@ public:
                     if (attr == AST::simple_attributeType::AttrPointer) {
                         has_pointer_attribute = true;
                         declares_implicit_interface_procedure = false;
-                    } else if (attr == AST::simple_attributeType::AttrSave) {
+                        only_addable_attributes = false;
+                    } else if (attr == AST::simple_attributeType::AttrSave
+                            && !is_current_dummy_arg(sym)) {
                         has_save_attribute = true;
-                    } else if (attr != AST::simple_attributeType::AttrProtected
-                            && attr != AST::simple_attributeType::AttrOptional) {
-                        only_procedure_pointer_attributes = false;
+                    } else if (attr == AST::simple_attributeType::AttrOptional
+                            && is_current_dummy_arg(sym)) {
+                        has_optional_attribute = true;
+                    } else {
+                        only_addable_attributes = false;
+                        if (attr != AST::simple_attributeType::AttrProtected
+                                && attr != AST::simple_attributeType::AttrOptional
+                                && attr != AST::simple_attributeType::AttrSave) {
+                            only_procedure_pointer_attributes = false;
+                        }
                     }
                 }
+                auto add_attributes = [&](ASR::Variable_t *v) {
+                    if (has_save_attribute) v->m_storage = ASR::storage_typeType::Save;
+                    if (has_optional_attribute) v->m_presence = ASR::presenceType::Optional;
+                };
                 ASR::symbol_t *declared = current_scope->get_symbol(sym);
                 // A type declaration statement and `procedure() :: f`, in
                 // either order, declare a procedure pointer if one of them or
@@ -14427,11 +14450,18 @@ public:
                 ASR::ttype_t *pointer_result_type = nullptr;
                 ASR::symbol_t *pointer_result_declaration = nullptr;
                 bool types_procedure_pointer = false;
+                ASR::intentType declared_intent = ASRUtils::intent_unspecified;
                 if (declared != nullptr && compiler_options.implicit_interface
                         && !is_derived_type && !is_template && !is_requirement
                         && !is_procedure_result(s.m_name) && s.n_dim == 0) {
                     ASR::Variable_t *v = ASR::is_a<ASR::Variable_t>(*declared)
                         ? ASR::down_cast<ASR::Variable_t>(declared) : nullptr;
+                    // An attribute must not be given twice (F2018 C815).
+                    bool repeats_attribute = v
+                        && ((has_optional_attribute
+                                && v->m_presence == ASR::presenceType::Optional)
+                            || (has_save_attribute
+                                && explicit_save_symbols.count(sym) > 1));
                     bool is_typed_data = v && v->m_type
                         && explicitly_typed_variables.count(declared) > 0
                         && !ASR::is_a<ASR::FunctionType_t>(
@@ -14439,30 +14469,39 @@ public:
                     bool is_data_declaration = !s.m_length
                         && sym_type->m_type != AST::decl_typeType::TypeProcedure;
                     auto untyped_external = procedure_statement_externals.find(declared);
-                    if (!declares_type && is_typed_data
+                    if (repeats_attribute) {
+                        // Reported below as a redeclaration.
+                    } else if (!declares_type && is_typed_data
                             && ASRUtils::is_pointer(v->m_type)
                             && !ASRUtils::is_array(v->m_type)
                             && !v->m_is_volatile && !v->m_is_asynchronous
                             && (v->m_symbolic_value == nullptr
                                 || ASR::is_a<ASR::PointerNullConstant_t>(
                                     *v->m_symbolic_value))
-                            && only_access_attributes && !s.m_initializer) {
+                            && only_addable_attributes && !s.m_initializer) {
+                        add_attributes(v);
                         make_typed_procedure_pointer(v, s.loc, v->m_type,
                             v->m_type_declaration);
                         continue;
                     } else if (!declares_type && is_typed_data
-                            && is_plain_scalar_variable(*v)
+                            && is_plain_scalar_variable(*v, true)
                             && has_pointer_attribute
                             && only_procedure_pointer_attributes) {
                         pointer_result_type = v->m_type;
                         pointer_result_declaration = v->m_type_declaration;
                         s_access = v->m_access;
                         s_presence = v->m_presence;
+                        declared_intent = v->m_intent;
+                        if (v->m_storage == ASR::storage_typeType::Save) {
+                            storage_type = v->m_storage;
+                            is_save = true;
+                        }
                         types_procedure_pointer = true;
                     } else if (is_data_declaration && v
                             && is_untyped_procedure(v->m_type)
                             && ASRUtils::is_pointer(v->m_type)
-                            && only_access_attributes && !s.m_initializer) {
+                            && only_addable_attributes && !s.m_initializer) {
+                        add_attributes(v);
                         untyped_procedure_pointer = v;
                     } else if (is_data_declaration && has_pointer_attribute
                             && only_procedure_pointer_attributes
@@ -14473,6 +14512,7 @@ public:
                         if (v) {
                             s_access = v->m_access;
                             s_presence = v->m_presence;
+                            declared_intent = v->m_intent;
                         } else {
                             s_access = ASR::down_cast<ASR::Function_t>(declared)->m_access;
                             procedure_statement_externals.erase(untyped_external);
@@ -14578,7 +14618,7 @@ public:
                 }
                 bool is_argument = is_current_dummy_arg(to_lower(s.m_name));
                 ASR::intentType s_intent = is_argument
-                    ? ASRUtils::intent_unspecified : ASRUtils::intent_local;
+                    ? declared_intent : ASRUtils::intent_local;
                 if (is_argument && assgnd_intent.count(sym)) {
                     s_intent = assgnd_intent[sym];
                 }
