@@ -23318,6 +23318,18 @@ public:
             }
         }
     }
+    // The value of a scalar of a numeric type, which may be a pointer or an
+    // allocatable, also as a component.
+    llvm::Value* visit_scalar_value(ASR::expr_t* x) {
+        this->visit_expr_load_wrapper(x, 2, true);
+        return tmp;
+    }
+
+    // The number of an external file unit as a 32 bit integer.
+    llvm::Value* visit_unit_number(ASR::expr_t* unit) {
+        return llvm_utils->convert_kind(visit_scalar_value(unit), llvm_utils->i32);
+    }
+
     /*
         Visits the expression with the desired pointer loads
         and reverting back the original load.
@@ -30439,8 +30451,7 @@ public:
                             x.m_unit, tmp, "read_inline_char_unit");
                     }
                 } else {
-                    this->visit_expr_wrapper(x.m_unit, true);
-                    unit_val = llvm_utils->convert_kind(tmp, llvm::Type::getInt32Ty(context));
+                    unit_val = visit_unit_number(x.m_unit);
                 }
             }
 
@@ -30590,15 +30601,15 @@ public:
                     llvm::Type::getInt32Ty(context), llvm::APInt(32, -1, true));
         } else {
             is_string = ASRUtils::is_character(*expr_type(x.m_unit));
-            this->visit_expr_load_wrapper(x.m_unit, (is_string ? 0 : 2), true);
-            unit_val = tmp;
+            if (is_string) {
+                this->visit_expr_load_wrapper(x.m_unit, 0, true);
+                unit_val = tmp;
+            } else {
+                unit_val = visit_unit_number(x.m_unit);
+            }
             if (is_string && !ASRUtils::is_array(expr_type(x.m_unit))) {
                 unit_val = inline_char_member_as_string_descriptor(
                     x.m_unit, unit_val, "read_inline_char_unit");
-            }
-            if(ASRUtils::is_integer(*ASRUtils::expr_type(x.m_unit))){
-                // Convert the unit to 32 bit integer (We only support unit number up to 1000).
-                unit_val = llvm_utils->convert_kind(tmp, llvm::Type::getInt32Ty(context));
             }
             if (is_string) {
                 empty_read = false;
@@ -30702,8 +30713,7 @@ public:
 
         // Handle pos= specifier: seek to the specified position before reading
         if (x.m_pos && !is_string) {
-            this->visit_expr_wrapper(x.m_pos, true);
-            llvm::Value* pos_val = tmp;
+            llvm::Value* pos_val = visit_scalar_value(x.m_pos);
             // Convert to i64 for file position
             pos_val = builder->CreateIntCast(pos_val, llvm::Type::getInt64Ty(context), true);
 
@@ -32142,8 +32152,7 @@ public:
         llvm::Value *pad_data{}, *pad_len{};
         llvm::Value *convert_data{}, *convert_len{};
 
-        this->visit_expr_wrapper(x.m_newunit, true);
-        unit_val = llvm_utils->convert_kind(tmp, llvm::Type::getInt32Ty(context));
+        unit_val = visit_unit_number(x.m_newunit);
         int64_t ptr_copy = ptr_loads;
         if (x.m_filename) {
             std::tie(f_name_data, f_name_len) = get_string_data_and_length(x.m_filename);
@@ -32359,8 +32368,7 @@ public:
                         llvm::Type::getInt1Ty(context));
 
         if (x.m_unit) {
-            this->visit_expr_wrapper(x.m_unit, true);
-            unit = tmp;
+            unit = visit_unit_number(x.m_unit);
         } else {
             unit = llvm::ConstantInt::get(
                     llvm::Type::getInt32Ty(context), llvm::APInt(32, -1, true));
@@ -32909,8 +32917,7 @@ public:
         llvm::Value *iostat{};
         llvm::Value *iomsg{}, *iomsg_len{};
 
-        this->visit_expr_wrapper(x.m_unit, true);
-        unit_val = llvm_utils->convert_kind(tmp, llvm::Type::getInt32Ty(context));
+        unit_val = visit_unit_number(x.m_unit);
 
         if (x.m_ignore_unconnected) {
             llvm::Function *fn = LLVM::get_or_declare_function(*module,
@@ -32956,8 +32963,7 @@ public:
         llvm::Value *iomsg = nullptr;
         llvm::Value *iomsg_len = nullptr;
 
-        this->visit_expr_wrapper(x.m_unit, true);
-        unit_val = llvm_utils->convert_kind(tmp, llvm::Type::getInt32Ty(context));
+        unit_val = visit_unit_number(x.m_unit);
 
         if (x.m_iostat) {
             int64_t ptr_copy = ptr_loads;
@@ -32993,8 +32999,7 @@ public:
         llvm::Value *iomsg = nullptr;
         llvm::Value *iomsg_len = nullptr;
 
-        this->visit_expr_wrapper(x.m_unit, true);
-        unit_val = llvm_utils->convert_kind(tmp, llvm::Type::getInt32Ty(context));
+        unit_val = visit_unit_number(x.m_unit);
 
         if (x.m_iostat) {
             int64_t ptr_copy = ptr_loads;
@@ -33030,8 +33035,7 @@ public:
         llvm::Value *iomsg = nullptr;
         llvm::Value *iomsg_len = nullptr;
 
-        this->visit_expr_wrapper(x.m_unit, true);
-        unit_val = llvm_utils->convert_kind(tmp, llvm::Type::getInt32Ty(context));
+        unit_val = visit_unit_number(x.m_unit);
 
         if (x.m_iostat) {
             int64_t ptr_copy = ptr_loads;
@@ -33076,8 +33080,7 @@ public:
             }
             return;
         }
-        this->visit_expr_wrapper(x.m_unit, true);
-        unit_val = llvm_utils->convert_kind(tmp, llvm::Type::getInt32Ty(context));
+        unit_val = visit_unit_number(x.m_unit);
         if (x.m_status) {
             this->visit_expr_load_wrapper(x.m_status, 0);
             status = tmp;
@@ -33123,8 +33126,7 @@ public:
                 unit_val = llvm::ConstantInt::get(
                     llvm::Type::getInt32Ty(context), llvm::APInt(32, 6, true));
             } else {
-                this->visit_expr_wrapper(x.m_unit, true);
-                unit_val = llvm_utils->convert_kind(tmp, llvm::Type::getInt32Ty(context));
+                unit_val = visit_unit_number(x.m_unit);
             }
 
             // _lfortran_set_child_io(unit, 1)
@@ -33177,8 +33179,7 @@ public:
                     this->visit_expr_wrapper(x.m_unit, false);
                     unit_val = tmp;
                 } else {
-                    this->visit_expr_wrapper(x.m_unit, true);
-                    unit_val = llvm_utils->convert_kind(tmp, llvm::Type::getInt32Ty(context));
+                    unit_val = visit_unit_number(x.m_unit);
                 }
             }
 
@@ -33330,7 +33331,6 @@ public:
             args_type.push_back(llvm::Type::getInt8Ty(context)->getPointerTo()); //format_data
             args_type.push_back(llvm::Type::getInt64Ty(context)); // format_len
         } else if ( ASRUtils::is_integer(*expr_type(x.m_unit)) ) {
-            ptr_loads = 2;
             runtime_func_name = "_lfortran_file_write";
             args_type.push_back(llvm::Type::getInt32Ty(context)); //unit_num
             args_type.push_back(llvm::Type::getInt32Ty(context)->getPointerTo()); //iostat
@@ -33341,7 +33341,9 @@ public:
             throw CodeGenError("Unsupported type for `unit` in write(..)");
         }
         // Don't use constant value optimization for assignments to string-sections
-        if (is_string && ASR::is_a<ASR::StringSection_t>(*x.m_unit)) {
+        if (!is_string) {
+            unit = visit_unit_number(x.m_unit);
+        } else if (ASR::is_a<ASR::StringSection_t>(*x.m_unit)) {
             bool is_assignment_target_temp = is_assignment_target;
             is_assignment_target = true;
             this->visit_expr_wrapper(x.m_unit);
@@ -33352,14 +33354,7 @@ public:
         ptr_loads = ptr_loads_copy;
 
         llvm::Value* string_len;
-        if(!is_string){
-            unit = tmp;
-            if (unit->getType()->isPointerTy()) {
-                unit = llvm_utils->CreateLoad2(llvm::Type::getInt32Ty(context), unit);
-            } else {
-                unit = llvm_utils->convert_kind(unit, llvm::Type::getInt32Ty(context));
-            }
-        } else { // String Write
+        if (is_string) { // String Write
             // The string_format_array_args pass makes an internal file that
             // is an array a PointerArray, which is its contiguous records.
             std::tie(unit, string_len) = llvm_utils->get_string_length_data(
@@ -33421,8 +33416,7 @@ public:
         }
 
         if (x.m_pos && !is_string) {
-            this->visit_expr_wrapper(x.m_pos, true);
-            llvm::Value* pos_val = tmp;
+            llvm::Value* pos_val = visit_scalar_value(x.m_pos);
             pos_val = builder->CreateIntCast(pos_val, llvm::Type::getInt64Ty(context), true);
 
             llvm::Value* iomsg = llvm::Constant::getNullValue(character_type);
