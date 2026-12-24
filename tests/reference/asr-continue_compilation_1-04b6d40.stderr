@@ -2682,6 +2682,24 @@ semantic error: private `assignment(=)` cannot be imported from module `cc1_priv
 6975 |     use cc1_priv_assign_explicit_m, only: t, assignment(=)  ! {Error} private `assignment(=)` cannot be imported from module `cc1_priv_assign_explicit_m`
      |                                              ^^^^^^^^^^^^^ 
 
+semantic error: 'cc1_asn_missing' in a private statement is not declared in module 'cc1_access_stmt_no_use_m'
+    --> tests/errors/continue_compilation_1.f90:7078:16
+     |
+7078 |     private :: cc1_asn_missing  ! {Error} 'cc1_asn_missing' in a private statement is not declared in module 'cc1_access_stmt_no_use_m'
+     |                ^^^^^^^^^^^^^^^ 'cc1_asn_missing' is undeclared
+
+semantic error: 'ieee_value' in a public statement is not declared in module 'cc1_access_stmt_no_use_m'
+    --> tests/errors/continue_compilation_1.f90:7079:15
+     |
+7079 |     public :: ieee_value  ! {Error} 'ieee_value' in a public statement is not declared in module 'cc1_access_stmt_no_use_m'
+     |               ^^^^^^^^^^ 'ieee_value' is undeclared
+
+semantic error: 'newunit' in a private statement is not declared in module 'cc1_access_stmt_no_use_m'
+    --> tests/errors/continue_compilation_1.f90:7080:16
+     |
+7080 |     private :: newunit  ! {Error} 'newunit' in a private statement is not declared in module 'cc1_access_stmt_no_use_m'
+     |                ^^^^^^^ 'newunit' is undeclared
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |
