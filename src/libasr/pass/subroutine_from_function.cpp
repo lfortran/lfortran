@@ -1559,8 +1559,11 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                 ASR::Assignment_t* assignment = ASR::down_cast<ASR::Assignment_t>(&xx);
                 value = assignment->m_value;
                 target = assignment->m_target;
-                use_temp_var_for_return = (ASRUtils::is_pointer(ASRUtils::expr_type(assignment->m_value)) &&
-                                            !ASRUtils::is_pointer(ASRUtils::expr_type(assignment->m_target)));
+                // The value of what a pointer result points to is copied to
+                // the target, also when the target is a pointer: that keeps
+                // its association, so the result is not returned into it.
+                use_temp_var_for_return = ASRUtils::is_pointer(
+                    ASRUtils::expr_type(assignment->m_value));
                 is_pointer_return = use_temp_var_for_return;
                 // An allocatable scalar result is returned through an
                 // allocatable dummy, which a target that is not allocatable
