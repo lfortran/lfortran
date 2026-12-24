@@ -25725,6 +25725,9 @@ public:
         };
         bool right_is_real = is_real_promoted_to_complex(x.m_right);
         bool left_is_real = is_real_promoted_to_complex(x.m_left);
+        // The imaginary part of a real operand is +0. It must take part in an
+        // addition, as 0 + (-0) and 0 - 0 are +0: the sign of a zero selects
+        // the side of the branch cut in SQRT, LOG, ...
         if (right_is_real && (x.m_op == ASR::binopType::Add ||
                 x.m_op == ASR::binopType::Sub ||
                 x.m_op == ASR::binopType::Mul ||
@@ -25739,7 +25742,8 @@ public:
             switch (x.m_op) {
                 case ASR::binopType::Add:
                     res_re = builder->CreateFAdd(a, r);
-                    res_im = b;
+                    res_im = builder->CreateFAdd(b,
+                        llvm::ConstantFP::get(b->getType(), 0.0));
                     break;
                 case ASR::binopType::Sub:
                     res_re = builder->CreateFSub(a, r);
@@ -25772,11 +25776,13 @@ public:
             switch (x.m_op) {
                 case ASR::binopType::Add:
                     res_re = builder->CreateFAdd(r, a);
-                    res_im = b;
+                    res_im = builder->CreateFAdd(
+                        llvm::ConstantFP::get(b->getType(), 0.0), b);
                     break;
                 case ASR::binopType::Sub:
                     res_re = builder->CreateFSub(r, a);
-                    res_im = builder->CreateFNeg(b);
+                    res_im = builder->CreateFSub(
+                        llvm::ConstantFP::get(b->getType(), 0.0), b);
                     break;
                 case ASR::binopType::Mul:
                     res_re = builder->CreateFMul(r, a);
