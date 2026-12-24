@@ -21,7 +21,7 @@ target datalayout = "..."
 @serialization_info = private unnamed_addr constant [3 x i8] c"I4\00", align 1
 @3 = private unnamed_addr constant [5 x i8] c"%s%s\00", align 1
 
-define internal void @__libasr_intent_out_reset_thread_data(%thread_data_module.thread_data.14_class* %self) {
+define internal void @__libasr_intent_out_reset_thread_data(%thread_data_module.thread_data.14_class* %self, i32* %is_element) {
 .entry:
   br label %return
 
@@ -32,7 +32,7 @@ FINALIZE_SYMTABLE___libasr_intent_out_reset_thread_data: ; preds = %return
   ret void
 }
 
-define internal void @__libasr_intent_out_reset_thread_data1(%thread_data_module1.thread_data1.88_class* %self) {
+define internal void @__libasr_intent_out_reset_thread_data1(%thread_data_module1.thread_data1.88_class* %self, i32* %is_element) {
 .entry:
   br label %return
 
@@ -43,7 +43,7 @@ FINALIZE_SYMTABLE___libasr_intent_out_reset_thread_data1: ; preds = %return
   ret void
 }
 
-define internal void @__libasr_intent_out_reset_thread_data2(%thread_data_module2.thread_data2.92_class* %self) {
+define internal void @__libasr_intent_out_reset_thread_data2(%thread_data_module2.thread_data2.92_class* %self, i32* %is_element) {
 .entry:
   br label %return
 
@@ -54,7 +54,7 @@ FINALIZE_SYMTABLE___libasr_intent_out_reset_thread_data2: ; preds = %return
   ret void
 }
 
-define internal void @__libasr_intent_out_reset_thread_data3(%thread_data_module3.thread_data3.96_class* %self) {
+define internal void @__libasr_intent_out_reset_thread_data3(%thread_data_module3.thread_data3.96_class* %self, i32* %is_element) {
 .entry:
   br label %return
 
@@ -65,7 +65,7 @@ FINALIZE_SYMTABLE___libasr_intent_out_reset_thread_data3: ; preds = %return
   ret void
 }
 
-define internal void @__libasr_intent_out_reset_thread_data4(%thread_data_module4.thread_data4.100_class* %self) {
+define internal void @__libasr_intent_out_reset_thread_data4(%thread_data_module4.thread_data4.100_class* %self, i32* %is_element) {
 .entry:
   br label %return
 
