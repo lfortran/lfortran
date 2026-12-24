@@ -11104,6 +11104,9 @@ struct UNIT_FILE {
     int64_t pos_nl_offset;
     int64_t pos_nl_count;
     bool may_have_trailing_data;
+    // Set by get_file_pointer_from_unit for a READ, cleared by the next WRITE:
+    // C needs a file positioning call between the two.
+    bool read_since_write;
 };
 
 static int32_t last_index_used = -1;
@@ -11172,6 +11175,37 @@ static void terminate_pending_record(struct UNIT_FILE *uf, FILE *filep) {
         uf->may_have_trailing_data = false;
     }
     pos_nl_reset(uf);
+}
+
+// Prepare the file of a unit for a WRITE. Call this before the first byte is
+// written.
+//
+// A WRITE to a sequential file makes its record the last one of the file
+// (F2018 12.3.4.3), and an advancing WRITE to a formatted stream file does the
+// same: `ends_file` is true for them. If the unit was positioned since the last
+// WRITE, records can follow, and they are removed. An unformatted stream file
+// keeps what follows.
+//
+// A READ can have left the stream in read mode with the following data in its
+// buffer, so position the stream first (see terminate_pending_record). This
+// writes out the buffer, so it is not done when no READ came since the last
+// WRITE and there is nothing to remove.
+static void begin_file_write(int32_t unit_num, FILE *filep, bool ends_file) {
+    struct UNIT_FILE *uf = find_unit(unit_num);
+    if (!uf || uf->filep != filep || uf->access_id == 2) return;
+    if (filep == stdout || filep == stderr) return;
+    bool unformatted_stream = uf->access_id == 1 && uf->unit_file_bin;
+    bool truncate = ends_file && !unformatted_stream
+        && uf->may_have_trailing_data;
+    if (!truncate && !uf->read_since_write) return;
+    fseek(filep, 0, SEEK_CUR);
+    uf->read_since_write = false;
+    if (!truncate) return;
+    long pos = ftell(filep);
+    if (pos >= 0) {
+        (void)!ftruncate(lfortran_fileno(filep), pos);
+    }
+    uf->may_have_trailing_data = false;
 }
 
 static void unf_write_pending_free(struct UNIT_FILE *uf) {
@@ -11392,10 +11426,10 @@ LFORTRAN_API void _lfortran_file_write_newline(int32_t unit_num) {
     _lfortran_init_standard_units();
     bool unit_file_bin;
     int access_id;
-    bool read_access, write_access;
+    bool write_access;
     int delim;
     FILE* filep = get_file_pointer_from_unit(unit_num, &unit_file_bin,
-        &access_id, &read_access, &write_access, &delim, NULL, NULL, NULL,
+        &access_id, NULL, &write_access, &delim, NULL, NULL, NULL,
         NULL, NULL, NULL, NULL);
     struct UNIT_FILE *uf = find_unit(unit_num);
     if (uf && uf->lf_child_io_mode > 0) {
@@ -11411,6 +11445,7 @@ LFORTRAN_API void _lfortran_file_write_newline(int32_t unit_num) {
             if (swap) {
                 swap_element_bytes(&record_marker, sizeof(record_marker), 1);
             }
+            begin_file_write(unit_num, filep, true);
             fwrite(&record_marker, sizeof(record_marker), 1, filep);
             if (pending_len > 0) {
                 fwrite(uf->unf_write_pending, 1, pending_len, filep);
@@ -11429,6 +11464,7 @@ LFORTRAN_API void _lfortran_file_write_newline(int32_t unit_num) {
         uf->pending_record = false;
         uf->pending_spaces = 0;
     }
+    begin_file_write(unit_num, filep, true);
     fprintf(filep, "\n");
 }
 
@@ -11580,6 +11616,9 @@ static void use_stdin_char_mode(void)
 #endif
 }
 
+// The connection of a unit. Pass `read_access` for a READ, which must check it:
+// the unit then counts as read (see read_since_write). A WRITE and an INQUIRE
+// pass NULL.
 static FILE* get_file_pointer_from_unit(int32_t unit_num, bool *unit_file_bin, int *access_id, bool *read_access, bool *write_access, int *delim, bool *blank_zero, int32_t *recl, int *sign_mode, int *decimal_mode, int *encoding_mode, int *round_mode, int *pad_mode) {
     _lfortran_init_standard_units();
     // Initialize all output params to safe defaults for unconnected units
@@ -11599,7 +11638,10 @@ static FILE* get_file_pointer_from_unit(int32_t unit_num, bool *unit_file_bin, i
         if( unit_to_file[i].unit == unit_num ) {
             if (unit_file_bin) *unit_file_bin = unit_to_file[i].unit_file_bin;
             if (access_id) *access_id = unit_to_file[i].access_id;
-            if (read_access) *read_access = unit_to_file[i].read_access;
+            if (read_access) {
+                *read_access = unit_to_file[i].read_access;
+                unit_to_file[i].read_since_write = true;
+            }
             if (write_access) *write_access = unit_to_file[i].write_access;
             if (delim) *delim =  unit_to_file[i].delim;
             if (blank_zero) *blank_zero = unit_to_file[i].blank_zero;
@@ -13219,7 +13261,7 @@ LFORTRAN_API void _lfortran_inquire(const fchar* f_name_data, int64_t f_name_len
     if (f_name_data != NULL) {
         bool unit_file_bin;
         int access_id = -1;
-        bool read_access;
+        bool read_access = true;
         bool write_access;
         int delim_mode;
         bool blank_zero;
@@ -13265,7 +13307,8 @@ LFORTRAN_API void _lfortran_inquire(const fchar* f_name_data, int64_t f_name_len
             *number = u_num;
         }
         
-        fp = get_file_pointer_from_unit(u_num, &unit_file_bin, &access_id, &read_access, &write_access, &delim_mode, &blank_zero, &unit_recl, &sign_mode, &decimal_mode, &encoding_mode, &round_mode_val, &pad_mode);
+        fp = get_file_pointer_from_unit(u_num, &unit_file_bin, &access_id, NULL, &write_access, &delim_mode, &blank_zero, &unit_recl, &sign_mode, &decimal_mode, &encoding_mode, &round_mode_val, &pad_mode);
+        if (fp) read_access = find_unit(u_num)->read_access;
         bool is_connected = (u_num != -1 && fp != NULL);
         if (write != NULL) {
             if (!is_connected) {
@@ -13540,7 +13583,7 @@ LFORTRAN_API void _lfortran_inquire(const fchar* f_name_data, int64_t f_name_len
     if (unit_num != -1) {
         bool unit_file_bin;
         int access_id = -1;
-        bool read_access;
+        bool read_access = true;
         bool write_access;
         int delim_mode;
         bool blank_zero;
@@ -13550,7 +13593,8 @@ LFORTRAN_API void _lfortran_inquire(const fchar* f_name_data, int64_t f_name_len
         int round_mode_val;
         int pad_mode;
         int32_t unit_recl = 0;
-        FILE *fp = get_file_pointer_from_unit(unit_num, &unit_file_bin, &access_id, &read_access, &write_access, &delim_mode, &blank_zero, &unit_recl, &sign_mode, &decimal_mode, &encoding_mode, &round_mode_val, &pad_mode);
+        FILE *fp = get_file_pointer_from_unit(unit_num, &unit_file_bin, &access_id, NULL, &write_access, &delim_mode, &blank_zero, &unit_recl, &sign_mode, &decimal_mode, &encoding_mode, &round_mode_val, &pad_mode);
+        if (fp) read_access = find_unit(unit_num)->read_access;
         
         if (exists != NULL) {
             *exists = (unit_num >= 0 || fp != NULL);
@@ -20579,7 +20623,9 @@ LFORTRAN_API void _lfortran_file_seek(int32_t unit_num, int64_t pos, int32_t* io
         fprintf(stderr, "Error seeking to position %" PRId64 " in file.\n", pos);
         error_exit();
     }
-    pos_nl_reset(find_unit(unit_num));
+    struct UNIT_FILE *uf = find_unit(unit_num);
+    if (uf) uf->may_have_trailing_data = true;
+    pos_nl_reset(uf);
 }
 
 LFORTRAN_API void _lfortran_connect_unit_for_read(int32_t unit_num, int32_t unformatted, int32_t* iostat)
@@ -20660,10 +20706,10 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
     dtio_report_formatted(-1, 0);
     bool unit_file_bin;
     int access_id;
-    bool read_access, write_access;
+    bool write_access;
     int delim;
     int32_t unit_recl = 0;
-    FILE* filep = get_file_pointer_from_unit(unit_num, &unit_file_bin, &access_id, &read_access, &write_access, &delim, NULL, &unit_recl, NULL, NULL, NULL, NULL, NULL);
+    FILE* filep = get_file_pointer_from_unit(unit_num, &unit_file_bin, &access_id, NULL, &write_access, &delim, NULL, &unit_recl, NULL, NULL, NULL, NULL, NULL);
 
     // Check if write is allowed (action='read' sets write_access=false)
     // Only check if unit was found in table (filep != NULL); unconnected units fall through to stdout
@@ -20817,6 +20863,7 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
         if (swap) {
             swap_element_bytes(&record_marker, sizeof(record_marker), 1);
         }
+        begin_file_write(unit_num, filep, true);
         if (access_id == 0) {
             fwrite(&record_marker, sizeof(record_marker), 1, filep);
         }        
@@ -20961,6 +21008,7 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
             }
             bool has_data = (open_delim != '\0' || str_len > 0);
             bool starts_with_nl = (open_delim == '\0' && str_len > 0 && str[0] == '\n');
+            begin_file_write(unit_num, filep, access_id == 0 || record_terminated);
             flush_pending_spaces_before_write(unit_num, filep, has_data, starts_with_nl);
             if (end != NULL && !is_child) {
                 if(open_delim != '\0') {
@@ -20992,20 +21040,6 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
         if(iostat != NULL) *iostat = dtio_iostat;
         internal_free(wide_encoded);
         va_end(args);
-    }
-    // Only truncate actual files, not stdout/stderr
-    // This removes stale data when overwriting a file with less content
-    // Do not truncate direct access or stream access files
-    if (filep != stdout && filep != stderr && access_id == 0) {
-        struct UNIT_FILE *uf_trunc = find_unit(unit_num);
-        if (!uf_trunc || uf_trunc->may_have_trailing_data) {
-            fflush(filep);
-            long pos = ftell(filep);
-            if (pos >= 0) {
-                (void)!ftruncate(lfortran_fileno(filep), pos);
-            }
-            if (uf_trunc) uf_trunc->may_have_trailing_data = false;
-        }
     }
 }
 
@@ -23606,10 +23640,10 @@ LFORTRAN_API void _lfortran_namelist_write(
 {
     bool unit_file_bin;
     int access_id;
-    bool read_access, write_access;
+    bool write_access;
     int unit_delim;
     int decimal_mode;
-    FILE* filep = get_file_pointer_from_unit(unit_num, &unit_file_bin, &access_id, &read_access, &write_access, &unit_delim, NULL, NULL, NULL, &decimal_mode, NULL, NULL, NULL);
+    FILE* filep = get_file_pointer_from_unit(unit_num, &unit_file_bin, &access_id, NULL, &write_access, &unit_delim, NULL, NULL, NULL, &decimal_mode, NULL, NULL, NULL);
 
     if (filep && !write_access) {
         if (iostat) {
@@ -23647,6 +23681,7 @@ LFORTRAN_API void _lfortran_namelist_write(
     w.is_file = true;
     w.delim = delim_mode;
 
+    begin_file_write(unit_num, filep, true);
     namelist_write_impl(&w, group);
 
     if (iostat) *iostat = 0;
