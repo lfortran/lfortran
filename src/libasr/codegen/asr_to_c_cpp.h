@@ -4294,7 +4294,8 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
                 }
                 size_str += "*sizeof(" + ty + ")";
                 out += indent + sym + "->data = (" + ty + "*) " +
-                    (is_c && ASR::is_a<ASR::StructType_t>(*elem)
+                    (is_c && (ASR::is_a<ASR::StructType_t>(*elem) ||
+                              ASR::is_a<ASR::String_t>(*elem))
                         ? "_lfortran_calloc_alloc(_lfortran_get_default_allocator(), 1, "
                         : "_lfortran_malloc_alloc(_lfortran_get_default_allocator(), ")
                     + size_str + ")";

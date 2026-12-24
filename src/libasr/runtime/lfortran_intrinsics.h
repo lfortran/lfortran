@@ -5,6 +5,7 @@
 #include <complex.h>
 #include <inttypes.h>
 #include <stdbool.h>
+#include <string.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -275,6 +276,18 @@ LFORTRAN_API void _lfortran_copy_str_and_pad(char* lhs, int64_t lhs_len, char* r
 LFORTRAN_API int64_t _lfortran_str_len(char* s);
 static inline int64_t _lfortran_str_len_clamp(int64_t len) {
     return len > 0 ? len : 0;
+}
+// Length of the elements of a character array, for the C backend. It does not
+// store the length of a deferred-length array, so it is the one of the longest
+// element. Elements without a value yet are NULL.
+static inline int64_t _lfortran_str_array_len(char** data, int64_t n) {
+    int64_t len = 0;
+    if (data == NULL) return 0;
+    for (int64_t i = 0; i < n; i++) {
+        int64_t element_len = data[i] == NULL ? 0 : (int64_t)strlen(data[i]);
+        if (element_len > len) len = element_len;
+    }
+    return len;
 }
 LFORTRAN_API int _lfortran_str_ord(char** s);
 LFORTRAN_API int _lfortran_str_ord_c(char* s);

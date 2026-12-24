@@ -25698,6 +25698,9 @@ public:
                         : nullptr;
                 }
             }
+            // All elements have the length of the array. LEN does not evaluate
+            // its argument, so the subscripts are neither computed nor checked.
+            v = arr_item->m_v;
         }
 
         // LEN of a character array is the length of its element type, which
