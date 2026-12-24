@@ -3044,13 +3044,19 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             return nullptr;
         }
 
-        // Expand a vector-subscripted array selection in a READ input list
-        // into nested ImpliedDoLoops over scalar ArrayItems in column-major
-        // order, so elements are read directly into the target array.
-        ASR::expr_t* expand_vector_subscript_selection(ASR::expr_t* expr) {
-            if (!ASRUtils::is_vector_subscripted_selection(expr)) {
-                return expr;
-            }
+        struct LoopSpec {
+            ASR::expr_t* iv;
+            ASR::expr_t* start;
+            ASR::expr_t* end;
+            ASR::expr_t* step;
+        };
+
+        // Return the scalar element of the section or vector-subscripted
+        // selection `expr` for one iteration of the loops, which are appended
+        // to `loops` from the innermost to the outermost, or nullptr if a
+        // vector subscript is not directly indexable.
+        ASR::expr_t* index_selection(ASR::expr_t* expr,
+                std::vector<LoopSpec>& loops) {
             ASR::array_index_t* m_args = nullptr;
             size_t n_args = 0;
             ASRUtils::extract_indices(expr, m_args, n_args);
@@ -3063,13 +3069,6 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 ASR::make_Integer_t(al, loc, ikind));
             ASRUtils::ExprStmtDuplicator dup(al);
 
-            struct LoopSpec {
-                ASR::expr_t* iv;
-                ASR::expr_t* start;
-                ASR::expr_t* end;
-                ASR::expr_t* step;
-            };
-            std::vector<LoopSpec> loops;
             Vec<ASR::array_index_t> scalar_args;
             scalar_args.reserve(al, n_args);
 
@@ -3087,7 +3086,7 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                     ASR::expr_t* elem_idx = decompose_vector_subscript(
                         arg.m_right, iv, start, end, step, loc);
                     if (!elem_idx) {
-                        return expr;
+                        return nullptr;
                     }
                     arg.m_left = nullptr;
                     arg.m_right = elem_idx;
@@ -3117,38 +3116,118 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 }
             }
 
-            if (loops.empty()) {
-                return expr;
-            }
-
             ASR::ttype_t* elem_type = ASRUtils::duplicate_type(al,
                 ASRUtils::type_get_past_array(
                     ASRUtils::type_get_past_allocatable_pointer(
                         ASRUtils::expr_type(expr))));
-            ASR::expr_t* result = ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_util(
+            return ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_util(
                 al, loc, base, scalar_args.p, scalar_args.size(),
                 elem_type, ASR::arraystorageType::ColMajor, nullptr));
+        }
 
-            for (size_t i = 0; i < loops.size(); i++) {
+        // Same as `index_selection`, for a whole array: a variable or an
+        // array component of a scalar.
+        ASR::expr_t* index_whole_array(ASR::expr_t* array,
+                std::vector<LoopSpec>& loops) {
+            const Location& loc = array->base.loc;
+            int ikind = get_index_kind();
+            ASR::ttype_t* int_type = ASRUtils::TYPE(
+                ASR::make_Integer_t(al, loc, ikind));
+            ASRUtils::ExprStmtDuplicator dup(al);
+            int rank = ASRUtils::extract_n_dims_from_ttype(
+                ASRUtils::expr_type(array));
+            Vec<ASR::expr_t*> indices;
+            indices.reserve(al, rank);
+            for (int dim = 1; dim <= rank; dim++) {
+                std::string name = current_scope->get_unique_name("__component_idx_");
+                ASR::expr_t* iv = PassUtils::create_auxiliary_variable(
+                    loc, name, al, current_scope, int_type);
+                indices.push_back(al, iv);
+                loops.push_back({iv,
+                    PassUtils::get_bound(dup.duplicate_expr(array), dim,
+                        "lbound", al, ikind),
+                    PassUtils::get_bound(dup.duplicate_expr(array), dim,
+                        "ubound", al, ikind), nullptr});
+            }
+            return PassUtils::create_array_ref(array, indices, al, current_scope);
+        }
+
+        // Same as `index_selection`, for a component of each element of an
+        // array, such as `a%n`, `a(:, 1)%x(2)` or `a(k)%b%n`: index the array
+        // that gives the reference its shape and select the component of that
+        // element. Return nullptr for any other expression.
+        ASR::expr_t* index_component_of_array(ASR::expr_t* expr,
+                std::vector<LoopSpec>& loops) {
+            if (!ASRUtils::is_array(ASRUtils::expr_type(expr))) {
+                return nullptr;
+            }
+            ASR::ArrayItem_t* item = nullptr;
+            ASR::expr_t* component = expr;
+            if (ASR::is_a<ASR::ArrayItem_t>(*expr)) {
+                item = ASR::down_cast<ASR::ArrayItem_t>(expr);
+                component = item->m_v;
+            }
+            ASR::expr_t* part = ASRUtils::get_struct_member_chain_array_part(component);
+            if (part == component) {
+                return nullptr;
+            }
+            ASR::expr_t* elem = nullptr;
+            if (ASR::is_a<ASR::ArraySection_t>(*part) ||
+                    ASRUtils::is_vector_subscripted_selection(part)) {
+                elem = index_selection(part, loops);
+            } else if (ASR::is_a<ASR::Var_t>(*part) ||
+                    ASR::is_a<ASR::StructInstanceMember_t>(*part)) {
+                elem = index_whole_array(part, loops);
+            } else {
+                elem = index_component_of_array(part, loops);
+            }
+            if (!elem) {
+                return nullptr;
+            }
+            elem = PassUtils::rebuild_struct_member_chain(al, component, part, elem);
+            if (elem && item) {
+                elem = ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_util(
+                    al, item->base.base.loc, elem, item->m_args, item->n_args,
+                    ASRUtils::extract_type(item->m_type),
+                    item->m_storage_format, nullptr));
+            }
+            return elem;
+        }
+
+        // Expand an item of a READ input list that is a vector-subscripted
+        // selection or a component of each element of an array into nested
+        // ImpliedDoLoops over its scalar elements in column-major order, so
+        // that they are read directly into the target array. Its elements are
+        // not contiguous, and an array descriptor cannot describe them all.
+        ASR::expr_t* expand_noncontiguous_read_item(ASR::expr_t* expr) {
+            std::vector<LoopSpec> loops;
+            ASR::expr_t* result = ASRUtils::is_vector_subscripted_selection(expr)
+                ? index_selection(expr, loops)
+                : index_component_of_array(expr, loops);
+            if (!result || loops.empty()) {
+                return expr;
+            }
+            ASR::ttype_t* elem_type = ASRUtils::expr_type(result);
+            for (const LoopSpec& loop : loops) {
                 Vec<ASR::expr_t*> idl_vals;
                 idl_vals.reserve(al, 1);
                 idl_vals.push_back(al, result);
                 result = ASRUtils::EXPR(ASR::make_ImpliedDoLoop_t(
-                    al, loc, idl_vals.p, idl_vals.size(),
-                    loops[i].iv, loops[i].start, loops[i].end, loops[i].step,
+                    al, expr->base.loc, idl_vals.p, idl_vals.size(),
+                    loop.iv, loop.start, loop.end, loop.step,
                     elem_type, nullptr));
             }
             return result;
         }
 
-        bool expand_vector_subscript_read_items(ASR::expr_t** values,
+        bool expand_noncontiguous_read_items(ASR::expr_t** values,
                 size_t n_values) {
             bool changed = false;
             for (size_t i = 0; i < n_values; i++) {
                 if (!values[i]) continue;
                 if (ASR::is_a<ASR::ImpliedDoLoop_t>(*values[i])) {
                     ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(values[i]);
-                    if (expand_vector_subscript_read_items(idl->m_values, idl->n_values)) {
+                    if (expand_noncontiguous_read_items(idl->m_values, idl->n_values)) {
                         changed = true;
                         if (idl->n_values == 1) {
                             idl->m_type = ASRUtils::expr_type(idl->m_values[0]);
@@ -3165,8 +3244,8 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                             }
                         }
                     }
-                } else if (ASRUtils::is_vector_subscripted_selection(values[i])) {
-                    ASR::expr_t* expanded = expand_vector_subscript_selection(values[i]);
+                } else {
+                    ASR::expr_t* expanded = expand_noncontiguous_read_item(values[i]);
                     if (expanded != values[i]) {
                         values[i] = expanded;
                         changed = true;
@@ -3176,7 +3255,7 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             return changed;
         }
 
-        void expand_vector_subscript_read(ASR::FileRead_t& x) {
+        void expand_noncontiguous_read(ASR::FileRead_t& x) {
             ASR::expr_t** values = x.m_values;
             size_t n_values = x.n_values;
             if (x.m_fmt && ASR::is_a<ASR::IntegerConstant_t>(*x.m_fmt) &&
@@ -3185,7 +3264,7 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 values = sf->m_args;
                 n_values = sf->n_args;
             }
-            expand_vector_subscript_read_items(values, n_values);
+            expand_noncontiguous_read_items(values, n_values);
         }
 
         void visit_FileRead(const ASR::FileRead_t &x) {
@@ -3194,7 +3273,7 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 remove_original_statement = false;
                 return;
             }
-            expand_vector_subscript_read(const_cast<ASR::FileRead_t&>(x));
+            expand_noncontiguous_read(const_cast<ASR::FileRead_t&>(x));
             if (x.m_fmt) {
                 check_nested_implied_do_read(x);
             }
