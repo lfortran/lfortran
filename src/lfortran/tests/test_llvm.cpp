@@ -46,7 +46,10 @@
 #include <libasr/utils.h>
 #include <lfortran/utils.h>
 
+#include <llvm/Analysis/AssumptionCache.h>
 #include <llvm/Analysis/LoopInfo.h>
+#include <llvm/Analysis/ScalarEvolution.h>
+#include <llvm/Analysis/TargetLibraryInfo.h>
 #include <llvm/Config/llvm-config.h>
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/CFG.h>
@@ -13268,6 +13271,74 @@ end module
     }
 #endif
 }
+
+#if LLVM_VERSION_MAJOR >= 17
+TEST_CASE("LLVM compares array elements with a loop variable in their kind") {
+    // `%key` of @fits is known to be a 32-bit integer, that of @wide is not
+    const std::string ir = R"""(
+define i64 @fits(ptr %x, i32 %k, i64 %n) {
+entry:
+  %key = sext i32 %k to i64
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %c = phi i64 [ 0, %entry ], [ %c.next, %loop ]
+  %p = getelementptr i32, ptr %x, i64 %i
+  %e = load i32, ptr %p, align 4
+  %w = sext i32 %e to i64
+  %t = icmp eq i64 %w, %key
+  %z = zext i1 %t to i64
+  %c.next = add i64 %c, %z
+  %i.next = add i64 %i, 1
+  %done = icmp eq i64 %i.next, %n
+  br i1 %done, label %exit, label %loop
+exit:
+  ret i64 %c.next
+}
+define i64 @wide(ptr %x, i64 %key, i64 %n) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %c = phi i64 [ 0, %entry ], [ %c.next, %loop ]
+  %p = getelementptr i32, ptr %x, i64 %i
+  %e = load i32, ptr %p, align 4
+  %w = sext i32 %e to i64
+  %t = icmp eq i64 %w, %key
+  %z = zext i1 %t to i64
+  %c.next = add i64 %c, %z
+  %i.next = add i64 %i, 1
+  %done = icmp eq i64 %i.next, %n
+  br i1 %done, label %exit, label %loop
+exit:
+  ret i64 %c.next
+}
+)""";
+    LCompilers::LLVMEvaluator e;
+    std::unique_ptr<llvm::Module> m = e.parse_module(ir, "");
+    for (llvm::Function &f: *m) {
+        llvm::DominatorTree dominators(f);
+        llvm::LoopInfo loops(dominators);
+        llvm::AssumptionCache assumptions(f);
+        llvm::TargetLibraryInfoImpl library(llvm::Triple(m->getTargetTriple()));
+        llvm::TargetLibraryInfo library_info(library);
+        llvm::ScalarEvolution se(f, library_info, assumptions, dominators, loops);
+        const bool fits = f.getName() == "fits";
+        CHECK(LCompilers::narrow_widened_comparisons(f, loops, se) == fits);
+        std::string err;
+        llvm::raw_string_ostream os(err);
+        CHECK(!llvm::verifyFunction(f, &os));
+        size_t narrow = 0;
+        for (llvm::BasicBlock &block: f) {
+            for (llvm::Instruction &i: block) {
+                narrow += llvm::isa<llvm::ICmpInst>(i) &&
+                    i.getOperand(0)->getType()->isIntegerTy(32);
+            }
+        }
+        CHECK(narrow == (fits ? 1u : 0u));
+    }
+}
+#endif
 
 TEST_CASE("Real math intrinsics lower to LLVM intrinsics and CSE under --fast") {
     const std::string source = R"(
