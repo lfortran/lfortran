@@ -31437,14 +31437,19 @@ public:
 
     void emit_seek_record_from_rec(ASR::expr_t* rec_expr, llvm::Value* unit_val, llvm::Value* iostat,
             bool for_read) {
+        // The record number has any integer kind: load its value as such
+        // before it is converted to the 32-bit argument of the runtime.
         int64_t ptr_copy_rec = ptr_loads;
-        ptr_loads = 0;
+        ptr_loads = 2 - LLVM::is_llvm_pointer(*ASRUtils::expr_type(rec_expr));
         this->visit_expr_wrapper(rec_expr, true);
         ptr_loads = ptr_copy_rec;
 
         llvm::Value *rec_val = tmp;
         if (rec_val->getType()->isPointerTy()) {
-            rec_val = llvm_utils->CreateLoad2(llvm::Type::getInt32Ty(context), rec_val);
+            llvm::Type *rec_type = llvm_utils->get_type_from_ttype_t_util(rec_expr,
+                ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(rec_expr)),
+                module.get());
+            rec_val = llvm_utils->CreateLoad2(rec_type, rec_val);
         }
         rec_val = llvm_utils->convert_kind(rec_val, llvm::Type::getInt32Ty(context));
 
