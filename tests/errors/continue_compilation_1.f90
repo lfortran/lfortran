@@ -7495,3 +7495,14 @@ subroutine goto_into_type_is_in_continue_compilation_1(x)
 10      print *, "integer"
     end select
 end subroutine
+
+! The kind in the prefix of a character function must be a constant
+character(5, *) function cc1_prefix_kind_star(k)  ! {Error} Expected initialization expression for kind
+    integer, intent(in) :: k
+    cc1_prefix_kind_star = "a"
+end function
+
+character(len=*, kind=*) function cc1_prefix_len_kind_star(k)  ! {Error} Expected initialization expression for kind
+    integer, intent(in) :: k
+    cc1_prefix_len_kind_star = "a"
+end function

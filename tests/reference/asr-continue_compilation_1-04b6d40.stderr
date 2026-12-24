@@ -2760,6 +2760,18 @@ semantic error: named constant 'a' cannot be an equivalence object
 7275 |     equivalence (a, b)  ! {Error} named constant 'a' cannot be an equivalence object
      |                  ^ not allowed in EQUIVALENCE
 
+semantic error: Expected initialization expression for kind
+    --> tests/errors/continue_compilation_1.f90:7500:14
+     |
+7500 | character(5, *) function cc1_prefix_kind_star(k)  ! {Error} Expected initialization expression for kind
+     |              ^ 
+
+semantic error: Expected initialization expression for kind
+    --> tests/errors/continue_compilation_1.f90:7505:18
+     |
+7505 | character(len=*, kind=*) function cc1_prefix_len_kind_star(k)  ! {Error} Expected initialization expression for kind
+     |                  ^^^^^^ 
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |

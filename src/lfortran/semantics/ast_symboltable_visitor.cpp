@@ -4010,6 +4010,11 @@ public:
             }
             int a_len = 1;
             ASR::expr_t* len_expr = nullptr;
+            if (return_type->m_type == AST::decl_typeType::TypeCharacter
+                    && return_type->m_sym == AST::symbolType::DoubleAsterisk) {
+                // character*(*)
+                a_len = -3; // sentinel for AssumedLength
+            }
 
             if (return_type->m_kind != nullptr) {
                 if (return_type->n_kind == 1) {
@@ -4049,13 +4054,28 @@ public:
                 } else if (return_type->m_type == AST::decl_typeType::TypeCharacter) {
                     for (size_t ki = 0; ki < return_type->n_kind; ki++) {
                         std::string arg_name = return_type->m_kind[ki].m_id
-                            ? to_lower(return_type->m_kind[ki].m_id) : "";
-                        if (arg_name == "len") {
+                            ? to_lower(return_type->m_kind[ki].m_id)
+                            : (ki == 0 ? "len" : "kind");
+                        if (arg_name == "len" && return_type->m_kind[ki].m_type
+                                == AST::kind_item_typeType::Star) {
+                            a_len = -3; // sentinel for AssumedLength
+                        } else if (arg_name == "len" && return_type->m_kind[ki].m_type
+                                == AST::kind_item_typeType::Colon) {
+                            a_len = -1; // sentinel for DeferredLength
+                        } else if (arg_name == "len") {
                             visit_expr(*return_type->m_kind[ki].m_value);
                             len_expr = ASRUtils::EXPR(tmp);
                             a_len = ASRUtils::extract_len<SemanticAbort>(
                                 len_expr, x.base.base.loc, diag);
                         } else if (arg_name == "kind") {
+                            if (return_type->m_kind[ki].m_value == nullptr) {
+                                // `kind=*` or `kind=:`
+                                diag.add(diag::Diagnostic(
+                                    "Expected initialization expression for kind",
+                                    diag::Level::Error, diag::Stage::Semantic, {
+                                        diag::Label("", {return_type->m_kind[ki].loc})}));
+                                throw SemanticAbort();
+                            }
                             visit_expr(*return_type->m_kind[ki].m_value);
                             ASR::expr_t* kind_expr = ASRUtils::EXPR(tmp);
                             a_kind = ASRUtils::extract_kind<SemanticAbort>(
