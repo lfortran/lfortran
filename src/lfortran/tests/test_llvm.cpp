@@ -14981,6 +14981,41 @@ end module)";
 }
 #endif // __EMSCRIPTEN__
 
+#ifndef __EMSCRIPTEN__
+TEST_CASE("LLVM reuses a stack slot for an allocatable allocated in a loop") {
+    const std::string source = R"(
+subroutine sums(n, m, x, r)
+    integer, intent(in) :: n, m
+    real(8), intent(in) :: x(n,m)
+    real(8), intent(out) :: r(m)
+    real(8), allocatable :: w(:)
+    integer :: j
+    do j = 1, m
+        allocate(w(n))
+        w = 2*x(:,j)
+        r(j) = sum(w)
+        deallocate(w)
+    end do
+end subroutine
+)";
+    for (bool fast: {false, true}) {
+        inspect_definitions(source, fast, {{"sums", "sums"}},
+            [&](const std::string &, llvm::Function &fn) {
+                size_t slots = 0;
+                for (llvm::Instruction &i: fn.getEntryBlock()) {
+                    auto *slot = llvm::dyn_cast<llvm::AllocaInst>(&i);
+                    if (!slot) continue;
+                    auto *type = llvm::dyn_cast<llvm::ArrayType>(
+                        slot->getAllocatedType());
+                    slots += type && type->getElementType()->isIntegerTy(8) &&
+                        type->getNumElements() == 512;
+                }
+                CHECK(slots == (fast ? 1u : 0u));
+            });
+    }
+}
+#endif // __EMSCRIPTEN__
+
 TEST_CASE("small fixed-size array section expression temporaries stay on stack") {
     const std::string source = R"(
 module m_stack_fixed_temp

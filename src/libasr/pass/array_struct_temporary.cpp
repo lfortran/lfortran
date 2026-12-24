@@ -570,6 +570,18 @@ static bool is_device_scope(SymbolTable* scope) {
     return false;
 }
 
+// The innermost scope for a variable that a statement in `scope` needs, which
+// is not that of an ASSOCIATE construct, whose variables are the associate
+// names
+static SymbolTable* get_scope_for_temporaries(SymbolTable* scope) {
+    while( scope->asr_owner && ASR::is_a<ASR::symbol_t>(*scope->asr_owner) &&
+            ASR::is_a<ASR::AssociateBlock_t>(
+                *ASR::down_cast<ASR::symbol_t>(scope->asr_owner)) ) {
+        scope = scope->parent;
+    }
+    return scope;
+}
+
 static bool is_primitive_stack_temp_element_type(ASR::ttype_t* t) {
     t = ASRUtils::type_get_past_array(
             ASRUtils::type_get_past_allocatable(
@@ -2369,8 +2381,21 @@ ASR::expr_t* create_and_allocate_temporary_variable_for_array(
     ASR::expr_t* allocate_size_reference=nullptr, bool override_physical_type=false) {
     array_expr = get_past_defined_operation(array_expr);
     const Location& loc = array_expr->base.loc;
+    // The temporary is allocated with the shape of an elementwise operation
+    // or a selection with vector subscripts, so the assignment only defines
+    // it and need not reallocate it.
+    ASR::expr_t* value = ASRUtils::get_past_array_physical_cast(array_expr);
+    bool new_target = allocate_size_reference == nullptr &&
+        ASRUtils::ElementwiseReduction::has_elementwise_element_type(value) &&
+        (ASRUtils::ElementwiseReduction::is_elementwise_operation(value) ||
+         ASRUtils::is_vector_subscripted_selection(value));
     if( allocate_size_reference == nullptr ) {
         allocate_size_reference = array_expr;
+    }
+    if( new_target ) {
+        // The code generator considers the variables of a procedure, but not
+        // those of an ASSOCIATE construct, for storage on the stack
+        current_scope = get_scope_for_temporaries(current_scope);
     }
     ASR::expr_t* array_var_temporary = create_temporary_variable_for_array_impl(
         al, allocate_size_reference, current_scope, name_hint,
@@ -2425,7 +2450,8 @@ ASR::expr_t* create_and_allocate_temporary_variable_for_array(
             array_expr = array_expr_ptr;
         }
         current_body->push_back(al, ASRUtils::STMT(make_Assignment_t_util(
-            al, loc, array_var_temporary, array_expr, nullptr, exprs_with_target)));
+            al, loc, array_var_temporary, array_expr, nullptr, exprs_with_target,
+            new_target)));
     }
     return array_var_temporary;
 }
