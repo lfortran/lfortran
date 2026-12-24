@@ -6669,7 +6669,10 @@ public:
                 // the target variable whose dimensions may be runtime-determined.
                 ASR::stmt_t* assign_stmt = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(al, tmp_expr->base.loc, target_var, tmp_expr, nullptr, true, false));
                 body.push_back(al, assign_stmt);
-                if (copy_back) {
+                // An associate name of a nondefinable selector, such as one
+                // with a vector subscript, cannot be changed. Its copy would
+                // overwrite what the construct assigned to the selector.
+                if (copy_back && selector_is_definable) {
                     ASRUtils::ExprStmtDuplicator duplicator(al);
                     copy_back_stmts.push_back(al, ASRUtils::STMT(
                         ASRUtils::make_Assignment_t_util(al, tmp_expr->base.loc,
