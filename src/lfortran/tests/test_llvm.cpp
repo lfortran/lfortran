@@ -14104,6 +14104,48 @@ end module avail_ext_caller_mod
     std::remove("avail_ext_test_mod.mod");
 }
 
+TEST_CASE("LLVM shares the copy functions of the types of modules") {
+    const std::string source = R"(
+module copy_functions_m
+    implicit none
+    type :: shared
+        integer, allocatable :: x(:)
+    end type
+contains
+    subroutine copies(a, b, c)
+        type(shared), intent(in) :: a
+        class(*), allocatable, intent(out) :: b, c
+        type :: local
+            integer, allocatable :: y(:)
+        end type
+        type(local) :: d
+        allocate(d%y(1))
+        d%y = 1
+        allocate(b, source=a)
+        allocate(c, source=d)
+    end subroutine
+end module
+)";
+    inspect_definitions(source, true, {{"copies", "copies"}},
+        [](const std::string &, llvm::Function &fn) {
+            size_t shared = 0, local = 0;
+            for (llvm::Function &f: *fn.getParent()) {
+                if (f.isDeclaration() || f.getName().find("_copy_") != 0) continue;
+                CAPTURE(f.getName().str());
+                if (f.getName() == "_copy_copy_functions_m.shared") {
+                    shared++;
+                    CHECK(f.hasLinkOnceODRLinkage());
+                    CHECK(f.hasHiddenVisibility());
+                } else {
+                    local++;
+                    CHECK(f.hasInternalLinkage());
+                }
+            }
+            CHECK(shared == 1);
+            CHECK(local == 1);
+        });
+}
+
 TEST_CASE("OpenMP pass skips procedures defined elsewhere in loaded modules") {
     const char *modsrc = R"(module omp_skip_loaded_mod
     implicit none

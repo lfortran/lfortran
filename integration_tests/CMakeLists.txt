@@ -7574,6 +7574,7 @@ RUN(NAME vector_subscript_04 LABELS gfortran llvm) # function actual b(k(t(:,1))
 RUN(NAME contiguous_result_01 LABELS gfortran llvm)
 RUN(NAME any_all_blocks_01 LABELS gfortran llvm)
 RUN(NAME where_complex_01 LABELS gfortran llvm)
+RUN(NAME struct_copy_shared_01 LABELS gfortran llvm EXTRAFILES struct_copy_shared_01_module.f90 EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME module_function_with_nopass LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME module_function_without_nopass LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 
