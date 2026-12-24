@@ -6687,6 +6687,10 @@ public:
             new_scope->add_symbol(name, ASR::down_cast<ASR::symbol_t>(v));
             ASR::symbol_t* associate_sym = ASR::down_cast<ASR::symbol_t>(v);
             associate_variables.insert(associate_sym);
+            // The associate name of a coarray is a coarray too (F2023
+            // 11.1.3.3): a coindexed reference to it refers to the selector
+            // (see visit_CoarrayRef).
+            register_associate_coarray(associate_sym, tmp_expr);
             if (selector_is_constant) {
                 non_definable_associate_variables.insert(associate_sym);
             }
