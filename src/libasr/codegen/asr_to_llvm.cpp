@@ -38923,7 +38923,10 @@ public:
             ASR::ttype_t *dummy_type = i < callee.n_args
                 ? ASRUtils::expr_type(callee.m_args[i]) : nullptr;
             bool are_structs = arg_target->isStructTy() && param_target->isStructTy();
+            // A pointer to a pointer is an allocatable or pointer dummy: it
+            // expects the address of the descriptor, not of the object.
             bool is_class_dummy = dummy_type != nullptr && arg_target->isStructTy()
+                && !param_target->isPointerTy()
                 && ASRUtils::is_class_type(dummy_type);
             bool is_external_dummy = dummy_type != nullptr
                 && arg_target->isFunctionTy() && param_target->isFunctionTy()
