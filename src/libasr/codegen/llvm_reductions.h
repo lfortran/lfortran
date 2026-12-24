@@ -48,6 +48,12 @@ namespace LCompilers {
     bool protect_short_vector_loads(llvm::Function &f, const llvm::LoopInfo &loops);
     void unprotect_short_vector_loads(llvm::Function &f);
 
+    // On x86, keeps the products that a loop accumulates in a scalar, as in
+    // `s = s + a(k)*b(k)`, from being fused with the additions. Runs on
+    // optimized IR, after every pass that may vectorize the loop.
+    void separate_accumulated_products(llvm::Function &f,
+        const llvm::TargetMachine &tm);
+
 } // namespace LCompilers
 
 #endif // LIBASR_CODEGEN_LLVM_REDUCTIONS_H
