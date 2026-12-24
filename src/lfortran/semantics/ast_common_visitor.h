@@ -36471,8 +36471,8 @@ public:
         // overload would be wrongly selected for an array actual argument.
         // Each item is a generic operator and one of its specific procedures.
         std::vector<std::pair<ASR::symbol_t*, ASR::symbol_t*>> specifics;
-        for (bool elemental : {false, true}) {
-            for (ASR::symbol_t* sym : operators) {
+        for (ASR::symbol_t* sym : operators) {
+            for (bool elemental : {false, true}) {
                 if (!ASR::is_a<ASR::CustomOperator_t>(*sym)) continue;
                 ASR::CustomOperator_t* gen_proc =
                     ASR::down_cast<ASR::CustomOperator_t>(sym);
