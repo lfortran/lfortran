@@ -4066,6 +4066,8 @@ RUN(NAME derived_types_270 LABELS gfortran llvm) # host generic referenced where
 RUN(NAME derived_types_271 LABELS gfortran llvm) # local entity named like a host derived type that also has a generic interface, string(1:1) and string(2) (#20106)
 RUN(NAME modfile_struct_const_array_01 LABELS gfortran llvm EXTRAFILES modfile_struct_const_array_01_m1.f90 modfile_struct_const_array_01_m2.f90) # constants of use-associated derived types in executable statements, reloaded from the module file (#19174)
 RUN(NAME c_ptr_param_array_01 LABELS gfortran llvm EXTRAFILES c_ptr_param_array_01_m1.f90 c_ptr_param_array_01_m2.f90) # type(c_ptr)/type(c_funptr) parameter array elements and constants anchored across scopes (#21249)
+RUN(NAME c_ptr_array_c_01 LABELS gfortran llvm c) # type(c_ptr)/type(c_funptr) parameter, mutable, allocatable, pointer, assumed-shape, and component arrays in C backend (#21304)
+RUN(NAME c_ptr_array_c_02 LABELS gfortran c) # 2-arg c_associated with allocatable type(c_ptr) in C backend; LLVM tracked in #20284
 RUN(NAME derived_types_272 LABELS gfortran llvm) # multi-level renamed wrapper derived types with default structure constructor initializers (#20108)
 RUN(NAME derived_types_273 LABELS gfortran llvm EXTRAFILES derived_types_273_m0.f90 derived_types_273_m1.f90 derived_types_273_m2.f90) # separate compilation of 2-level renamed wrapper derived types with default structure constructor initializers (#20108)
 RUN(NAME derived_types_274 LABELS gfortran llvm) # default structure constructor initializer with forward-referenced pointer component (#20482)
