@@ -5,6 +5,7 @@ namespace llvm {
     class Function;
     class LoopInfo;
     class ScalarEvolution;
+    class LoopInfo;
     class TargetMachine;
 }
 
@@ -34,6 +35,18 @@ namespace LCompilers {
     // Returns whether `f` was changed.
     bool narrow_widened_comparisons(llvm::Function &f, const llvm::LoopInfo &loops,
         llvm::ScalarEvolution &se);
+
+    // Splits the vector loads of neighboring array descriptor fields that the
+    // SLP vectorizer forms, which stall on the scalar stores of the caller.
+    // Runs on optimized IR.
+    void split_descriptor_loads(llvm::Function &f);
+
+    // Keeps the SLP vectorizer from combining the loads of a few elements of
+    // a dummy argument, which the caller has just stored one by one. Runs
+    // before the vectorizers; `unprotect_short_vector_loads` reverts it after
+    // all IR optimizations.
+    bool protect_short_vector_loads(llvm::Function &f, const llvm::LoopInfo &loops);
+    void unprotect_short_vector_loads(llvm::Function &f);
 
 } // namespace LCompilers
 
