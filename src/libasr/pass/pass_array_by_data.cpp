@@ -1472,6 +1472,16 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                 ASR::is_a<ASR::Logical_t>(*element);
         }
 
+        // Whether `arg` is of derived type and the type is declared outside of
+        // the procedure with the symbol table `symtab`, which may import it.
+        static bool is_struct_with_accessible_declaration(const ASR::Variable_t& arg,
+                const SymbolTable* symtab) {
+            return ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(arg.m_type)) &&
+                arg.m_type_declaration != nullptr &&
+                (ASRUtils::symbol_parent_symtab(arg.m_type_declaration) != symtab ||
+                    ASR::is_a<ASR::ExternalSymbol_t>(*arg.m_type_declaration));
+        }
+
         // For descriptor entries that were not replaced by wrap_descriptor_entries
         // (for instance because they have optional array dummies or fixed-size
         // array arguments), prepend a fast-path contiguity dispatch under --fast:
@@ -1548,7 +1558,8 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
 
                 // Outline the general descriptor fallback body into a cold
                 // sibling helper when every dummy has primitive element type
-                // and constant/assumed dimensions, so the public entry stays a
+                // and constant/assumed dimensions, or is a scalar of derived or
+                // deferred-length character type, so the public entry stays a
                 // tiny zero-stack-frame tail-call dispatcher into the by-data
                 // clone (avoiding allocating local arrays / arena buffers on
                 // the contiguous fast path).
@@ -1571,12 +1582,24 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                 if (can_outline) {
                     for (size_t i = 0; i < original->n_args; i++) {
                         ASR::Variable_t* arg = ASRUtils::expr_to_variable_or_null(original->m_args[i]);
-                        if (!arg || arg->m_symbolic_value || arg->m_value ||
-                                arg->m_type_declaration != nullptr) {
+                        if (!arg || arg->m_symbolic_value || arg->m_value) {
                             can_outline = false;
                             break;
                         }
                         ASR::ttype_t* base_ty = ASRUtils::extract_type(arg->m_type);
+                        // A scalar that is only passed on
+                        if (!ASRUtils::is_array(arg->m_type) &&
+                                (is_struct_with_accessible_declaration(*arg,
+                                    original->m_symtab) ||
+                                (ASR::is_a<ASR::String_t>(*base_ty) &&
+                                    ASR::down_cast<ASR::String_t>(base_ty)->m_len_kind ==
+                                        ASR::string_length_kindType::DeferredLength))) {
+                            continue;
+                        }
+                        if (arg->m_type_declaration != nullptr) {
+                            can_outline = false;
+                            break;
+                        }
                         if (!(ASR::is_a<ASR::Integer_t>(*base_ty) ||
                               ASR::is_a<ASR::Real_t>(*base_ty) ||
                               ASR::is_a<ASR::Complex_t>(*base_ty) ||
@@ -1629,6 +1652,17 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                         ASR::Variable_t* old_arg = ASRUtils::expr_to_variable_or_null(original->m_args[i]);
                         dup.duplicate_symbol((ASR::symbol_t*)old_arg, wrapper_symtab);
                         ASR::symbol_t* new_arg = wrapper_symtab->get_symbol(old_arg->m_name);
+                        ASR::symbol_t* declaration = old_arg->m_type_declaration;
+                        if (declaration != nullptr && ASRUtils::symbol_parent_symtab(
+                                declaration) == original->m_symtab) {
+                            // The type is imported in the procedure itself
+                            const char* name = ASRUtils::symbol_name(declaration);
+                            if (wrapper_symtab->get_symbol(name) == nullptr) {
+                                dup.duplicate_symbol(declaration, wrapper_symtab);
+                            }
+                            ASR::down_cast<ASR::Variable_t>(new_arg)->m_type_declaration =
+                                wrapper_symtab->get_symbol(name);
+                        }
                         wrapper_args.push_back(al, ASRUtils::EXPR(
                             ASR::make_Var_t(al, original->m_args[i]->base.loc, new_arg)));
                     }
