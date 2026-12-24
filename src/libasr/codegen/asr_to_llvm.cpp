@@ -1236,8 +1236,9 @@ public:
     };
     std::vector<BindCStringWriteback> pending_bindc_string_writebacks;
 
-    // A non-contiguous assumed-type array descriptor packed into a contiguous
-    // byte buffer for an assumed-size `type(*) :: buf(*)` dummy.
+    // A non-contiguous assumed-type or polymorphic array descriptor packed
+    // into a contiguous byte buffer for a dummy that takes the data address
+    // (`type(*) :: buf(*)`, `class(*) :: x(n)`).
     struct AssumedTypePackWriteback {
         int depth;
         llvm::Value* packed;
@@ -15925,8 +15926,124 @@ public:
         ptr_loads = 2 - LLVM::is_llvm_pointer(*inner_type);
         this->visit_expr_wrapper(inner, false);
         ptr_loads = ptr_loads_copy;
+        llvm::Type* desc_type = llvm_utils->get_type_from_ttype_t_util(
+            inner, ASRUtils::type_get_past_allocatable_pointer(inner_type),
+            module.get());
         llvm::Value* desc_ptr = tmp;
+        return pack_boxed_descriptor_data(orig_arg, inner, desc_ptr,
+            [&](llvm::Value* /*box_ptr*/) {
+                return llvm_utils->CreateLoad2(
+                    llvm::Type::getInt64Ty(context),
+                    llvm_utils->create_gep2(desc_type, desc_ptr,
+                        LLVMArrUtils::SimpleCMODescriptor::FIELD_ELEM_LEN));
+            });
+    }
 
+    // Whether `actual_expr` passes a descriptor of a polymorphic array to a
+    // polymorphic explicit-shape or assumed-size dummy (`class(*) :: x(n)`),
+    // which takes the address of one class wrapper of contiguous elements.
+    static bool is_class_descriptor_to_contiguous_data_arg(
+            const ASR::Variable_t* orig_arg, ASR::expr_t* actual_expr) {
+        if (orig_arg == nullptr || actual_expr == nullptr ||
+                !ASR::is_a<ASR::ArrayPhysicalCast_t>(*actual_expr) ||
+                !ASRUtils::is_class_type(ASRUtils::extract_type(orig_arg->m_type)) ||
+                ASRUtils::is_assumed_type_dummy(orig_arg)) {
+            return false;
+        }
+        ASR::ArrayPhysicalCast_t* cast =
+            ASR::down_cast<ASR::ArrayPhysicalCast_t>(actual_expr);
+        return (cast->m_old == ASR::array_physical_typeType::DescriptorArray ||
+                cast->m_old == ASR::array_physical_typeType::AssumedRankArray) &&
+            (cast->m_new == ASR::array_physical_typeType::PointerArray ||
+             cast->m_new == ASR::array_physical_typeType::UnboundedPointerArray) &&
+            ASRUtils::is_class_type(ASRUtils::extract_type(
+                ASRUtils::expr_type(cast->m_arg))) &&
+            ASRUtils::is_class_type(ASRUtils::extract_type(cast->m_type)) &&
+            !ASRUtils::is_assumed_type_dummy(
+                ASRUtils::get_past_array_physical_cast(cast->m_arg));
+    }
+
+    // Lower a polymorphic array descriptor passed to a polymorphic
+    // explicit-shape or assumed-size dummy. If the elements are not
+    // contiguous, their bytes are packed into a buffer, and the dummy
+    // receives a wrapper of that buffer with the vptr of the actual. Argument
+    // association is not assignment: no component is copied or finalized.
+    // An actual without data (absent, unallocated, disassociated) is passed
+    // as the cast gives it. All class wrappers have the layout {vptr, data},
+    // so the result has the type of the dummy's wrapper.
+    llvm::Value* pack_class_descriptor_arg(const ASR::Variable_t* orig_arg,
+            ASR::ArrayPhysicalCast_t* cast) {
+        ASR::expr_t* inner = cast->m_arg;
+        ASR::ttype_t* inner_type = ASRUtils::expr_type(inner);
+        this->visit_expr_wrapper(&cast->base, false);
+        llvm::Value* wrapper = tmp;
+
+        int64_t ptr_loads_copy = ptr_loads;
+        ptr_loads = 2 - LLVM::is_llvm_pointer(*inner_type);
+        this->visit_expr_wrapper(inner, false);
+        ptr_loads = ptr_loads_copy;
+        llvm::Value* desc_ptr = tmp;
+        if (ASR::is_a<ASR::StructInstanceMember_t>(*inner) &&
+                LLVM::is_llvm_pointer(*inner_type)) {
+            desc_ptr = llvm_utils->CreateLoad2(
+                llvm_utils->get_type_from_ttype_t_util(
+                    inner, inner_type, module.get()), desc_ptr);
+        }
+        llvm::StructType* wrapper_type = llvm::cast<llvm::StructType>(
+            llvm_utils->get_el_type(inner, ASRUtils::extract_type(inner_type),
+                module.get()));
+        llvm::Type* vptr_type = wrapper_type->getElementType(0);
+        llvm::Type* i64 = llvm::Type::getInt64Ty(context);
+        llvm::Value* packed_wrapper = llvm_utils->CreateAlloca(
+            wrapper_type, nullptr, "class_packed_wrapper");
+        llvm::Value* packed = pack_boxed_descriptor_data(orig_arg, inner,
+            desc_ptr, [&](llvm::Value* box_ptr) {
+                llvm::Value* vptr = llvm_utils->CreateLoad2(vptr_type,
+                    llvm_utils->create_gep2(wrapper_type, box_ptr, 0));
+                builder->CreateStore(vptr,
+                    llvm_utils->create_gep2(wrapper_type, packed_wrapper, 0));
+                // Nothing is packed (size 0) without a dynamic type, or if it
+                // is character: the string descriptors of the elements of a
+                // discontiguous character array seen as CLASS(*) are not
+                // where its strides say.
+                llvm::Value* size = llvm_utils->CreateAlloca(
+                    i64, nullptr, "class_elem_size");
+                builder->CreateStore(llvm::ConstantInt::get(i64, 0), size);
+                llvm_utils->create_if_else(builder->CreateIsNotNull(vptr), [&]() {
+                    llvm::Value* tag = llvm_utils->get_class_type_tag_from_vptr(vptr);
+                    // The tag of an intrinsic type is its number plus its kind.
+                    llvm::Value* is_string = builder->CreateICmpEQ(tag,
+                        llvm::ConstantInt::get(tag->getType(),
+                            static_cast<int>(ASR::ttypeType::String) + 1));
+                    builder->CreateStore(builder->CreateSelect(is_string,
+                        llvm::ConstantInt::get(i64, 0),
+                        llvm_utils->get_class_type_size_from_vptr(vptr)), size);
+                }, []() {});
+                return static_cast<llvm::Value*>(
+                    llvm_utils->CreateLoad2(i64, size));
+            });
+        builder->CreateStore(builder->CreateBitCast(packed,
+                wrapper_type->getElementType(POLYMORPHIC_BOX_DATA_FIELD)),
+            llvm_utils->create_gep2(wrapper_type, packed_wrapper,
+                POLYMORPHIC_BOX_DATA_FIELD));
+        llvm::Type* dummy_type = llvm_utils->get_el_type(nullptr,
+            ASRUtils::extract_type(orig_arg->m_type), module.get(),
+            orig_arg->m_type_declaration)->getPointerTo();
+        return builder->CreateSelect(builder->CreateIsNotNull(packed),
+            builder->CreateBitCast(packed_wrapper, dummy_type),
+            builder->CreateBitCast(wrapper, dummy_type));
+    }
+
+    // The address of the elements of the array `inner`, whose descriptor
+    // `desc_ptr` holds a polymorphic box `{vptr, data}`, or null if it has no
+    // data. Elements that are not contiguous are packed bytewise into a
+    // buffer by the runtime helper, and the unpack (unless the dummy
+    // `orig_arg` is INTENT(IN)) and free are queued for after the call.
+    // `get_elem_len(box_ptr)` gives the size of an element in bytes.
+    template <typename F>
+    llvm::Value* pack_boxed_descriptor_data(const ASR::Variable_t* orig_arg,
+            ASR::expr_t* inner, llvm::Value* desc_ptr, F get_elem_len) {
+        ASR::ttype_t* inner_type = ASRUtils::expr_type(inner);
         llvm::Type* desc_type = llvm_utils->get_type_from_ttype_t_util(
             inner, ASRUtils::type_get_past_allocatable_pointer(inner_type),
             module.get());
@@ -15977,10 +16094,7 @@ public:
                 llvm::Value* raw_data = unwrap_polymorphic_box_data(
                     box_type, box_ptr);
                 llvm_utils->create_if_else(builder->CreateIsNotNull(raw_data), [&]() {
-                    llvm::Value* elem_len = llvm_utils->CreateLoad2(
-                        i64,
-                        llvm_utils->create_gep2(desc_type, desc_ptr,
-                            LLVMArrUtils::SimpleCMODescriptor::FIELD_ELEM_LEN));
+                    llvm::Value* elem_len = get_elem_len(box_ptr);
                     llvm::Value* elem_offset = builder->CreateSExtOrTrunc(
                         arr_descr->get_offset(desc_type, desc_ptr), i64);
                     llvm::Value* offset_bytes = builder->CreateMul(
@@ -16032,7 +16146,8 @@ public:
             ASR::symbol_t* asym = ASRUtils::symbol_get_past_external(
                 ASR::down_cast<ASR::Var_t>(inner)->m_v);
             if (ASR::is_a<ASR::Variable_t>(*asym)) {
-                actual_is_intent_in =
+                // The target of an INTENT(IN) pointer can be defined.
+                actual_is_intent_in = !ASRUtils::is_pointer(inner_type) &&
                     ASR::down_cast<ASR::Variable_t>(asym)->m_intent ==
                         ASR::intentType::In;
             }
@@ -16739,6 +16854,13 @@ public:
                 }
                 arr_descr->reset_array_details(
                     desc_array_type, array_desc, arg_array_desc, lbs.p, lengths.p, n_dims);
+                if (n_dims > 1 && m_dims[0].m_length != nullptr &&
+                        m_dims[n_dims - 1].m_length == nullptr &&
+                        ASRUtils::is_unlimited_polymorphic_type(symbol_type) &&
+                        !ASRUtils::is_assumed_type_dummy(v)) {
+                    set_assumed_size_strides(desc_array_type, array_desc,
+                        arg_array_desc, n_dims);
+                }
                 if (ASRUtils::is_assumed_type_dummy(v)) {
                     arr_descr->copy_scalar_metadata(
                         desc_array_type, arg_array_desc,
@@ -16760,6 +16882,109 @@ public:
         }
         finalize_intent_out_array_args(x);
         declare_local_vars(x);
+    }
+
+    // `desc` is the local descriptor of an assumed-size CLASS(*) dummy of rank
+    // `n_dims` > 1, with the declared extents and the strides of the actual,
+    // whose descriptor is `actual`. If the rank or a leading extent of the
+    // actual differs from the declared one, those strides do not belong to
+    // the dummy: its elements follow each other in array element order
+    // (F2018 15.5.2.11), so derive its strides from the declared extents and
+    // the step between the elements of the actual, and its last extent from
+    // their number. An actual whose elements are not evenly spaced cannot be
+    // described by the shape of the dummy; its last extent is kept.
+    void set_assumed_size_strides(llvm::Type* desc_type, llvm::Value* desc,
+            llvm::Value* actual, int n_dims) {
+        llvm::Type* i1 = llvm::Type::getInt1Ty(context);
+        llvm::Type* i32 = llvm::Type::getInt32Ty(context);
+        llvm::Type* index_type = arr_descr->get_index_type();
+        llvm::Constant* zero = llvm::ConstantInt::get(index_type, 0);
+        llvm::Constant* one = llvm::ConstantInt::get(index_type, 1);
+        llvm::Value* dims = arr_descr->get_pointer_to_dimension_descriptor_array(
+            desc_type, desc);
+        llvm::Value* actual_dims = arr_descr->get_pointer_to_dimension_descriptor_array(
+            desc_type, actual);
+        auto dim = [&](llvm::Value* first, int i) {
+            return arr_descr->get_pointer_to_dimension_descriptor(first,
+                llvm::ConstantInt::get(i32, i));
+        };
+        llvm::Value* rank = builder->CreateZExtOrTrunc(
+            arr_descr->get_rank(desc_type, actual), i32);
+        llvm::Value* has_data = builder->CreateIsNotNull(llvm_utils->CreateLoad2(
+            llvm::cast<llvm::StructType>(desc_type)->getElementType(0),
+            arr_descr->get_pointer_to_data(desc_type, actual)));
+        // The leading extents are compared only if the ranks are equal.
+        llvm::Value* differs = llvm_utils->CreateAlloca(
+            i1, nullptr, "shape_differs");
+        builder->CreateStore(has_data, differs);
+        llvm_utils->create_if_else(builder->CreateICmpEQ(rank,
+                llvm::ConstantInt::get(i32, n_dims)), [&]() {
+            llvm::Value* any = llvm::ConstantInt::getFalse(context);
+            for (int i = 0; i < n_dims - 1; i++) {
+                any = builder->CreateOr(any, builder->CreateICmpNE(
+                    arr_descr->get_dimension_size(dim(dims, i)),
+                    arr_descr->get_dimension_size(dim(actual_dims, i))));
+            }
+            builder->CreateStore(builder->CreateAnd(has_data, any), differs);
+        }, []() {});
+        llvm_utils->create_if_else(llvm_utils->CreateLoad2(
+                i1, differs), [&]() {
+            llvm::Value* size = llvm_utils->CreateAlloca(index_type, nullptr, "actual_size");
+            llvm::Value* step = llvm_utils->CreateAlloca(index_type, nullptr, "actual_step");
+            llvm::Value* even = llvm_utils->CreateAlloca(i1, nullptr, "actual_is_even");
+            llvm::Value* i = llvm_utils->CreateAlloca(i32, nullptr, "actual_dim");
+            builder->CreateStore(one, size);
+            builder->CreateStore(one, step);
+            builder->CreateStore(llvm::ConstantInt::getTrue(context), even);
+            builder->CreateStore(llvm::ConstantInt::get(i32, 0), i);
+            create_loop(nullptr, [&]() {
+                return builder->CreateICmpSLT(llvm_utils->CreateLoad2(i32, i), rank);
+            }, [&]() {
+                llvm::Value* k = llvm_utils->CreateLoad2(i32, i);
+                llvm::Value* actual_dim =
+                    arr_descr->get_pointer_to_dimension_descriptor(actual_dims, k);
+                llvm::Value* extent = arr_descr->get_dimension_size(actual_dim);
+                llvm::Value* stride = arr_descr->get_stride(actual_dim);
+                llvm::Value* old_size = llvm_utils->CreateLoad2(index_type, size);
+                llvm::Value* old_step = llvm_utils->CreateLoad2(index_type, step);
+                // The first dimension with several elements gives the step.
+                // The stride of a dimension with one element is not used.
+                llvm::Value* has_several = builder->CreateICmpSGT(extent, one);
+                llvm::Value* is_first = builder->CreateICmpEQ(old_size, one);
+                builder->CreateStore(builder->CreateSelect(
+                    builder->CreateAnd(has_several, is_first), stride, old_step), step);
+                builder->CreateStore(builder->CreateAnd(
+                    llvm_utils->CreateLoad2(i1, even),
+                    builder->CreateOr(
+                        builder->CreateOr(builder->CreateNot(has_several), is_first),
+                        builder->CreateICmpEQ(stride,
+                            builder->CreateMul(old_step, old_size)))), even);
+                builder->CreateStore(builder->CreateMul(old_size, extent), size);
+                builder->CreateStore(builder->CreateAdd(k,
+                    llvm::ConstantInt::get(i32, 1)), i);
+            });
+            llvm::Value* stride = llvm_utils->CreateLoad2(index_type, step);
+            llvm::Value* leading_size = one;
+            for (int j = 0; j < n_dims; j++) {
+                builder->CreateStore(stride, arr_descr->get_stride(dim(dims, j), false));
+                if (j == n_dims - 1) break;
+                llvm::Value* extent = arr_descr->get_dimension_size(dim(dims, j));
+                stride = builder->CreateMul(stride, extent);
+                leading_size = builder->CreateMul(leading_size, extent);
+            }
+            // Round up, for an incomplete last part.
+            llvm::Value* divisor = builder->CreateSelect(
+                builder->CreateICmpSGT(leading_size, zero), leading_size, one);
+            llvm::Value* last_extent = arr_descr->get_dimension_size(
+                dim(dims, n_dims - 1), false);
+            builder->CreateStore(builder->CreateSelect(
+                llvm_utils->CreateLoad2(i1, even),
+                builder->CreateSDiv(builder->CreateAdd(
+                    llvm_utils->CreateLoad2(index_type, size),
+                    builder->CreateSub(divisor, one)), divisor),
+                llvm_utils->CreateLoad2(index_type, last_extent)), last_extent);
+            arr_descr->update_folded_offset(desc_type, desc, n_dims);
+        }, []() {});
     }
 
     /**
@@ -35302,6 +35527,9 @@ public:
             // Set when an assumed-type array descriptor has already been
             // unwrapped (and packed if non-contiguous) to a plain data address.
             bool assumed_type_already_unwrapped = false;
+            // Set when a polymorphic array descriptor has already been
+            // lowered to the class wrapper of a polymorphic dummy.
+            bool class_array_already_wrapped = false;
             if( func_subrout->type == ASR::symbolType::Function ) {
                 ASR::Function_t* func = down_cast<ASR::Function_t>(func_subrout);
                 set_func_subrout_params(func, x_abi, m_h, orig_arg, orig_arg_name, orig_arg_intent, i);
@@ -36015,6 +36243,9 @@ public:
                 if (is_assumed_type_descriptor_to_assumed_size_arg(orig_arg, x.m_args[i].m_value)) {
                     tmp = pack_assumed_type_descriptor_arg(orig_arg, apc);
                     assumed_type_already_unwrapped = true;
+                } else if (is_class_descriptor_to_contiguous_data_arg(orig_arg, x.m_args[i].m_value)) {
+                    tmp = pack_class_descriptor_arg(orig_arg, apc);
+                    class_array_already_wrapped = true;
                 } else {
                     int64_t ptr_loads_copy = ptr_loads;
                     if (apc->m_old == ASR::array_physical_typeType::AssumedRankArray &&
@@ -36776,7 +37007,8 @@ public:
                     tmp = builder->CreateBitCast(tmp, expected_type->getPointerTo());
                 }
             }
-            if( orig_arg && !skip_polymorphic_conversion ) {
+            if( orig_arg && !skip_polymorphic_conversion &&
+                    !class_array_already_wrapped ) {
                 tmp = convert_to_polymorphic_arg(x.m_args[i].m_value, tmp, orig_arg,
                     ASRUtils::type_get_past_allocatable(
                         ASRUtils::type_get_past_pointer(orig_arg->m_type)),
@@ -37625,8 +37857,23 @@ public:
                         s_m_args0_type, dummy->m_type_declaration, module.get());
                     llvm::Type* array_data_type = llvm_utils->get_el_type(
                         nullptr, ASRUtils::extract_type(s_m_args0_type), module.get(), dummy->m_type_declaration);
-                    llvm::Value* unlimited_polymorphic_type_array = arr_descr->create_descriptor_alloca(
-                        array_type);
+                    // The descriptor gets the rank and the dimensions of the
+                    // actual, which can have more of them than an assumed-size
+                    // dummy declares.
+                    llvm::Type* desc_alloc_type = array_type;
+                    std::vector<llvm::Type*> fields =
+                        llvm::cast<llvm::StructType>(array_type)->elements().vec();
+                    llvm::Type* actual_dims_type =
+                        llvm::cast<llvm::StructType>(actual_array_type)->getElementType(
+                            LLVMArrUtils::SimpleCMODescriptor::FIELD_DIMS);
+                    if (actual_dims_type->getArrayNumElements() > fields[
+                            LLVMArrUtils::SimpleCMODescriptor::FIELD_DIMS]->getArrayNumElements()) {
+                        fields[LLVMArrUtils::SimpleCMODescriptor::FIELD_DIMS] = actual_dims_type;
+                        desc_alloc_type = llvm::StructType::get(context, fields);
+                    }
+                    llvm::Value* unlimited_polymorphic_type_array = builder->CreateBitCast(
+                        arr_descr->create_descriptor_alloca(desc_alloc_type),
+                        array_type->getPointerTo());
                     llvm::Value* array_data = llvm_utils->CreateAlloca(array_data_type);
                     builder->CreateStore(
                         array_data, arr_descr->get_pointer_to_data(array_type, unlimited_polymorphic_type_array));
