@@ -7475,6 +7475,7 @@ gg2 = 8
 end function
 
 integer function c_entry_iface()
+integer :: c_entry_iface2
 interface
 integer function gg2()
 end function
@@ -7511,6 +7512,7 @@ hh2 = 9
 end function
 
 integer function c_entry_ext()
+integer :: c_entry_ext2
 integer, external :: hh2
 c_entry_ext = app(hh2) + 420
 return

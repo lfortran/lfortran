@@ -4648,7 +4648,15 @@ public:
                 if (std::find(result_names.begin(), result_names.end(), name) == result_names.end()) {
                     result_names.push_back(name);
                 }
-                if (current_scope->get_symbol(name) == nullptr) {
+                ASR::ttype_t* implicit_type = nullptr;
+                if (compiler_options.implicit_typing) {
+                    auto it = implicit_dictionary.find(std::string(1, name[0]));
+                    if (it != implicit_dictionary.end()) implicit_type = it->second;
+                }
+                if (current_scope->get_symbol(name) == nullptr && implicit_type != nullptr) {
+                    declare_implicit_variable2(entry->base.base.loc, name,
+                        ASRUtils::intent_local, implicit_type);
+                } else if (current_scope->get_symbol(name) == nullptr) {
                     // an undeclared entry result takes the type of the function result
                     current_scope->add_symbol(name, ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(al,
                         entry->base.base.loc, current_scope, s2c(al, name), nullptr, 0,
