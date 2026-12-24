@@ -54,6 +54,13 @@ namespace LCompilers {
     void separate_accumulated_products(llvm::Function &f,
         const llvm::TargetMachine &tm);
 
+    // Lets LLVM 21 or newer vectorize the loops of MAXVAL and MINVAL of real
+    // arrays without fast-math. Runs before the vectorizers and returns
+    // whether `f` was changed; `expand_extremum_intrinsics` reverts what is
+    // left of it after all IR optimizations. See llvm_reductions.cpp.
+    bool use_extremum_intrinsics(const llvm::LoopInfo &loops);
+    void expand_extremum_intrinsics(llvm::Function &f);
+
 } // namespace LCompilers
 
 #endif // LIBASR_CODEGEN_LLVM_REDUCTIONS_H

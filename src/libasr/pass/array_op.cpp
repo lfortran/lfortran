@@ -4456,6 +4456,60 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         return false;
     }
 
+    // The second loop of MAXVAL and MINVAL of a real `array`, which finds the
+    // result when it is still the initial value after the loop of
+    // lower_reduction_to_loop (see ArrIntrinsic::refine_real_extremum). The
+    // elements of `array` and `mask` may be evaluated again, since the only
+    // functions they reference are side-effect free (see
+    // ElementwiseReduction::is_elementwise_operation).
+    void refine_real_extremum(const Location& loc, ASR::IntrinsicArrayFunction_t* reduction,
+            ASR::expr_t* array, ASR::expr_t* mask, ASR::expr_t* acc, ASR::expr_t* element) {
+        ASRUtils::elemental_operation_func operation =
+            ASRUtils::ElementwiseReduction::get_real_extremum_operation(reduction);
+        if (operation == nullptr) {
+            return;
+        }
+        ASRUtils::ASRBuilder b(al, loc);
+        ASRUtils::ExprStmtDuplicator duplicator(al);
+        ASR::expr_t* found = b.Variable(current_scope,
+            current_scope->get_unique_name("__libasr_reduction_found"), logical,
+            ASR::intentType::Local);
+        ASR::stmt_t* read = b.Assignment(element, duplicator.duplicate_expr(array));
+        ASR::stmt_t* select = ASRUtils::ArrIntrinsic::select_real_extremum(b, operation,
+            acc, element, found);
+
+        Vec<ASR::expr_t**> vars, fix_type_args;
+        vars.reserve(al, 1);
+        fix_type_args.reserve(al, 2);
+        auto collect = [&](ASR::expr_t*& operand) {
+            ArrayVarAddressCollector collector(al, vars, true);
+            collector.current_expr = &operand;
+            collector.call_replacer();
+            fix_type_args.push_back(al, &operand);
+        };
+        collect(ASR::down_cast<ASR::Assignment_t>(read)->m_value);
+
+        // The loop goes inside the IF
+        Vec<ASR::stmt_t*> stmts = pass_result;
+        pass_result.reserve(al, 2);
+        pass_result.push_back(al, b.Assignment(found, b.logical_false()));
+        if (mask) {
+            ASR::If_t* masked = ASR::down_cast<ASR::If_t>(
+                b.If(duplicator.duplicate_expr(mask), {read, select}, {}));
+            collect(masked->m_test);
+            generate_loop(*masked, vars, fix_type_args, loc);
+        } else {
+            generate_loop(*ASR::down_cast<ASR::Assignment_t>(read), vars, fix_type_args,
+                loc, nullptr, nullptr, false, select);
+        }
+        ASR::stmt_t* refine = ASRUtils::STMT(ASR::make_If_t(al, loc, nullptr,
+            b.Eq(acc, ASRUtils::ElementwiseReduction::get_initial_value(al, loc,
+                reduction, array)),
+            pass_result.p, pass_result.size(), nullptr, 0));
+        pass_result = stmts;
+        pass_result.push_back(al, refine);
+    }
+
     // `target = sum(e)`, where `e` is an elementwise operation (see
     // ElementwiseReduction), is lowered into one loop nest over the elements
     // of `e`:
@@ -4640,6 +4694,13 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         } else {
             generate_loop(*update_stmt, vars, fix_type_args, loc, nullptr,
                 &conforming_operands, true);
+        }
+        // With fast-math there are no infinities and NaNs to find, and a loop
+        // here would keep loop_fusion from fusing the one above with the next
+        bool fast_math = pass_options.assume_no_runtime_errors() &&
+            !pass_options.no_fast_math;
+        if (element_stmt && !fast_math) {
+            refine_real_extremum(loc, reduction, array, mask, acc, element_stmt->m_target);
         }
         pass_result.push_back(al, ASRUtils::STMT(ASRUtils::make_Assignment_t_util(al, loc,
             x.m_target, ASRUtils::EXPR(ASR::make_Var_t(al, loc, acc_sym)),

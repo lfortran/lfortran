@@ -6432,6 +6432,10 @@ RUN(NAME intrinsic_reduction_dim_01 LABELS gfortran llvm)
 RUN(NAME intrinsic_reduction_dim_02 LABELS gfortran llvm)
 RUN(NAME intrinsic_reduction_dim_03 LABELS gfortran llvm) # sum/product/maxval/minval/iany/iall/iparity with dim of a constant array (#15391, #14667)
 RUN(NAME maxval_negative_fold_01 LABELS gfortran llvm) # maxval/minval of constant real arrays folded from the first selected element (#16143)
+RUN(NAME maxval_infinity_01 LABELS gfortran llvm) # maxval/minval of real arrays whose selected elements are all infinite (#16154)
+RUN(NAME maxval_infinity_02 LABELS gfortran llvm NO_FAST_MATH) # the same for elementwise expressions (#16154); --fast assumes no infinities
+RUN(NAME maxval_nan_01 LABELS gfortran llvm NO_FAST_MATH) # maxval/minval of real arrays with NaN elements (#16142); --fast assumes no NaN
+RUN(NAME maxval_nan_02 LABELS gfortran llvm NO_FAST_MATH) # the same for arrays of many sizes, whose loops LLVM vectorizes
 
 
 RUN(NAME array_op_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvmStackArray wasm) #TODO: fix mlir, commented in PR: #6060

@@ -59,6 +59,7 @@
 #include <llvm/IR/Function.h>
 #include <llvm/IR/GetElementPtrTypeIterator.h>
 #include <llvm/IR/Instructions.h>
+#include <llvm/IR/IntrinsicInst.h>
 #include <llvm/IR/Intrinsics.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Metadata.h>
@@ -13209,6 +13210,59 @@ end function
             co.po.no_fast_math = true;
         });
 }
+
+#if LLVM_VERSION_MAJOR >= 21
+TEST_CASE("--fast --no-fast-math vectorizes MAXVAL and MINVAL") {
+    const std::string source = R"(module extremum_m
+implicit none
+contains
+real(8) function largest(x, n)
+    integer, intent(in) :: n
+    real(8), intent(in) :: x(n)
+    largest = maxval(x)
+end function
+real(4) function smallest_quotient(x, y, n)
+    integer, intent(in) :: n
+    real(4), intent(in) :: x(n), y(n)
+    smallest_quotient = minval(abs(x)/(1 + abs(y)))
+end function
+real(8) function largest_in_loop(x, n)
+    integer, intent(in) :: n
+    real(8), intent(in) :: x(n)
+    integer :: i
+    largest_in_loop = -huge(largest_in_loop)
+    do i = 1, n
+        if (x(i) > largest_in_loop) largest_in_loop = x(i)
+    end do
+end function
+end module
+)";
+    inspect_definitions(source, true, {
+            {"largest", "_extremum_m_largest"},
+            {"smallest_quotient", "_extremum_m_smallest_quotient"},
+            {"largest_in_loop", "_extremum_m_largest_in_loop"}},
+        [](const std::string &procedure, llvm::Function &fn) {
+            CAPTURE(procedure);
+            size_t vector_updates = 0, intrinsics = 0;
+            for (llvm::BasicBlock &block: fn) {
+                for (llvm::Instruction &i: block) {
+                    vector_updates += llvm::isa<llvm::SelectInst>(i) &&
+                        i.getType()->isVectorTy();
+                    auto *call = llvm::dyn_cast<llvm::IntrinsicInst>(&i);
+                    intrinsics += call &&
+                        (call->getIntrinsicID() == llvm::Intrinsic::maximumnum ||
+                            call->getIntrinsicID() == llvm::Intrinsic::minimumnum);
+                }
+            }
+            // The order of the elements decides the sign of a zero in a loop
+            // of the program
+            CHECK((vector_updates > 0) == (procedure != "largest_in_loop"));
+            CHECK(intrinsics == 0);
+        }, false, true, false, [](CompilerOptions &co) {
+            co.po.no_fast_math = true;
+        });
+}
+#endif
 
 TEST_CASE("Fortran sum of squares becomes a horizontal add on Haswell") {
 #if !defined(__x86_64__) && !defined(__i386__)

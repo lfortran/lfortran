@@ -24633,6 +24633,30 @@ public:
         strings_to_be_deallocated.p = strings_to_be_deallocated_copy;
     }
 
+    // Whether `x` updates the accumulator of MAXVAL or MINVAL of a real array
+    // in a loop that the compiler generated, `e > acc ? e : acc`. The result
+    // may then be any of several elements that compare equal, such as zeros of
+    // either sign.
+    static bool is_extremum_update(const ASR::IfExp_t &x) {
+        if (!ASR::is_a<ASR::RealCompare_t>(*x.m_test) ||
+                !ASR::is_a<ASR::Var_t>(*x.m_orelse)) {
+            return false;
+        }
+        const ASR::RealCompare_t &test = *ASR::down_cast<ASR::RealCompare_t>(x.m_test);
+        ASR::symbol_t *acc = ASR::down_cast<ASR::Var_t>(x.m_orelse)->m_v;
+        if ((test.m_op != ASR::cmpopType::Gt && test.m_op != ASR::cmpopType::Lt) ||
+                !ASR::is_a<ASR::Var_t>(*test.m_right) ||
+                ASR::down_cast<ASR::Var_t>(test.m_right)->m_v != acc) {
+            return false;
+        }
+        // The variable is generated, or belongs to a generated procedure or to
+        // the block that an inlined one becomes (see scoped_inlining)
+        ASR::symbol_t *owner = ASRUtils::get_asr_owner(acc);
+        return ASRUtils::is_compiler_generated_name(ASRUtils::symbol_name(acc)) ||
+            (owner && (ASRUtils::is_compiler_generated_name(ASRUtils::symbol_name(owner)) ||
+                startswith(ASRUtils::symbol_name(owner), "__inlined__lcompilers_")));
+    }
+
     void visit_IfExp(const ASR::IfExp_t &x) {
         // IfExp(expr test, expr body, expr orelse, ttype type, expr? value)
         // Fortran 2023 requires that only the chosen arm is evaluated
@@ -24648,6 +24672,10 @@ public:
         llvm::Value *cond = tmp;
         load_non_array_non_character_pointers(x.m_test,
             ASRUtils::expr_type(x.m_test), cond);
+        if (llvm::isa<llvm::FCmpInst>(cond) && is_extremum_update(x)) {
+            // See use_extremum_intrinsics
+            llvm::cast<llvm::FCmpInst>(cond)->setHasNoSignedZeros(true);
+        }
         if (ASRUtils::is_character(*x.m_type)) {
             visit_IfExp_string(x, cond);
             return;
