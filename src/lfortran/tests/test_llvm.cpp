@@ -3015,7 +3015,7 @@ static size_t runtime_unroll_disabled_latches(llvm::Function &fn,
     return rolled;
 }
 
-TEST_CASE("LLVM interleaves segmented gather reductions but not direct sums") {
+TEST_CASE("LLVM unrolls segmented gather reductions but not direct sums") {
     if (llvm::Triple(LCompilers::resolve_llvm_target_config(
             CompilerOptions{}).triple).getArch() != llvm::Triple::x86_64) return;
     for (const std::string index: {"col(k)", "j", "k"}) {
@@ -3046,7 +3046,7 @@ end subroutine
                         auto *md = llvm::dyn_cast_or_null<llvm::MDNode>(op.get());
                         if (!md || md->getNumOperands() != 2) continue;
                         auto *name = llvm::dyn_cast<llvm::MDString>(md->getOperand(0));
-                        if (name && name->getString() == "llvm.loop.interleave.count") {
+                        if (name && name->getString() == "llvm.loop.unroll.count") {
                             hints++;
                             CHECK(llvm::mdconst::extract<llvm::ConstantInt>(
                                 md->getOperand(1))->getZExtValue() == 4);
@@ -3054,13 +3054,66 @@ end subroutine
                     }
                 }
                 CAPTURE(index);
-                const bool interleave = LLVM_VERSION_MAJOR >= 19 && index != "k";
-                CHECK(hints == (interleave ? 1u : 0u));
+                const bool unroll = LLVM_VERSION_MAJOR >= 19 && index != "k";
+                CHECK(hints == (unroll ? 1u : 0u));
             }, false, false, false, [](CompilerOptions &co) {
                 co.openmp = co.po.openmp = true;
                 co.po.verify_all_passes = true;
             });
     }
+}
+
+TEST_CASE("LLVM adds the products of a sweep in order under --fast") {
+    if (llvm::Triple(LCompilers::resolve_llvm_target_config(
+            CompilerOptions{}).triple).getArch() != llvm::Triple::x86_64) return;
+    // Each row of `sweep` reads the elements of `x` that the previous rows
+    // define, those of `multiply` do not
+    const std::string source = R"(
+subroutine sweep(n, row, col, a, d, x)
+    integer, intent(in) :: n, row(n+1), col(:)
+    real(8), intent(in) :: a(:), d(n)
+    real(8), intent(inout) :: x(n)
+    integer :: i, k
+    real(8) :: s
+    do i = 1, n
+        s = 0
+        do k = row(i), row(i+1)-1
+            s = s - a(k)*x(col(k))
+        end do
+        x(i) = s/d(i)
+    end do
+end subroutine
+subroutine multiply(n, row, col, a, x, y)
+    integer, intent(in) :: n, row(n+1), col(:)
+    real(8), intent(in) :: a(:), x(n)
+    real(8), intent(out) :: y(n)
+    integer :: i, k
+    real(8) :: s
+    do i = 1, n
+        s = 0
+        do k = row(i), row(i+1)-1
+            s = s - a(k)*x(col(k))
+        end do
+        y(i) = s
+    end do
+end subroutine
+)";
+    inspect_definitions(source, true, {{"sweep", "sweep"}, {"multiply", "multiply"}},
+        [](const std::string &procedure, llvm::Function &fn) {
+            size_t sums = 0, in_order = 0;
+            for (llvm::BasicBlock &block: fn) {
+                for (llvm::Instruction &i: block) {
+                    if (i.getOpcode() != llvm::Instruction::FSub) continue;
+                    sums++;
+                    in_order += !i.hasAllowReassoc();
+                }
+            }
+            CAPTURE(procedure);
+            const bool sweep = LLVM_VERSION_MAJOR >= 19 && procedure == "sweep";
+            // The sum of `multiply` is generated for long and short segments
+            CHECK(sums == (LLVM_VERSION_MAJOR >= 19 && !sweep ? 2u : 1u));
+            CHECK(in_order == (sweep ? 1u : 0u));
+        });
 }
 
 TEST_CASE("LLVM loops storing through an index array runtime unroll under --fast") {
