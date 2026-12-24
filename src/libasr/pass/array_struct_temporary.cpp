@@ -6371,6 +6371,18 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             target->m_arg = bind_struct_member_base_to_pointer(
                 target->m_arg, "assignment_target");
         }
+        // And for `s(1::2)(2:3)`, the substrings of the elements of a
+        // section. One with a vector subscript is indexed in place.
+        if( ASR::is_a<ASR::StringSection_t>(*xx.m_target) &&
+            ASRUtils::is_array(ASRUtils::expr_type(xx.m_target)) ) {
+            ASR::StringSection_t* target = ASR::down_cast<ASR::StringSection_t>(xx.m_target);
+            if( ASR::is_a<ASR::ArraySection_t>(*target->m_arg) &&
+                    !ASRUtils::is_array_indexed_with_array_indices(
+                        ASR::down_cast<ASR::ArraySection_t>(target->m_arg)) ) {
+                target->m_arg = bind_section_to_pointer(target->m_arg,
+                    "assignment_target");
+            }
+        }
         ASR::expr_t* lhs_array_var = nullptr;
         if( ASRUtils::is_array(ASRUtils::expr_type(x.m_target)) ) {
             lhs_array_var = ASRUtils::extract_array_variable(x.m_target);
@@ -8596,12 +8608,14 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
             exprs_with_target[*current_expr].second ==
                 targetType::GeneratedTargetPointerForArraySection ||
             is_strided_struct_designator(exprs_with_target[*current_expr].first) ||
+            ASR::is_a<ASR::StringSection_t>(*exprs_with_target[*current_expr].first) ||
             is_common_symbol_present_in_lhs_and_rhs(
                 al, exprs_with_target[*current_expr].first, *current_expr, dummies_sharing_actual))
         ) {
             // x = transpose(x), where 'x' is user-variable
             // needs have a temporary, there might be more
-            // intrinsic array functions needing this
+            // intrinsic array functions needing this. The function cannot
+            // return into the substrings of an array, `x(:,:)(2:3)`, either.
             force_replace_current_expr_for_array(current_expr, name_hint, al, current_body, current_scope,
                                                 exprs_with_target, is_assignment_target_array_section_item);
         } else if (is_linked_to_target &&

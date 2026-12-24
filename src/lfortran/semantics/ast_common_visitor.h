@@ -21584,6 +21584,71 @@ public:
             s2c(al, substring), substring_type));
     }
 
+    // The bounds and the stride of the substring `(l:r)` of `string`, the
+    // whole variable, of type `string_type`.
+    void visit_substring_bounds(const Location& loc, ASR::expr_t* string,
+            ASR::ttype_t* string_type, const AST::fnarg_t& substring,
+            ASR::expr_t*& l, ASR::expr_t*& r, ASR::expr_t*& step) {
+        ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(
+            al, loc, compiler_options.po.default_integer_kind));
+        if (substring.m_start) {
+            this->visit_expr(*substring.m_start);
+            l = CastingUtil::perform_casting(ASRUtils::EXPR(tmp), int_type, al, loc);
+        } else {
+            l = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, int_type));
+        }
+        if (substring.m_end) {
+            this->visit_expr(*substring.m_end);
+            r = CastingUtil::perform_casting(ASRUtils::EXPR(tmp), int_type, al, loc);
+        } else {
+            r = whole_string_end(string, string_type, loc);
+        }
+        this->visit_expr(*substring.m_step);
+        step = CastingUtil::perform_casting(ASRUtils::EXPR(tmp), int_type, al, loc);
+    }
+
+    // `section(l:r)`: the substring of each element of the section, an array
+    // of the shape of the section.
+    ASR::asr_t* make_substring_of_array_section(const Location& loc,
+            ASR::expr_t* section, ASR::expr_t* l, ASR::expr_t* r,
+            ASR::expr_t* step) {
+        ASR::ttype_t* section_type = ASRUtils::expr_type(section);
+        ASR::dimension_t* m_dims = nullptr;
+        size_t n_dims = ASRUtils::extract_dimensions_from_ttype(section_type, m_dims);
+        Vec<ASR::dimension_t> dims;
+        dims.from_pointer_n_copy(al, m_dims, n_dims);
+        ASR::ttype_t* element_type = ASRUtils::TYPE(ASR::make_String_t(al, loc,
+            ASRUtils::extract_kind_from_ttype_t(section_type),
+            ASRUtils::ASRBuilder(al, loc).SubstringLen(l, r),
+            ASR::ExpressionLength, ASR::DescriptorString));
+        ASR::expr_t* value = nullptr;
+        ASR::expr_t* section_value = ASRUtils::expr_value(section);
+        if (section_value && ASR::is_a<ASR::ArrayConstant_t>(*section_value)) {
+            ASR::ArrayConstant_t* elements =
+                ASR::down_cast<ASR::ArrayConstant_t>(section_value);
+            int64_t n = ASRUtils::get_fixed_size_of_array(elements->m_type);
+            Vec<ASR::expr_t*> substrings;
+            substrings.reserve(al, n);
+            for (int64_t i = 0; i < n; i++) {
+                ASR::expr_t* substring = fold_substring_value(loc,
+                    ASRUtils::fetch_ArrayConstant_value(al, elements, i), l, r, step);
+                if (substring == nullptr) {
+                    break;
+                }
+                substrings.push_back(al, substring);
+            }
+            if (n > 0 && (int64_t) substrings.size() == n) {
+                element_type = ASRUtils::expr_type(substrings[0]);
+                value = ASRUtils::EXPR(ASRUtils::make_ArrayConstant_t_util(al, loc,
+                    ASRUtils::set_ArrayConstant_data(substrings.p, n, element_type),
+                    ASRUtils::duplicate_type(al, element_type, &dims),
+                    ASR::arraystorageType::ColMajor));
+            }
+        }
+        return ASR::make_StringSection_t(al, loc, section, l, r, step,
+            ASRUtils::duplicate_type(al, element_type, &dims), value);
+    }
+
     void check_not_assumed_type_subobject(const ASR::Variable_t* var,
             const std::string& var_name, const Location& loc) {
         if (ASRUtils::is_assumed_type_dummy(var)) {
@@ -21934,6 +21999,20 @@ public:
                     v_Var, args.p[0].m_right, char_type, arr_ref_val);
             } else if ( ASRUtils::is_character(*root_v_type) &&
                         ASRUtils::is_array(root_v_type) &&
+                        n_subargs > 0 && is_arg_array) {
+                // Only vector and scalar subscripts, as in `s(idx)(1:4)`
+                ASR::expr_t* section = ASRUtils::EXPR(
+                    ASRUtils::make_ArrayItem_t_util(al, loc, v_Var, args.p,
+                        args.size(), vector_subscript_result_type(
+                            ASRUtils::type_get_past_allocatable_pointer(
+                                ASRUtils::expr_type(v_Var)), args),
+                        ASR::arraystorageType::ColMajor, arr_ref_val));
+                ASR::expr_t *l = nullptr, *r = nullptr, *step = nullptr;
+                visit_substring_bounds(loc, v_Var, root_v_type, m_subargs[0],
+                    l, r, step);
+                return make_substring_of_array_section(loc, section, l, r, step);
+            } else if ( ASRUtils::is_character(*root_v_type) &&
+                        ASRUtils::is_array(root_v_type) &&
                         n_subargs > 0) {
                 ASR::expr_t* array_item = ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_util(al, loc,
                     v_Var, args.p, args.size(), ASRUtils::type_get_past_pointer(
@@ -22076,7 +22155,19 @@ public:
                 }
             }
 
-            if (ASRUtils::is_character(*v_type) && n_subargs > 0) {
+            // The number of array subscripts, each a dimension of the section
+            size_t n_vector_subscripts = 0, n_section_dims = 0;
+            for (size_t i = 0; i < n_args; i++) {
+                if (args.p[i].m_step != nullptr) {
+                    n_section_dims++;
+                } else if (args.p[i].m_right != nullptr && ASRUtils::is_array(
+                        ASRUtils::expr_type(args.p[i].m_right))) {
+                    n_vector_subscripts++;
+                    n_section_dims++;
+                }
+            }
+            if (ASRUtils::is_character(*v_type) && n_subargs > 0 &&
+                    n_section_dims == 1 && n_vector_subscripts == 0) {
                 // Character array section with substring: e.g., s1(:)(1:4)
                 // Decompose into an ArrayConstructor with ImpliedDoLoop:
                 //   [(s1(i)(1:4), i=lbound(s1,1), ubound(s1,1))]
@@ -22147,30 +22238,9 @@ public:
                         item_args.p, item_args.size(), element_type,
                         ASR::arraystorageType::ColMajor, nullptr));
 
-                // Process substring arguments
-                ASR::ttype_t* sub_int_type = ASRUtils::TYPE(ASR::make_Integer_t(
-                    al, loc, compiler_options.po.default_integer_kind));
-                ASR::expr_t* const_1 = ASRUtils::EXPR(
-                    ASR::make_IntegerConstant_t(al, loc, 1, sub_int_type));
                 ASR::expr_t *l = nullptr, *r = nullptr, *step = nullptr;
-                if (m_subargs[0].m_start) {
-                    this->visit_expr(*(m_subargs[0].m_start));
-                    l = ASRUtils::EXPR(tmp);
-                    l = CastingUtil::perform_casting(l, sub_int_type, al, loc);
-                } else {
-                    l = const_1;
-                }
-                if (m_subargs[0].m_end) {
-                    this->visit_expr(*(m_subargs[0].m_end));
-                    r = ASRUtils::EXPR(tmp);
-                    r = CastingUtil::perform_casting(r, sub_int_type, al, loc);
-                } else {
-                    r = whole_string_end(v_Var, root_v_type, loc);
-                }
-                this->visit_expr(*(m_subargs[0].m_step));
-                step = ASRUtils::EXPR(tmp);
-                step = CastingUtil::perform_casting(
-                    step, sub_int_type, al, loc);
+                visit_substring_bounds(loc, v_Var, root_v_type, m_subargs[0],
+                    l, r, step);
 
                 // Create substring type: String(r - l + 1)
                 ASR::ttype_t *string_tt;
@@ -22524,8 +22594,16 @@ public:
                     section_array_t->m_memory_space));
             }
 
-            return ASR::make_ArraySection_t(al, loc,
+            ASR::asr_t* section = ASR::make_ArraySection_t(al, loc,
                 v_Var, args.p, args.size(), type, arr_ref_val);
+            if (ASRUtils::is_character(*v_type) && n_subargs > 0) {
+                ASR::expr_t *l = nullptr, *r = nullptr, *step = nullptr;
+                visit_substring_bounds(loc, v_Var, root_v_type, m_subargs[0],
+                    l, r, step);
+                return make_substring_of_array_section(loc,
+                    ASRUtils::EXPR(section), l, r, step);
+            }
+            return section;
         }
     }
 

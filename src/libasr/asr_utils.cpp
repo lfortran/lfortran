@@ -7276,6 +7276,12 @@ ASR::asr_t* make_ArraySize_t_util(
                 a_v = inner;
                 continue;
             }
+        } else if( ASR::is_a<ASR::StringSection_t>(*a_v) ) {
+            ASR::expr_t* inner = ASR::down_cast<ASR::StringSection_t>(a_v)->m_arg;
+            if (ASRUtils::is_array(ASRUtils::expr_type(inner))) {
+                a_v = inner;
+                continue;
+            }
         }
         break;
     }
@@ -7883,6 +7889,11 @@ ASR::expr_t* get_expr_size_expr(ASR::expr_t* x, bool inside_binop /* = false*/) 
         }
     } else if (ASR::is_a<ASR::Cast_t>(*x)) {
         ASR::expr_t* arg = ASR::down_cast<ASR::Cast_t>(x)->m_arg;
+        if (ASRUtils::is_array(ASRUtils::expr_type(arg))) {
+            return get_expr_size_expr(arg);
+        }
+    } else if (ASR::is_a<ASR::StringSection_t>(*x)) {
+        ASR::expr_t* arg = ASR::down_cast<ASR::StringSection_t>(x)->m_arg;
         if (ASRUtils::is_array(ASRUtils::expr_type(arg))) {
             return get_expr_size_expr(arg);
         }
@@ -10150,8 +10161,16 @@ bool is_modifiable_actual_argument_expr(ASR::expr_t* a_value) {
             ASR::ArrayItem_t* a_item = ASR::down_cast<ASR::ArrayItem_t>(a_value);
             return is_modifiable_actual_argument_expr(a_item->m_v);
         }
+        case ASR::exprType::StringSection: {
+            // The substrings of the elements of an array section are passed
+            // as a copy, which is not copied back.
+            ASR::StringSection_t* substring = ASR::down_cast<ASR::StringSection_t>(a_value);
+            bool is_array_section = ASRUtils::is_array(substring->m_type) &&
+                (ASR::is_a<ASR::ArraySection_t>(*substring->m_arg) ||
+                 ASR::is_a<ASR::ArrayItem_t>(*substring->m_arg));
+            return !is_array_section && !is_named_constant_designator(a_value);
+        }
         case ASR::exprType::StringItem:
-        case ASR::exprType::StringSection:
         case ASR::exprType::ArraySection:
         case ASR::exprType::StructInstanceMember: {
             return !is_named_constant_designator(a_value);

@@ -435,8 +435,7 @@ class FixTypeVisitor: public ASR::CallReplacerOnExpressionsVisitor<FixTypeVisito
         ASR::CallReplacerOnExpressionsVisitor<FixTypeVisitor>::visit_StringSection(x);
         if( ASRUtils::is_array(x.m_type) &&
                 !ASRUtils::is_array(ASRUtils::expr_type(x.m_arg)) ) {
-            ASR::StringSection_t& xx = const_cast<ASR::StringSection_t&>(x);
-            xx.m_type = ASRUtils::extract_type(x.m_type);
+            clear_array_value_of_scalar(const_cast<ASR::StringSection_t&>(x));
         }
     }
 
@@ -4952,7 +4951,11 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                 &maybe_absent_components);
             collect_components.visit_expr(*x.m_value);
             for (size_t i = 0; i < vars.size(); i++) {
-                if (*vars[i] != x.m_target && ASR::is_a<ASR::ArraySection_t>(**vars[i])) {
+                // A section with a vector subscript, as in `s(idx)(2:3)`, has
+                // no descriptor that the check could read
+                if (*vars[i] != x.m_target && ASR::is_a<ASR::ArraySection_t>(**vars[i]) &&
+                        !ASRUtils::is_array_indexed_with_array_indices(
+                            ASR::down_cast<ASR::ArraySection_t>(*vars[i]))) {
                     components.push_back(al, *vars[i]);
                 }
             }
