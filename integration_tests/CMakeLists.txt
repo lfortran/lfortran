@@ -5699,6 +5699,7 @@ RUN(NAME implied_do_loops61 LABELS gfortran llvm)
 RUN(NAME implied_do_item_size_02 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME implied_do_loops62 LABELS gfortran llvm)
 RUN(NAME implied_do_loops63 LABELS gfortran llvm)
+RUN(NAME implied_do_constant_loops_01 LABELS gfortran llvm) # constant loops beside each other with different variables
 RUN(NAME implied_do_loops64 LABELS gfortran llvm)
 RUN(NAME implied_do_loops65 LABELS gfortran llvm)
 RUN(NAME implied_do_loops66 LABELS gfortran llvm EXTRA_ARGS --fast --realloc-lhs-arrays) # substring length uses the implied-do variable (#20924, #20925, #17396)
