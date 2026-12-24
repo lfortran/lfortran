@@ -18484,6 +18484,24 @@ static void append_record_text(InputSource *inputSource, int c)
     inputSource->record_text_pos = inputSource->record_text_len;
 }
 
+// Get a character where a record of `file` may start.
+static inline int input_getc_record(FILE *file)
+{
+    int c = input_getc(file);
+#if defined(__EMSCRIPTEN__)
+    // Recover a spurious EOF on interactive standard input: a record boundary
+    // at the very start of a read looks like end of file on the first attempt,
+    // because the previous line is fully delivered and the next one has not
+    // been requested yet (see use_stdin_char_mode).  The retry pulls the next
+    // line.  A second consecutive EOF is a genuine end of file.
+    if (c == EOF && file == stdin) {
+        clearerr(stdin);
+        c = input_getc(stdin);
+    }
+#endif
+    return c;
+}
+
 static inline int read_character(InputSource *inputSource)
 {
     switch (inputSource->inputMethod) {
@@ -18495,16 +18513,7 @@ static inline int read_character(InputSource *inputSource)
             if (c != '\n') inputSource->pos_in_record++;
             return c;
         }
-        int c = input_getc(inputSource->file);
-#if defined(__EMSCRIPTEN__)
-        // Recover a spurious EOF on interactive stdin: a record
-        // boundary at the very start of this read looks like end of
-        // file on the first attempt; the retry pulls the next line.
-        if (c == EOF && inputSource->file == stdin) {
-            clearerr(inputSource->file);
-            c = input_getc(inputSource->file);
-        }
-#endif
+        int c = input_getc_record(inputSource->file);
         // CRLF is one external sequential/stream record terminator.
         // A lone CR remains data, as do characters in internal/direct files.
         if (c == '\r' && inputSource->access_id != 2) {
@@ -20446,21 +20455,7 @@ LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_
         int c = 0;
         bool read_any = false;
         do {
-            c = input_getc(stdin);
-#if defined(__EMSCRIPTEN__)
-            // A record boundary at the very start of this drain looks
-            // like end of file on the first read: the previous line is
-            // fully delivered and the next one has not been requested
-            // yet (see use_stdin_char_mode).  The retried read pulls
-            // the next line, which is the record this drain must
-            // consume.  Only the first read can hit this: afterwards
-            // the line is either being consumed (data) or genuinely
-            // exhausted, and a second consecutive EOF ends the loop.
-            if (c == EOF && !read_any) {
-                clearerr(stdin);
-                c = input_getc(stdin);
-            }
-#endif
+            c = read_any ? input_getc(stdin) : input_getc_record(stdin);
             read_any = read_any || (c != EOF);
         } while (c != '\n' && c != EOF);
         // Hitting end of file while advancing only ends the statement when
@@ -20491,7 +20486,7 @@ LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_
         // transferred to the next one.
         struct UNIT_FILE *uf = find_unit(unit_num);
         list_dir_state_reset(uf);
-        int c = input_getc(fp);
+        int c = input_getc_record(fp);
         bool read_any = (c != EOF);
         while (c != '\n' && c != EOF) {
             c = input_getc(fp);

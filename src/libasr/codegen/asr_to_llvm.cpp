@@ -30212,17 +30212,7 @@ public:
                 // Convert the unit to 32 bit integer (We only support unit number up to 1000).
                 unit_val = llvm_utils->convert_kind(tmp, llvm::Type::getInt32Ty(context));
             }
-            if (empty_read && !is_string) {
-                // Unit is provided with no values, no iostat, no iomsg.
-                // If unit is 5 (stdin), set `unit_val` = -2.
-                // The unit need not be a compile-time constant.
-                llvm::Value* is_stdin = builder->CreateICmpEQ(unit_val,
-                    llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 5));
-                unit_val = builder->CreateSelect(is_stdin,
-                    llvm::ConstantInt::get(llvm::Type::getInt32Ty(context),
-                                            llvm::APInt(32, -2, true)),
-                    unit_val);
-            } else {
+            if (is_string) {
                 empty_read = false;
             }
         }
@@ -30838,7 +30828,7 @@ public:
             // Here, we can use `_lfortran_empty_read` function to move to the
             // pointer to the next line.
             // Skip for internal (string) reads — no file position to advance.
-            if (!is_string || empty_read) {
+            if (!is_string) {
             std::string runtime_func_name = "_lfortran_empty_read";
             llvm::Function *fn = LLVM::get_or_declare_function(*module, runtime_func_name,
                     llvm_utils->void_type, {
