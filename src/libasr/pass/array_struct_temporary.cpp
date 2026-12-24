@@ -1033,17 +1033,9 @@ ASR::expr_t* get_first_array_function_args(T* func) {
     ASR::expr_t* first_array_arg = nullptr;
     if constexpr (std::is_same_v<T, ASR::FunctionCall_t>) {
         // Self is already in args at the PASS position; no special
-        // m_dt handling needed. An array argument of an optional dummy can
-        // be absent, so one of a nonoptional dummy is taken if there is one.
-        ASR::Function_t* function = ASRUtils::get_function(func->m_name);
-        if (function != nullptr) {
-            Vec<ASR::call_arg_t> args;
-            args.from_pointer_n(func->m_args, func->n_args);
-            ASR::expr_t* array_arg =
-                ASRUtils::find_first_array_arg_if_elemental(function, args);
-            if (array_arg != nullptr) {
-                return array_arg;
-            }
+        // m_dt handling needed.
+        if (ASR::expr_t* shape_arg = ASRUtils::elemental_call_shape_arg(*func)) {
+            return shape_arg;
         }
     }
     for (int64_t i = 0; i < (int64_t)func->n_args; i++) {
@@ -8882,7 +8874,10 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
             x->m_dt = passed_object_dispatch(x->m_dt, original_args[i],
                 x->m_args[i].m_value);
         }
-        if (ASRUtils::is_elemental(x->m_name)) {
+        ASR::expr_t* shape_arg = ASRUtils::elemental_call_shape_arg(*x);
+        if (shape_arg && !ASR::is_a<ASR::ArrayBroadcast_t>(*shape_arg)) {
+            x->m_type = rebind_prepared_elemental_shape(al, x->m_type, &shape_arg, 1);
+        } else if (ASRUtils::is_elemental(x->m_name)) {
             for (size_t i = 0; i < x->n_args; i++) {
                 if (x->m_args[i].m_value && ASRUtils::is_array(
                         ASRUtils::expr_type(x->m_args[i].m_value)) &&

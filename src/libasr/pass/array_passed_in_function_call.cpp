@@ -523,6 +523,11 @@ public:
     ASR::expr_t* get_first_array_function_args(T* func) {
         int64_t first_array_arg_idx = -1;
         ASR::expr_t* first_array_arg = nullptr;
+        if constexpr (std::is_same_v<T, ASR::FunctionCall_t>) {
+            if (ASR::expr_t* shape_arg = ASRUtils::elemental_call_shape_arg(*func)) {
+                return shape_arg;
+            }
+        }
         for (int64_t i = 0; i < (int64_t)func->n_args; i++) {
             ASR::ttype_t* func_arg_type;
             if constexpr (std::is_same_v<T, ASR::FunctionCall_t>) {

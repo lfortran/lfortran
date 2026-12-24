@@ -7915,10 +7915,8 @@ ASR::expr_t* get_expr_size_expr(ASR::expr_t* x, bool inside_binop /* = false*/) 
         ASR::FunctionCall_t* func_call = ASR::down_cast<ASR::FunctionCall_t>(x);
         if (ASRUtils::is_elemental(func_call->m_name)) {
             // If any argument is an array other arguments must be the same shape
-            for (size_t i = 0; i < func_call->n_args; i++) {
-                if (ASRUtils::is_array(ASRUtils::expr_type(func_call->m_args[i].m_value))) {
-                    return get_expr_size_expr(func_call->m_args[i].m_value);
-                }
+            if (ASR::expr_t* shape_arg = elemental_call_shape_arg(*func_call)) {
+                return get_expr_size_expr(shape_arg);
             }
             // m_dt is also an argument
             if (func_call->m_dt && ASRUtils::is_array(ASRUtils::expr_type(func_call->m_dt))) {
@@ -16795,6 +16793,20 @@ ASR::expr_t* ASRBuilder::SubstringLen(ASR::expr_t* start, ASR::expr_t* end) {
     return i2i_t(Max::create_extent(al, len), type);
 }
 
+// Whether dummy argument `i` of `f` is optional, also after
+// transform_optional_argument_functions, which adds a presence flag after it
+static bool is_optional_dummy(const ASR::Function_t* f, size_t i) {
+    ASR::Variable_t* dummy = i < f->n_args
+        ? expr_to_variable_or_null(f->m_args[i]) : nullptr;
+    if (dummy == nullptr) {
+        return false;
+    }
+    ASR::Variable_t* next = i + 1 < f->n_args
+        ? expr_to_variable_or_null(f->m_args[i + 1]) : nullptr;
+    return dummy->m_presence == ASR::presenceType::Optional || (next &&
+        std::string(next->m_name).rfind("__libasr_is_present_", 0) == 0);
+}
+
 ASR::expr_t* find_first_array_arg_if_elemental(
     const ASR::Function_t* f,
     const Vec<ASR::call_arg_t>& args
@@ -16806,12 +16818,7 @@ ASR::expr_t* find_first_array_arg_if_elemental(
     }
     for (size_t i=0; i < args.size(); i++) {
         if (args[i].m_value && is_array(ASRUtils::expr_type(args[i].m_value))) {
-            // The very first *array* argument, but an argument of an
-            // optional dummy only if there is no other one: it can be
-            // absent, and has no shape then (F2018 15.5.2.12)
-            ASR::Variable_t* dummy = i < f->n_args
-                ? ASRUtils::expr_to_variable_or_null(f->m_args[i]) : nullptr;
-            if (dummy && dummy->m_presence == ASR::presenceType::Optional) {
+            if (is_optional_dummy(f, i)) {
                 if (first_array_argument == nullptr) {
                     first_array_argument = args[i].m_value;
                 }
@@ -16821,6 +16828,16 @@ ASR::expr_t* find_first_array_arg_if_elemental(
         }
     }
     return first_array_argument;
+}
+
+ASR::expr_t* elemental_call_shape_arg(const ASR::FunctionCall_t& call) {
+    ASR::Function_t* function = get_function(call.m_name);
+    if (function == nullptr) {
+        return nullptr;
+    }
+    Vec<ASR::call_arg_t> args;
+    args.from_pointer_n(call.m_args, call.n_args);
+    return find_first_array_arg_if_elemental(function, args);
 }
 
 ASR::ttype_t* elemental_operation_type(Allocator& al, const ASR::Function_t* f,

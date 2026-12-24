@@ -5983,12 +5983,18 @@ ASR::asr_t* make_SubroutineCall_t_util(
 /*
     Checks if the function `f` is elemental and any of argument in
     `args` is an array type, if yes, it returns the first array
-    argument, otherwise returns nullptr
+    argument, otherwise returns nullptr. An argument of an optional
+    dummy is returned only if there is no other array: it can be absent,
+    and has no shape then (F2018 15.5.2.12).
 */
 ASR::expr_t* find_first_array_arg_if_elemental(
     const ASR::Function_t* f,
     const Vec<ASR::call_arg_t>& args
 );
+
+// The array argument that the elemental reference `call` has the shape of, or
+// nullptr if there is none
+ASR::expr_t* elemental_call_shape_arg(const ASR::FunctionCall_t& call);
 
 // The type of a defined binary operation by the elemental function `f` with an
 // array operand: `type`, that of the function result, with the shape of the
