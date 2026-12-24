@@ -1,0 +1,1 @@
+	if (total /= 18) error stop
