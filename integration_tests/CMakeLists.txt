@@ -9799,6 +9799,9 @@ RUN(NAME monolithic_static_lib_03 LABELS gfortran llvm
     STATIC_LIBRARY_FILES monolithic_static_lib_03_handler.f90)
 RUN(NAME monolithic_static_lib_04 LABELS gfortran llvm
     STATIC_LIBRARY_FILES monolithic_static_lib_04_first.f90 monolithic_static_lib_04_second.f90)
+RUN(NAME monolithic_static_lib_05 LABELS gfortran llvm
+    EXTRAFILES monolithic_static_lib_05_object.c
+    STATIC_LIBRARY_FILES monolithic_static_lib_05_value.f90 monolithic_static_lib_05_twice.f90)
 
 RUN(NAME opt_level_01_o0 FILE opt_level_01 LABELS gfortran llvm EXTRA_ARGS -O0 GFORTRAN_ARGS -O0)
 RUN(NAME opt_level_01_o1 FILE opt_level_01 LABELS gfortran llvm EXTRA_ARGS -O1 GFORTRAN_ARGS -O1)

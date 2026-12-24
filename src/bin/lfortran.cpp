@@ -3118,7 +3118,8 @@ LCompilers::ASRObjectCompileOptions build_asr_object_compile_options(
 void collect_symbols_from_object(
         const llvm::object::ObjectFile &object,
         std::unordered_set<std::string> &defined_symbols,
-        std::unordered_set<std::string> &undefined_symbols) {
+        std::unordered_set<std::string> &undefined_symbols,
+        std::unordered_set<std::string> *strong_symbols = nullptr) {
     bool strip_leading_underscore = llvm::isa<llvm::object::MachOObjectFile>(&object);
     if (llvm::isa<llvm::object::COFFObjectFile>(&object)) {
         if (object.getArch() == llvm::Triple::x86) {
@@ -3145,6 +3146,10 @@ void collect_symbols_from_object(
         } else if (*flags & (llvm::object::SymbolRef::SF_Global
                 | llvm::object::SymbolRef::SF_Exported)) {
             defined_symbols.insert(raw.str());
+            if (strong_symbols != nullptr && !(*flags & (llvm::object::SymbolRef::SF_Weak
+                    | llvm::object::SymbolRef::SF_Common))) {
+                strong_symbols->insert(raw.str());
+            }
         }
     };
 
@@ -3177,6 +3182,9 @@ struct MonolithicLinkScanResult {
     std::vector<MonolithicNativeArchiveMember> native_archive_members;
     std::unordered_set<std::string> foreign_defined_symbols;
     std::unordered_set<std::string> foreign_undefined_symbols;
+    // Symbols that a native object file of the command line defines, without
+    // weak and common ones
+    std::unordered_set<std::string> native_object_symbols;
     // Symbols of native objects, archive members and shared libraries, with the
     // number of `archive_units` that precede the first definition of each
     std::unordered_map<std::string, size_t> foreign_definition_positions;
@@ -3271,9 +3279,21 @@ int inspect_archive_for_asr(
 }
 
 void collect_foreign_object_symbols(const llvm::object::ObjectFile &object,
+        const CompilerOptions &compiler_options,
         MonolithicLinkScanResult &scan) {
+    // The macOS linker ignores an object file for another architecture, and
+    // arm64e is one that `getArch` does not tell from arm64
+    const llvm::Triple target(compiler_options.target.empty()
+        ? LCompilers::LLVMEvaluator::get_default_target_triple() : compiler_options.target);
+    const auto *macho = llvm::dyn_cast<llvm::object::MachOObjectFile>(&object);
+    const bool is_arm64e = macho != nullptr && object.getArch() == llvm::Triple::aarch64
+        && (macho->getHeader().cpusubtype & ~llvm::MachO::CPU_SUBTYPE_MASK)
+            == llvm::MachO::CPU_SUBTYPE_ARM64E;
+    const bool is_linked_object = object.isRelocatableObject()
+        && object.getArch() == target.getArch() && !is_arm64e;
     std::unordered_set<std::string> defined_symbols;
-    collect_symbols_from_object(object, defined_symbols, scan.foreign_undefined_symbols);
+    collect_symbols_from_object(object, defined_symbols, scan.foreign_undefined_symbols,
+        is_linked_object ? &scan.native_object_symbols : nullptr);
     for (const std::string &def : defined_symbols) {
         scan.foreign_defined_symbols.insert(def);
         // A linker uses a relocatable object wherever it is on the command line
@@ -3361,7 +3381,7 @@ int scan_monolithic_link_inputs(
                     return 1;
                 } else {
                     scan.has_foreign_native_file = true;
-                    collect_foreign_object_symbols(*obj, scan);
+                    collect_foreign_object_symbols(*obj, compiler_options, scan);
                 }
             } else if (auto *archive = llvm::dyn_cast<llvm::object::Archive>(bin)) {
                 bool has_asr_members = false;
@@ -3403,7 +3423,7 @@ int scan_monolithic_link_inputs(
                         }
                     } else if (auto *obj = llvm::dyn_cast<llvm::object::ObjectFile>(bin)) {
                         is_read = true;
-                        collect_foreign_object_symbols(*obj, scan);
+                        collect_foreign_object_symbols(*obj, compiler_options, scan);
                     }
                 } else {
                     llvm::consumeError(binary_or_err.takeError());
@@ -3504,6 +3524,7 @@ bool has_ambiguous_archive_definition(
 // Returns false after an error message.
 bool select_monolithic_units(
         const MonolithicLinkScanResult &scan, bool shared_link,
+        const LCompilers::PassOptions &link_options,
         std::vector<const MonolithicASRUnit *> &selected,
         std::unordered_set<std::string> &selected_foreign_defined_symbols) {
     std::unordered_set<std::string> included_modules;
@@ -3584,6 +3605,26 @@ bool select_monolithic_units(
             if (LCompilers::startswith(dg, "external:")) first_definitions.emplace(dg, i);
         }
     }
+    // The options of the merged code are those of the link command and of all
+    // selected units. If they depend on the archive members, the symbol of an
+    // external procedure is not known here.
+    auto adds_underscore = [&](bool with_archives) {
+        bool external = link_options.mangle_underscore_external;
+        bool underscore = link_options.mangle_underscore;
+        bool all_symbols = link_options.all_symbols_mangling;
+        auto add_options = [&](const std::vector<MonolithicASRUnit> &units) {
+            for (const MonolithicASRUnit &u : units) {
+                external |= u.manifest.compile_options.mangle_underscore_external;
+                underscore |= u.manifest.compile_options.mangle_underscore;
+                all_symbols |= u.manifest.compile_options.all_symbols_mangling;
+            }
+        };
+        add_options(scan.direct_units);
+        if (with_archives) add_options(scan.archive_units);
+        return external || (underscore && all_symbols);
+    };
+    const bool has_underscore = adds_underscore(false);
+    const bool is_symbol_known = has_underscore == adds_underscore(true);
     // Like a linker, do not extract a member for an external procedure that an
     // object file or an earlier archive member defines. If the member is needed
     // for something else too, the merge reports the duplicate. The same member of
@@ -3597,7 +3638,10 @@ bool select_monolithic_units(
         if (std::find(defined.begin(), defined.end(), external) == defined.end()) {
             return false;
         }
-        if (object_definitions.count(external)) return true;
+        if (object_definitions.count(external) || (is_symbol_known
+                && scan.native_object_symbols.count(has_underscore ? name + "_" : name))) {
+            return true;
+        }
         const size_t first = first_definitions.at(external);
         if (first == i || scan.archive_units[first].payload == scan.archive_units[i].payload) {
             return false;
@@ -4822,7 +4866,7 @@ MonolithicShowASR load_monolithic_asr_for_show(
                         return out;
                     }
                     scan.has_foreign_native_file = true;
-                    collect_foreign_object_symbols(*obj, scan);
+                    collect_foreign_object_symbols(*obj, compiler_options, scan);
                 }
             } else if (auto *archive = llvm::dyn_cast<llvm::object::Archive>(bin)) {
                 bool has_asr_members = false;
@@ -4926,7 +4970,7 @@ MonolithicShowASR load_monolithic_asr_for_show(
                 selected_units.push_back(&u);
             }
         } else {
-            if (!select_monolithic_units(scan, true, selected_units,
+            if (!select_monolithic_units(scan, true, compiler_options.po, selected_units,
                     selected_foreign_defined_symbols)) {
                 out.exit_code = 1;
                 return out;
@@ -6916,7 +6960,7 @@ int main_app(int argc, char *argv[]) {
 
         std::unordered_set<std::string> selected_foreign_defined_symbols;
         std::vector<const MonolithicASRUnit *> selected_units;
-        if (!select_monolithic_units(asr_scan, opts.shared_link, selected_units,
+        if (!select_monolithic_units(asr_scan, opts.shared_link, compiler_options.po, selected_units,
                 selected_foreign_defined_symbols)) {
             return 1;
         }

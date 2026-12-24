@@ -1335,6 +1335,90 @@ def test_monolithic_three_way_distinct_bindc_and_interface_orders(lfortran, work
     return failures
 
 
+def test_monolithic_native_object_replaces_archive_procedure(lfortran, workdir, mangling):
+    # An archive member is not extracted for a procedure that an object file
+    # without ASR on the command line defines. Archives do not count for this.
+    failures = []
+    ar = None if os.name == "nt" else shutil.which("ar")
+    if ar is None:
+        return failures
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        function = "integer function {name}()\n    {name} = {value}\nend function\n"
+        sources = {
+            "main.f90": "integer, external :: f\nprint *, f()\nend\n",
+            "main_g.f90": "integer, external :: g\nprint *, g()\nend\n",
+            "main_e.f90": "integer, external :: e, f\nprint *, e(), f()\nend\n",
+            "n.f90": function.format(name="f", value=1),
+            "f.f90": function.format(name="f", value=2),
+            "g.f90": "integer function g()\n    integer, external :: f\n"
+                "    g = 100*f()\nend function\n",
+            # Needed for `e`, and defines `f` too
+            "ef.f90": function.format(name="e", value=3) + function.format(name="f", value=4),
+        }
+        for name, text in sources.items():
+            with open(os.path.join(cwd, name), "w") as f:
+                f.write(text)
+            mode = ["--separate-compilation"] if name == "n.f90" else []
+            failures += expect_ok(
+                [lfortran, "--no-color", "--implicit-interface", *mangling, *mode, "-c", name],
+                cwd, f"compile {name}",
+            )
+        for lib, members in [("libn.a", ["n.o"]), ("libf.a", ["f.o"]),
+                ("libfg.a", ["f.o", "g.o"]), ("libef.a", ["ef.o"])]:
+            failures += expect_ok([ar, "rcs", lib] + members, cwd, f"archive {lib}")
+        if failures:
+            return failures
+        links = [
+            (["main.o", "n.o", "libf.a"], ["1"]),
+            (["libf.a", "main.o", "n.o"], ["1"]),
+            (["main.f90", "n.o", "-L.", "-lf"], ["1"]),
+            (["main_g.o", "n.o", "libfg.a"], ["100"]),
+            (["main_g.o", "libfg.a", "n.o"], ["100"]),
+            (["main.o", "libf.a", "libn.a"], ["2"]),
+        ]
+        if not mangling:
+            # The options of all files are merged, so the program calls `f_`,
+            # which `n.o` does not define
+            failures += expect_ok(
+                [lfortran, "--no-color", "--implicit-interface", "--mangle=underscore-ext",
+                 "-c", "main.f90", "-o", "main_ext.o"], cwd, "compile main_ext.o",
+            )
+            links += [
+                (["main_ext.o", "n.o", "libf.a"], ["2"]),
+                (["main.o", "n.o", "libf.a", "--mangle=underscore-ext"], ["2"]),
+            ]
+        if sys.platform == "darwin":
+            # The linker ignores an object file for another architecture
+            with open(os.path.join(cwd, "n.o"), "rb") as f:
+                data = f.read()
+            arm64, x86_64 = b"\x0c\0\0\1\0\0\0\0", b"\7\0\0\1\3\0\0\0"
+            arm64e = arm64[:4] + b"\2\0\0\0"
+            others = [x86_64, arm64e] if data[4:8] == arm64[:4] else [arm64]
+            for i, cpu in enumerate(others):
+                with open(os.path.join(cwd, f"other{i}.o"), "wb") as f:
+                    f.write(data[:4] + cpu + data[12:])
+                links.append((["main.o", f"other{i}.o", "libf.a"], ["2"]))
+        for inputs, expected in links:
+            exe = os.path.join(cwd, "app")
+            link_failures = expect_ok(
+                [lfortran, "--no-color", "--implicit-interface", *mangling, *inputs, "-o", exe],
+                cwd, "link",
+            )
+            failures += link_failures
+            if not link_failures:
+                p = run_cmd([exe], cwd)
+                if p.returncode != 0 or p.stdout.split() != expected:
+                    failures.append(
+                        f"{' '.join(inputs)}: expected {expected}, "
+                        f"got rc={p.returncode} out={p.stdout!r}"
+                    )
+        p = run_cmd([lfortran, "--no-color", *mangling, "main_e.o", "n.o", "libef.a",
+                     "-o", "bad"], cwd)
+        if p.returncode == 0:
+            failures.append("main_e.o n.o libef.a: expected a duplicate definition of f")
+    return failures
+
+
 def test_monolithic_first_archive_definition(lfortran, workdir):
     # If several archives define a procedure, the first one is used. The link
     # stops if a member is needed that defines the procedure again, or if a
@@ -2667,6 +2751,10 @@ def main():
     failures += test_monolithic_three_way_distinct_bindc_and_interface_orders(
         args.lfortran, args.workdir
     )
+    for mangling in [[], ["--mangle=underscore-ext"]]:
+        failures += test_monolithic_native_object_replaces_archive_procedure(
+            args.lfortran, args.workdir, mangling
+        )
     failures += test_monolithic_first_archive_definition(
         args.lfortran, args.workdir
     )
