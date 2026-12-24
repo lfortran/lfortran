@@ -11098,6 +11098,11 @@ public:
     ASR::symbol_t* get_assign_variable(const Location &loc, const std::string &var_name) {
         ASR::symbol_t *sym = resolve_symbol_in_enclosing_scopes(var_name);
         ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, compiler_options.po.default_integer_kind));
+        if (!sym && compiler_options.implicit_typing && !is_implicitly_typed(var_name)) {
+            diag.semantic_error_label("Variable '" + var_name + "' is not declared",
+                {loc}, "'" + var_name + "' is undeclared");
+            throw SemanticAbort();
+        }
         if (!sym) {
             Str a_var_name_f;
             a_var_name_f.from_str(al, var_name);
@@ -11180,11 +11185,7 @@ public:
             var_name = to_lower(var_name);
             ASR::symbol_t *sym = resolve_symbol_in_enclosing_scopes(var_name);
             if (sym==nullptr) {
-                if (compiler_options.implicit_typing) {
-                    return true;
-                } else {
-                    return false;
-                }
+                return is_implicitly_typed(var_name);
             } else {
                 if (ASR::is_a<ASR::Variable_t>(*sym)) {
                     auto v = ASR::down_cast<ASR::Variable_t>(sym);
