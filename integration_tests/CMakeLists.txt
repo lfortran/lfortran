@@ -8517,6 +8517,7 @@ RUN(NAME coarrays_103 EXTRA_ARGS --coarray=true) # event post and event wait
 RUN(NAME coarrays_104 EXTRA_ARGS --coarray=true) # default initialization of derived-type coarrays
 RUN(NAME coarrays_110 EXTRA_ARGS --coarray=true NUM_IMAGES=4) # co_sum, co_max and co_min of non-contiguous sections
 RUN(NAME coarrays_116 EXTRA_ARGS --coarray=true NUM_IMAGES=2) # associate names of coarrays
+RUN(NAME coarrays_117 EXTRA_ARGS --coarray=true NUM_IMAGES=6) # deliberately more images than cores to provoke a race
 
 # A GPU backend offloads every `do concurrent` (see doc/src/gpu_offloading.md).
 # A loop that uses a construct on the unsupported list of the device -- a

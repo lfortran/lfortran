@@ -140,11 +140,12 @@ class InitExprVisitor : public ASR::CallReplacerOnExpressionsVisitor<InitExprVis
         Allocator& al;
         ReplaceInitExpr replacer;
         std::map<SymbolTable*, Vec<ASR::stmt_t*>> symtab2decls;
+        bool coarray;
 
     public:
 
-        InitExprVisitor(Allocator& al_) :
-        al(al_), replacer(al_, symtab2decls) {
+        InitExprVisitor(Allocator& al_, bool coarray_) :
+        al(al_), replacer(al_, symtab2decls), coarray(coarray_) {
         }
 
         void call_replacer() {
@@ -270,7 +271,13 @@ class InitExprVisitor : public ASR::CallReplacerOnExpressionsVisitor<InitExprVis
                    ASR::is_a<ASR::ArrayReshape_t>(*symbolic_value))) ||
                 (x.m_storage == ASR::storage_typeType::Save && asr_owner &&
                 (ASR::is_a<ASR::Function_t>(*asr_owner) ||
-                 ASR::is_a<ASR::Block_t>(*asr_owner)))) {
+                 ASR::is_a<ASR::Block_t>(*asr_owner))) ||
+                // The coarray pass assigns a coarray its initial value in the
+                // startup initializer, ahead of the synchronization every
+                // image does before running its program. An assignment in
+                // the body would come after that, and could overwrite a value
+                // another image has already put there.
+                (coarray && x.n_codims > 0)) {
                 return ;
             }
 
@@ -301,8 +308,8 @@ class InitExprVisitor : public ASR::CallReplacerOnExpressionsVisitor<InitExprVis
 
 void pass_replace_init_expr(Allocator &al,
     ASR::TranslationUnit_t &unit,
-    const LCompilers::PassOptions& /*pass_options*/) {
-    InitExprVisitor v(al);
+    const LCompilers::PassOptions& pass_options) {
+    InitExprVisitor v(al, pass_options.coarray);
     v.visit_TranslationUnit(unit);
     PassUtils::UpdateDependenciesVisitor w(al);
     w.visit_TranslationUnit(unit);
