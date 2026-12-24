@@ -24558,7 +24558,10 @@ public:
             Vec<ASR::dimension_t> array_section_dims;
             array_section_dims.reserve(al, struct_n_args);
             for( size_t j = 0; j < struct_n_args; j++ ) {
-                if( struct_m_args[j].m_step != nullptr ) {
+                // A subscript triplet and a vector subscript each give the
+                // section a dimension (F2023 9.5.3.3)
+                if( struct_m_args[j].m_step != nullptr ||
+                        ASRUtils::is_array(ASRUtils::expr_type(indices[j].m_right)) ) {
                     ASR::dimension_t empty_dim;
                     empty_dim.loc = loc;
                     empty_dim.m_start = nullptr;
@@ -37459,6 +37462,18 @@ public:
                             array_section->m_args[idx].m_right,
                             array_section->m_args[idx].m_step);
                         dims.push_back(al, dim);
+                    } else {
+                        // A vector subscript selects as many elements as it has
+                        ASR::dimension_t* vector_dims = nullptr;
+                        if (ASRUtils::extract_dimensions_from_ttype(
+                                ASRUtils::expr_type(array_section->m_args[idx].m_right),
+                                vector_dims) == 1) {
+                            ASR::dimension_t dim;
+                            dim.loc = loc;
+                            dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4))));
+                            dim.m_length = vector_dims[0].m_length;
+                            dims.push_back(al, dim);
+                        }
                     }
                 }
 
