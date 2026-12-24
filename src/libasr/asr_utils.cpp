@@ -3302,7 +3302,7 @@ static bool operand_matches_dummy(ASR::expr_t* operand, ASR::expr_t* dummy,
         bool is_elemental) {
     ASR::ttype_t* operand_type = ASRUtils::expr_type(operand);
     ASR::ttype_t* dummy_type = ASRUtils::expr_type(dummy);
-    // A class(*) dummy takes an operand of any type and rank.
+    // A class(*) dummy takes an operand of any type.
     bool any_type = ASRUtils::is_unlimited_polymorphic_type(dummy_type);
 
     // An allocatable or pointer dummy needs the same attribute on the operand.
@@ -3313,9 +3313,12 @@ static bool operand_matches_dummy(ASR::expr_t* operand, ASR::expr_t* dummy,
     operand_type = ASRUtils::type_get_past_allocatable_pointer(operand_type);
     dummy_type = ASRUtils::type_get_past_allocatable_pointer(dummy_type);
 
-    // Arrays match arrays and scalars match scalars, unless the function is elemental.
-    if (!any_type && !is_elemental &&
-        ASR::is_a<ASR::Array_t>(*operand_type) != ASR::is_a<ASR::Array_t>(*dummy_type)) {
+    // The operand and the dummy have the same rank, unless the function is
+    // elemental or the dummy is assumed-rank.
+    if (!is_elemental && !ASRUtils::is_assumed_rank_array(dummy_type) &&
+        (ASRUtils::is_assumed_rank_array(operand_type) ||
+         ASRUtils::extract_n_dims_from_ttype(operand_type) !=
+            ASRUtils::extract_n_dims_from_ttype(dummy_type))) {
         return false;
     }
     operand_type = ASRUtils::type_get_past_array(operand_type);

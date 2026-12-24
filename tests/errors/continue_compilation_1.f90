@@ -7079,3 +7079,44 @@ module cc1_access_stmt_no_use_m
     public :: ieee_value  ! {Error} 'ieee_value' in a public statement is not declared in module 'cc1_access_stmt_no_use_m'
     private :: newunit  ! {Error} 'newunit' in a private statement is not declared in module 'cc1_access_stmt_no_use_m'
 end module
+
+! An array operand of a defined operation has the rank of the dummy argument.
+module cc1_op_rank_m
+    implicit none
+    type :: cc1_opr_t
+        integer :: i = 0
+    end type
+    interface operator(+)
+        module procedure cc1_opr_vector
+    end interface
+    interface operator(==)
+        module procedure cc1_opr_vector
+    end interface
+    interface operator(.and.)
+        module procedure cc1_opr_vector
+    end interface
+    interface operator(-)
+        module procedure cc1_opr_any
+    end interface
+contains
+    integer function cc1_opr_vector(i, a)
+        integer, intent(in) :: i
+        type(cc1_opr_t), intent(in) :: a(:)
+        cc1_opr_vector = i + sum(a%i)
+    end function
+    integer function cc1_opr_any(a, b)
+        type(cc1_opr_t), intent(in) :: a
+        class(*), intent(in) :: b(:)
+        cc1_opr_any = a%i + size(b)
+    end function
+    subroutine cc1_opr_use(s, a, k)
+        type(cc1_opr_t), intent(in) :: s, a(:, :)
+        integer, intent(in) :: k(:, :)
+        integer :: n
+        n = 4 + a  ! {Error} Operator `+` undefined for the types in the expression `integer(4) + cc1_opr_t[:, :]`
+        n = 4 == a  ! {Error} Operands of comparison operator '==' are not comparable: integer == cc1_opr_t[:, :]
+        n = 4 .and. a  ! {Error} Left operand must be LOGICAL or LOGICAL array
+        n = s - k  ! {Error} Operator `-` undefined for the types in the expression `cc1_opr_t - integer(4)[:, :]`
+        n = s - 5  ! {Error} Operator `-` undefined for the types in the expression `cc1_opr_t - integer(4)`
+    end subroutine
+end module
