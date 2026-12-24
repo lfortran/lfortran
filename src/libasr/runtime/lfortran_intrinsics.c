@@ -11501,7 +11501,6 @@ LFORTRAN_API void _lfortran_file_write_newline(int32_t unit_num) {
     }
     if (unit_file_bin) {
         if (filep && access_id == 0 && uf) {
-            fseek(filep, 0, SEEK_CUR);
             bool swap = unit_swaps_bytes(unit_num);
             size_t pending_len = uf->unf_write_pending_len;
             int32_t record_marker = (int32_t)pending_len;
@@ -21158,9 +21157,6 @@ LFORTRAN_API void _lfortran_file_write(int32_t unit_num, int32_t* iostat, const 
     }
     if (unit_file_bin) { // Unformatted
         clear_formatted_output_report();
-        if (access_id == 0) {  // C needs a seek between a read and a write
-            fseek(filep, 0, SEEK_CUR);
-        }
         va_list args;
         va_start(args, format_len);
         size_t total_size = 0;
