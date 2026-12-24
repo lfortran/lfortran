@@ -33816,7 +33816,8 @@ public:
                         ASRUtils::symbol_get_past_external(associate_name)));
                     rebase_associate_section_element(base, *associate);
                 } else {
-                    // The associate name stands for the whole coarray, with the same
+                    // Either a direct reference to a coarray variable (not an associate name),
+                    // or an associate name that stands for the whole coarray, with the same
                     // lower bounds, so its element (i,j) is the element (i,j) of the coarray.
                     base = ASRUtils::EXPR(create_ArrayRef(loc, x.m_args, x.n_args,
                                            nullptr, 0, nullptr, v, f2));
