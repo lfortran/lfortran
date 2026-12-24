@@ -9644,11 +9644,7 @@ public:
                     sym = entry_function->m_symtab->resolve_symbol(sym_name);
                 }
                 LCOMPILERS_ASSERT(sym != nullptr);
-                // result variables of the same type are one variable
-                if (entry_function->m_return_var && ASR::is_a<ASR::Variable_t>(*sym) &&
-                        ASR::down_cast<ASR::Variable_t>(sym)->m_intent == ASR::intentType::Local &&
-                        ASRUtils::types_equal(ASRUtils::symbol_type(sym),
-                            ASRUtils::expr_type(entry_function->m_return_var), nullptr, nullptr)) {
+                if (is_same_result_variable(*entry_function, sym)) {
                     sym = ASR::down_cast<ASR::Var_t>(entry_function->m_return_var)->m_v;
                 }
                 arg = ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym));
@@ -10115,6 +10111,129 @@ public:
         }
     }
 
+    // Whether `result`, a variable of `function` that is an argument of the
+    // master function, is the result of another entry and is passed the storage
+    // of the result of `function`.
+    static bool is_same_result_variable(const ASR::Function_t &function,
+            ASR::symbol_t *result) {
+        return function.m_return_var && ASR::is_a<ASR::Variable_t>(*result) &&
+            ASR::down_cast<ASR::Variable_t>(result)->m_intent == ASR::intentType::Local &&
+            ASRUtils::types_equal(ASRUtils::symbol_type(result),
+                ASRUtils::expr_type(function.m_return_var), nullptr, nullptr);
+    }
+
+    // Whether references to one of two results can use the other one: they also
+    // have the same bounds and character length. The bounds are not a
+    // characteristic of a result, so the same variable can have two of them.
+    static bool have_same_declaration(ASR::symbol_t *a, ASR::symbol_t *b) {
+        const ASR::Variable_t &x = *ASR::down_cast<ASR::Variable_t>(a);
+        const ASR::Variable_t &y = *ASR::down_cast<ASR::Variable_t>(b);
+        if (ASRUtils::symbol_get_past_external(x.m_type_declaration) !=
+                ASRUtils::symbol_get_past_external(y.m_type_declaration)) {
+            return false;
+        }
+        ASR::dimension_t *x_dims = nullptr, *y_dims = nullptr;
+        size_t n_dims = ASRUtils::extract_dimensions_from_ttype(x.m_type, x_dims);
+        if (n_dims != ASRUtils::extract_dimensions_from_ttype(y.m_type, y_dims)) {
+            return false;
+        }
+        for (size_t i = 0; i < n_dims; i++) {
+            if (!PassUtils::same_expression(x_dims[i].m_start, y_dims[i].m_start) ||
+                    !PassUtils::same_expression(x_dims[i].m_length, y_dims[i].m_length)) {
+                return false;
+            }
+        }
+        if (!ASRUtils::is_character(*x.m_type)) {
+            return true;
+        }
+        const ASR::String_t &x_string = *ASRUtils::get_string_type(x.m_type);
+        const ASR::String_t &y_string = *ASRUtils::get_string_type(y.m_type);
+        return x_string.m_len_kind == y_string.m_len_kind &&
+            PassUtils::same_expression(x_string.m_len, y_string.m_len);
+    }
+
+    class ResultReplacer : public ASR::BaseExprReplacer<ResultReplacer> {
+        public:
+        std::map<ASR::symbol_t*, ASR::symbol_t*> replacements;
+
+        void replace_Var(ASR::Var_t *x) {
+            auto it = replacements.find(x->m_v);
+            if (it != replacements.end()) {
+                x->m_v = it->second;
+            }
+        }
+    };
+
+    class ResultReplacerVisitor :
+            public ASR::CallReplacerOnExpressionsVisitor<ResultReplacerVisitor> {
+        public:
+        ResultReplacer replacer;
+
+        void call_replacer() {
+            replacer.current_expr = current_expr;
+            replacer.replace_expr(*current_expr);
+        }
+    };
+
+    // The results of a function and its entries with the same characteristics
+    // are one variable (F2018 15.6.2.6), but arguments of their own of the
+    // master function. Makes all references in it use one of them, so that the
+    // passes and the backend do not take them for variables that do not overlap.
+    void unify_results(ASR::Function_t &master_function,
+            const std::string &original_function_name) {
+        std::vector<std::string> functions = {original_function_name};
+        for (auto &it: entry_functions[original_function_name]) {
+            functions.push_back(it.first);
+        }
+        ResultReplacerVisitor visitor;
+        std::map<ASR::symbol_t*, ASR::symbol_t*> &replacements =
+            visitor.replacer.replacements;
+        auto get_representative = [&](ASR::symbol_t *result) {
+            auto it = replacements.find(result);
+            return it == replacements.end() ? result : it->second;
+        };
+        for (const std::string &name: functions) {
+            ASR::symbol_t *sym = master_function.m_symtab->parent->resolve_symbol(name);
+            if (sym == nullptr || !ASR::is_a<ASR::Function_t>(*sym)) continue;
+            const ASR::Function_t &function = *ASR::down_cast<ASR::Function_t>(sym);
+            if (function.m_return_var == nullptr) continue;
+            ASR::symbol_t *result = get_representative(
+                master_function.m_symtab->get_symbol(ASRUtils::symbol_name(
+                    ASR::down_cast<ASR::Var_t>(function.m_return_var)->m_v)));
+            for (int i: entry_function_arguments_mapping[name]) {
+                if (i == 0) continue;
+                ASR::symbol_t *other = ASR::down_cast<ASR::Var_t>(
+                    master_function.m_args[i])->m_v;
+                ASR::symbol_t *local = function.m_symtab->get_symbol(
+                    ASRUtils::symbol_name(other));
+                if (other != result && local != nullptr &&
+                        get_representative(other) != result &&
+                        is_same_result_variable(function, local) &&
+                        have_same_declaration(result, other)) {
+                    replacements[other] = result;
+                    // The variable has the attributes of all its names
+                    ASR::Variable_t &variable = *ASR::down_cast<ASR::Variable_t>(result);
+                    const ASR::Variable_t &name = *ASR::down_cast<ASR::Variable_t>(other);
+                    variable.m_target_attr |= name.m_target_attr;
+                    variable.m_is_volatile |= name.m_is_volatile;
+                    variable.m_is_asynchronous |= name.m_is_asynchronous;
+                }
+            }
+        }
+        if (replacements.empty()) {
+            return;
+        }
+        std::vector<ASR::expr_t*> args(master_function.m_args,
+            master_function.m_args + master_function.n_args);
+        for (size_t i = 0; i < args.size(); i++) {
+            // Not to be replaced
+            master_function.m_args[i] = ASRUtils::EXPR(ASR::make_Var_t(al,
+                args[i]->base.loc, ASR::down_cast<ASR::Var_t>(args[i])->m_v));
+        }
+        visitor.visit_Function(master_function);
+        std::copy(args.begin(), args.end(), master_function.m_args);
+    }
+
     template <typename T>
     void populate_master_function(const T& x, const Location &loc, std::string master_function_name) {
         // populate master function
@@ -10232,6 +10351,7 @@ public:
         zero_alternate_return(master_function_body, loc);
         master_function->m_body = master_function_body.p;
         master_function->n_body = master_function_body.size();
+        unify_results(*master_function, original_function_name);
         analyze_function_purity_local(*master_function);
         ElementalChecks::check_body(*master_function, diag, compiler_options);
 

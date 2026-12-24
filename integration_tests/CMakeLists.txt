@@ -6729,6 +6729,9 @@ RUN(NAME entry_assumed_size_02 LABELS gfortran llvm EXTRA_ARGS --implicit-interf
 RUN(NAME entry_parameter_01 LABELS gfortran llvm)
 RUN(NAME entry_generic_01 LABELS gfortran llvm) # generics and operators used in a procedure with ENTRY
 RUN(NAME entry_print_leading_blank_01 LABELS gfortran llvm EXTRA_ARGS --leading-space) # leading blank in list-directed output in procedure with ENTRY (#15027)
+RUN(NAME entry_result_storage_01 LABELS gfortran llvm)
+RUN(NAME entry_result_storage_02 LABELS llvm) # wrong in GFortran (#16255)
+RUN(NAME entry_result_storage_03 LABELS llvm) # GFortran rejects the different lower bounds
 
 RUN(NAME character_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME character_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
