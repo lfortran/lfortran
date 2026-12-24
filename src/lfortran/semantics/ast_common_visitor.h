@@ -12378,8 +12378,20 @@ public:
                                                 ::AttrParameter) {
                                     ASR::symbol_t* sym_ = current_scope->get_symbol(sym);
                                     if (!sym_) {
+                                        // For a type declaration that follows
                                         assgnd_storage[sym] = std::make_pair(ASR::storage_typeType::Parameter, s.m_initializer);
-                                    } else {
+                                    }
+                                    if (!sym_ && compiler_options.implicit_typing) {
+                                        // The constant has the implicit type of its name; its
+                                        // value is converted to that type below.
+                                        ASR::ttype_t* implicit_type =
+                                            implicit_dictionary[std::string(1, sym[0])];
+                                        if (implicit_type != nullptr) {
+                                            sym_ = declare_implicit_variable2(s.loc, sym,
+                                                ASRUtils::intent_local, implicit_type);
+                                        }
+                                    }
+                                    if (sym_) {
                                         ASR::symbol_t *sym_past_ext =
                                             ASRUtils::symbol_get_past_external(sym_);
                                         if (ASR::is_a<ASR::Variable_t>(*sym_past_ext)
@@ -12899,17 +12911,11 @@ public:
                                     sa->m_attr != AST::simple_attributeType::AttrContiguous &&
                                     sa->m_attr != AST::simple_attributeType::AttrProtected
                                 ) {
-                                    ASR::expr_t* value = nullptr;
-                                    if (sa->m_attr == AST::simple_attributeType::AttrParameter) {
-                                        visit_restricted_expr(*s.m_initializer,
-                                            RestrictedExprContext::InitExpr);
-                                        value = ASRUtils::EXPR(tmp);
-                                    }
                                     if ( implicit_dictionary[std::string(1, sym[0])] != nullptr ) {
                                         sym_ = declare_implicit_variable2(x.m_syms[i].loc, sym,
                                             is_current_dummy_arg(sym) ? ASRUtils::intent_unspecified
                                                 : ASRUtils::intent_local,
-                                            implicit_dictionary[std::string(1, sym[0])], value);
+                                            implicit_dictionary[std::string(1, sym[0])]);
                                     }
                                 }
                                 if (sym_ && sa->m_attr == AST::simple_attributeType::AttrParameter) {
