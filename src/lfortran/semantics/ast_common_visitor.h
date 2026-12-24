@@ -32194,10 +32194,15 @@ public:
             return;
         }
 
+        // The visitors read the value of a loop variable at its position in
+        // `loop_vars`, which is not the nesting level when there are two loops
+        // beside each other, e.g. `((j, j=1,2), (k, k=1,2), i=1,2)`.
+        size_t loop_var_index = std::find(loop_vars.begin(), loop_vars.end(),
+            ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v) - loop_vars.begin();
         // A negative step counts down to the end
         for ( int64_t j = start; increment > 0 ? j <= end : (increment < 0 && j >= end);
                 j += increment ) {
-            loop_indices[curr_nesting_level] = j;
+            loop_indices[loop_var_index] = j;
             for ( size_t i = 0; i < idl->n_values; i++ ) {
                 if (ASR::is_a<ASR::ImpliedDoLoop_t>(*idl->m_values[i])) {
                     curr_nesting_level++;

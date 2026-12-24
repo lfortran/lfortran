@@ -1616,6 +1616,7 @@ RUN(NAME array_constructor_char_len_04 LABELS gfortran llvm EXTRA_ARGS --realloc
 RUN(NAME array_constant_char_assumed_len_01 LABELS gfortran llvm) # constant array assigned to an explicit-shape character(len=*) dummy
 RUN(NAME array_constructor_22 LABELS gfortran llvm) # [pts%x] with pts not starting at 1 (#17259)
 RUN(NAME array_constructor_23 LABELS gfortran llvm) # [integer(ip) :: ...] with 1200 values: no long-lived GLR split
+RUN(NAME array_constructor_implied_do_size_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME array_constructor_24 LABELS gfortran llvm c cpp) # array constants assigned and passed as arguments (#16286)
 RUN(NAME array_constructor_25 LABELS gfortran llvm c cpp) # array constructors of variables, arrays and implied-do loops (#16286)
 RUN(NAME array_constructor_26 LABELS gfortran cpp) # array constructors and expressions in DO WHILE conditions (#16286)
@@ -3256,6 +3257,7 @@ RUN(NAME forall_04 LABELS gfortran llvm)
 RUN(NAME forall_05 LABELS gfortran llvm)
 RUN(NAME forall_06 LABELS gfortran llvm)
 RUN(NAME forall_07 LABELS gfortran llvm)
+RUN(NAME forall_array_constructor_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME forall_08 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME forall_09 LABELS llvm EXTRA_ARGS --realloc-lhs-arrays) # GFortran assigns these FORALLs one index at a time
 RUN(NAME forall_10 LABELS llvm) # GFortran evaluates these vector subscripts one index at a time
@@ -5682,6 +5684,7 @@ RUN(NAME implied_do_loops25 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays
 RUN(NAME implied_do_loops26 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME implied_do_loops_strings LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME implied_do_loops_print LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
+RUN(NAME implied_do_item_size_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME implied_do_loops27 LABELS gfortran llvm)
 RUN(NAME implied_do_loops28 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME implied_do_loops29 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
@@ -5718,8 +5721,10 @@ RUN(NAME implied_do_loops58 LABELS gfortran llvm)
 RUN(NAME implied_do_loops59 LABELS gfortran llvm)
 RUN(NAME implied_do_loops60 LABELS gfortran llvm)
 RUN(NAME implied_do_loops61 LABELS gfortran llvm)
+RUN(NAME implied_do_item_size_02 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME implied_do_loops62 LABELS gfortran llvm)
 RUN(NAME implied_do_loops63 LABELS gfortran llvm)
+RUN(NAME implied_do_constant_loops_01 LABELS gfortran llvm) # constant loops beside each other with different variables
 RUN(NAME implied_do_loops64 LABELS gfortran llvm)
 RUN(NAME implied_do_loops65 LABELS gfortran llvm)
 RUN(NAME implied_do_loops66 LABELS gfortran llvm EXTRA_ARGS --fast --realloc-lhs-arrays) # substring length uses the implied-do variable (#20924, #20925, #17396)
