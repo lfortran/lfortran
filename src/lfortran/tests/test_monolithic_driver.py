@@ -3087,6 +3087,102 @@ def test_monolithic_archive_interface_module_not_linked(lfortran, workdir):
     return failures
 
 
+def test_monolithic_archive_deferred_binding_interface(lfortran, workdir):
+    # The interface of a deferred type-bound procedure is never called, so a
+    # library member that happens to have its name must not be extracted.
+    ar = shutil.which("ar")
+    if os.name == "nt" or not ar:
+        return []
+    failures = []
+    unrelated = (
+        "subroutine {name}(n)\n"
+        "    integer, intent(out) :: n\n"
+        "    interface\n"
+        "        subroutine missing_everywhere(n)\n"
+        "            integer, intent(out) :: n\n"
+        "        end subroutine\n"
+        "    end interface\n"
+        "    call missing_everywhere(n)\n"
+        "end subroutine\n")
+    files = {
+        "shapes_if.f90":
+            "module shapes_if\n"
+            "    implicit none\n"
+            "    abstract interface\n"
+            "        integer function corners_if(scale)\n"
+            "            integer, intent(in) :: scale\n"
+            "        end function\n"
+            "    end interface\n"
+            "    interface\n"
+            "        integer function edges_if(scale)\n"
+            "            integer, intent(in) :: scale\n"
+            "        end function\n"
+            "    end interface\n"
+            "end module\n",
+        "shapes.f90":
+            "module shapes\n"
+            "    use shapes_if\n"
+            "    implicit none\n"
+            "    type, abstract :: shape\n"
+            "    contains\n"
+            "        procedure(corners_if), nopass, deferred :: corners\n"
+            "        procedure(edges_if), nopass, deferred :: edges\n"
+            "    end type\n"
+            "end module\n",
+        "squares.f90":
+            "module squares\n"
+            "    use shapes\n"
+            "    implicit none\n"
+            "    type, extends(shape) :: square\n"
+            "    contains\n"
+            "        procedure, nopass :: corners => square_corners\n"
+            "        procedure, nopass :: edges => square_edges\n"
+            "    end type\n"
+            "contains\n"
+            "    integer function square_corners(scale)\n"
+            "        integer, intent(in) :: scale\n"
+            "        square_corners = 4*scale\n"
+            "    end function\n"
+            "    integer function square_edges(scale)\n"
+            "        integer, intent(in) :: scale\n"
+            "        square_edges = 4*scale + 1\n"
+            "    end function\n"
+            "end module\n",
+        "corners_if.f90": unrelated.format(name="corners_if"),
+        "edges_if.f90": unrelated.format(name="edges_if"),
+        "main.f90":
+            "program main\n"
+            "    use squares\n"
+            "    implicit none\n"
+            "    class(shape), allocatable :: s\n"
+            "    allocate(square :: s)\n"
+            "    if (s%corners(2) /= 8) error stop 1\n"
+            "    if (s%edges(2) /= 9) error stop 2\n"
+            "end program\n",
+    }
+    for flags in [[], ["--mangle=underscore-ext"], ["--fast"], ["--separate-compilation"]]:
+        label = " ".join(flags) or "default"
+        with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+            for name, text in files.items():
+                with open(os.path.join(cwd, name), "w") as f:
+                    f.write(text)
+                failures += expect_ok(
+                    [lfortran, "--no-color"] + flags + ["-c", name], cwd,
+                    f"compile {name} ({label})")
+            failures += expect_ok(
+                [ar, "rcs", "libnames.a", "corners_if.o", "edges_if.o"], cwd,
+                f"create the library with unrelated procedures ({label})")
+            exe = os.path.join(cwd, "app")
+            link_failures = expect_ok(
+                [lfortran, "--no-color"] + flags + ["main.o", "shapes.o", "squares.o",
+                                                 "libnames.a", "-o", exe], cwd,
+                f"link with unrelated procedures in the library ({label})")
+            failures += link_failures
+            if not link_failures:
+                failures += expect_ok([exe], cwd, f"run the app ({label})")
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--lfortran", required=True)
@@ -3159,6 +3255,9 @@ def main():
         args.lfortran, args.workdir
     )
     failures += test_monolithic_archive_interface_module_not_linked(
+        args.lfortran, args.workdir
+    )
+    failures += test_monolithic_archive_deferred_binding_interface(
         args.lfortran, args.workdir
     )
 

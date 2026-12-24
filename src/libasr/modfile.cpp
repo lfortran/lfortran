@@ -416,7 +416,8 @@ public:
     }
 
     void visit_StructMethodDeclaration(const ASR::StructMethodDeclaration_t &x) {
-        record_used_interface_ref(x.m_proc);
+        // The interface of a deferred binding is never called
+        if (!x.m_is_deferred) record_used_interface_ref(x.m_proc);
         ASR::BaseWalkVisitor<ManifestRefCollector>::visit_StructMethodDeclaration(x);
     }
 
