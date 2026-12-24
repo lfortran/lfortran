@@ -6659,6 +6659,8 @@ RUN(NAME common_57 LABELS gfortran llvm EXTRAFILES common_57_module.f90 common_5
 RUN(NAME common_58 LABELS gfortran llvm EXTRAFILES common_58_module.f90)
 RUN(NAME common_59 LABELS gfortran llvm c fortran)
 RUN(NAME common_60 LABELS gfortran llvm)
+RUN(NAME common_66 LABELS gfortran llvm)
+RUN(NAME common_67 LABELS gfortran llvm EXTRA_ARGS --implicit-typing --implicit-interface)
 RUN(NAME common_61 LABELS gfortran llvm) # subscript storage associated with the target (#16215)
 RUN(NAME common_62 LABELS llvm flang) # not gfortran: GFortran 16.2 misses the overlap of two views of a common block (#16215)
 RUN(NAME common_63 LABELS llvm flang) # not gfortran: GFortran 16.2 misses the overlap of two views of a common block (#16215)
