@@ -11505,11 +11505,13 @@ public:
         bool is_list, [[maybe_unused]]ASR::ttype_t* m_type, bool is_data_only=false,
         bool reserve_data_memory=true, llvm::GlobalVariable* saved_descriptor=nullptr) {
         // Skip function call for AssumedLength strings
-        // Their descriptors come from the original parameter inside subroutines
+        // Their descriptors come from the original parameter inside subroutines.
+        // A local variable of this type is an associate name: it needs its own.
         if (ASRUtils::is_character(*m_type)) {
             ASR::String_t* str_type = ASR::down_cast<ASR::String_t>(
                 ASRUtils::extract_type(m_type));
-            if (str_type->m_len_kind == ASR::string_length_kindType::AssumedLength) {
+            if (str_type->m_len_kind == ASR::string_length_kindType::AssumedLength &&
+                    v->m_intent != ASR::intentType::Local) {
                 return;
             }
         }

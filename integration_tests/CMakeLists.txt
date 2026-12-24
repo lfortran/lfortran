@@ -9724,6 +9724,7 @@ RUN(NAME optional_25 LABELS gfortran llvm)
 RUN(NAME optional_26 LABELS llvm) # not gfortran: GFortran crashes on absent findloc mask/back and unallocated/null intrinsic masks, and CI gfortran lacks reduce
 RUN(NAME optional_block_nested_01 LABELS gfortran llvm)
 RUN(NAME associate_72 LABELS gfortran llvm)
+RUN(NAME associate_char_len_01 LABELS gfortran llvm) # associate name of an assumed-length character array
 # GFortran 16.2 rejects valid F2018 ASSOCIATE(a => ptr_func()) in associated(p, a)
 RUN(NAME associate_73 LABELS llvm)
 RUN(NAME select_type_73 LABELS gfortran llvm)
