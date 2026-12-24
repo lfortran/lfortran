@@ -167,21 +167,6 @@ void Tokenizer::add_rel_warning(diag::Diagnostics &diagnostics, bool fixed_form,
     }
 }
 
-// Whether the word `blockdata` that ends at `p` and follows the token
-// `last_token` is the BLOCK DATA statement and not a name: it is the first
-// word of a statement and only a name or the end of the statement follows.
-static bool starts_block_data(int last_token, const unsigned char *p)
-{
-    if (last_token != yytokentype::TK_NEWLINE
-            && last_token != yytokentype::TK_SEMICOLON) {
-        return false;
-    }
-    const unsigned char *next = p;
-    while (*next == ' ' || *next == '\t' || *next == '\r') next++;
-    return *next == '\n' || *next == '!' || *next == ';' || *next == '\0'
-        || (next != p && std::isalpha(*next));
-}
-
 static bool is_omp_blank(unsigned char c)
 {
     return c == ' ' || c == '\t' || c == '\v' || c == '\r';
@@ -571,13 +556,16 @@ int Tokenizer::lex(Allocator &al, YYSTYPE &yylval, Location &loc, diag::Diagnost
             'backspace' { KW(BACKSPACE) }
             'bind' { KW(BIND) }
             'block' { KW(BLOCK) }
-            'blockdata' {
-                if (starts_block_data(last_token, cur)) {
+            'blockdata' / (whitespace char | whitespace? [\n!;\x00]) {
+                // `blockdata` is not reserved: it is the statement only as
+                // the first word of a statement, followed by a name or by the
+                // end of the statement. Otherwise it is a name.
+                if (last_token == yytokentype::TK_NEWLINE
+                        || last_token == yytokentype::TK_SEMICOLON) {
                     KW(BLOCKDATA)
-                } else {
-                    token(yylval.string);
-                    RET(TK_NAME)
                 }
+                token(yylval.string);
+                RET(TK_NAME)
             }
             'byte' { KW(BYTE) }
             'call' { KW(CALL) }
