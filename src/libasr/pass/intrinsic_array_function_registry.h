@@ -4019,9 +4019,15 @@ namespace Spread {
                 return nullptr;
             }
         }
+        // A constant `ncopies` gives the extent by value: a scope that uses the
+        // result need not reach the named constant.
+        ASR::expr_t *extent = ASRUtils::expr_value(ncopies);
+        if( extent == nullptr ) {
+            extent = ncopies;
+        }
         if( is_scalar ){
             Vec<ASR::dimension_t> result_dims; result_dims.reserve(al, 1);
-            result_dims.push_back(al, ArrIntrinsic::result_dim(b, ncopies));
+            result_dims.push_back(al, ArrIntrinsic::result_dim(b, extent));
             ret_type = ASRUtils::duplicate_type(al, ret_type, &result_dims);
         } else {
             bool is_dim_compile_time_constant = ASRUtils::is_value_constant(dim);
@@ -4035,7 +4041,7 @@ namespace Spread {
                 rdim.loc = source->base.loc;
                 rdim.m_start = b.i32(1);
                 rdim.m_length = Spread::get_result_dimension(
-                    al, loc, source, ncopies, it, dim,
+                    al, loc, source, extent, it, dim,
                     is_dim_compile_time_constant, diag);
                 result_dims.push_back(al, rdim);
             }
