@@ -13719,7 +13719,7 @@ LFORTRAN_API void _lfortran_inquire(const fchar* f_name_data, int64_t f_name_len
             }
         }
         if (pad != NULL) {
-            if (unit_file_bin || get_file_name_from_unit(unit_num, &unit_file_bin) == NULL) {
+            if (unit_file_bin || !is_connected) {
                 _lfortran_copy_str_and_pad(pad, pad_len, "UNDEFINED", 9, 1);
             } else {
                 if (pad_mode == 0) {
