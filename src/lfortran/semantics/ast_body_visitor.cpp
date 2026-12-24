@@ -3535,10 +3535,11 @@ public:
     bool parse_read_label_kwarg(const char* kwarg_name, int64_t& label,
             AST::decl_stmtType _type, const AST::kw_argstar_t& kwarg,
             const Location& loc) {
-        // END= and EOR= are only valid for READ; ERR= is valid for READ/WRITE
+        // END= and EOR= are only valid for READ and WAIT; ERR= also for WRITE
         bool read_only = (strcmp(kwarg_name, "end") == 0)
             || (strcmp(kwarg_name, "eor") == 0);
         bool valid_stmt = (_type == AST::decl_stmtType::Read) ||
+                          (_type == AST::decl_stmtType::Wait) ||
                           (!read_only && _type == AST::decl_stmtType::Write);
         if (!valid_stmt) {
             Location diag_loc = kwarg.loc;
@@ -6081,6 +6082,73 @@ public:
             emit_i32_iostat_copyback(x.base.base.loc, orig_iostat, iostat, tmp_vec);
             tmp = nullptr;
         }
+    }
+
+    // F2018 R1222. Every data transfer is complete when its READ or WRITE
+    // statement ends, so there is nothing left to wait for: no error, end of
+    // file or end of record condition can occur, IOSTAT= becomes zero and the
+    // ERR=, END= and EOR= labels are only checked. The unit is flushed.
+    void visit_Wait(const AST::Wait_t& x) {
+        mark_IO_side_effect();
+        const Location &loc = x.base.base.loc;
+        PureChecks::check_wait_statement(current_scope, loc, diag);
+        auto wait_error = [&](const std::string &message, const Location &l) {
+            diag.add(Diagnostic(message, Level::Error, Stage::Semantic, {
+                Label("", {l})}));
+            throw SemanticAbort();
+        };
+        auto visit_scalar = [&](AST::expr_t *value, const std::string &name) {
+            this->visit_expr(*value);
+            ASR::expr_t *expr = ASRUtils::EXPR(tmp);
+            ASR::ttype_t *type = ASRUtils::expr_type(expr);
+            bool is_iomsg = name == "iomsg";
+            if (ASRUtils::is_array(type) || !(is_iomsg ?
+                    ASRUtils::is_character(*type) : ASRUtils::is_integer(*type))) {
+                wait_error("`" + name + "` in a wait statement must be a scalar "
+                    + (is_iomsg ? "character" : "integer"), expr->base.loc);
+            }
+            return expr;
+        };
+        std::map<std::string, ASR::expr_t*> args = {{"unit", nullptr},
+            {"id", nullptr}, {"iostat", nullptr}, {"iomsg", nullptr}};
+        std::map<std::string, int64_t> label_args = {{"err", -1}, {"end", -1},
+            {"eor", -1}};
+        if (x.n_args > 1) {
+            wait_error("only the unit can be given without a keyword in a wait statement",
+                loc);
+        }
+        if (x.n_args == 1) args["unit"] = visit_scalar(x.m_args[0], "unit");
+        for (size_t i = 0; i < x.n_kwargs; i++) {
+            const AST::keyword_t &kwarg = x.m_kwargs[i];
+            std::string name = to_lower(kwarg.m_arg);
+            if (label_args.count(name)) {
+                AST::kw_argstar_t label_kwarg;
+                label_kwarg.loc = kwarg.loc;
+                label_kwarg.m_arg = kwarg.m_arg;
+                label_kwarg.m_value = kwarg.m_value;
+                parse_read_label_kwarg(name.c_str(), label_args[name],
+                    AST::decl_stmtType::Wait, label_kwarg, loc);
+            } else if (!args.count(name)) {
+                wait_error("invalid argument `" + name + "` in a wait statement", loc);
+            } else if (args[name] != nullptr) {
+                wait_error("duplicate argument `" + name + "` in a wait statement", loc);
+            } else {
+                args[name] = visit_scalar(kwarg.m_value, name);
+            }
+        }
+        if (args["unit"] == nullptr) {
+            wait_error("`unit` must be present in a wait statement", loc);
+        }
+        check_io_specifier_is_variable(args["iostat"], "iostat");
+        check_io_specifier_is_variable(args["iomsg"], "iomsg");
+        if (args["iostat"]) {
+            check_assignment_target(args["iostat"], args["iostat"]->base.loc);
+        }
+        tmp_vec.push_back(ASR::make_Flush_t(al, loc, x.m_label, args["unit"],
+            nullptr, nullptr, nullptr, true));
+        ASRUtils::ASRBuilder b(al, loc);
+        emit_i32_iostat_copyback(loc, args["iostat"], b.i32(0), tmp_vec);
+        tmp = nullptr;
     }
 
     // F2018 R1035 and R1036: a bound of a pointer bounds-spec or

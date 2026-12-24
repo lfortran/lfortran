@@ -9083,6 +9083,84 @@ semantic error: The expression with derived types contains two or more arrays.
 7550 |         print *, t%twig(2:3)%bud(1)%w  ! {Error} The expression with derived types contains two or more arrays.
      |                  ^^^^^^^^^^^^^^^^^^^^ 
 
+semantic error: `unit` must be present in a wait statement
+    --> tests/errors/continue_compilation_1.f90:7560:5
+     |
+7560 |     wait(iostat=cc1_wt_i)  ! {Error} `unit` must be present in a wait statement
+     |     ^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: only the unit can be given without a keyword in a wait statement
+    --> tests/errors/continue_compilation_1.f90:7561:5
+     |
+7561 |     wait(10, 20)  ! {Error} only the unit can be given without a keyword in a wait statement
+     |     ^^^^^^^^^^^^ 
+
+semantic error: duplicate argument `unit` in a wait statement
+    --> tests/errors/continue_compilation_1.f90:7562:5
+     |
+7562 |     wait(10, unit=20)  ! {Error} duplicate argument `unit` in a wait statement
+     |     ^^^^^^^^^^^^^^^^^ 
+
+semantic error: duplicate argument `iostat` in a wait statement
+    --> tests/errors/continue_compilation_1.f90:7563:5
+     |
+7563 |     wait(10, iostat=cc1_wt_i, iostat=cc1_wt_j)  ! {Error} duplicate argument `iostat` in a wait statement
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: invalid argument `status` in a wait statement
+    --> tests/errors/continue_compilation_1.f90:7564:5
+     |
+7564 |     wait(10, status='keep')  ! {Error} invalid argument `status` in a wait statement
+     |     ^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: `unit` in a wait statement must be a scalar integer
+    --> tests/errors/continue_compilation_1.f90:7565:10
+     |
+7565 |     wait(cc1_wt_r)  ! {Error} `unit` in a wait statement must be a scalar integer
+     |          ^^^^^^^^ 
+
+semantic error: `id` in a wait statement must be a scalar integer
+    --> tests/errors/continue_compilation_1.f90:7566:17
+     |
+7566 |     wait(10, id=cc1_wt_a)  ! {Error} `id` in a wait statement must be a scalar integer
+     |                 ^^^^^^^^ 
+
+semantic error: `iostat` in a wait statement must be a scalar integer
+    --> tests/errors/continue_compilation_1.f90:7567:21
+     |
+7567 |     wait(10, iostat=cc1_wt_r)  ! {Error} `iostat` in a wait statement must be a scalar integer
+     |                     ^^^^^^^^ 
+
+semantic error: `iomsg` in a wait statement must be a scalar character
+    --> tests/errors/continue_compilation_1.f90:7568:20
+     |
+7568 |     wait(10, iomsg=cc1_wt_i)  ! {Error} `iomsg` in a wait statement must be a scalar character
+     |                    ^^^^^^^^ 
+
+semantic error: non-variable expression for `iostat`
+    --> tests/errors/continue_compilation_1.f90:7569:21
+     |
+7569 |     wait(10, iostat=cc1_wt_p)  ! {Error} non-variable expression for `iostat`
+     |                     ^^^^^^^^ 
+
+semantic error: err= label 77 is not defined
+    --> tests/errors/continue_compilation_1.f90:7570:18
+     |
+7570 |     wait(10, err=77)  ! {Error} err= label 77 is not defined
+     |                  ^^ 
+
+semantic error: WAIT statement is not allowed inside a PURE procedure
+    --> tests/errors/continue_compilation_1.f90:7577:5
+     |
+7577 |     wait(cc1_wtp_u)  ! {Error} WAIT statement is not allowed inside a PURE procedure
+     |     ^^^^^^^^^^^^^^^ 
+
+semantic error: Cannot assign to an intent(in) variable `cc1_wti_i`
+    --> tests/errors/continue_compilation_1.f90:7582:21
+     |
+7582 |     wait(10, iostat=cc1_wti_i)  ! {Error} Cannot assign to an intent(in) variable `cc1_wti_i`
+     |                     ^^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

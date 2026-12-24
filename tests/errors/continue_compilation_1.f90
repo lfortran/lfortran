@@ -7551,3 +7551,33 @@ contains
         print *, t%twig(2:3)%leaf(1)%v(2)
     end subroutine
 end module
+
+! The specifiers of a WAIT statement
+subroutine cc1_wait_specifiers()
+    integer :: cc1_wt_i, cc1_wt_j, cc1_wt_a(2)
+    real :: cc1_wt_r
+    integer, parameter :: cc1_wt_p = 1
+    wait(iostat=cc1_wt_i)  ! {Error} `unit` must be present in a wait statement
+    wait(10, 20)  ! {Error} only the unit can be given without a keyword in a wait statement
+    wait(10, unit=20)  ! {Error} duplicate argument `unit` in a wait statement
+    wait(10, iostat=cc1_wt_i, iostat=cc1_wt_j)  ! {Error} duplicate argument `iostat` in a wait statement
+    wait(10, status='keep')  ! {Error} invalid argument `status` in a wait statement
+    wait(cc1_wt_r)  ! {Error} `unit` in a wait statement must be a scalar integer
+    wait(10, id=cc1_wt_a)  ! {Error} `id` in a wait statement must be a scalar integer
+    wait(10, iostat=cc1_wt_r)  ! {Error} `iostat` in a wait statement must be a scalar integer
+    wait(10, iomsg=cc1_wt_i)  ! {Error} `iomsg` in a wait statement must be a scalar character
+    wait(10, iostat=cc1_wt_p)  ! {Error} non-variable expression for `iostat`
+    wait(10, err=77)  ! {Error} err= label 77 is not defined
+    wait(10, id=cc1_wt_i, iostat=cc1_wt_j)
+end subroutine cc1_wait_specifiers
+
+! A WAIT statement in a pure procedure, and IOSTAT= with an INTENT(IN) dummy
+pure subroutine cc1_wait_pure(cc1_wtp_u)
+    integer, intent(in) :: cc1_wtp_u
+    wait(cc1_wtp_u)  ! {Error} WAIT statement is not allowed inside a PURE procedure
+end subroutine cc1_wait_pure
+
+subroutine cc1_wait_intent_in(cc1_wti_i)
+    integer, intent(in) :: cc1_wti_i
+    wait(10, iostat=cc1_wti_i)  ! {Error} Cannot assign to an intent(in) variable `cc1_wti_i`
+end subroutine cc1_wait_intent_in

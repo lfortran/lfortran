@@ -1760,6 +1760,7 @@ ast_t* builtin3(Allocator &al, LCompilers::diag::Diagnostics &diagnostics,
 #define NULLIFY(args0, l) builtin1(p.m_a, p.diag, args0, l, make_Nullify_t)
 #define BACKSPACE(args0, l) builtin1(p.m_a, p.diag, args0, l, make_Backspace_t)
 #define FLUSH(args0, l) builtin1(p.m_a, p.diag, args0, l, make_Flush_t)
+#define WAIT(args0, l) builtin1(p.m_a, p.diag, args0, l, make_Wait_t)
 #define ENDFILE(args0, l) builtin1(p.m_a, p.diag, args0, l, make_Endfile_t)
 
 #define INCLUDE(arg, l) make_Include_t(p.m_a, l, 0, arg.str_s.c_str(p.m_a), nullptr)
@@ -3517,6 +3518,7 @@ void set_m_trivia(decl_stmt_t *s, trivia_t *trivia) {
         TRIVIA_SET(EventWait)
         TRIVIA_SET(Exit)
         TRIVIA_SET(Flush)
+        TRIVIA_SET(Wait)
         TRIVIA_SET(ForAllSingle)
         TRIVIA_SET(Format)
         TRIVIA_SET(DataStmt)

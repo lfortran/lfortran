@@ -124,6 +124,7 @@ decl_stmt
     | EventWait(int label, expr variable, event_attribute* spec, trivia? trivia)
     | Exit(int label, identifier? stmt_name, trivia? trivia)
     | Flush(int label, expr* args, keyword* kwargs, trivia? trivia)
+    | Wait(int label, expr* args, keyword* kwargs, trivia? trivia)
     | ForAllSingle(int label, identifier? stmt_name,
             concurrent_control *control, expr? mask, decl_stmt assign, trivia? trivia)
     | Format(int label, string fmt, trivia? trivia)
