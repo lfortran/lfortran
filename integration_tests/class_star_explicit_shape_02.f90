@@ -14,6 +14,20 @@ module class_star_explicit_shape_02_mod
 
 contains
 
+    ! The callee uses no element itself, so an actual argument of any shape is right.
+    integer function kind_of(x, n)
+        class(*), intent(in) :: x(2, *)
+        integer, intent(in) :: n
+        kind_of = 0
+        if (n < 0) return
+        select type (x)
+        type is (integer)
+            kind_of = 10*size(x, 1) + n
+        type is (real(8))
+            kind_of = 1000 + ubound(x, 1)
+        end select
+    end function
+
     subroutine set(item, k)
         class(*), intent(inout) :: item
         integer, intent(in) :: k
@@ -143,5 +157,10 @@ program class_star_explicit_shape_02
     if (total(w, 3) /= 15) error stop 14
     call fill(w, 2)
     if (total(w, 3) /= 36) error stop 15
+
+    if (kind_of(m, 1) /= 21) error stop 16
+    if (kind_of(i, 2) /= 22) error stop 17
+    if (kind_of(i(2:4), 4) /= 24) error stop 18
+    if (kind_of(r, 5) /= 1002) error stop 19
     print *, "ok"
 end program class_star_explicit_shape_02
