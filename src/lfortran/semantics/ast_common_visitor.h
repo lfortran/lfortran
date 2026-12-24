@@ -14242,8 +14242,10 @@ public:
                 AST::var_sym_t &s = x.m_syms[i];
                 std::string sym = to_lower(s.m_name);
                 bool saved_earlier = take_saved_before_declaration(sym);
-                bool is_save = saved_earlier
-                    || (explicit_save_symbols.find(sym) != explicit_save_symbols.end());
+                // A SAVE statement names variables, never a component of a
+                // type defined in the same scoping unit.
+                bool is_save = saved_earlier || (!is_derived_type &&
+                    explicit_save_symbols.find(sym) != explicit_save_symbols.end());
                 bool implicit_save = false;
                 bool is_compile_time = false;
                 bool is_implicitly_declared = false;
