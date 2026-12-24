@@ -12886,7 +12886,7 @@ _lfortran_open(int32_t unit_num,
         access_mode = "r";
     }
     int32_t record_length = 0;
-    if (access_id == 2 && recl != NULL) {
+    if (access_id != 1 && recl != NULL) {
         record_length = *recl;
     }
     if (streql(encoding_c, "utf-8")) {
@@ -13211,6 +13211,16 @@ LFORTRAN_API int32_t _lfortran_get_round_mode(int32_t unit_num) {
         }
     }
     return 0; // processor_defined
+}
+
+// RECL= of an INQUIRE statement: the record length of a unit connected for
+// direct access, the maximum one for sequential access (as given to OPEN, or
+// else unlimited), -2 for stream access and -1 if there is no connection.
+static int32_t inquire_recl(bool is_connected, int access_id, int32_t unit_recl) {
+    if (!is_connected) return -1;
+    if (access_id == 1) return -2;
+    if (access_id == 2 || unit_recl > 0) return unit_recl;
+    return INT32_MAX;
 }
 
 static int64_t inquire_file_size(FILE *fp)
@@ -13600,13 +13610,7 @@ LFORTRAN_API void _lfortran_inquire(const fchar* f_name_data, int64_t f_name_len
             }
         }
         if (recl != NULL) {
-            if (access_id == 1) {
-                *recl = -2;
-            } else if (access_id == 2) {
-                *recl = unit_recl;
-            } else {
-                *recl = -1;
-            }
+            *recl = inquire_recl(is_connected, access_id, unit_recl);
         }
     }
     if (unit_num != -1) {
@@ -13745,13 +13749,7 @@ LFORTRAN_API void _lfortran_inquire(const fchar* f_name_data, int64_t f_name_len
             *size = inquire_file_size(fp);
         }
         if (recl != NULL) {
-            if (access_id == 1) {
-                *recl = -2;
-            } else if (access_id == 2) {
-                *recl = unit_recl;
-            } else {
-                *recl = -1;
-            }
+            *recl = inquire_recl(is_connected, access_id, unit_recl);
         }
         if (sequential != NULL) {
             if (!is_connected) {
