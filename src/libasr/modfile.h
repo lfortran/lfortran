@@ -124,6 +124,11 @@ namespace LCompilers {
     Result<ASRObjectManifest, ErrorMessage> read_asr_object_manifest(
         const std::string &payload);
 
+    // Read only the serialized ASR of an embedded monolithic ASR object payload.
+    // It is the same for two compilations of the same source, also if the file
+    // names or the options for the location of modules are different.
+    Result<std::string, ErrorMessage> read_asr_object_asr(const std::string &payload);
+
     // Deserialize the TranslationUnit_t from an embedded monolithic ASR object
     // payload, appending its LocationManager entries into `lm` with shifted
     // offsets and assigning fresh SymbolTable counters.

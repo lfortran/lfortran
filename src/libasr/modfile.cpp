@@ -969,9 +969,10 @@ Result<ASRObjectManifest, ErrorMessage> read_asr_object_manifest(
     return manifest;
 }
 
-Result<ASR::TranslationUnit_t*, ErrorMessage> load_asr_object_payload(
-        Allocator &al, const std::string &payload, SymbolTable &symtab,
-        LCompilers::LocationManager &lm) {
+// Reads the serialized ASR of a payload, and appends its LocationManager entries
+// to `lm`.
+static Result<std::string, ErrorMessage> read_asr_object_asr_and_locations(
+        const std::string &payload, LCompilers::LocationManager &lm) {
     if (payload.empty()) {
         return ErrorMessage("Monolithic ASR object payload is empty");
     }
@@ -982,12 +983,25 @@ Result<ASR::TranslationUnit_t*, ErrorMessage> load_asr_object_payload(
         return ErrorMessage(error_message);
     }
     std::string asr_stream = b.read_string();
-    const uint32_t base_offset = lm.file_ends.empty() ? 0 : lm.file_ends.back();
     std::string asr_binary;
     if (!load_serialised_asr(asr_stream, asr_binary, lm, error_message)) {
         return ErrorMessage(error_message);
     }
-    ASR::asr_t *asr = deserialize_asr(al, asr_binary, false, symtab, base_offset);
+    return asr_binary;
+}
+
+Result<std::string, ErrorMessage> read_asr_object_asr(const std::string &payload) {
+    LCompilers::LocationManager lm;
+    return read_asr_object_asr_and_locations(payload, lm);
+}
+
+Result<ASR::TranslationUnit_t*, ErrorMessage> load_asr_object_payload(
+        Allocator &al, const std::string &payload, SymbolTable &symtab,
+        LCompilers::LocationManager &lm) {
+    const uint32_t base_offset = lm.file_ends.empty() ? 0 : lm.file_ends.back();
+    Result<std::string, ErrorMessage> res = read_asr_object_asr_and_locations(payload, lm);
+    if (!res.ok) return res.error;
+    ASR::asr_t *asr = deserialize_asr(al, res.result, false, symtab, base_offset);
     ASR::TranslationUnit_t *tu = ASR::down_cast2<ASR::TranslationUnit_t>(asr);
     return tu;
 }

@@ -2693,6 +2693,78 @@ def test_dump_passes_with_mixed_fortran_and_c_link(lfortran, workdir):
     return failures
 
 
+def test_monolithic_module_in_two_archives(lfortran, workdir):
+    # Two libraries can have their own compilation of the same module. Its
+    # variables exist once. Different modules with the same name are an error.
+    failures = []
+    ar = None if os.name == "nt" else shutil.which("ar")
+    if ar is None:
+        return failures
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        module = "module counts\n    integer :: n = {start}\nend module\n"
+        user = (
+            "module {name}\ncontains\n    integer function add_{name}()\n"
+            "        use counts, only: n\n        n = n + {step}\n"
+            "        add_{name} = n\n    end function\nend module\n"
+        )
+        sources = {
+            "one/counts.f90": module.format(start=5),
+            "one/east.f90": user.format(name="east", step=10),
+            "two/copy_of_counts.f90": module.format(start=5),
+            "two/west.f90": user.format(name="west", step=100),
+            "three/counts.f90": module.format(start=6),
+            "main.f90": "use east, only: add_east\nuse west, only: add_west\n"
+                "print *, add_east()\nprint *, add_west()\nend\n",
+        }
+        for name, text in sources.items():
+            os.makedirs(os.path.join(cwd, os.path.dirname(name)), exist_ok=True)
+            with open(os.path.join(cwd, name), "w") as f:
+                f.write(text)
+        compile_cmd = [lfortran, "--no-color", "-c"]
+        for name in sources:
+            subdir, source = os.path.split(name)
+            includes = [] if subdir else ["-Ione", "-Itwo"]
+            failures += expect_ok(
+                compile_cmd + includes + [source],
+                os.path.join(cwd, subdir), f"compile {name}",
+            )
+        for lib, members in [
+            ("lib1.a", ["one/counts.o", "one/east.o"]),
+            ("lib2.a", ["two/copy_of_counts.o", "two/west.o"]),
+            ("lib3.a", ["three/counts.o", "two/west.o"]),
+        ]:
+            failures += expect_ok([ar, "rcs", lib] + members, cwd, f"archive {lib}")
+        if failures:
+            return failures
+        exe = os.path.join(cwd, "app")
+        for inputs in [
+            ["main.o", "lib1.a", "lib2.a"],
+            ["main.o", "lib2.a", "lib1.a"],
+            ["one/counts.o", "main.o", "lib1.a", "lib2.a"],
+        ]:
+            link_failures = expect_ok(
+                [lfortran, "--no-color"] + inputs + ["-o", exe], cwd, "link"
+            )
+            failures += link_failures
+            if not link_failures:
+                p = run_cmd([exe], cwd)
+                if p.returncode != 0 or p.stdout.split() != ["15", "115"]:
+                    failures.append(
+                        f"{' '.join(inputs)}: got rc={p.returncode} out={p.stdout!r}"
+                    )
+        for inputs in [
+            ["main.o", "lib1.a", "lib3.a"],
+            ["main.o", "one/counts.o", "two/copy_of_counts.o", "one/east.o", "two/west.o"],
+        ]:
+            p = run_cmd([lfortran, "--no-color"] + inputs + ["-o", "bad"], cwd)
+            if p.returncode == 0 or "duplicate module 'counts'" not in p.stdout:
+                failures.append(
+                    f"{' '.join(inputs)}: expected a duplicate module, "
+                    f"got rc={p.returncode}:\n{p.stdout}"
+                )
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--lfortran", required=True)
@@ -2701,6 +2773,9 @@ def main():
 
     os.makedirs(args.workdir, exist_ok=True)
     failures = []
+    failures += test_monolithic_module_in_two_archives(
+        args.lfortran, args.workdir
+    )
     failures += test_multi_file_c_compiles_all_inputs(args.lfortran, args.workdir)
     failures += test_multi_file_c_rejects_output_flag(args.lfortran, args.workdir)
     failures += test_missing_second_file_reports_error(args.lfortran, args.workdir)

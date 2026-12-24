@@ -6,13 +6,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <queue>
 #include <set>
 #include <random>
 #include <type_traits>
 #include <unordered_map>
-#include <string_view>
 #include <unordered_set>
 #include <vector>
 #ifndef CLI11_HAS_FILESYSTEM
@@ -3807,16 +3807,29 @@ void absorb_loaded_module(
     }
 }
 
-// Removes the archive members with the same content as an earlier unit, which
-// are selected if a library is given more than once. Returns whether there were
-// any.
+// Removes the archive members that define the same as an earlier unit: the same
+// member, if a library is given more than once, or another compilation of the
+// same source, if several libraries have it. Returns whether there were any.
 bool remove_repeated_archive_members(std::vector<const MonolithicASRUnit *> &units) {
-    std::unordered_set<std::string_view> payloads;
+    using Definitions = std::pair<std::vector<std::string>, std::vector<std::string>>;
+    std::map<Definitions, std::vector<const MonolithicASRUnit *>> units_by_definitions;
+    auto is_same = [](const MonolithicASRUnit *a, const MonolithicASRUnit *b) {
+        if (a->payload == b->payload) return true;
+        LCompilers::Result<std::string, LCompilers::ErrorMessage>
+            asr_a = LCompilers::read_asr_object_asr(a->payload),
+            asr_b = LCompilers::read_asr_object_asr(b->payload);
+        return asr_a.ok && asr_b.ok && asr_a.result == asr_b.result;
+    };
     size_t n = units.size();
     units.erase(std::remove_if(units.begin(), units.end(),
         [&](const MonolithicASRUnit *u) {
-            bool is_new = payloads.insert(u->payload).second;
-            return !is_new && u->is_archive_member;
+            std::vector<const MonolithicASRUnit *> &earlier = units_by_definitions[
+                {u->manifest.defined_modules, u->manifest.defined_globals}];
+            bool is_repeated = u->is_archive_member
+                && std::any_of(earlier.begin(), earlier.end(),
+                    [&](const MonolithicASRUnit *v) { return is_same(u, v); });
+            if (!is_repeated) earlier.push_back(u);
+            return is_repeated;
         }), units.end());
     return units.size() != n;
 }

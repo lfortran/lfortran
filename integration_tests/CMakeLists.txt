@@ -9797,6 +9797,17 @@ RUN(NAME monolithic_repeated_lib_02 LABELS gfortran llvm
 if (TARGET ${RUN_NAME}_staticlib)
     target_link_options(${RUN_NAME} PRIVATE $<TARGET_FILE:${RUN_NAME}_staticlib>)
 endif()
+RUN(NAME monolithic_repeated_module_01 LABELS gfortran llvm
+    STATIC_LIBRARY_FILES monolithic_repeated_module_01_mod.f90 monolithic_repeated_module_01_first.f90)
+# A second library with its own compilation of the module
+if (TARGET ${RUN_NAME}_staticlib)
+    set(second_mod_dir ${CMAKE_CURRENT_BINARY_DIR}/${RUN_NAME}_second_mod)
+    add_library(${RUN_NAME}_second STATIC monolithic_repeated_module_01_mod.f90 monolithic_repeated_module_01_second.f90)
+    target_compile_options(${RUN_NAME}_second PRIVATE $<$<COMPILE_LANGUAGE:Fortran>:${RUN_EXTRA_ARGS}>)
+    set_target_properties(${RUN_NAME}_second PROPERTIES Fortran_MODULE_DIRECTORY ${second_mod_dir})
+    target_include_directories(${RUN_NAME} PRIVATE ${second_mod_dir})
+    target_link_libraries(${RUN_NAME} PRIVATE ${RUN_NAME}_second)
+endif()
 RUN(NAME monolithic_multi_file_04 LABELS gfortran llvm llvm_single_invocation
     EXTRAFILES monolithic_multi_file_04_mod.f90 monolithic_multi_file_04_sub.f90)
 RUN(NAME monolithic_multi_file_05 LABELS gfortran llvm llvm_single_invocation
