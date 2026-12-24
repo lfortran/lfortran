@@ -5283,6 +5283,33 @@ public:
     }
 
 
+    // Array-spec of an entity in an ALLOCATABLE or POINTER statement. A POINTER
+    // statement allows only a deferred shape (F2018 R854).
+    void dimension_deferred_shape_variable(AST::var_sym_t const &s, const std::string &attribute,
+            bool allow_assumed_rank, const Location &loc) {
+        if (s.n_dim == 0) {
+            return;
+        }
+        for (size_t i = 0; i < s.n_dim; i++) {
+            bool is_deferred = (s.m_dim[i].m_start == nullptr &&
+                s.m_dim[i].m_end == nullptr &&
+                s.m_dim[i].m_end_star == AST::dimension_typeType::DimensionExpr);
+            bool is_assumed_rank = allow_assumed_rank &&
+                s.m_dim[i].m_end_star == AST::dimension_typeType::AssumedRank;
+            if (!is_deferred && !is_assumed_rank) {
+                diag.add(Diagnostic(
+                    attribute + " array '" + to_lower(s.m_name) +
+                    "' must have a deferred shape" +
+                    (allow_assumed_rank ? " or assumed rank" : ""),
+                    Level::Error, Stage::Semantic, {
+                        Label("", {s.loc})
+                    }));
+                throw SemanticAbort();
+            }
+        }
+        dimension_variable(s, loc);
+    }
+
     void dimension_variable(AST::var_sym_t const & s, const Location& loc) {
 	std::string sym = to_lower(s.m_name);
 	bool is_dummy_arg = is_current_dummy_arg(sym);
@@ -5335,8 +5362,25 @@ public:
             if ( v->m_type ) {
                 is_char_type = ASR::is_a<ASR::String_t>(*v->m_type);
             }
-	    process_dims(al, dims, s.m_dim, s.n_dim, is_compile_time, is_char_type,
-	                 is_dummy_arg, s.m_name);
+            // The type of an assumed-rank array has no dimensions
+            bool is_assumed_rank = s.n_dim == 1 &&
+                s.m_dim[0].m_end_star == AST::dimension_typeType::AssumedRank;
+            if (is_assumed_rank && !is_dummy_arg) {
+                diag.add(Diagnostic(
+                    "Assumed-rank variable '" + sym + "' must be a dummy argument.",
+                    Level::Error, Stage::Semantic, {
+                        Label("", {s.loc})
+                    }));
+                throw SemanticAbort();
+            }
+            if (!is_assumed_rank) {
+                process_dims(al, dims, s.m_dim, s.n_dim, is_compile_time, is_char_type,
+                    is_dummy_arg, s.m_name);
+            }
+            ASR::ttype_t *assumed_rank_type = !is_assumed_rank ? nullptr :
+                ASRUtils::TYPE(ASR::make_Array_t(al, loc, nullptr, nullptr, 0,
+                    ASR::array_physical_typeType::AssumedRankArray,
+                    ASR::memory_spaceType::Global));
 
 	    bool is_star_dimension = false;
 
@@ -5372,7 +5416,10 @@ public:
 		}
 		ASR::abiType abi = is_dummy_arg ? current_procedure_abi_type
 		                                : ASR::abiType::Source;
-	        if (!ASRUtils::ttype_set_dimensions(&(v->m_type), dims.data(),
+                if (is_assumed_rank) {
+                    v->m_type = make_array_of_declared_element_type(loc,
+                        assumed_rank_type, v->m_type, abi, is_dummy_arg);
+                } else if (!ASRUtils::ttype_set_dimensions(&(v->m_type), dims.data(),
 	                                            dims.size(), al,
 	                                            abi, is_dummy_arg,
 	                                            is_star_dimension)) {
@@ -5392,7 +5439,8 @@ public:
             } else {
 		ASR::abiType abi = is_dummy_arg ? current_procedure_abi_type
 		                                : ASR::abiType::Source;
-                v->m_type = ASRUtils::make_Array_t_util(al, loc, nullptr,
+                v->m_type = is_assumed_rank ? assumed_rank_type :
+                    ASRUtils::make_Array_t_util(al, loc, nullptr,
                     dims.p, dims.size(), abi, is_dummy_arg,
                     ASR::array_physical_typeType::DescriptorArray, false,
                     is_star_dimension);
@@ -12786,6 +12834,7 @@ public:
                                     enum_init_val++;
                                 } else if (sa->m_attr == AST::simple_attributeType
                                         ::AttrPointer) {
+                                    dimension_deferred_shape_variable(s, "Pointer", false, x.base.base.loc);
                                     ASR::symbol_t* sym_ = current_scope->get_symbol(sym);
                                     if (sym_) {
                                         ASR::symbol_t* sym_past_external =
@@ -12802,24 +12851,7 @@ public:
                                         assgnd_pointer.insert(sym);
                                     }
                                 } else if (sa->m_attr == AST::simple_attributeType::AttrAllocatable) {
-                                    if (s.n_dim > 0) {
-                                        for (size_t j = 0; j < s.n_dim; j++) {
-                                            bool is_deferred = (s.m_dim[j].m_start == nullptr &&
-                                                s.m_dim[j].m_end == nullptr &&
-                                                s.m_dim[j].m_end_star == AST::dimension_typeType::DimensionExpr);
-                                            bool is_assumed_rank = (s.m_dim[j].m_end_star == AST::dimension_typeType::AssumedRank);
-                                            if (!is_deferred && !is_assumed_rank) {
-                                                diag.add(Diagnostic(
-                                                    "Allocatable array '" + sym +
-                                                    "' must have a deferred shape or assumed rank",
-                                                    Level::Error, Stage::Semantic, {
-                                                        Label("", {s.loc})
-                                                    }));
-                                                throw SemanticAbort();
-                                            }
-                                        }
-                                        dimension_variable(s, x.base.base.loc);
-                                    }
+                                    dimension_deferred_shape_variable(s, "Allocatable", true, x.base.base.loc);
                                     ASR::symbol_t* sym_ = current_scope->get_symbol(sym);
                                     if (sym_) {
                                         ASR::symbol_t* sym_past_external = ASRUtils::symbol_get_past_external(sym_);
@@ -12833,6 +12865,9 @@ public:
                                         assgnd_allocatable.insert(to_lower(sym));
                                     }
                                 } else if (sa->m_attr == AST::simple_attributeType::AttrTarget) {
+                                    if (s.n_dim > 0) {
+                                        dimension_variable(s, x.base.base.loc);
+                                    }
                                     ASR::symbol_t* sym_ = current_scope->get_symbol(sym);
                                     if (sym_) {
                                         ASR::symbol_t* sym_past_external = ASRUtils::symbol_get_past_external(sym_);
