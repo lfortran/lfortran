@@ -25079,8 +25079,13 @@ public:
     // of any written array `A` also uses `i` in dimension 1. Because
     // `1 <= i <= size(A, 1)` in conforming Fortran, distinct iterations `i1 != i2`
     // access disjoint addresses `i - 1 + c * size(A, 1)` for all `c`.
+    //
+    // A local scalar that every iteration defines before reading it is allowed
+    // as well. All iterations share its storage, so its loads and stores are
+    // not independent: `written_scalars` returns these scalars.
     bool is_dim1_parallel_loop(const ASR::do_loop_head_t &head,
-            ASR::stmt_t **body, size_t n_body) {
+            ASR::stmt_t **body, size_t n_body,
+            std::set<ASR::symbol_t*> &written_scalars) {
         if (!compiler_options.po.assume_no_runtime_errors() || !head.m_v ||
                 !ASR::is_a<ASR::Var_t>(*head.m_v) || !head.m_start || !head.m_end ||
                 n_body == 0) {
@@ -25140,7 +25145,6 @@ public:
         };
 
         std::set<ASR::symbol_t*> written_arrays;
-        std::set<ASR::symbol_t*> written_scalars;
         for (size_t i = 0; i < n_body; i++) {
             if (!ASR::is_a<ASR::Assignment_t>(*body[i])) return false;
             ASR::Assignment_t *asgn = ASR::down_cast<ASR::Assignment_t>(body[i]);
@@ -25161,7 +25165,9 @@ public:
                 ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym);
                 if (v->m_intent != ASRUtils::intent_local ||
                         v->m_storage == ASR::storage_typeType::Save ||
-                        v->m_target_attr || ASRUtils::is_array(v->m_type)) {
+                        v->m_target_attr || ASRUtils::is_array(v->m_type) ||
+                        ASRUtils::is_pointer(v->m_type) ||
+                        ASRUtils::is_allocatable(v->m_type)) {
                     return false;
                 }
                 written_scalars.insert(sym);
@@ -25227,7 +25233,8 @@ public:
             const std::vector<ASR::expr_t*> &dim1_bound_assumes = {},
             bool vectorize_small_const = false,
             bool parallel_accesses = false,
-            SegmentedGather segmented_gather = SegmentedGather::None) {
+            SegmentedGather segmented_gather = SegmentedGather::None,
+            const std::set<ASR::symbol_t*> &written_scalars = {}) {
         [[maybe_unused]] std::string reason;
         LCOMPILERS_ASSERT(head.m_v != nullptr &&
             ASRUtils::is_normalized_do_loop_head(head, reason));
@@ -25359,16 +25366,50 @@ public:
 
         llvm::MDNode *access_group = nullptr;
 #if LLVM_VERSION_MAJOR >= 8
+        // Accesses to scalars that the body assigns to are not independent and
+        // are left out below. LLVM usually keeps such a scalar in a register,
+        // and the remaining accesses are then all independent. When the scalar
+        // stays in memory, LLVM has to check the dependences through it. A
+        // scalar without storage of its own, such as a member of a common
+        // block, cannot be told apart from other accesses by its address, so
+        // the loop is not declared parallel then.
+        std::set<const llvm::Value*> shared_storage;
+        for (ASR::symbol_t *scalar : written_scalars) {
+            auto it = llvm_symtab.find(get_hash((ASR::asr_t*)scalar));
+            if (it == llvm_symtab.end() ||
+                    !(llvm::isa<llvm::AllocaInst>(it->second) ||
+                      llvm::isa<llvm::GlobalVariable>(it->second))) {
+                parallel_accesses = false;
+                break;
+            }
+            shared_storage.insert(it->second);
+        }
         if (parallel_accesses && compiler_options.po.fast) {
             access_group = llvm::MDNode::getDistinct(context, {});
+            auto is_shared = [&](const llvm::Value *address) {
+                while (true) {
+                    address = address->stripPointerCasts();
+                    if (shared_storage.count(address)) return true;
+                    auto *gep = llvm::dyn_cast<llvm::GEPOperator>(address);
+                    if (!gep) return false;
+                    address = gep->getPointerOperand();
+                }
+            };
             for (llvm::Instruction &inst : *body_bb) {
-                if (llvm::isa<llvm::LoadInst>(inst) || llvm::isa<llvm::StoreInst>(inst)) {
+                const llvm::Value *address = nullptr;
+                if (auto *load = llvm::dyn_cast<llvm::LoadInst>(&inst)) {
+                    address = load->getPointerOperand();
+                } else if (auto *store = llvm::dyn_cast<llvm::StoreInst>(&inst)) {
+                    address = store->getPointerOperand();
+                }
+                if (address && !is_shared(address)) {
                     inst.setMetadata(llvm::LLVMContext::MD_access_group, access_group);
                 }
             }
         }
 #else
         (void)parallel_accesses;
+        (void)written_scalars;
 #endif
 
         start_new_block(latch);
@@ -25428,14 +25469,15 @@ public:
         bool small_const_trip_count = false;
         std::vector<ASR::expr_t*> bound_assumes = collect_loop_dim1_bound_assumes(
             x.m_head, x.m_body, x.n_body, small_const_trip_count);
+        std::set<ASR::symbol_t*> written_scalars;
         bool parallel_accesses = is_dim1_parallel_loop(
-            x.m_head, x.m_body, x.n_body);
+            x.m_head, x.m_body, x.n_body, written_scalars);
         auto generate_loop = [&](SegmentedGather gather) {
             generate_counted_do_loop(x.m_head, x.m_name, generate_body,
                 x.m_orelse, x.n_orelse,
                 keeps_runtime_unrolling(x.m_head, x.m_body, x.n_body),
                 bound_assumes, !bound_assumes.empty() && small_const_trip_count,
-                parallel_accesses, gather);
+                parallel_accesses, gather, written_scalars);
         };
         if (!is_segmented_gather(x)) {
             generate_loop(SegmentedGather::None);
