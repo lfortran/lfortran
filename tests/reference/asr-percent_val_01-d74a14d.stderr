@@ -129,3 +129,93 @@ semantic error: Missing actual argument for argument 'n'
    |
 71 |     call external_subroutine(%val(p))  ! {Error}, the number
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:86:25
+   |
+86 |     call optional_dummy(%val(p), 1)  ! {Error}
+   |                         ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: `%val` cannot be used in a reference to the external procedure 'optional_dummy': its dummy argument 'n' is optional, which requires an explicit interface
+  --> tests/errors/percent_val_01.f90:86:5
+   |
+86 |     call optional_dummy(%val(p), 1)  ! {Error}
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:87:22
+   |
+87 |     call shape_dummy(%val(p), a)  ! {Error}
+   |                      ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: `%val` cannot be used in a reference to the external procedure 'shape_dummy': its dummy argument 'b' has an assumed shape, which requires an explicit interface
+  --> tests/errors/percent_val_01.f90:87:5
+   |
+87 |     call shape_dummy(%val(p), a)  ! {Error}
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:88:22
+   |
+88 |     call value_dummy(%val(p), 1)  ! {Error}
+   |                      ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: `%val` cannot be used in a reference to the external procedure 'value_dummy': its dummy argument 'n' has the `value` attribute, which requires an explicit interface
+  --> tests/errors/percent_val_01.f90:88:5
+   |
+88 |     call value_dummy(%val(p), 1)  ! {Error}
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:89:22
+   |
+89 |     call value_dummy(%val(p), %val(1))  ! Ok
+   |                      ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:89:31
+   |
+89 |     call value_dummy(%val(p), %val(1))  ! Ok
+   |                               ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:90:22
+   |
+90 |     call value_dummy(%val(1.0), %val(1))  ! {Error}, a real address
+   |                      ^^^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:90:33
+   |
+90 |     call value_dummy(%val(1.0), %val(1))  ! {Error}, a real address
+   |                                 ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: the argument of `%val` must be an integer, because it is the address of the dummy argument 'a'
+  --> tests/errors/percent_val_01.f90:90:27
+   |
+90 |     call value_dummy(%val(1.0), %val(1))  ! {Error}, a real address
+   |                           ^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:91:32
+   |
+91 |     print *, external_function(%val(p), 1)  ! Ok
+   |                                ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: More actual than formal arguments in procedure call
+  --> tests/errors/percent_val_01.f90:92:37
+   |
+92 |     print *, external_function(%val(p), 1, 2)  ! {Error}, the number
+   |                                     ^^^^^^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:93:32
+   |
+93 |     print *, external_function(%val(p), 1.0)  ! Ok, declared EXTERNAL, so the type is not checked
+   |                                ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: `%val` cannot be used in a reference to the external procedure 'name_of': its result is of character type and an address is passed to a character dummy argument
+  --> tests/errors/percent_val_01.f90:94:14
+   |
+94 |     print *, name_of(%val(p), 'ab')  ! {Error}, a character result
+   |              ^^^^^^^^^^^^^^^^^^^^^^ 
