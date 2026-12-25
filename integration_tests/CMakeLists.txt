@@ -8468,6 +8468,8 @@ RUN(NAME array_section_assign_16 LABELS gfortran llvm)
 RUN(NAME array_item_in_bounds_01 LABELS gfortran llvm)
 RUN(NAME array_in_place_sections_01 LABELS gfortran llvm)
 RUN(NAME array_in_place_sections_02 LABELS gfortran llvm)
+RUN(NAME array_op_pointer_component_01 LABELS gfortran llvm)
+RUN(NAME array_op_pointer_component_02 LABELS llvm EXTRA_ARGS --realloc-lhs-arrays) # GFortran ignores that a pointer component can overlap the target
 RUN(NAME array_conditional_window_updates LABELS gfortran llvm)
 RUN(NAME array_item_in_bounds_02 LABELS gfortran llvm)
 RUN(NAME array_item_out_of_bounds_01 LABELS gfortran llvm) # dead out-of-range constant subscripts (#20614)

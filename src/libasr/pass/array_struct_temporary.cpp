@@ -5091,10 +5091,30 @@ bool function_may_read_target(ASR::Function_t* fn, ASR::symbol_t* root,
     return reads;
 }
 
-// See reads_target_only_in_place
+ASR::Variable_t* get_reevaluable_base_root(ASR::expr_t* x);
+
+// Whether `x` designates a whole array component of a scalar structure, such
+// as `s%p` or `a(i)%b%p`, that an elementwise operation can read element by
+// element: its elements have an intrinsic type, and evaluating the
+// designator again for each element is safe. Unlike for
+// is_unaliased_designator, a pointer may be involved, so the caller must
+// establish that the elements do not change in the meantime.
+bool is_reevaluable_array_component(ASR::expr_t* x) {
+    return ASR::is_a<ASR::StructInstanceMember_t>(*x) &&
+        !ASRUtils::is_array(ASRUtils::expr_type(
+            ASR::down_cast<ASR::StructInstanceMember_t>(x)->m_v)) &&
+        ASRUtils::ElementwiseReduction::has_elementwise_element_type(x) &&
+        get_reevaluable_base_root(x) != nullptr;
+}
+
+// See reads_target_only_in_place. The components that do not overlap the
+// target, but that a pointer can reach, are collected into
+// `disjoint_components`: the assignment cannot change their elements, so
+// they can be read in place too.
 bool reads_target_in_place_operands_only(Allocator& al, ASR::expr_t* e,
         ASR::expr_t* target, ASR::expr_t* lhs_array_var, ASR::symbol_t* root,
         ASR::symbol_t* component, std::set<ASR::expr_t*>& operands,
+        std::set<ASR::expr_t*>& disjoint_components,
         const DummiesSharingActualType& dummies_sharing_actual) {
     ASR::expr_t* d = ASRUtils::get_past_array_physical_cast(e);
     // A scalar broadcast to the shape of the target is a scalar operand
@@ -5123,7 +5143,7 @@ bool reads_target_in_place_operands_only(Allocator& al, ASR::expr_t* e,
             if( actual != nullptr &&
                     !reads_target_in_place_operands_only(al, actual, target,
                         lhs_array_var, root, component, operands,
-                        dummies_sharing_actual) ) {
+                        disjoint_components, dummies_sharing_actual) ) {
                 return false;
             }
         }
@@ -5145,21 +5165,31 @@ bool reads_target_in_place_operands_only(Allocator& al, ASR::expr_t* e,
     // reference or `matmul(m, v)`, must not read the target at all.
     auto operand = [&](ASR::expr_t* x) {
         return reads_target_in_place_operands_only(al, x, target,
-            lhs_array_var, root, component, operands, dummies_sharing_actual);
+            lhs_array_var, root, component, operands, disjoint_components,
+            dummies_sharing_actual);
     };
     // An elemental intrinsic function is evaluated per element as well, so
     // each of its operands must read the target only in place, exactly as an
     // intrinsic operation's operands must. A reference to a function is not:
     // a pure function may still read the target through a module variable.
-    return ASRUtils::ElementwiseReduction::is_elementwise_operation_of(
-            d, operand, true, false) ||
-        (!contains_function_reference(d) &&
-         (!may_read_target_storage(d, root, component, &dummies_sharing_actual) ||
-          (are_components_of_distinct_variables(d, target,
+    if( ASRUtils::ElementwiseReduction::is_elementwise_operation_of(
+            d, operand, true, false) ) {
+        return true;
+    }
+    if( contains_function_reference(d) ||
+        (may_read_target_storage(d, root, component, &dummies_sharing_actual) &&
+         !(are_components_of_distinct_variables(d, target,
                dummies_sharing_actual) &&
-           !subscripts_may_read_target_storage(d, root, component))) &&
-         !is_common_symbol_present_in_lhs_and_rhs(al, lhs_array_var, d,
-             dummies_sharing_actual));
+           !subscripts_may_read_target_storage(d, root, component))) ||
+        is_common_symbol_present_in_lhs_and_rhs(al, lhs_array_var, d,
+            dummies_sharing_actual) ) {
+        return false;
+    }
+    if( is_reevaluable_array_component(d) ) {
+        disjoint_components.insert(e);
+        disjoint_components.insert(d);
+    }
+    return true;
 }
 
 // Walks a re-evaluable designator base (`v`, scalar `s%c`, scalar `a(i)`),
@@ -5557,7 +5587,8 @@ bool reads_pointer_target_in_place_operands_only(ASR::expr_t* e,
 // `a = 2.0*a + 1.0`. Each element of the target is then read only to compute
 // that same element, before it is defined, so the value need not be
 // evaluated into a temporary first. The references to the target are
-// collected into `operands`.
+// collected into `operands`, together with the components that do not
+// overlap it, such as `s%p` in `a = s%p + 1.0` where `a` is not a target.
 bool reads_target_only_in_place(Allocator& al, ASR::expr_t* target,
         ASR::expr_t* lhs_array_var, ASR::expr_t* value,
         std::set<ASR::expr_t*>& operands,
@@ -5599,12 +5630,14 @@ bool reads_target_only_in_place(Allocator& al, ASR::expr_t* target,
                 return false;
             }
         }
-        std::set<ASR::expr_t*> found_operands;
+        std::set<ASR::expr_t*> found_operands, disjoint_components;
         if( !reads_target_in_place_operands_only(al, value, target, lhs_array_var,
-                root, component, found_operands, dummies_sharing_actual) ) {
+                root, component, found_operands, disjoint_components,
+                dummies_sharing_actual) ) {
             return false;
         }
         operands.insert(found_operands.begin(), found_operands.end());
+        operands.insert(disjoint_components.begin(), disjoint_components.end());
         return true;
     }
     ASR::symbol_t* root = get_unaliased_assignment_root(target, component, true);
@@ -5612,13 +5645,15 @@ bool reads_target_only_in_place(Allocator& al, ASR::expr_t* target,
         // A value that does not read the target at all, as in `x(1:n,1:m) =
         // y(1:n,1:m)`, is read in place as well, unless the target may be
         // reallocated to the shape of the value.
-        std::set<ASR::expr_t*> found_operands;
+        std::set<ASR::expr_t*> found_operands, disjoint_components;
         if( !reads_target_in_place_operands_only(al, value, target, lhs_array_var,
-                root, component, found_operands, dummies_sharing_actual) ||
+                root, component, found_operands, disjoint_components,
+                dummies_sharing_actual) ||
             (found_operands.empty() && ASRUtils::is_allocatable(type)) ) {
             return false;
         }
         operands.insert(found_operands.begin(), found_operands.end());
+        operands.insert(disjoint_components.begin(), disjoint_components.end());
         return true;
     }
     ASR::Variable_t* pointer_root = get_reevaluable_pointer_root(target);
