@@ -550,6 +550,11 @@ asr_implicit_interface = true
 options = "--semantics-only --continue-compilation"
 
 [[test]]
+filename = "errors/percent_val_03.f90"
+asr_implicit_interface = true
+options = "--semantics-only --continue-compilation"
+
+[[test]]
 filename = "../integration_tests/percent_val_01.f90"
 ast_f90 = true
 

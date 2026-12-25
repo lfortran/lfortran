@@ -75,3 +75,48 @@ subroutine external_subroutine(a, n)
     integer :: a(*), n
     print *, a(1:n)
 end subroutine
+
+! What the definition of the external procedure needs is known here.
+subroutine definition_needs_explicit_interface(p)
+    integer(8) :: p
+    integer :: a(3)
+    integer, external :: external_function
+    character(len=4), external :: name_of
+    external :: optional_dummy, shape_dummy, value_dummy
+    call optional_dummy(%val(p), 1)  ! {Error}
+    call shape_dummy(%val(p), a)  ! {Error}
+    call value_dummy(%val(p), 1)  ! {Error}
+    call value_dummy(%val(p), %val(1))  ! Ok
+    call value_dummy(%val(1.0), %val(1))  ! {Error}, a real address
+    print *, external_function(%val(p), 1)  ! Ok
+    print *, external_function(%val(p), 1, 2)  ! {Error}, the number
+    print *, external_function(%val(p), 1.0)  ! Ok, declared EXTERNAL, so the type is not checked
+    print *, name_of(%val(p), 'ab')  ! {Error}, a character result
+end subroutine
+
+subroutine optional_dummy(a, n)
+    integer :: a(*)
+    integer, optional :: n
+    print *, a(1), present(n)
+end subroutine
+
+subroutine shape_dummy(a, b)
+    integer :: a(*), b(:)
+    print *, a(1), b
+end subroutine
+
+subroutine value_dummy(a, n)
+    integer :: a(*)
+    integer, value :: n
+    print *, a(1:n)
+end subroutine
+
+integer function external_function(a, n)
+    integer :: a(*), n
+    external_function = a(n)
+end function
+
+character(len=4) function name_of(a, b)
+    character(len=2) :: a, b
+    name_of = a // b
+end function
