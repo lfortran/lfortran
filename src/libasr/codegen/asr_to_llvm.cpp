@@ -158,7 +158,12 @@ static std::string compute_llvm_function_name(
 ) {
     (void)compiler_options;
     bool is_external_interface = ASRUtils::is_external_procedure_interface(ftype);
-    bool is_bindc = (ftype->m_abi == ASR::abiType::BindC);
+    bool is_contained = host != nullptr && !is_external_interface &&
+        ftype->m_abi != ASR::abiType::Intrinsic;
+    // An internal procedure has no binding label (F2023 18.10.2), so its name
+    // is not a C name even with bind(c)
+    bool is_bindc = ftype->m_abi == ASR::abiType::BindC &&
+        !(is_contained && ftype->m_bindc_name == nullptr);
 
     std::string fn_name;
 
@@ -186,10 +191,7 @@ static std::string compute_llvm_function_name(
 
     // Qualify a contained procedure with its host's name, so that it does
     // not clash with a procedure of the same name elsewhere
-    if (host != nullptr &&
-        !is_external_interface &&
-        ftype->m_abi != ASR::abiType::Intrinsic &&
-        !is_bindc) {
+    if (is_contained && !is_bindc) {
         fn_name = std::string(ASRUtils::symbol_name(host)) + "." + fn_name;
     }
 
@@ -15585,7 +15587,9 @@ public:
                             && (ftype->m_abi == ASR::abiType::Source
                                 || ftype->m_abi == ASR::abiType::BindC))
                         || (is_internal_procedure(x)
-                            && ftype->m_abi == ASR::abiType::Source)
+                            && (ftype->m_abi == ASR::abiType::Source
+                                || (ftype->m_abi == ASR::abiType::BindC
+                                    && ftype->m_bindc_name == nullptr)))
                         || (compiler_options.po.fast
                             && !compiler_options.interactive
                             && !compiler_options.po.export_public_symbols
