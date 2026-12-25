@@ -117,3 +117,33 @@ semantic error: Non-variable expression in variable definition context (actual a
    |
 29 |     call set_last(%val(p), (n))  ! {Error}, an expression for an intent(out) argument
    |                             ^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_03.f90:37:26
+   |
+37 |     call integer_between(%val(p), 1, 'xyz', %val(3_8))  ! Ok
+   |                          ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_03.f90:37:45
+   |
+37 |     call integer_between(%val(p), 1, 'xyz', %val(3_8))  ! Ok
+   |                                             ^^^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_03.f90:38:26
+   |
+38 |     call integer_between(%val(p), 'ab', 'xyz', %val(3_8))  ! {Error}, 'b' would get the length of 'ab'
+   |                          ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_03.f90:38:48
+   |
+38 |     call integer_between(%val(p), 'ab', 'xyz', %val(3_8))  ! {Error}, 'b' would get the length of 'ab'
+   |                                                ^^^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: the character dummy argument 'b' would get a wrong length
+  --> tests/errors/percent_val_03.f90:38:5
+   |
+38 |     call integer_between(%val(p), 'ab', 'xyz', %val(3_8))  ! {Error}, 'b' would get the length of 'ab'
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ an ordinary character argument must follow all addresses that are passed to character dummy arguments with `%val`, and correspond to a character dummy argument
