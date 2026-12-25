@@ -1902,6 +1902,37 @@ static ASR::expr_t* negate_extended_array_const(Allocator& al, const Location& l
 
 }; // class CommonVisitorMethods
 
+// True if the format has an L edit descriptor without a width, which is an
+// extension: F2023 13.3.1 (R1307) requires the width.
+inline bool format_has_l_without_width(const std::string& fmt) {
+    size_t repeat_count = 0; // the unsigned number before fmt[i]
+    for (size_t i = 0; i < fmt.length(); i++) {
+        char c = std::tolower(static_cast<unsigned char>(fmt[i]));
+        if (std::isspace(static_cast<unsigned char>(c))) continue;
+        if (std::isdigit(static_cast<unsigned char>(c))) {
+            repeat_count = std::min(fmt.length(),
+                repeat_count * 10 + static_cast<size_t>(c - '0'));
+            continue;
+        }
+        size_t next = fmt.find_first_not_of(" \t", i + 1);
+        char next_char = next == std::string::npos ? '\0' : std::tolower(
+            static_cast<unsigned char>(fmt[next]));
+        if (c == '\'' || c == '"') {
+            i = fmt.find(fmt[i], i + 1); // a doubled quote starts a new string
+            if (i == std::string::npos) return false;
+        } else if (c == 'h') {
+            i += repeat_count; // a Hollerith constant
+        } else if (c == 't' && next_char == 'l') {
+            i = next; // TLn
+        } else if (c == 'l' && next_char != 'z'
+                && !std::isdigit(static_cast<unsigned char>(next_char))) {
+            return true;
+        }
+        repeat_count = 0;
+    }
+    return false;
+}
+
 inline void validate_format_string(const std::string& fmt_str, const Location& loc,
                                    diag::Diagnostics& diag) {
     enum class DescType { NONE, DATA, SLASH, COLON, CONTROL };
@@ -6576,6 +6607,11 @@ public:
         std::string fmt_str = "(" + std::string(x.m_fmt) + ")";
         format_statements[x.m_label] = fmt_str;
         validate_format_string(fmt_str, x.base.base.loc, diag);
+        if (compiler_options.std_f23_conformance && format_has_l_without_width(fmt_str)) {
+            diag.add(Diagnostic("the L edit descriptor requires a width with `--std=f23`",
+                Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
+            throw SemanticAbort();
+        }
         tmp = nullptr;
     }
 

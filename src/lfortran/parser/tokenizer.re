@@ -1153,7 +1153,7 @@ void lex_format(unsigned char *&cur, Location &loc,
                 | 'E' whitespace? 'S' whitespace? int whitespace? dot_int whitespace? E_int?
                 | 'E' whitespace? 'X' whitespace? int whitespace? dot_int whitespace? E_int?
                 | 'G' whitespace? int whitespace? (dot_int whitespace? E_int?)?
-                | 'L' whitespace? int
+                | 'L' whitespace? (int)?
                 | 'A' whitespace? (int)?
                 | 'D' whitespace? int whitespace? dot_int
                 | 'P' whitespace? 'E' whitespace? int whitespace? dot_int whitespace? E_int?
