@@ -79,4 +79,24 @@ program implicit_argument_casting_storage_02
     call iace_numeric_value(x(1))
     call iace_numeric_optional(x, k(1))
     call iace_interface(x(1))
+    call iace_numeric_shape("abcd")
+    call iace_character_length("abcd", "ab")
+    call iace_character_elemental(["abcd", "efgh"])
+    call iace_character_count("abcd")
+    call iace_character_count("abcd", 1, 2)
 end program
+
+subroutine iace_character_length(a, c)
+    integer :: a(*)
+    character(*) :: c
+    print *, a(1), len(c)
+end subroutine
+
+elemental subroutine iace_character_elemental(a)
+    integer, intent(in) :: a
+end subroutine
+
+subroutine iace_character_count(a, n)
+    integer :: n, a(*)
+    print *, a(1:n)
+end subroutine
