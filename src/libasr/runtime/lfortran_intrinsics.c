@@ -10657,46 +10657,71 @@ LFORTRAN_API float _lfortran_s_cpu_time() {
     return ((float) clock()) / CLOCKS_PER_SEC;
 }
 
-// etime (GNU extension) -------------------------------------------------------
+// etime, dtime (GNU extensions) -----------------------------------------------
 
-LFORTRAN_API float _lfortran_etime(float *user_time, float *sys_time) {
+// The CPU time in seconds used by the process so far; false if not available.
+static bool process_cpu_times(double *user_time, double *sys_time) {
 #if defined(_WIN32)
     FILETIME creation_time, exit_time, kernel_time, user_time_ft;
     if (!GetProcessTimes(GetCurrentProcess(), &creation_time, &exit_time,
             &kernel_time, &user_time_ft)) {
-        *user_time = -1.0f;
-        *sys_time = -1.0f;
-        return -1.0f;
+        return false;
     }
     ULARGE_INTEGER u, k;
     u.LowPart = user_time_ft.dwLowDateTime;
     u.HighPart = user_time_ft.dwHighDateTime;
     k.LowPart = kernel_time.dwLowDateTime;
     k.HighPart = kernel_time.dwHighDateTime;
-    *user_time = (float)(u.QuadPart * 1e-7);
-    *sys_time = (float)(k.QuadPart * 1e-7);
-    return *user_time + *sys_time;
+    *user_time = u.QuadPart * 1e-7;
+    *sys_time = k.QuadPart * 1e-7;
 #elif !defined(COMPILE_TO_WASM) && !defined(__EMSCRIPTEN__)
     struct rusage ru;
     if (getrusage(RUSAGE_SELF, &ru) != 0) {
-        *user_time = -1.0f;
-        *sys_time = -1.0f;
-        return -1.0f;
+        return false;
     }
-    *user_time = (float)ru.ru_utime.tv_sec + (float)ru.ru_utime.tv_usec * 1e-6f;
-    *sys_time = (float)ru.ru_stime.tv_sec + (float)ru.ru_stime.tv_usec * 1e-6f;
-    return *user_time + *sys_time;
+    *user_time = (double)ru.ru_utime.tv_sec + (double)ru.ru_utime.tv_usec * 1e-6;
+    *sys_time = (double)ru.ru_stime.tv_sec + (double)ru.ru_stime.tv_usec * 1e-6;
 #else
     clock_t c = clock();
     if (c == (clock_t)-1) {
+        return false;
+    }
+    *user_time = (double)c / (double)CLOCKS_PER_SEC;
+    *sys_time = 0.0;
+#endif
+    return true;
+}
+
+LFORTRAN_API float _lfortran_etime(float *user_time, float *sys_time) {
+    double user, sys;
+    if (!process_cpu_times(&user, &sys)) {
         *user_time = -1.0f;
         *sys_time = -1.0f;
         return -1.0f;
     }
-    *user_time = (float)c / (float)CLOCKS_PER_SEC;
-    *sys_time = 0.0f;
+    *user_time = (float)user;
+    *sys_time = (float)sys;
     return *user_time + *sys_time;
-#endif
+}
+
+// The CPU time since the previous call, or since the start of the program in
+// the first call. The times are those of the whole process, so all threads
+// share the previous call; calls from several threads at once are not
+// synchronized. The difference is taken in double precision, because the
+// times of a long run have no digits left for a short interval in float.
+LFORTRAN_API float _lfortran_dtime(float *user_time, float *sys_time) {
+    static double previous_user = 0.0, previous_sys = 0.0;
+    double user, sys;
+    if (!process_cpu_times(&user, &sys)) {
+        *user_time = -1.0f;
+        *sys_time = -1.0f;
+        return -1.0f;
+    }
+    *user_time = (float)(user - previous_user);
+    *sys_time = (float)(sys - previous_sys);
+    previous_user = user;
+    previous_sys = sys;
+    return *user_time + *sys_time;
 }
 
 // system_time -----------------------------------------------------------------

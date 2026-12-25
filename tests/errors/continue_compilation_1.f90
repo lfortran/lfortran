@@ -7274,3 +7274,20 @@ subroutine cc1_equivalence_named_constant()
     integer :: b(2)
     equivalence (a, b)  ! {Error} named constant 'a' cannot be an equivalence object
 end subroutine
+
+! DTIME (GNU extension) takes a real(4) array of size 2 or more.
+subroutine dtime_invalid_args(t, d, short, n, c)
+    implicit none
+    real(4), intent(out) :: t(2)
+    real(8), intent(out) :: d(2)
+    real(4), intent(out) :: short(1)
+    integer, intent(out) :: n
+    real(4), intent(in) :: c(2)
+    real(4) :: r
+    r = dtime(d)  ! {Error} dtime requires one rank-1 real(4) output array of size at least 2
+    r = dtime(short)  ! {Error} dtime requires one rank-1 real(4) output array of size at least 2
+    r = dtime(c)  ! {Error} dtime requires one rank-1 real(4) output array of size at least 2
+    call dtime(d, r)  ! {Error} dtime values argument must be a rank-1 real(4) output array of size at least 2
+    call dtime(t, n)  ! {Error} dtime time argument must be a scalar real(4) output variable
+    call dtime(t)  ! {Error} Incorrect number of arguments passed to the 'dtime' intrinsic
+end subroutine

@@ -5457,6 +5457,8 @@ RUN(NAME getpid_03 LABELS llvm EXTRA_ARGS --implicit-interface --mangle=undersco
 RUN(NAME etime_01 LABELS gfortran llvm) # GNU ETIME function and subroutine
 RUN(NAME etime_02 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # GNU ETIME typed intrinsic with allocatable tarray (#19924)
 RUN(NAME etime_03 LABELS llvm) # GNU ETIME function with strided struct designator (gfortran omits copy-out)
+RUN(NAME dtime_01 LABELS gfortran llvm) # GNU DTIME function and subroutine (#19924)
+RUN(NAME dtime_02 LABELS gfortran llvm EXTRA_ARGS --fixed-form --implicit-typing --implicit-interface GFORTRAN_ARGS -ffixed-form) # GNU DTIME without declaration
 RUN(NAME itime_01 LABELS gfortran llvm) # GNU ITIME subroutine
 RUN(NAME fdate_01 LABELS gfortran llvm) # GNU FDATE function and subroutine
 RUN(NAME fdate_02 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # GNU FDATE typed intrinsic without INTRINSIC attribute

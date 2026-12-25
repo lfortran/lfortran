@@ -3101,6 +3101,7 @@ public:
             SET_INTRINSIC_SUBROUTINE_NAME(Rename, "rename")
             SET_INTRINSIC_SUBROUTINE_NAME(Etime, "etime")
             SET_INTRINSIC_SUBROUTINE_NAME(GetLog, "getlog")
+            SET_INTRINSIC_SUBROUTINE_NAME(Dtime, "dtime")
             SET_INTRINSIC_SUBROUTINE_NAME(Itime, "itime")
             SET_INTRINSIC_SUBROUTINE_NAME(FDate, "fdate")
             SET_INTRINSIC_SUBROUTINE_NAME(HostNm, "hostnm")
