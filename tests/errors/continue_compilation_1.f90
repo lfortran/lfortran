@@ -7712,3 +7712,11 @@ module cc1_implied_do_lengths_m
     integer :: i
     character(3), parameter :: lengths(3) = [(repeat("a", i), i=1, 3)]  ! {Error} Different `character` lengths 1 and 2 in array constructor
 end module
+
+subroutine cc1_sizeof_assumed_size(x)
+    use iso_c_binding, only: c_int, c_sizeof
+    integer(c_int), intent(in) :: x(*)
+    print *, sizeof(x)  ! {Error} argument of `sizeof` must not be an assumed-size array
+    print *, c_sizeof(x)  ! {Error} argument of `c_sizeof` must not be an assumed-size array
+    print *, sizeof(x(1:2)), c_sizeof(x(1))
+end subroutine cc1_sizeof_assumed_size

@@ -2132,6 +2132,7 @@ RUN(NAME c_associated_02 LABELS gfortran llvm)
 RUN(NAME c_associated_03 LABELS gfortran llvm)
 RUN(NAME c_associated_04 LABELS gfortran llvm)
 RUN(NAME sizeof_01 LABELS gfortran llvm)
+RUN(NAME sizeof_02 LABELS gfortran llvm) # sizeof of arrays with a run-time shape
 RUN(NAME iso_c_binding_04 LABELS gfortran llvm)
 RUN(NAME submodule_45 LABELS gfortran llvm)
 RUN(NAME submodule_46 LABELS gfortran llvm)

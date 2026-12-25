@@ -9294,6 +9294,30 @@ semantic error: The end expression of the implied do loop must be a scalar integ
 7707 |     a = [(i, i = 1, r)]  ! {Error} The end expression of the implied do loop must be a scalar integer, not real(4)
      |                     ^ 
 
+warning: `sizeof` is an LFortran extension
+    --> tests/errors/continue_compilation_1.f90:7719:14
+     |
+7719 |     print *, sizeof(x)  ! {Error} argument of `sizeof` must not be an assumed-size array
+     |              ^^^^^^^^^ use the `storage_size` intrinsic function. Alternatively, use `c_sizeof` from `iso_c_binding` for `bind(c)` types
+
+semantic error: argument of `sizeof` must not be an assumed-size array
+    --> tests/errors/continue_compilation_1.f90:7719:21
+     |
+7719 |     print *, sizeof(x)  ! {Error} argument of `sizeof` must not be an assumed-size array
+     |                     ^ 
+
+semantic error: argument of `c_sizeof` must not be an assumed-size array
+    --> tests/errors/continue_compilation_1.f90:7720:23
+     |
+7720 |     print *, c_sizeof(x)  ! {Error} argument of `c_sizeof` must not be an assumed-size array
+     |                       ^ 
+
+warning: `sizeof` is an LFortran extension
+    --> tests/errors/continue_compilation_1.f90:7721:14
+     |
+7721 |     print *, sizeof(x(1:2)), c_sizeof(x(1))
+     |              ^^^^^^^^^^^^^^ use the `storage_size` intrinsic function. Alternatively, use `c_sizeof` from `iso_c_binding` for `bind(c)` types
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
