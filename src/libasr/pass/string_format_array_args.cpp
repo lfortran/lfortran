@@ -409,7 +409,10 @@ public:
                 ASR::StringFormat_t *sf = ASR::down_cast<ASR::StringFormat_t>(values[i]);
                 input_formats.insert(sf);
                 input_items(sf->m_args, sf->n_args);
-            } else if (!ASR::is_a<ASR::ImpliedDoLoop_t>(*values[i])) {
+            } else if (ASR::is_a<ASR::ImpliedDoLoop_t>(*values[i])) {
+                ASR::ImpliedDoLoop_t *idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(values[i]);
+                input_items(idl->m_values, idl->n_values);
+            } else {
                 ASR::ttype_t *type = ASRUtils::expr_type(values[i]);
                 if (ASRUtils::is_array(type) && ASRUtils::extract_physical_type(type) !=
                             ASR::array_physical_typeType::PointerArray &&
