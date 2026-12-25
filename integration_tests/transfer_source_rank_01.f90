@@ -11,7 +11,13 @@ module transfer_source_rank_01_mod
         integer :: x(2, 3)
         integer :: after = -1
     end type
+    type :: selection
+        integer :: first = 1
+    contains
+        procedure :: get => get_selected
+    end type
     integer :: calls = 0
+    integer, target :: storage(8), square(2, 2)
 contains
     subroutine check_assumed_shape(x, expected)
         integer, intent(in) :: x(:, :)
@@ -168,6 +174,43 @@ contains
         if (size(transfer(x, mold2)) /= 4) error stop 29
         if (any(transfer(transfer(x, mold2), [0.0]) /= [11, 12, 21, 22])) error stop 30
     end subroutine
+
+    function every_second() result(p)
+        integer, pointer :: p(:)
+        p => storage(1:8:2)
+    end function
+
+    function reversed() result(p)
+        integer, pointer :: p(:, :)
+        p => square(2:1:-1, :)
+    end function
+
+    function get_selected(self) result(p)
+        class(selection), intent(in) :: self
+        integer, pointer :: p(:)
+        p => storage(self%first:8:3)
+    end function
+
+    ! The target of a pointer function result need not be contiguous
+    subroutine check_pointer_results()
+        integer, allocatable :: a(:), b(:), c(:)
+        integer :: m(1), i
+        character(40) :: line
+        type(selection) :: s
+        storage = [(i, i=1, 8)]
+        square = reshape([1, 2, 3, 4], [2, 2])
+        allocate(a, source=transfer(every_second(), m, 4))
+        if (any(a /= [1, 3, 5, 7])) error stop 41
+        write(line, '(4i3)') transfer(every_second(), m, 4)
+        if (line /= "  1  3  5  7") error stop 42
+        if (sum(transfer(every_second(), m, 3)) /= 9) error stop 43
+        allocate(b, source=transfer(reversed(), m))
+        if (size(b) /= 4) error stop 44
+        if (any(b /= [2, 1, 4, 3])) error stop 45
+        s%first = 2
+        allocate(c, source=transfer(s%get(), m, 3))
+        if (any(c /= [2, 5, 8])) error stop 46
+    end subroutine
 end module
 
 program transfer_source_rank_01
@@ -176,5 +219,6 @@ program transfer_source_rank_01
     call check_ranks()
     call check_storage()
     call check_types()
+    call check_pointer_results()
     print *, "ok"
 end program

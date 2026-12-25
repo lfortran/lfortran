@@ -8504,6 +8504,14 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                 visit_expr(*x.m_source);
                 xx.m_source = create_and_allocate_temporary_variable_for_array(x.m_source,
                     "_transfer_source_", al, current_body, current_scope, exprs_with_target);
+                if (ASRUtils::is_pointer(ASRUtils::expr_type(xx.m_source)) &&
+                        !ASRUtils::is_simply_contiguous(xx.m_source)) {
+                    // The temporary for a pointer function result is a
+                    // pointer to its target, which is copied
+                    xx.m_source = create_and_allocate_temporary_variable_for_array(
+                        xx.m_source, "_transfer_source_", al, current_body,
+                        current_scope, exprs_with_target);
+                }
                 if (ASRUtils::is_array(x.m_type) && !ASRUtils::is_fixed_size_array(x.m_type)) {
                     xx.m_type = rebind_prepared_actuals_in_type(al, x.m_type,
                         original_source, &xx.m_source);
