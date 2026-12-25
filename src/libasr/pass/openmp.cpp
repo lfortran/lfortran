@@ -2003,8 +2003,8 @@ class ParallelRegionVisitor :
         std::vector<ASR::stmt_t*> nested_lowered_body={};
         std::vector<std::string> reduction_variables;
         std::map<int,std::vector<ASR::omp_clause_t*>> clauses_heirarchial;
-        ASR::expr_t* tdata_expr_copy;
-        ASR::symbol_t* thread_data_sym_copy;
+        ASR::expr_t* tdata_expr_copy = nullptr;
+        ASR::symbol_t* thread_data_sym_copy = nullptr;
         OpenMPOutlineState program_procedure_copies;
         // BindReference statements for thread_data frames declared in each scope,
         // prepended to the start of that scope's body so every frame member is
@@ -5295,6 +5295,12 @@ class ParallelRegionVisitor :
         void visit_OMPParallel(const ASR::OMPRegion_t &x,
                 std::vector<ASR::stmt_t*> *hoisted_present_target = nullptr,
                 SymbolTable *hoist_scope_override = nullptr) {
+            // An enclosing region still needs its own reductions and thread
+            // data after this one is lowered.
+            std::vector<std::string> outer_reduction_variables = std::move(reduction_variables);
+            reduction_variables.clear();
+            ASR::expr_t* outer_tdata_expr = tdata_expr_copy;
+            ASR::symbol_t* outer_thread_data_sym = thread_data_sym_copy;
             std::set<std::string> hoisted_present_flags = hoist_present_calls(
                 x, hoisted_present_target, hoist_scope_override);
             std::map<std::string, std::pair<ASR::ttype_t*, ASR::expr_t*>> involved_symbols;
@@ -5450,6 +5456,9 @@ class ParallelRegionVisitor :
                                 call_args.p, call_args.n, nullptr, false)));
             ASR::symbol_t* thread_data_sym = thread_data_module.second;
             emit_reduction_writeback(x.base.base.loc, thread_data_sym, data_expr, c);
+            reduction_variables = std::move(outer_reduction_variables);
+            tdata_expr_copy = outer_tdata_expr;
+            thread_data_sym_copy = outer_thread_data_sym;
 
             copy_back_shared_descriptor_arrays(x.base.base.loc, c, thread_data_sym, data_expr);
             deallocate_packed_allocatable_scalars(x.base.base.loc, &c, thread_data_sym,
