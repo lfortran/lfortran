@@ -23,6 +23,51 @@ namespace LCompilers {
 using ASR::down_cast;
 using ASR::is_a;
 
+// Whether an item of an implied-do loop is an array or references a function
+// or a constructor, which array_struct_temporary evaluates into a temporary
+class NeedsTemporaryVisitor: public ASR::BaseWalkVisitor<NeedsTemporaryVisitor> {
+private:
+    bool found = false;
+
+public:
+    NeedsTemporaryVisitor() {
+        visit_compile_time_value = false;
+    }
+
+    static bool check(ASR::ImpliedDoLoop_t* idl) {
+        NeedsTemporaryVisitor visitor;
+        for( size_t i = 0; i < idl->n_values; i++ ) {
+            visitor.check_item(idl->m_values[i]);
+        }
+        return visitor.found;
+    }
+
+    void check_item(ASR::expr_t* item) {
+        found = found || ASRUtils::is_array(ASRUtils::expr_type(item));
+        visit_expr(*item);
+    }
+
+    void visit_ImpliedDoLoop(const ASR::ImpliedDoLoop_t& x) {
+        for( size_t i = 0; i < x.n_values; i++ ) {
+            check_item(x.m_values[i]);
+        }
+    }
+
+    void visit_FunctionCall(const ASR::FunctionCall_t& x) {
+        found = found || x.m_value == nullptr;
+    }
+
+    void visit_IntrinsicArrayFunction(const ASR::IntrinsicArrayFunction_t& x) {
+        found = found || x.m_value == nullptr;
+    }
+
+    void visit_ArrayConstructor(const ASR::ArrayConstructor_t& x) {
+        found = found || x.m_value == nullptr;
+    }
+
+    void visit_ttype(const ASR::ttype_t& /*x*/) {}
+};
+
 class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
 
     public:
@@ -864,21 +909,10 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         return false;
     }
 
-    static bool has_array_item(ASR::ImpliedDoLoop_t* idl) {
-        for( size_t i = 0; i < idl->n_values; i++ ) {
-            if( ASR::is_a<ASR::ImpliedDoLoop_t>(*idl->m_values[i])
-                    ? has_array_item(ASR::down_cast<ASR::ImpliedDoLoop_t>(idl->m_values[i]))
-                    : ASRUtils::is_array(ASRUtils::expr_type(idl->m_values[i])) ) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    // Replaces each implied-do loop with an array item in the constructor
-    // `x`, which is left to array_struct_temporary, by a temporary. That
-    // pass evaluates an array item once, in front of the loop, where the
-    // variable of the loop is not defined.
+    // Replaces each implied-do loop with an item that needs a temporary in
+    // the constructor `x`, which is left to array_struct_temporary, by a
+    // temporary. That pass evaluates such an item once, in front of the
+    // loop, where the variable of the loop is not defined.
     void replace_loops_with_array_items(ASR::ArrayConstructor_t* x) {
         for( size_t i = 0; i < x->n_args; i++ ) {
             if( ASR::is_a<ASR::ArrayConstructor_t>(*x->m_args[i]) ) {
@@ -887,7 +921,7 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
                 continue;
             }
             if( !ASR::is_a<ASR::ImpliedDoLoop_t>(*x->m_args[i]) ||
-                    !has_array_item(ASR::down_cast<ASR::ImpliedDoLoop_t>(x->m_args[i])) ) {
+                    !NeedsTemporaryVisitor::check(ASR::down_cast<ASR::ImpliedDoLoop_t>(x->m_args[i])) ) {
                 continue;
             }
             Vec<ASR::expr_t*> args;
@@ -1488,13 +1522,32 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             return false;
         }
 
+        // Appends the statements of `pass_result` to `body`. The loop that
+        // evaluates a constructor can have constructors in its items, as in
+        // `[(sum([(i*k, i=1, n)]), k=1, m)]`. Its body is visited like that of
+        // any other loop, so that they are evaluated in every iteration, where
+        // the variable of the loop is defined.
+        void add_generated_statements(Vec<ASR::stmt_t*> &body) {
+            Vec<ASR::stmt_t*> generated;
+            generated.from_pointer_n_copy(al, pass_result.p, pass_result.size());
+            for (size_t j = 0; j < generated.size(); j++) {
+                if (ASR::is_a<ASR::DoLoop_t>(*generated[j])) {
+                    pass_result.n = 0;
+                    pass_result.reserve(al, 1);
+                    Vec<ASR::stmt_t*>* parent_body_copy = parent_body;
+                    parent_body = &body;
+                    visit_stmt(*generated[j]);
+                    parent_body = parent_body_copy;
+                }
+                body.push_back(al, generated[j]);
+            }
+        }
+
         void transform_stmts(ASR::stmt_t **&m_body, size_t &n_body) {
             Vec<ASR::stmt_t*> body;
             body.reserve(al, n_body);
             if( parent_body ) {
-                for (size_t j=0; j < pass_result.size(); j++) {
-                    parent_body->push_back(al, pass_result[j]);
-                }
+                add_generated_statements(*parent_body);
             }
 
             for (size_t i = 0; i < n_body; i++) {
@@ -1507,14 +1560,15 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 parent_body = &body;
                 visit_stmt(*m_body[i]);
                 parent_body = parent_body_copy;
-                for (size_t j = 0; j < pass_result.size(); j++) {
-                    body.push_back(al, pass_result[j]);
-                }
-                if( !remove_original_statement ) {
+                bool keep_original_statement = !remove_original_statement;
+                Vec<ASR::stmt_t*> after;
+                after.from_pointer_n_copy(al, pass_result_after.p, pass_result_after.size());
+                add_generated_statements(body);
+                if( keep_original_statement ) {
                     body.push_back(al, m_body[i]);
                 }
-                for (size_t j = 0; j < pass_result_after.size(); j++) {
-                    body.push_back(al, pass_result_after[j]);
+                for (size_t j = 0; j < after.size(); j++) {
+                    body.push_back(al, after[j]);
                 }
                 pass_result_after.n = 0;
                 remove_original_statement = false;
