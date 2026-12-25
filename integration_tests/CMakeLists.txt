@@ -10185,6 +10185,8 @@ RUN(NAME associate_72 LABELS gfortran llvm)
 RUN(NAME associate_char_len_01 LABELS gfortran llvm) # associate name of an assumed-length character array
 # GFortran 16.2 rejects valid F2018 ASSOCIATE(a => ptr_func()) in associated(p, a)
 RUN(NAME associate_73 LABELS llvm)
+RUN(NAME associate_character_component_01 LABELS gfortran llvm) # selector is a character component of an array of derived type
+RUN(NAME associate_character_component_02 LABELS llvm) # section of such an associate name as a selector, and polymorphic arrays; wrong in GFortran
 RUN(NAME associate_74 LABELS llvm) # array assignments that read the target through the selector (#21524); wrong in GFortran
 RUN(NAME associate_75 LABELS gfortran llvm) # selectors that are components with a vector subscript are not changed by the construct
 RUN(NAME associate_76 LABELS gfortran llvm) # element of the selector of the target read by the value
