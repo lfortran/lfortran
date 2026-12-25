@@ -1978,10 +1978,6 @@ static ASR::symbol_t* import_omp_runtime_symbol(Allocator &al,
     return ext;
 }
 
-// Defined below, with `LowerAtomicRegions`.
-static bool is_lockfree_atomic_update(const ASR::OMPRegion_t &x,
-        const Vec<ASR::stmt_t*> &atomic_body);
-
 class ParallelRegionVisitor :
     public ASR::ASRPassBaseWalkVisitor<ParallelRegionVisitor>
 {
@@ -7718,42 +7714,18 @@ class ParallelRegionVisitor :
             remove_original_statement = true;
         }
 
+        // Rewrites the statements of the construct for the procedure they end up
+        // in. `LowerAtomicRegions` lowers the construct itself afterwards.
         void visit_OMPAtomic(const ASR::OMPRegion_t &x) {
             nested_lowered_body = {};
-            Location loc = x.base.base.loc;
-            ASRUtils::ASRBuilder b(al, loc);
-
-            // Process the atomic section body first so any variables captured
-            // by an enclosing outlined parallel region are rewritten.
             Vec<ASR::stmt_t*> atomic_body;
             atomic_body.reserve(al, 1);
             visit_OMPBody(&x, atomic_body);
             if (failed()) return;
-
-            if (is_lockfree_atomic_update(x, atomic_body)) {
-                nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_OMPRegion_t(
-                    al, loc, ASR::omp_region_typeType::Atomic,
-                    nullptr, 0, atomic_body.p, atomic_body.n, x.m_exec_target)));
-                clauses_heirarchial[nesting_lvl].clear();
-                remove_original_statement = true;
-                return;
-            }
-
-            // Fallback: wrap general atomic constructs in gomp_atomic_start/end.
-            Vec<ASR::call_arg_t> start_args;
-            start_args.reserve(al, 0);
-            nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-                import_omp_runtime_symbol(loc, "gomp_atomic_start"), nullptr, start_args.p, start_args.n, nullptr, false)));
-
-            for (size_t i = 0; i < atomic_body.size(); i++) {
-                nested_lowered_body.push_back(atomic_body[i]);
-            }
-
-            Vec<ASR::call_arg_t> end_args;
-            end_args.reserve(al, 0);
-            nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-                import_omp_runtime_symbol(loc, "gomp_atomic_end"), nullptr, end_args.p, end_args.n, nullptr, false)));
-
+            nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_OMPRegion_t(
+                al, x.base.base.loc, ASR::omp_region_typeType::Atomic,
+                x.m_clauses, x.n_clauses, atomic_body.p, atomic_body.n,
+                x.m_exec_target)));
             clauses_heirarchial[nesting_lvl].clear();
             remove_original_statement = true;
         }
@@ -8660,9 +8632,14 @@ public:
     }
 };
 
-// Tells which atomic constructs the backend can do with an atomic instruction or
-// a compare-exchange loop.
-class LowerAtomicRegions {
+// Lowers every atomic construct, wherever it is nested. It runs after the
+// parallel regions are outlined, so that the temporaries it makes are local to
+// each thread. An update that the backend can do with an atomic instruction or a
+// compare-exchange loop stays an `Atomic` region with one assignment. Any other
+// construct becomes its statements between GOMP_atomic_start and GOMP_atomic_end.
+class LowerAtomicRegions: public PassUtils::PassVisitor<LowerAtomicRegions> {
+    PassOptions pass_options;
+
     static bool is_pure_atomic_expr(const ASR::expr_t *e) {
         if (!e) return true;
         switch (e->type) {
@@ -8749,12 +8726,10 @@ class LowerAtomicRegions {
         }
     }
 
-public:
-    static bool is_lockfree_atomic_update(const ASR::OMPRegion_t &x,
-                                          const Vec<ASR::stmt_t*> &atomic_body) {
-        if (x.n_clauses != 0 || atomic_body.size() != 1) return false;
-        if (!ASR::is_a<ASR::Assignment_t>(*atomic_body[0])) return false;
-        ASR::Assignment_t *assign = ASR::down_cast<ASR::Assignment_t>(atomic_body[0]);
+    static bool is_lockfree_atomic_update(const ASR::OMPRegion_t &x) {
+        if (x.n_clauses != 0 || x.n_body != 1) return false;
+        if (!ASR::is_a<ASR::Assignment_t>(*x.m_body[0])) return false;
+        ASR::Assignment_t *assign = ASR::down_cast<ASR::Assignment_t>(x.m_body[0]);
         if (assign->m_overloaded != nullptr || assign->m_move_allocation) return false;
         ASR::expr_t *tgt = assign->m_target;
         if (!ASR::is_a<ASR::Var_t>(*tgt) &&
@@ -8804,12 +8779,105 @@ public:
         }
         return false;
     }
-};
 
-static bool is_lockfree_atomic_update(const ASR::OMPRegion_t &x,
-        const Vec<ASR::stmt_t*> &atomic_body) {
-    return LowerAtomicRegions::is_lockfree_atomic_update(x, atomic_body);
-}
+    // An operand that the backend evaluates in place. Later passes can put
+    // statements in front of the assignment for any other operand, such as
+    // a function reference with an array argument.
+    static bool is_atomic_operand_evaluated_in_place(const ASR::expr_t *e) {
+        switch (e->type) {
+            case ASR::exprType::IntegerBinOp: {
+                auto *b = ASR::down_cast<ASR::IntegerBinOp_t>(e);
+                return b->m_op != ASR::binopType::Pow &&
+                    is_atomic_operand_evaluated_in_place(b->m_left) &&
+                    is_atomic_operand_evaluated_in_place(b->m_right);
+            }
+            case ASR::exprType::RealBinOp: {
+                auto *b = ASR::down_cast<ASR::RealBinOp_t>(e);
+                return b->m_op != ASR::binopType::Pow &&
+                    is_atomic_operand_evaluated_in_place(b->m_left) &&
+                    is_atomic_operand_evaluated_in_place(b->m_right);
+            }
+            case ASR::exprType::IntegerUnaryMinus:
+                return is_atomic_operand_evaluated_in_place(
+                    ASR::down_cast<ASR::IntegerUnaryMinus_t>(e)->m_arg);
+            case ASR::exprType::RealUnaryMinus:
+                return is_atomic_operand_evaluated_in_place(
+                    ASR::down_cast<ASR::RealUnaryMinus_t>(e)->m_arg);
+            case ASR::exprType::Cast:
+                return is_atomic_operand_evaluated_in_place(
+                    ASR::down_cast<ASR::Cast_t>(e)->m_arg);
+            default:
+                return is_pure_atomic_expr(e);
+        }
+    }
+
+    // For the lock-free update `x = x op expr` or `x = expr op x`,
+    // evaluates `expr` into a scalar temporary before the atomic region
+    // unless the backend can evaluate it in place. Only the read and the
+    // write of `x` have to be atomic. The temporary is a local variable of
+    // the procedure that holds the region, so each thread has its own.
+    void evaluate_atomic_operand(ASR::Assignment_t *assign) {
+        ASR::expr_t **left = nullptr, **right = nullptr;
+        if (ASR::is_a<ASR::IntegerBinOp_t>(*assign->m_value)) {
+            auto *bin = ASR::down_cast<ASR::IntegerBinOp_t>(assign->m_value);
+            left = &bin->m_left;
+            right = &bin->m_right;
+        } else {
+            auto *bin = ASR::down_cast<ASR::RealBinOp_t>(assign->m_value);
+            left = &bin->m_left;
+            right = &bin->m_right;
+        }
+        ASR::expr_t **operand = atomic_exprs_equal(assign->m_target, *left)
+            ? right : left;
+        if (is_atomic_operand_evaluated_in_place(*operand)) return;
+        Location loc = (*operand)->base.loc;
+        ASRUtils::ASRBuilder b(al, loc);
+        ASR::expr_t *value = b.Variable(current_scope,
+            current_scope->get_unique_name("omp_atomic_operand"),
+            ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(*operand)), ASR::intentType::Local);
+        pass_result.push_back(al, b.Assignment(value, *operand));
+        *operand = value;
+    }
+
+    ASR::stmt_t *call_runtime(const Location &loc, const std::string &name) {
+        return ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+            import_omp_runtime_symbol(al, pass_options, current_scope, loc, name),
+            nullptr, nullptr, 0, nullptr, false));
+    }
+
+public:
+    LowerAtomicRegions(Allocator &al_, const PassOptions &pass_options_):
+        PassVisitor(al_, nullptr), pass_options(pass_options_) {}
+
+    void visit_Function(const ASR::Function_t &x) {
+        if (pass_options.skip_bodies_defined_elsewhere
+                && ASRUtils::is_defined_elsewhere(x)) {
+            return;
+        }
+        PassVisitor::visit_Function(x);
+    }
+
+    void visit_OMPRegion(const ASR::OMPRegion_t &x) {
+        if (x.m_region != ASR::omp_region_typeType::Atomic) {
+            PassVisitor::visit_OMPRegion(x);
+            return;
+        }
+        Location loc = x.base.base.loc;
+        pass_result.reserve(al, x.n_body + 2);
+        if (is_lockfree_atomic_update(x)) {
+            evaluate_atomic_operand(
+                ASR::down_cast<ASR::Assignment_t>(x.m_body[0]));
+            retain_original_stmt = true;
+            return;
+        }
+        pass_result.push_back(al, call_runtime(loc, "gomp_atomic_start"));
+        for (size_t i = 0; i < x.n_body; i++) {
+            pass_result.push_back(al, x.m_body[i]);
+        }
+        pass_result.push_back(al, call_runtime(loc, "gomp_atomic_end"));
+    }
+};
 
 // Under --fast, privatize loop-invariant scalar `!$OMP ATOMIC` additive
 // updates inside outlined OpenMP parallel region functions:
@@ -9284,6 +9352,8 @@ void pass_replace_openmp(Allocator &al, ASR::TranslationUnit_t &unit,
             v.visit_TranslationUnit(unit);
         });
         if (v.failed()) return;
+        LowerAtomicRegions atomics(al, pass_options);
+        atomics.visit_TranslationUnit(unit);
         if (pass_options.fast) {
             PrivatizeLoopScalarAtomicAdds privatizer(al);
             privatizer.run(unit);
