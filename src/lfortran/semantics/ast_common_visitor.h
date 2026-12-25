@@ -183,6 +183,9 @@ class ImpliedDoLoopValuesVisitor : public ASR::BaseWalkVisitor<ImpliedDoLoopValu
     ASR::expr_t* value;
     ASR::ttype_t* type;
     int64_t element_idx;
+    // Do not evaluate a variable with an initial value, which is not a
+    // constant expression
+    bool constant_expressions_only = false;
 
     ImpliedDoLoopValuesVisitor(Allocator& al, std::vector<ASR::symbol_t*>& loop_vars, std::vector<int64_t>& loop_indices, ASR::expr_t* value_,
         ASR::ttype_t* type) :
@@ -251,7 +254,10 @@ class ImpliedDoLoopValuesVisitor : public ASR::BaseWalkVisitor<ImpliedDoLoopValu
             // this is compiletime value
             ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(x.m_v);
             if (!ASR::is_a<ASR::Variable_t>(*sym)
-                    || ASR::down_cast<ASR::Variable_t>(sym)->m_value == nullptr) {
+                    || ASR::down_cast<ASR::Variable_t>(sym)->m_value == nullptr
+                    || (constant_expressions_only
+                        && ASR::down_cast<ASR::Variable_t>(sym)->m_storage
+                            != ASR::storage_typeType::Parameter)) {
                 throw ImpliedDoLoopNotEvaluated();
             }
             this->visit_expr(*ASR::down_cast<ASR::Variable_t>(sym)->m_value);
@@ -7336,139 +7342,182 @@ public:
         }
     }
 
-    ASR::expr_t* replace_loop_var_in_expr(ASR::expr_t* expr,
-                                          ASR::symbol_t* var_sym,
-                                          int64_t value,
-                                          ASR::ttype_t* int_type) {
-        if (!expr) return expr;
-        if (ASR::is_a<ASR::Var_t>(*expr)) {
-            ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(ASR::down_cast<ASR::Var_t>(expr)->m_v);
-            if (sym == var_sym) {
-                return ASRUtils::make_IntegerConstant_util(al, expr->base.loc, value, int_type);
-            }
-            return expr;
-        } else if (ASR::is_a<ASR::IntegerBinOp_t>(*expr)) {
-            ASR::IntegerBinOp_t* binop = ASR::down_cast<ASR::IntegerBinOp_t>(expr);
-            ASR::expr_t* left = replace_loop_var_in_expr(binop->m_left, var_sym, value, int_type);
-            ASR::expr_t* right = replace_loop_var_in_expr(binop->m_right, var_sym, value, int_type);
-            binop->m_left = left;
-            binop->m_right = right;
-            ASR::expr_t* left_val = ASRUtils::expr_value(left);
-            ASR::expr_t* right_val = ASRUtils::expr_value(right);
-            if (!left_val) left_val = left;
-            if (!right_val) right_val = right;
-            if (ASR::is_a<ASR::IntegerConstant_t>(*left_val) &&
-                ASR::is_a<ASR::IntegerConstant_t>(*right_val)) {
-                if (ASRUtils::extract_kind_from_ttype_t(binop->m_type) == 16) {
-                    lf_int128 lv = ASRUtils::extract_int128_value(left_val);
-                    lf_int128 rv = ASRUtils::extract_int128_value(right_val);
-                    lf_int128 res = lf_i128_zero();
-                    switch (binop->m_op) {
-                        case ASR::binopType::Add: res = lf_i128_add(lv, rv); break;
-                        case ASR::binopType::Sub: res = lf_i128_sub(lv, rv); break;
-                        case ASR::binopType::Mul: res = lf_i128_mul(lv, rv); break;
-                        case ASR::binopType::Div: res = lf_i128_sdiv(lv, rv); break;
-                        case ASR::binopType::Pow: res = lf_i128_pow(lv, rv); break;
-                        default: return expr;
-                    }
-                    return ASRUtils::make_IntegerConstant_i16(al, expr->base.loc, res, binop->m_type);
-                }
-                int64_t lv = ASR::down_cast<ASR::IntegerConstant_t>(left_val)->m_n;
-                int64_t rv = ASR::down_cast<ASR::IntegerConstant_t>(right_val)->m_n;
-                int64_t result = 0;
-                switch (binop->m_op) {
-                    case ASR::binopType::Add: result = lv + rv; break;
-                    case ASR::binopType::Sub: result = lv - rv; break;
-                    case ASR::binopType::Mul: result = lv * rv; break;
-                    case ASR::binopType::Div: result = lv / rv; break;
-                    case ASR::binopType::Pow: {
-                        result = 1;
-                        for (int64_t p = 0; p < rv; p++) result *= lv;
-                        break;
-                    }
-                    default: return expr;
-                }
-                return ASRUtils::EXPR(
-                    ASR::make_IntegerConstant_t(al, expr->base.loc, result, binop->m_type));
-            }
-            return expr;
-        } else if (ASR::is_a<ASR::IntegerUnaryMinus_t>(*expr)) {
-            ASR::IntegerUnaryMinus_t* umin = ASR::down_cast<ASR::IntegerUnaryMinus_t>(expr);
-            ASR::expr_t* arg = replace_loop_var_in_expr(umin->m_arg, var_sym, value, int_type);
-            umin->m_arg = arg;
-            ASR::expr_t* arg_val = ASRUtils::expr_value(arg);
-            if (!arg_val) arg_val = arg;
-            if (ASR::is_a<ASR::IntegerConstant_t>(*arg_val)) {
-                if (ASRUtils::extract_kind_from_ttype_t(umin->m_type) == 16) {
-                    return ASRUtils::make_IntegerConstant_i16(al, expr->base.loc,
-                        lf_i128_neg(ASRUtils::extract_int128_value(arg_val)), umin->m_type);
-                }
-                int64_t av = ASR::down_cast<ASR::IntegerConstant_t>(arg_val)->m_n;
-                return ASRUtils::EXPR(
-                    ASR::make_IntegerConstant_t(al, expr->base.loc, -av, umin->m_type));
-            }
-            return expr;
-        } else if (ASR::is_a<ASR::Cast_t>(*expr)
-                && ASR::down_cast<ASR::Cast_t>(expr)->m_kind
-                    == ASR::cast_kindType::IntegerToInteger) {
-            ASR::Cast_t* cast = ASR::down_cast<ASR::Cast_t>(expr);
-            cast->m_arg = replace_loop_var_in_expr(cast->m_arg, var_sym, value, int_type);
-            ASR::expr_t* arg_val = ASRUtils::expr_value(cast->m_arg);
-            if (!arg_val) arg_val = cast->m_arg;
-            int64_t arg_value = 0;
-            if (ASRUtils::extract_int64_from_constant(arg_val, arg_value)) {
-                return ASRUtils::make_IntegerConstant_util(al, expr->base.loc,
-                    arg_value, cast->m_type);
-            }
-            return expr;
-        } else if (ASR::is_a<ASR::IntegerConstant_t>(*expr)) {
-            return expr;
-        }
-        return expr;
-    }
+    // The variables of the DATA implied do loops around an object, from the
+    // outermost one, and their values in the current iteration.
+    struct DataLoopIteration {
+        std::vector<ASR::symbol_t*> vars;
+        std::vector<int64_t> values;
+    };
 
-    void substitute_var_in_implied_do_loop(ASR::ImpliedDoLoop_t* idl,
-                                           ASR::symbol_t* var_sym,
-                                           int64_t value,
-                                           ASR::ttype_t* int_type) {
-        idl->m_start = replace_loop_var_in_expr(idl->m_start, var_sym, value, int_type);
-        idl->m_end = replace_loop_var_in_expr(idl->m_end, var_sym, value, int_type);
-        idl->m_increment = replace_loop_var_in_expr(idl->m_increment, var_sym, value, int_type);
-        for (size_t i = 0; i < idl->n_values; i++) {
-            ASR::expr_t* val = idl->m_values[i];
-            if (ASR::is_a<ASR::ImpliedDoLoop_t>(*val)) {
-                substitute_var_in_implied_do_loop(
-                    ASR::down_cast<ASR::ImpliedDoLoop_t>(val), var_sym, value, int_type);
-            } else {
-                substitute_var_in_data_object(val, var_sym, value, int_type);
-            }
+    // The constant that `expr`, a subscript in a DATA implied do loop or a
+    // bound of a nested one, evaluates to in `iteration`, or nullptr if it is
+    // not a constant expression.
+    ASR::expr_t* evaluate_in_data_loop(ASR::expr_t* expr,
+            DataLoopIteration &iteration) {
+        ImpliedDoLoopValuesVisitor visitor(al, iteration.vars,
+            iteration.values, nullptr, nullptr);
+        visitor.constant_expressions_only = true;
+        try {
+            return visitor.evaluate_constant(*expr);
+        } catch (const ImpliedDoLoopNotEvaluated&) {
+            ASR::expr_t* value = ASRUtils::expr_value(expr);
+            return ASRUtils::is_value_constant(value) ? value : nullptr;
         }
     }
 
-    // Substitutes `value` for the DO variable `var_sym` in the subscripts of
-    // the data implied-DO object `object`, an array element or a structure
-    // component such as `a(i)%b(j)%c`. Returns whether a part of the object
-    // has a subscript list.
-    bool substitute_var_in_data_object(ASR::expr_t* object,
-                                       ASR::symbol_t* var_sym,
-                                       int64_t value,
-                                       ASR::ttype_t* int_type) {
+    // The start and the step of a DATA implied do loop and the number of its
+    // iterations, max((end - start + step) / step, 0) (F2023 11.1.7.4.1).
+    struct DataLoopControl {
+        int64_t start;
+        int64_t step;
+        int64_t iterations;
+    };
+
+    // Evaluates the control of the DATA implied do loop `loop` in the current
+    // iteration of the loops around it. If a bound is not constant, reports
+    // an error, or, without `report`, returns false.
+    bool evaluate_data_loop_control(ASR::ImpliedDoLoop_t* loop,
+            DataLoopIteration &iteration, DataLoopControl &control,
+            bool report) {
+        auto evaluate = [&](ASR::expr_t* expr, const std::string &message,
+                int64_t &result) -> bool {
+            ASR::expr_t* value = evaluate_in_data_loop(expr, iteration);
+            if (value && ASRUtils::extract_int64_from_constant(value, result)) {
+                return true;
+            }
+            if (!report) return false;
+            diag.add(Diagnostic(value ? "data implied do loop bounds must be "
+                "integer constants within 64-bit range" : message,
+                Level::Error, Stage::Semantic, {
+                    Label("", {expr->base.loc})
+                }));
+            throw SemanticAbort();
+        };
+        int64_t end = 0;
+        control.step = 1;
+        if (!evaluate(loop->m_start, "The start variable of the data implied "
+                    "do loop must be constants", control.start)
+                || !evaluate(loop->m_end, "The end variable of the data "
+                    "implied do loop must be constants", end)
+                || (loop->m_increment && !evaluate(loop->m_increment,
+                    "The increment variable of the data implied do loop must "
+                    "be a constant", control.step))) {
+            return false;
+        }
+        if (control.step == 0) {
+            diag.add(Diagnostic(
+                "the step of a data implied do loop must not be zero",
+                Level::Error, Stage::Semantic, {
+                    Label("", {loop->m_increment->base.loc})
+                }));
+            throw SemanticAbort();
+        }
+        // Unsigned, as the distance may not fit into int64_t
+        uint64_t distance = 0, step = 0;
+        if (control.step > 0) {
+            distance = (uint64_t) end - (uint64_t) control.start;
+            step = control.step;
+        } else {
+            distance = (uint64_t) control.start - (uint64_t) end;
+            step = -(uint64_t) control.step;
+        }
+        bool empty = control.step > 0 ? control.start > end
+            : control.start < end;
+        control.iterations = empty ? 0 : (int64_t) std::min<uint64_t>(
+            distance / step, INT64_MAX - 1) + 1;
+        return true;
+    }
+
+    // Whether a bound of a loop nested in the DATA implied do loop `loop`
+    // depends on the variable `var`.
+    static bool nested_data_loop_depends_on(ASR::ImpliedDoLoop_t* loop,
+            ASR::symbol_t* var) {
+        for (size_t i = 0; i < loop->n_values; i++) {
+            if (!ASR::is_a<ASR::ImpliedDoLoop_t>(*loop->m_values[i])) continue;
+            ASR::ImpliedDoLoop_t* nested =
+                ASR::down_cast<ASR::ImpliedDoLoop_t>(loop->m_values[i]);
+            if (ASRUtils::expr_references_symbol(nested->m_start, var)
+                    || ASRUtils::expr_references_symbol(nested->m_end, var)
+                    || ASRUtils::expr_references_symbol(nested->m_increment, var)
+                    || nested_data_loop_depends_on(nested, var)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // The number of elements of the DATA implied do loop `loop`, at most
+    // `limit`. Sets `can_validate` to false if a bound is not constant.
+    int64_t count_implied_do_loop_elements(ASR::ImpliedDoLoop_t* loop,
+            int64_t limit, bool& can_validate,
+            DataLoopIteration iteration = {}) {
+        DataLoopControl control;
+        if (!evaluate_data_loop_control(loop, iteration, control, false)) {
+            can_validate = false;
+            return 0;
+        }
+        if (control.iterations == 0) return 0;
+        ASR::symbol_t* var = ASR::down_cast<ASR::Var_t>(loop->m_var)->m_v;
+        iteration.vars.push_back(var);
+        iteration.values.push_back(control.start);
+        auto count_iteration = [&]() {
+            int64_t count = 0;
+            for (size_t i = 0; i < loop->n_values && can_validate; i++) {
+                int64_t n = 1;
+                if (ASR::is_a<ASR::ImpliedDoLoop_t>(*loop->m_values[i])) {
+                    n = count_implied_do_loop_elements(
+                        ASR::down_cast<ASR::ImpliedDoLoop_t>(loop->m_values[i]),
+                        limit, can_validate, iteration);
+                }
+                count = n > limit - count ? limit : count + n;
+            }
+            return count;
+        };
+        if (!nested_data_loop_depends_on(loop,
+                ASRUtils::symbol_get_past_external(var))) {
+            int64_t count = count_iteration();
+            return count > limit / control.iterations ? limit
+                : count * control.iterations;
+        }
+        int64_t total = 0;
+        for (int64_t i = 0; i < control.iterations && can_validate
+                && total < limit; i++) {
+            iteration.values.back() = control.start + i * control.step;
+            int64_t count = count_iteration();
+            total = count > limit - total ? limit : total + count;
+        }
+        return total;
+    }
+
+    // Replaces the subscripts of the DATA implied do object `object`, an
+    // array element or a structure component such as `a(i)%b(j)%c`, by their
+    // values in `iteration`. Returns whether a part of the object has a
+    // subscript list.
+    bool evaluate_data_object_subscripts(ASR::expr_t* object,
+            DataLoopIteration &iteration) {
         if (ASR::is_a<ASR::ArrayItem_t>(*object)) {
-            ASR::ArrayItem_t* arr = ASR::down_cast<ASR::ArrayItem_t>(object);
-            for (size_t j = 0; j < arr->n_args; j++) {
-                ASR::expr_t* idx = arr->m_args[j].m_right;
-                if (idx) {
-                    arr->m_args[j].m_right = replace_loop_var_in_expr(
-                        idx, var_sym, value, int_type);
+            ASR::ArrayItem_t* item = ASR::down_cast<ASR::ArrayItem_t>(object);
+            for (size_t i = 0; i < item->n_args; i++) {
+                ASR::expr_t* subscript = item->m_args[i].m_right;
+                ASR::expr_t* value = evaluate_in_data_loop(subscript, iteration);
+                if (!value || !ASR::is_a<ASR::IntegerConstant_t>(*value)) {
+                    diag.add(Diagnostic(
+                        "a subscript in a data implied do loop must be a "
+                        "scalar integer constant expression",
+                        Level::Error, Stage::Semantic, {
+                            Label("", {subscript->base.loc})
+                        }));
+                    throw SemanticAbort();
                 }
+                item->m_args[i].m_right = value;
             }
-            substitute_var_in_data_object(arr->m_v, var_sym, value, int_type);
+            evaluate_data_object_subscripts(item->m_v, iteration);
             return true;
         }
         if (ASR::is_a<ASR::StructInstanceMember_t>(*object)) {
-            return substitute_var_in_data_object(
+            return evaluate_data_object_subscripts(
                 ASR::down_cast<ASR::StructInstanceMember_t>(object)->m_v,
-                var_sym, value, int_type);
+                iteration);
         }
         return false;
     }
@@ -7570,62 +7619,22 @@ public:
                                           size_t &value_index,
                                           DataModuleElements* module_elements = nullptr,
                                           std::vector<DataLocalElement>* local_elements = nullptr,
-                                          DataComponentElements* component_elements = nullptr) {
+                                          DataComponentElements* component_elements = nullptr,
+                                          DataLoopIteration iteration = {}) {
         ASR::ImpliedDoLoop_t *implied_do_loop = ASR::down_cast<ASR::ImpliedDoLoop_t>(implied_do_loop_expr);
-        ASR::expr_t* loop_start_expr = implied_do_loop->m_start;
-        ASR::expr_t* loop_end_expr = implied_do_loop->m_end;
-        ASR::expr_t* loop_increment_expr = implied_do_loop->m_increment;
-        ASR::expr_t* start_expr_value = ASRUtils::expr_value(loop_start_expr);
-        ASR::expr_t* end_expr_value = ASRUtils::expr_value(loop_end_expr);
-        if (!start_expr_value) {
-            diag.add(Diagnostic(
-                "The start variable of the data implied do loop must be constants",
-                Level::Error, Stage::Semantic, {
-                    Label("",{loop_start_expr->base.loc})
-                }));
-            throw SemanticAbort();
+        // A loop without elements uses no value. Its iterations are not
+        // expanded, as there may be many around an empty nested loop.
+        bool constant_control = true;
+        if (count_implied_do_loop_elements(implied_do_loop, 1,
+                constant_control, iteration) == 0 && constant_control) {
+            return;
         }
-        if (!end_expr_value) {
-            diag.add(Diagnostic(
-                "The end variable of the data implied do loop must be constants",
-                Level::Error, Stage::Semantic, {
-                    Label("",{loop_end_expr->base.loc})
-                }));
-            throw SemanticAbort();
-        }
+        DataLoopControl control;
+        evaluate_data_loop_control(implied_do_loop, iteration, control, true);
 
-        ASR::ttype_t *integer_type = ASRUtils::TYPE(
-                                        ASR::make_Integer_t(al, data_stmt.base.base.loc,
-                                        compiler_options.po.default_integer_kind)
-                                    );
-
-        if (!loop_increment_expr) {
-            loop_increment_expr = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, data_stmt.base.base.loc, 1, integer_type));
-        }
-        ASR::expr_t* increment_expr_value = ASRUtils::expr_value(loop_increment_expr);
-        if (!increment_expr_value) {
-            diag.add(Diagnostic(
-                "The increment variable of the data implied do loop must be a constant",
-                Level::Error, Stage::Semantic, {
-                    Label("",{loop_increment_expr->base.loc})
-                }));
-            throw SemanticAbort();
-        }
-
-        int64_t loop_start = 0, loop_end = 0, loop_increment = 0;
-        if (!ASRUtils::extract_int64_from_constant(start_expr_value, loop_start) ||
-            !ASRUtils::extract_int64_from_constant(end_expr_value, loop_end) ||
-            !ASRUtils::extract_int64_from_constant(increment_expr_value, loop_increment)) {
-            diag.add(Diagnostic(
-                "data implied do loop bounds must be integer constants within 64-bit range",
-                Level::Error, Stage::Semantic, {
-                    Label("", {data_stmt.base.base.loc})
-                }));
-            throw SemanticAbort();
-        }
-
-        ASR::symbol_t* loop_var_sym = ASRUtils::symbol_get_past_external(
+        iteration.vars.push_back(
             ASR::down_cast<ASR::Var_t>(implied_do_loop->m_var)->m_v);
+        iteration.values.push_back(control.start);
 
         // Collect values when in top-level module scope or BLOCK DATA instead
         // of emitting runtime assignments for DATA statements.
@@ -7647,27 +7656,26 @@ public:
         }
 
         ASRUtils::ExprStmtDuplicator exprDuplicator(al);
-        for (int64_t loop_var = loop_start; loop_var <= loop_end; loop_var += loop_increment) {
+        for (int64_t i = 0; i < control.iterations; i++) {
+            iteration.values.back() = control.start + i * control.step;
             for (size_t value_index_in_loop = 0; value_index_in_loop < implied_do_loop->n_values; value_index_in_loop++) {
-                ASR::expr_t* duplicatedExpr = exprDuplicator.duplicate_expr(
-                                                implied_do_loop->m_values[value_index_in_loop]);
-                if (ASR::is_a<ASR::ImpliedDoLoop_t>(*duplicatedExpr)) {
-                    // Substitute the current loop variable in nested loop before recursing
-                    ASR::ImpliedDoLoop_t* nested_idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(duplicatedExpr);
-                    substitute_var_in_implied_do_loop(nested_idl, loop_var_sym, loop_var, integer_type);
-                    handle_implied_do_loop_data_stmt(data_stmt, data_stmt_set, duplicatedExpr, value_index, module_elements, local_elements, component_elements);
-                } else if (ASR::is_a<ASR::ArrayItem_t>(*duplicatedExpr)
+                ASR::expr_t* loop_value = implied_do_loop->m_values[value_index_in_loop];
+                if (ASR::is_a<ASR::ImpliedDoLoop_t>(*loop_value)) {
+                    handle_implied_do_loop_data_stmt(data_stmt, data_stmt_set, loop_value, value_index, module_elements, local_elements, component_elements, iteration);
+                    continue;
+                }
+                ASR::expr_t* duplicatedExpr = exprDuplicator.duplicate_expr(loop_value);
+                if (ASR::is_a<ASR::ArrayItem_t>(*duplicatedExpr)
                         || (ASR::is_a<ASR::StructInstanceMember_t>(*duplicatedExpr)
                             && !ASRUtils::is_array(ASRUtils::expr_type(duplicatedExpr))
-                            && substitute_var_in_data_object(duplicatedExpr,
-                                loop_var_sym, loop_var, integer_type))) {
+                            && evaluate_data_object_subscripts(duplicatedExpr,
+                                iteration))) {
                     // An array element such as `x(i)`, or a structure
                     // component of one such as `a(i)%b%c`
                     ASR::ArrayItem_t* array_item_expr = nullptr;
                     if (ASR::is_a<ASR::ArrayItem_t>(*duplicatedExpr)) {
                         array_item_expr = ASR::down_cast<ASR::ArrayItem_t>(duplicatedExpr);
-                        substitute_var_in_data_object(duplicatedExpr,
-                            loop_var_sym, loop_var, integer_type);
+                        evaluate_data_object_subscripts(duplicatedExpr, iteration);
                     }
                     // In a module, a component of an element of an array of
                     // derived type is set in the initial value of the array.
@@ -8894,61 +8902,6 @@ public:
     }
 
 
-    // Helper function to recursively count elements in an implied do loop
-    int64_t count_implied_do_loop_elements(ASR::ImpliedDoLoop_t* implied_do_loop, bool& can_validate) {
-        ASR::expr_t* start_expr_value = ASRUtils::expr_value(implied_do_loop->m_start);
-        ASR::expr_t* end_expr_value = ASRUtils::expr_value(implied_do_loop->m_end);
-        ASR::expr_t* increment_expr = implied_do_loop->m_increment;
-
-        if (!start_expr_value || !end_expr_value) {
-            can_validate = false;
-            return 0;
-        }
-        if (!ASR::is_a<ASR::IntegerConstant_t>(*start_expr_value) ||
-            !ASR::is_a<ASR::IntegerConstant_t>(*end_expr_value)) {
-            can_validate = false;
-            return 0;
-        }
-        int64_t increment = 1;
-        if (increment_expr) {
-            ASR::expr_t* increment_value = ASRUtils::expr_value(increment_expr);
-            if (!increment_value || !ASRUtils::extract_int64_from_constant(increment_value, increment)) {
-                can_validate = false;
-                return 0;
-            }
-        }
-
-        int64_t start = 0;
-        int64_t end = 0;
-        if (!ASRUtils::extract_int64_from_constant(start_expr_value, start) ||
-            !ASRUtils::extract_int64_from_constant(end_expr_value, end)) {
-            can_validate = false;
-            return 0;
-        }
-        int64_t iterations = 0;
-        if (increment > 0) {
-            iterations = (end - start) / increment + 1;
-            if (iterations < 0) iterations = 0;
-        } else {
-            can_validate = false;
-            return 0;
-        }
-
-        // Count elements per iteration (may contain nested implied do loops)
-        int64_t elements_per_iteration = 0;
-        for (size_t i = 0; i < implied_do_loop->n_values; i++) {
-            ASR::expr_t* value = implied_do_loop->m_values[i];
-            if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value)) {
-                elements_per_iteration += count_implied_do_loop_elements(
-                    ASR::down_cast<ASR::ImpliedDoLoop_t>(value), can_validate);
-                if (!can_validate) return 0;
-            } else {
-                elements_per_iteration += 1;
-            }
-        }
-        return iterations * elements_per_iteration;
-    }
-
     // Returns the PARAMETER (named constant) Variable referenced by a
     // DATA-statement object expression, walking through struct-member and
     // array-index accessors and into the elements of a data implied-do-loop,
@@ -9184,6 +9137,9 @@ public:
             // Validate element count: Check if total LHS elements match RHS values
             // Else, throw error
             size_t total_lhs_elements = 0;
+            // Loops are counted up to this number of elements
+            int64_t loop_limit = std::max<int64_t>(a->n_value + 1, 1000000);
+            bool loop_limit_reached = false;
             bool can_validate = true;
             for (size_t j = 0; j < a->n_object; j++) {
                 // Convert AST expression to ASR to get type information
@@ -9213,8 +9169,10 @@ public:
                 } else if (ASR::is_a<ASR::ImpliedDoLoop_t>(*object)) {
                     // Recursively count implied do loop elements (handles nested loops)
                     ASR::ImpliedDoLoop_t *implied_do_loop = ASR::down_cast<ASR::ImpliedDoLoop_t>(object);
-                    int64_t count = count_implied_do_loop_elements(implied_do_loop, can_validate);
+                    int64_t count = count_implied_do_loop_elements(implied_do_loop,
+                        loop_limit, can_validate);
                     if (!can_validate) break;
+                    loop_limit_reached |= count == loop_limit;
                     total_lhs_elements += count;
                 } else {
                     // Scalar variable adds 1 element
@@ -9224,7 +9182,8 @@ public:
             // Perform validation if we can determine element counts
             if (can_validate && total_lhs_elements != a->n_value) {
                 diag.add(Diagnostic(
-                    "DATA statement element count mismatch: " + std::to_string(total_lhs_elements) + 
+                    "DATA statement element count mismatch: "
+                    + std::string(loop_limit_reached ? "at least " : "") + std::to_string(total_lhs_elements) +
                     " elements on left-hand side, " + std::to_string(a->n_value) + " values on right-hand side",
                     Level::Error, Stage::Semantic, {
                         Label("", {x.base.base.loc})
@@ -9284,6 +9243,9 @@ public:
 
                 // Note: this also happens for a case like:
                 // data x(1), x(2), x(3) / 1, 2, 3 /
+                // The values are counted separately, as an implied do loop
+                // may use none or several of them.
+                size_t j = 0;
                 for (size_t i=0;i<a->n_object;++i) {
                     // Here we are now dealing with just one variable (object)
                     // and the corresponding value at a time, such as:
@@ -9291,7 +9253,6 @@ public:
                     // or
                     // x(2) / 2 /
                     //
-                    size_t j = i;
                     this->visit_expr(*a->m_object[i]);
                     ASR::expr_t* object = ASRUtils::EXPR(tmp);
                     ASR::ttype_t* obj_type = ASRUtils::expr_type(object);

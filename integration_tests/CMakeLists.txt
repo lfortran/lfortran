@@ -6715,8 +6715,11 @@ RUN(NAME data_implied_do_04 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortra
 RUN(NAME data_implied_do_05 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME data_implied_do_06 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME data_implied_do_07 LABELS gfortran llvm)
+RUN(NAME data_implied_do_21 LABELS gfortran llvm) # negative steps and loops without iterations (#17107)
 RUN(NAME data_implied_do_08 LABELS gfortran llvm)
 RUN(NAME data_implied_do_09 LABELS gfortran llvm)
+RUN(NAME data_implied_do_19 LABELS gfortran llvm) # intrinsic functions in the subscripts (#21653)
+RUN(NAME data_implied_do_20 LABELS llvm) # named constant arrays in the subscripts (#21653); GFortran 16 stores the values in wrong elements
 RUN(NAME data_implied_do_10 LABELS lean gfortran llvm)
 RUN(NAME data_implied_do_11 LABELS gfortran llvm)
 RUN(NAME data_implied_do_12 LABELS gfortran llvm)
