@@ -10809,6 +10809,11 @@ public:
         // The statements added to `current_body` form a prologue that runs
         // before the dispatch to the entry points.
         CurrentBodyScope body_scope(*this, &master_function_body, current_scope);
+        auto& scope_data_master = data_structure[current_scope->counter];
+        for (ASR::stmt_t *stmt: scope_data_master) {
+            master_function_body.push_back(al, stmt);
+        }
+        scope_data_master.clear();
         record_procedure_references(current_scope, x.m_items, x.n_items);
         // The master function implements the procedure and its ENTRY points,
         // so its statements access their names like the procedure's own,

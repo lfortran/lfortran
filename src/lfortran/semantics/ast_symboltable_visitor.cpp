@@ -2504,6 +2504,40 @@ public:
             }
         }
 
+        if (is_master) {
+            // Only the master executes the body of the procedure, so the
+            // statements that associate its EQUIVALENCE objects move there.
+            auto it = data_structure.find(old_scope->counter);
+            if (it != data_structure.end()) {
+                std::vector<ASR::stmt_t*> stmts = std::move(it->second);
+                data_structure.erase(it);
+                for (ASR::stmt_t *stmt: stmts) {
+                    rebind_dims.visit_stmt(*stmt);
+                }
+                data_structure[current_scope->counter] = std::move(stmts);
+            }
+            // DATA statements in the body initialize the master's variables,
+            // so its aliases share the storage in its scope.
+            for (auto &item: current_scope->get_scope()) {
+                ASR::symbol_t *old_sym = old_scope->get_symbol(item.first);
+                if (old_sym == nullptr || !ASR::is_a<ASR::Variable_t>(*old_sym)) continue;
+                auto alias = equivalence_aliases.find(ASR::down_cast<ASR::Variable_t>(old_sym));
+                if (alias == equivalence_aliases.end()) continue;
+                EquivalenceAlias copy = alias->second;
+                copy.storage = ASR::down_cast<ASR::Variable_t>(
+                    current_scope->get_symbol(copy.storage->m_name));
+                equivalence_aliases[ASR::down_cast<ASR::Variable_t>(item.second)] = copy;
+            }
+            for (ASR::stmt_t *stmt: data_structure[current_scope->counter]) {
+                if (!ASR::is_a<ASR::CPtrToPointer_t>(*stmt)) continue;
+                // An alias that is not in a planned group: its storage is
+                // not known to DATA statements.
+                ASR::Variable_t *v = ASRUtils::EXPR2VAR(
+                    ASR::down_cast<ASR::CPtrToPointer_t>(stmt)->m_ptr);
+                equivalence_aliases.insert({v, {nullptr, 0, v->m_type}});
+            }
+        }
+
         // An entry returns its own result variable; the master takes them all as arguments.
         ASR::expr_t* return_var_expr = nullptr;
         for (auto &name: result_names) {
