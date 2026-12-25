@@ -9255,6 +9255,38 @@ public:
         return llvm::ConstantStruct::get(t, elements);
     }
 
+    template <typename T>
+    llvm::Constant* get_const_data_array(const void* data, size_t n) {
+        return llvm::ConstantDataArray::get(context,
+            llvm::ArrayRef<T>(static_cast<const T*>(data), n));
+    }
+
+    // The constant of an integer or real array, made from its data at once
+    // instead of from one constant per element, or nullptr when the data does
+    // not have the layout of an LLVM array of `elem_type`.
+    llvm::Constant* get_packed_const_array(ASR::ArrayConstant_t* arr_const,
+            size_t n, llvm::Type* elem_type) {
+        ASR::ttype_t* type = ASRUtils::type_get_past_array(arr_const->m_type);
+        int kind = ASRUtils::extract_kind_from_ttype_t(type);
+        if (ASR::is_a<ASR::Integer_t>(*type) && elem_type->isIntegerTy(8 * kind)) {
+            switch (kind) {
+                case 1: return get_const_data_array<uint8_t>(arr_const->m_data, n);
+                case 2: return get_const_data_array<uint16_t>(arr_const->m_data, n);
+                case 4: return get_const_data_array<uint32_t>(arr_const->m_data, n);
+                case 8: return get_const_data_array<uint64_t>(arr_const->m_data, n);
+                default: return nullptr;
+            }
+        }
+        if (ASR::is_a<ASR::Real_t>(*type)) {
+            if (kind == 4 && elem_type->isFloatTy()) {
+                return get_const_data_array<float>(arr_const->m_data, n);
+            } else if (kind == 8 && elem_type->isDoubleTy()) {
+                return get_const_data_array<double>(arr_const->m_data, n);
+            }
+        }
+        return nullptr;
+    }
+
     llvm::Constant* get_const_array(ASR::expr_t *value, llvm::Type* type) {
         if (ASR::is_a<ASR::ArrayBroadcast_t>(*value)) {
             ASR::ArrayBroadcast_t* broadcast = ASR::down_cast<ASR::ArrayBroadcast_t>(value);
@@ -9292,13 +9324,19 @@ public:
         ASR::ttype_t* arr_ttype = arr_const ? arr_const->m_type : arr_ctor->m_type;
         std::vector<llvm::Constant*> arr_elements;
         size_t arr_const_size = (size_t) ASRUtils::get_fixed_size_of_array(arr_ttype);
-        arr_elements.reserve(arr_const_size);
         llvm::ArrayType* arr_type = nullptr;
         llvm::Type* elem_type = type;
         if (type->isArrayTy()) {
             arr_type = llvm::cast<llvm::ArrayType>(type);
             elem_type = arr_type->getElementType();
         }
+        if (arr_const) {
+            if (llvm::Constant* packed = get_packed_const_array(arr_const,
+                    arr_const_size, elem_type)) {
+                return packed;
+            }
+        }
+        arr_elements.reserve(arr_const_size);
         int a_kind;
         for (size_t i = 0; i < arr_const_size; i++) {
             ASR::expr_t* elem = arr_const ?
