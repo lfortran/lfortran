@@ -1382,6 +1382,20 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             return has_call.found;
         }
 
+        // Whether `test` holds for a value of `idl` or of a loop nested in it.
+        template <typename Test>
+        static bool any_value(ASR::ImpliedDoLoop_t* idl, const Test& test) {
+            for (size_t i = 0; i < idl->n_values; i++) {
+                ASR::expr_t* value = idl->m_values[i];
+                if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value)
+                        ? any_value(ASR::down_cast<ASR::ImpliedDoLoop_t>(value), test)
+                        : test(value)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         static void collect_character_items(ASR::ImpliedDoLoop_t* idl,
                 std::vector<ASR::expr_t*>& items) {
             for (size_t i = 0; i < idl->n_values; i++) {
@@ -1858,6 +1872,17 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             for (size_t i = 0; i < n_stmts; i++) {
                 pass_result.push_back(al, stmts[i]);
             }
+        }
+
+        // Whether `value` is an array constructor with an implied do loop of
+        // character values, such as the substrings `c(:)(1:i)`.
+        static bool is_character_array_loop(ASR::expr_t* value) {
+            if (!ASR::is_a<ASR::ArrayConstructor_t>(*value) ||
+                    !ASRUtils::is_character(*ASRUtils::expr_type(value))) {
+                return false;
+            }
+            ASR::ArrayConstructor_t* array = ASR::down_cast<ASR::ArrayConstructor_t>(value);
+            return array->n_args == 1 && ASR::is_a<ASR::ImpliedDoLoop_t>(*array->m_args[0]);
         }
 
         // Whether the values of `idl` cannot be the values of one array
@@ -2387,10 +2412,15 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                     // Expand a loop whose values one temporary array cannot
                     // hold into its values, unless it is long or has bounds
                     // that are not known, and otherwise store the values.
+                    // The substrings of the elements of an array, `c(:)(1:i)`,
+                    // which are an array constructor with a loop, cannot be
+                    // expanded: their type has their number and length, in
+                    // which the loop variable is not replaced.
                     if (needs_separate_values(implied_do_loop)) {
                         Vec<ASR::expr_t*> values;
                         values.reserve(al, 16);
-                        if (!expand_implied_do_loop_flat(implied_do_loop, values,
+                        if (any_value(implied_do_loop, is_character_array_loop) ||
+                                !expand_implied_do_loop_flat(implied_do_loop, values,
                                     ASR::is_a<ASR::Tuple_t>(*implied_do_loop->m_type) ?
                                     std::numeric_limits<uint64_t>::max() :
                                     ASRUtils::implied_do_loop_folded_bounds_expansion_limit)) {
