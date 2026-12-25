@@ -10159,6 +10159,25 @@ LFORTRAN_API int _lfortran_str_compare(char *s1, int64_t s1_len, char *s2, int64
     return 0;
 }
 
+// The same for characters of `kind` bytes each; the lengths count characters.
+LFORTRAN_API int _lfortran_str_compare_kind(char *s1, int64_t s1_len,
+        char *s2, int64_t s2_len, int32_t kind) {
+    int64_t n = MAX(s1_len, s2_len);
+    for (int64_t i = 0; i < n; i++) {
+        uint32_t c1 = ' ', c2 = ' ';
+        if (i < s1_len) {
+            c1 = 0;
+            memcpy(&c1, s1 + i * kind, (size_t)kind);
+        }
+        if (i < s2_len) {
+            c2 = 0;
+            memcpy(&c2, s2 + i * kind, (size_t)kind);
+        }
+        if (c1 != c2) return c1 < c2 ? -1 : 1;
+    }
+    return 0;
+}
+
 LFORTRAN_API int _lfortran_str_compare_c(const char *s1, const char *s2) {
     int64_t s1_len = s1 ? (int64_t)strlen(s1) : 0;
     int64_t s2_len = s2 ? (int64_t)strlen(s2) : 0;

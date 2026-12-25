@@ -3458,20 +3458,25 @@ public:
 
     llvm::Value* lfortran_str_cmp(
         llvm::Value* left_arg, llvm::Value* left_arg_len,
-        llvm::Value* right_arg, llvm::Value* right_arg_len)
+        llvm::Value* right_arg, llvm::Value* right_arg_len, int kind=1)
     {
         std::string runtime_func_name = "_lfortran_str_compare";
+        std::vector<llvm::Type*> arg_types = {
+            character_type, llvm_utils->i64,
+            character_type, llvm_utils->i64};
+        std::vector<llvm::Value*> args = {left_arg, left_arg_len, right_arg, right_arg_len};
+        if (kind != 1) {
+            runtime_func_name = "_lfortran_str_compare_kind";
+            arg_types.push_back(llvm_utils->i32);
+            args.push_back(llvm::ConstantInt::get(llvm_utils->i32, kind));
+        }
         llvm::Function *fn = LLVM::get_or_declare_function(*module, runtime_func_name,
-                llvm_utils->i32, {
-                    character_type, llvm_utils->i64,
-                    character_type, llvm_utils->i64
-                });
+                llvm_utils->i32, arg_types);
         fn->setOnlyReadsMemory();
         fn->setDoesNotThrow();
 #if LLVM_VERSION_MAJOR >= 9
         fn->addFnAttr(llvm::Attribute::WillReturn);
 #endif
-        std::vector<llvm::Value*> args = {left_arg, left_arg_len, right_arg, right_arg_len};
         return builder->CreateCall(fn, args);
     }
 
@@ -24556,7 +24561,8 @@ public:
             phi->addIncoming(slow_res, slow_bb);
             tmp = phi;
         } else {
-            tmp = lfortran_str_cmp(left, left_len, right, right_len);
+            // Semantics makes sure that both sides have the same kind
+            tmp = lfortran_str_cmp(left, left_len, right, right_len, left_str->m_kind);
         }
         switch (x.m_op) {
             case (ASR::cmpopType::Eq) : {
