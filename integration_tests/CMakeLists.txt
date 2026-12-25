@@ -5083,6 +5083,9 @@ RUN(NAME asynchronous_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME asynchronous_02 LABELS gfortran llvm)
 RUN(NAME asynchronous_03 LABELS gfortran llvm
         EXTRAFILES asynchronous_03_module.f90)
+RUN(NAME asynchronous_04 LABELS gfortran llvm
+        EXTRAFILES asynchronous_04_module.f90 asynchronous_04c.c
+        EXTRA_ARGS --mangle=underscore-ext)
 RUN(NAME noalias_dummy_01 LABELS gfortran llvm)
 RUN(NAME noalias_dummy_02 LABELS gfortran llvm)
 RUN(NAME noalias_dummy_03 LABELS gfortran llvm)

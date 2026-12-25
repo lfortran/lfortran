@@ -1961,7 +1961,8 @@ end module
                 for (llvm::BasicBlock &block: fn) {
                     for (llvm::Instruction &inst: block) {
                         auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
-                        if (call && (!call->getCalledFunction() ||
+                        if (call && !call->isInlineAsm() &&
+                                (!call->getCalledFunction() ||
                                 (name == "procedure_actual" &&
                                 call->getCalledFunction()->getName().contains("invoke")))) {
                             indirect_calls++;
