@@ -57,6 +57,28 @@ contains
         if (present(f)) r = f(k)
     end function
 
+    ! Several optional dummies in one interface block
+    integer function pick(f, g, s, k) result(r)
+        optional :: f, g, s
+        external :: f, g, s
+        interface
+            integer function f(k)
+                integer, intent(in) :: k
+            end function
+            integer function g(k, m)
+                integer, intent(in) :: k, m
+            end function
+            subroutine s(k)
+                integer, intent(inout), optional :: k
+            end subroutine
+        end interface
+        integer, intent(in) :: k
+        r = 0
+        if (present(f)) r = r + f(k)
+        if (present(g)) r = r + 100*g(m=k, k=1)
+        if (present(s)) call s(r)
+    end function
+
     ! Two dummies of the same statement, one without an interface body
     subroutine both(p, q, k)
         external :: p, q
@@ -93,6 +115,11 @@ contains
         next = k + 1
     end function
 
+    integer function distance(k, m)
+        integer, intent(in) :: k, m
+        distance = m - k
+    end function
+
     subroutine twice(k)
         integer, intent(inout), optional :: k
         if (present(k)) k = 2*k
@@ -120,5 +147,23 @@ program external_dummy_interface_01
     n = 4
     call both(external_dummy_interface_01_inc, twice, n)
     if (n /= 10) error stop 6
+    if (pick(next, distance, twice, 4) /= 610) error stop 7
+    if (pick(k=4) /= 0) error stop 8
+    if (pick(g=distance, k=4) /= 300) error stop 9
+    if (inner(next, 2) /= 3) error stop 10
+    if (inner(k=2) /= -1) error stop 11
     print *, "ok"
+contains
+    integer function inner(f, k) result(r)
+        optional :: f
+        external :: f
+        interface
+            integer function f(k)
+                integer, intent(in) :: k
+            end function
+        end interface
+        integer, intent(in) :: k
+        r = -1
+        if (present(f)) r = f(k)
+    end function
 end program

@@ -4989,10 +4989,11 @@ public:
             return;
         }
         if (ASR::is_a<ASR::Variable_t>(*sym)) {
-            // An optional dummy: its implicit interface is in the parent scope
+            // An optional dummy: remove its implicit interface as well
             ASR::symbol_t* iface = ASR::down_cast<ASR::Variable_t>(sym)->m_type_declaration;
             LCOMPILERS_ASSERT(iface != nullptr);
-            scope->parent->erase_symbol(ASRUtils::symbol_name(iface));
+            ASRUtils::symbol_parent_symtab(iface)->erase_symbol(
+                ASRUtils::symbol_name(iface));
         }
         scope->erase_symbol(name);
         externals.erase(std::remove(externals.begin(), externals.end(), name),
