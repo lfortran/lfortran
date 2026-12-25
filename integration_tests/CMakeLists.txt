@@ -4372,6 +4372,7 @@ RUN(NAME allocate_27 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME allocate_28 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME allocate_source_function_01 LABELS gfortran llvm) # the length, the shape and the value come from one function reference
 RUN(NAME allocate_source_function_02 LABELS llvm) # a function in the source is referenced once
+RUN(NAME allocate_source_function_03 LABELS gfortran llvm) # explicit-shape function result extent depending on argument
 RUN(NAME allocate_source_unlimited_string_01 LABELS gfortran llvm) # class(*) with a character source of run-time length
 RUN(NAME allocate_source_ptr_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME allocate_source_ptr_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)

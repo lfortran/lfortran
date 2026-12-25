@@ -7840,11 +7840,49 @@ public:
         if (source_cond && source != nullptr &&
                 ASR::is_a<ASR::FunctionCall_t>(*source) && !source_used_once) {
             // The length and the bounds of the result can refer to the
-            // actual arguments. The declaration gets its own copy of these
-            // expressions, since a pass may replace a part of the statement
-            // by a variable that is not defined yet at the declaration.
+            // actual arguments, which may only be defined when the ALLOCATE
+            // statement executes (and may change across executions). Defer
+            // non-constant array bounds or character lengths on an allocatable
+            // temporary so the declaration at scoping-unit entry does not
+            // evaluate uninitialized extents or lengths.
             ASR::ttype_t* source_type = ASRUtils::ExprStmtDuplicator(al)
                 .duplicate_ttype(ASRUtils::expr_type(source));
+            if (!ASRUtils::is_pointer(source_type)) {
+                ASR::ttype_t* inner = ASRUtils::type_get_past_allocatable(source_type);
+                if (ASRUtils::is_array(inner)) {
+                    ASR::Array_t* arr = ASR::down_cast<ASR::Array_t>(inner);
+                    bool non_const_dims = false;
+                    if (!ASRUtils::is_allocatable(source_type)) {
+                        for (size_t i = 0; i < arr->n_dims; i++) {
+                            if (arr->m_dims[i].m_length == nullptr ||
+                                    !ASRUtils::is_value_constant(arr->m_dims[i].m_length) ||
+                                    (arr->m_dims[i].m_start != nullptr &&
+                                        !ASRUtils::is_value_constant(arr->m_dims[i].m_start))) {
+                                non_const_dims = true;
+                                break;
+                            }
+                        }
+                    }
+                    ASR::ttype_t* elem_type = arr->m_type;
+                    bool non_const_str_len = false;
+                    if (ASRUtils::is_character(*elem_type)) {
+                        ASR::String_t* str = ASRUtils::get_string_type(elem_type);
+                        if (str->m_len == nullptr || !ASRUtils::is_value_constant(str->m_len)) {
+                            non_const_str_len = true;
+                            elem_type = ASRUtils::TYPE(ASR::make_String_t(
+                                al, x.base.base.loc, str->m_kind, nullptr,
+                                ASR::string_length_kindType::DeferredLength,
+                                ASR::string_physical_typeType::DescriptorString));
+                        }
+                    }
+                    if (non_const_dims || non_const_str_len) {
+                        ASR::ttype_t* empty_arr = ASRUtils::create_array_type_with_empty_dims(
+                            al, arr->n_dims, elem_type);
+                        source_type = ASRUtils::TYPE(ASRUtils::make_Allocatable_t_util(
+                            al, x.base.base.loc, empty_arr));
+                    }
+                }
+            }
             std::string tmp_name = get_unique_body_name(
                 "__lfortran_allocate_source_tmp");
             SetChar variable_dependencies_vec;
@@ -7873,7 +7911,8 @@ public:
                     al, x.base.base.loc, tmp_var, source))
                 : ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
                     al, x.base.base.loc, tmp_var, source, nullptr,
-                    compiler_options.po.realloc_lhs_arrays, false));
+                    ASRUtils::is_allocatable(source_type) ||
+                        compiler_options.po.realloc_lhs_arrays, false));
             current_body->push_back(al, assign_source);
             source = tmp_var;
         }
