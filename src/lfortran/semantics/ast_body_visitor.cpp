@@ -8353,9 +8353,110 @@ public:
         }
     }
 
+    // Finds the largest statement label of a list of statements (FindMax), or
+    // gives the labels of a further copy of statements, and the branches to
+    // them inside of this copy, new ids: CollectTargets, then Rewrite.
+    class LabelVisitor : public ASR::BaseWalkVisitor<LabelVisitor> {
+        public:
+        enum Mode { FindMax, CollectTargets, Rewrite };
+        Allocator &al;
+        Mode mode = FindMax;
+        int64_t next_label = 0;
+        std::set<int64_t> claimed;
+        std::map<int64_t, int64_t> remap;
+
+        LabelVisitor(Allocator &al_) : al(al_) {}
+
+        void visit_GoToTarget(const ASR::GoToTarget_t &x) {
+            ASR::GoToTarget_t *t = const_cast<ASR::GoToTarget_t*>(&x);
+            if (mode == CollectTargets) {
+                if (!claimed.insert(t->m_id).second
+                        && remap.find(t->m_id) == remap.end()) {
+                    remap[t->m_id] = ++next_label;
+                }
+            } else {
+                rewrite(t->m_id, t->m_name);
+            }
+        }
+
+        void visit_GoTo(const ASR::GoTo_t &x) {
+            ASR::GoTo_t *g = const_cast<ASR::GoTo_t*>(&x);
+            if (mode != CollectTargets) {
+                rewrite(g->m_target_id, g->m_name);
+            }
+        }
+
+        void visit_BlockCall(const ASR::BlockCall_t &x) {
+            ASR::BlockCall_t *bc = const_cast<ASR::BlockCall_t*>(&x);
+            if (bc->m_label != -1) {
+                if (mode == CollectTargets) {
+                    if (!claimed.insert(bc->m_label).second
+                            && remap.find(bc->m_label) == remap.end()) {
+                        remap[bc->m_label] = ++next_label;
+                    }
+                } else if (mode == FindMax) {
+                    next_label = std::max(next_label, bc->m_label);
+                } else {
+                    auto it = remap.find(bc->m_label);
+                    if (it != remap.end()) {
+                        bc->m_label = it->second;
+                    }
+                }
+            }
+            ASR::Block_t *block = ASR::down_cast<ASR::Block_t>(bc->m_m);
+            for (size_t i = 0; i < block->n_body; i++) {
+                this->visit_stmt(*block->m_body[i]);
+            }
+        }
+
+        void visit_AssociateBlockCall(const ASR::AssociateBlockCall_t &x) {
+            ASR::AssociateBlock_t *block =
+                ASR::down_cast<ASR::AssociateBlock_t>(x.m_m);
+            for (size_t i = 0; i < block->n_body; i++) {
+                this->visit_stmt(*block->m_body[i]);
+            }
+        }
+
+        void visit_expr(const ASR::expr_t & /*x*/) {}
+        void visit_ttype(const ASR::ttype_t & /*x*/) {}
+
+        void rewrite(int64_t &id, char *&name) {
+            if (mode == FindMax) {
+                next_label = std::max(next_label, id);
+                return;
+            }
+            auto it = remap.find(id);
+            if (it != remap.end()) {
+                id = it->second;
+                name = s2c(al, std::to_string(it->second));
+            }
+        }
+    };
+
+    // The labels that a copy of a block gets follow the largest statement
+    // label, which has at most five digits
+    int64_t last_copied_label = 99999;
+
     void visit_case_stmt(const AST::case_stmt_t& x, Vec<ASR::case_stmt_t*>& case_stmts) {
         AST::CaseStmt_t* Case_Stmt = (AST::CaseStmt_t*)(&(x.base));
         std::vector<ASR::expr_t*> expr_accum;
+        // ASR has one case for the values and one for every range of a CASE
+        // statement, each of them with its own copy of the block
+        LabelVisitor labels_of_copies(al);
+        auto transform_case_body = [&](Vec<ASR::stmt_t*> &case_body_vec) {
+            case_body_vec.reserve(al, Case_Stmt->n_body);
+            transform_stmts(case_body_vec, Case_Stmt->n_body, Case_Stmt->m_body);
+            LabelVisitor &v = labels_of_copies;
+            v.next_label = last_copied_label;
+            v.remap.clear();
+            for (LabelVisitor::Mode mode: {LabelVisitor::CollectTargets,
+                    LabelVisitor::Rewrite}) {
+                if (mode == LabelVisitor::Rewrite && v.remap.empty()) break;
+                v.mode = mode;
+                for (ASR::stmt_t *stmt: case_body_vec) v.visit_stmt(*stmt);
+            }
+            last_copied_label = v.next_label;
+        };
         auto emit_expr_group = [&](const Location &loc) {
             if (expr_accum.empty()) return;
             Vec<ASR::expr_t*> expr_vec;
@@ -8364,8 +8465,7 @@ public:
                 expr_vec.push_back(al, item);
             }
             Vec<ASR::stmt_t*> case_body_vec;
-            case_body_vec.reserve(al, Case_Stmt->n_body);
-            transform_stmts(case_body_vec, Case_Stmt->n_body, Case_Stmt->m_body);
+            transform_case_body(case_body_vec);
             ASR::case_stmt_t *new_case = ASR::down_cast<ASR::case_stmt_t>(
                 ASR::make_CaseStmt_t(al, loc, expr_vec.p, expr_vec.size(),
                                         case_body_vec.p, case_body_vec.size(), false));
@@ -8426,8 +8526,7 @@ public:
                     }
                 }
                 Vec<ASR::stmt_t*> case_body_vec;
-                case_body_vec.reserve(al, Case_Stmt->n_body);
-                transform_stmts(case_body_vec, Case_Stmt->n_body, Case_Stmt->m_body);
+                transform_case_body(case_body_vec);
                 ASR::case_stmt_t *new_case = ASR::down_cast<ASR::case_stmt_t>(
                     ASR::make_CaseStmt_Range_t(al, x.base.loc, m_start, m_end,
                                                 case_body_vec.p, case_body_vec.size()));
@@ -10313,83 +10412,6 @@ public:
             const std::vector<std::pair<std::pair<size_t, size_t>,
                                         std::pair<size_t, size_t>>> &copies) {
         LCOMPILERS_ASSERT(dispatch_gotos.size() == dispatch_targets.size());
-        class LabelVisitor : public ASR::BaseWalkVisitor<LabelVisitor> {
-            public:
-            enum Mode { FindMax, CollectTargets, Rewrite };
-            Allocator &al;
-            Mode mode = FindMax;
-            int64_t next_label = 0;
-            std::set<int64_t> claimed;
-            std::map<int64_t, int64_t> remap;
-
-            LabelVisitor(Allocator &al_) : al(al_) {}
-
-            void visit_GoToTarget(const ASR::GoToTarget_t &x) {
-                ASR::GoToTarget_t *t = const_cast<ASR::GoToTarget_t*>(&x);
-                if (mode == CollectTargets) {
-                    if (!claimed.insert(t->m_id).second
-                            && remap.find(t->m_id) == remap.end()) {
-                        remap[t->m_id] = ++next_label;
-                    }
-                } else {
-                    rewrite(t->m_id, t->m_name);
-                }
-            }
-
-            void visit_GoTo(const ASR::GoTo_t &x) {
-                ASR::GoTo_t *g = const_cast<ASR::GoTo_t*>(&x);
-                if (mode != CollectTargets) {
-                    rewrite(g->m_target_id, g->m_name);
-                }
-            }
-
-            void visit_BlockCall(const ASR::BlockCall_t &x) {
-                ASR::BlockCall_t *bc = const_cast<ASR::BlockCall_t*>(&x);
-                if (bc->m_label != -1) {
-                    if (mode == CollectTargets) {
-                        if (!claimed.insert(bc->m_label).second
-                                && remap.find(bc->m_label) == remap.end()) {
-                            remap[bc->m_label] = ++next_label;
-                        }
-                    } else if (mode == FindMax) {
-                        next_label = std::max(next_label, bc->m_label);
-                    } else {
-                        auto it = remap.find(bc->m_label);
-                        if (it != remap.end()) {
-                            bc->m_label = it->second;
-                        }
-                    }
-                }
-                ASR::Block_t *block = ASR::down_cast<ASR::Block_t>(bc->m_m);
-                for (size_t i = 0; i < block->n_body; i++) {
-                    this->visit_stmt(*block->m_body[i]);
-                }
-            }
-
-            void visit_AssociateBlockCall(const ASR::AssociateBlockCall_t &x) {
-                ASR::AssociateBlock_t *block =
-                    ASR::down_cast<ASR::AssociateBlock_t>(x.m_m);
-                for (size_t i = 0; i < block->n_body; i++) {
-                    this->visit_stmt(*block->m_body[i]);
-                }
-            }
-
-            void visit_expr(const ASR::expr_t & /*x*/) {}
-            void visit_ttype(const ASR::ttype_t & /*x*/) {}
-
-            void rewrite(int64_t &id, char *&name) {
-                if (mode == FindMax) {
-                    next_label = std::max(next_label, id);
-                    return;
-                }
-                auto it = remap.find(id);
-                if (it != remap.end()) {
-                    id = it->second;
-                    name = s2c(al, std::to_string(it->second));
-                }
-            }
-        };
-
         LabelVisitor v(al);
         for (size_t i = 0; i < prologue_stmts.size(); i++) {
             v.visit_stmt(*prologue_stmts[i]);
