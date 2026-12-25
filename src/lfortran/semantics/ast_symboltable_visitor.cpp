@@ -878,6 +878,24 @@ public:
         }
     }
 
+    // Whether the procedure `name` declared in `scope` has the name of a
+    // generic interface, of which it can be a specific procedure. An interface
+    // body and an internal procedure are declared in the scope of the interface
+    // block or of the host, where they hide a generic interface of the
+    // enclosing scopes.
+    bool shares_generic_name(const std::string &name, SymbolTable *scope) const {
+        // The innermost entry can be the scope of the procedure `name` itself
+        ContainedProcedureScope *siblings = contained_procedure_scope;
+        while (siblings && siblings->scope != scope) {
+            siblings = siblings->enclosing;
+        }
+        bool is_internal = siblings && siblings->are_internal();
+        ASR::symbol_t *sym = is_interface || is_internal
+            ? scope->get_symbol(name) : scope->resolve_symbol(name);
+        return sym && ASR::is_a<ASR::GenericProcedure_t>(
+            *ASRUtils::symbol_get_past_external(sym));
+    }
+
     // A module procedure, or a procedure of an interface body in the
     // module's specification part, is not defined until its turn comes, so
     // until then its name must not be taken to be an intrinsic procedure.
@@ -3445,16 +3463,8 @@ public:
                 throw SemanticAbort();
             }
         }
-        // An interface body declares its procedure in the scope of the interface
-        // block, where it hides a generic interface of the host.
-        ASR::symbol_t* existing_sym_check = is_interface
-            ? parent_scope->get_symbol(sym_name)
-            : parent_scope->resolve_symbol(sym_name);
-        if (existing_sym_check) {
-            existing_sym_check = ASRUtils::symbol_get_past_external(existing_sym_check);
-        }
         if ( interface_name == sym_name || is_pending_generic_procedure(sym_name, parent_scope, false) ||
-             (existing_sym_check && ASR::is_a<ASR::GenericProcedure_t>(*existing_sym_check)) ) {
+             shares_generic_name(sym_name, parent_scope) ) {
             sym_name = sym_name + "~genericprocedure";
         }
 
@@ -4448,17 +4458,9 @@ public:
             deftype = ASR::deftypeType::Interface;
         }
 
-        // An interface body declares its procedure in the scope of the interface
-        // block, where it hides a generic interface of the host.
-        ASR::symbol_t* existing_sym_check = is_interface
-            ? parent_scope->get_symbol(sym_name)
-            : parent_scope->resolve_symbol(sym_name);
-        if (existing_sym_check) {
-            existing_sym_check = ASRUtils::symbol_get_past_external(existing_sym_check);
-        }
         if (is_pending_generic_procedure(sym_name, parent_scope, false)
-            || interface_name == to_lower(sym_name) ||
-            (existing_sym_check && ASR::is_a<ASR::GenericProcedure_t>(*existing_sym_check))) {
+            || interface_name == to_lower(sym_name)
+            || shares_generic_name(sym_name, parent_scope)) {
             // This specific procedure shares its generic interface's name, so
             // it is stored under "<name>~genericprocedure" to avoid clashing
             // with the GenericProcedure symbol in the symbol table. The real
