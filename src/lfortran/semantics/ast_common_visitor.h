@@ -17152,6 +17152,23 @@ public:
                             Label("", {pass_attribute->base.loc})
                         }));
                 }
+                // F2023 C1604 and C1612: a named variable of type EVENT_TYPE or
+                // NOTIFY_TYPE shall be a coarray. Only the variables of a
+                // scoping unit are checked, not the components, the dummy
+                // arguments and the function results.
+                if (!is_derived_type && !is_argument && corank == 0
+                        && s_intent == ASRUtils::intent_local
+                        && type_declaration != nullptr) {
+                    for (const char *tn : {"event_type", "notify_type"}) {
+                        if (ASRUtils::is_iso_fortran_env_type_symbol(
+                                current_scope, type_declaration, tn)) {
+                            diag.add(Diagnostic(
+                                "variable `" + to_lower(s.m_name) + "` of type `"
+                                + tn + "` must be a coarray",
+                                Level::Error, Stage::Semantic, {Label("", {s.loc})}));
+                        }
+                    }
+                }
                 if( std::find(excluded_from_symtab.begin(), excluded_from_symtab.end(), sym) == excluded_from_symtab.end() ) {
                     if ( !is_implicitly_declared && !is_external) {
                         SetChar variable_dependencies_vec;

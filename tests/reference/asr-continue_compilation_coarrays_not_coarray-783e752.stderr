@@ -1,0 +1,17 @@
+semantic error: variable `e` of type `event_type` must be a coarray
+ --> tests/errors/continue_compilation_coarrays_not_coarray.f90:8:25
+  |
+8 |     type(event_type) :: e
+  |                         ^ 
+
+semantic error: variable `n` of type `notify_type` must be a coarray
+ --> tests/errors/continue_compilation_coarrays_not_coarray.f90:9:26
+  |
+9 |     type(notify_type) :: n
+  |                          ^ 
+
+semantic error: variable `le` of type `event_type` must be a coarray
+  --> tests/errors/continue_compilation_coarrays_not_coarray.f90:12:29
+   |
+12 |         type(event_type) :: le
+   |                             ^^ 

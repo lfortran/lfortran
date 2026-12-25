@@ -1,0 +1,13 @@
+{
+    "basename": "asr-continue_compilation_coarrays_not_coarray-783e752",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/errors/continue_compilation_coarrays_not_coarray.f90",
+    "infile_hash": "7f2f24ce2b9a9d1a06276b9bb4d5e4c6c0b41069390d0dad1a70945e",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "asr-continue_compilation_coarrays_not_coarray-783e752.stdout",
+    "stdout_hash": "ea1f524117b4d6ab0c5042fd75a959d32da9c8cd418dda8f5eee8a5f",
+    "stderr": "asr-continue_compilation_coarrays_not_coarray-783e752.stderr",
+    "stderr_hash": "58b4cbc6b3fdab04471778646b239017186ce76b94936469e20c475a",
+    "returncode": 1
+}
