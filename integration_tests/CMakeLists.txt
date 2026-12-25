@@ -7021,6 +7021,7 @@ RUN(NAME data_large_saved_04 LABELS gfortran llvm) # several DATA statements for
 RUN(NAME data_large_saved_05 LABELS gfortran llvm) # declarations that refer to the array
 RUN(NAME data_large_saved_06 LABELS gfortran llvm GFORTRAN_ARGS -fmax-array-constructor=500000) # bounds beyond 32 bits, higher ranks, types and signed zeros
 RUN(NAME data_large_saved_07 LABELS gfortran llvm) # NAMELIST input and output
+RUN(NAME data_large_saved_08 LABELS gfortran llvm) # the bits of real and complex values
 RUN(NAME data_large_module_01 LABELS gfortran llvm EXTRAFILES data_large_module_01_mod.f90 data_large_module_01_ext.f90 EXTRA_ARGS --separate-compilation)
 RUN(NAME data_large_module_02 LABELS gfortran llvm EXTRAFILES data_large_module_02c.c EXTRA_ARGS --separate-compilation) # C main program
 RUN(NAME data_large_module_03 LABELS gfortran llvm EXTRAFILES data_large_module_03c.c) # C main program, declaration initializers

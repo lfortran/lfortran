@@ -1485,8 +1485,83 @@ void LLVMEvaluator::save_asm_file(llvm::Module &m, const std::string &filename)
     write_file(filename, get_asm(m));
 }
 
+// The array constant `init` of real values, or of complex values (structures
+// of real values), as an array of integers of the type `T` with the same bits,
+// or nullptr when an element has no known bits.
+template <typename T>
+static llvm::Constant *real_array_bits(llvm::Constant *init) {
+    if (auto *data = llvm::dyn_cast<llvm::ConstantDataArray>(init)) {
+        return llvm::ConstantDataArray::get(init->getContext(),
+            llvm::ArrayRef<T>(reinterpret_cast<const T*>(
+                data->getRawDataValues().data()), data->getNumElements()));
+    }
+    llvm::Type *element_type = init->getType()->getArrayElementType();
+    uint64_t n = init->getType()->getArrayNumElements();
+    unsigned n_parts = element_type->isStructTy()
+        ? element_type->getStructNumElements() : 1;
+    std::vector<T> bits;
+    bits.reserve(n * n_parts);
+    for (uint64_t i = 0; i < n; i++) {
+        llvm::Constant *element = init->getAggregateElement((unsigned) i);
+        if (!element) return nullptr;
+        for (unsigned j = 0; j < n_parts; j++) {
+            auto *value = llvm::dyn_cast_or_null<llvm::ConstantFP>(
+                element_type->isStructTy()
+                    ? element->getAggregateElement(j) : element);
+            if (!value) return nullptr;
+            bits.push_back((T) value->getValueAPF().bitcastToAPInt()
+                .getZExtValue());
+        }
+    }
+    return llvm::ConstantDataArray::get(init->getContext(), bits);
+}
+
+// Gives large real(4), real(8) and complex arrays an integer initial value
+// with the same bits. LLVM keeps about 400 bytes for every real value that it
+// writes to an object file, because it adds a fill of zero bytes after each,
+// but only the value itself for an integer.
+static void use_integer_initializers(llvm::Module &m) {
+    constexpr uint64_t min_elements = 1024;
+    std::vector<llvm::GlobalVariable*> globals;
+    for (llvm::GlobalVariable &g : m.globals()) {
+        if (g.hasInitializer() && g.getValueType()->isArrayTy()
+                && g.getValueType()->getArrayNumElements() >= min_elements
+                && !g.getInitializer()->isNullValue()) {
+            globals.push_back(&g);
+        }
+    }
+    for (llvm::GlobalVariable *g : globals) {
+        llvm::Type *type = g->getValueType()->getArrayElementType();
+        if (auto *complex = llvm::dyn_cast<llvm::StructType>(type)) {
+            if (complex->getNumElements() != 2
+                    || complex->getElementType(0) != complex->getElementType(1)) {
+                continue;
+            }
+            type = complex->getElementType(0);
+        }
+        llvm::Constant *init = nullptr;
+        if (type->isFloatTy()) {
+            init = real_array_bits<uint32_t>(g->getInitializer());
+        } else if (type->isDoubleTy()) {
+            init = real_array_bits<uint64_t>(g->getInitializer());
+        }
+        if (!init) continue;
+        auto *replacement = new llvm::GlobalVariable(m, init->getType(),
+            g->isConstant(), g->getLinkage(), init, "", g,
+            g->getThreadLocalMode(), g->getType()->getPointerAddressSpace());
+        replacement->copyAttributesFrom(g);
+        replacement->setComdat(g->getComdat());
+        replacement->copyMetadata(g, 0);
+        replacement->takeName(g);
+        g->replaceAllUsesWith(
+            llvm::ConstantExpr::getBitCast(replacement, g->getType()));
+        g->eraseFromParent();
+    }
+}
+
 void LLVMEvaluator::save_object_file(llvm::Module &m, const std::string &filename) {
     configure_module(m);
+    use_integer_initializers(m);
 
     llvm::legacy::PassManager pass;
 #if LLVM_VERSION_MAJOR < 10
