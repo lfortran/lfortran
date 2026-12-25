@@ -2186,6 +2186,102 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             }
         }
 
+        // Whether an output item contains a function reference that may have
+        // effects, and so has to keep its place in the left-to-right order of
+        // the output list when a later item is hoisted before the statement.
+        static bool has_call_with_effects(ASR::expr_t* expr) {
+            class HasCall : public ASR::BaseWalkVisitor<HasCall> {
+                public:
+                bool found = false;
+                void visit_FunctionCall(const ASR::FunctionCall_t &/*x*/) {
+                    found = true;
+                }
+                void visit_IntrinsicImpureFunction(
+                        const ASR::IntrinsicImpureFunction_t &/*x*/) {
+                    found = true;
+                }
+            };
+            HasCall has_call;
+            has_call.visit_expr(*expr);
+            return has_call.found;
+        }
+
+        // Whether the item `expr` is evaluated into a temporary before the
+        // output statement by the replacer.
+        static bool output_item_is_hoisted(ASR::expr_t* expr) {
+            class HoistDetector : public ASR::BaseWalkVisitor<HoistDetector> {
+                public:
+                bool found = false;
+                void visit_ImpliedDoLoop(
+                        const ASR::ImpliedDoLoop_t &/*x*/) {
+                    found = true;
+                }
+                void visit_ArrayConstructor(
+                        const ASR::ArrayConstructor_t &/*x*/) {
+                    found = true;
+                }
+                void visit_ArrayConstant(
+                        const ASR::ArrayConstant_t &/*x*/) {
+                    found = true;
+                }
+            };
+            HoistDetector detector;
+            detector.visit_expr(*expr);
+            return detector.found;
+        }
+
+        // Whether `expr` can be evaluated once into a scalar temporary of
+        // its type before the statement.
+        static bool can_spill_output_item(ASR::expr_t* expr) {
+            ASR::ttype_t* type = ASRUtils::expr_type(expr);
+            if (ASRUtils::is_array(type) || ASRUtils::is_allocatable(type)
+                    || ASRUtils::is_pointer(type)) {
+                return false;
+            }
+            ASR::ttype_t* element_type = ASRUtils::extract_type(type);
+            if (ASR::is_a<ASR::Integer_t>(*element_type) ||
+                    ASR::is_a<ASR::UnsignedInteger_t>(*element_type) ||
+                    ASR::is_a<ASR::Real_t>(*element_type) ||
+                    ASR::is_a<ASR::Complex_t>(*element_type) ||
+                    ASR::is_a<ASR::Logical_t>(*element_type)) {
+                return true;
+            }
+            if (ASR::is_a<ASR::String_t>(*element_type)) {
+                ASR::String_t* string_type =
+                    ASR::down_cast<ASR::String_t>(element_type);
+                return string_type->m_len_kind !=
+                        ASR::string_length_kindType::AssumedLength &&
+                    string_type->m_len_kind !=
+                        ASR::string_length_kindType::DeferredLength;
+            }
+            return false;
+        }
+
+        // Evaluates the output items before `item_index` that call a function
+        // into temporaries, in their order, before the statements that
+        // evaluate item `item_index` are added to `pass_result`. Without
+        // this, a function reference before a hoisted implied do loop or
+        // array constructor would stay in the statement and be called after
+        // it.
+        void spill_output_items_before(ASR::expr_t** items,
+                size_t item_index) {
+            for (size_t j = 0; j < item_index; j++) {
+                ASR::expr_t* item = items[j];
+                if (item == nullptr || !has_call_with_effects(item) ||
+                        !can_spill_output_item(item)) {
+                    continue;
+                }
+                std::string name = current_scope->get_unique_name(
+                    "__implied_do_output_item");
+                ASR::stmt_t* assignment = nullptr;
+                ASR::expr_t* temporary =
+                    PassUtils::create_auxiliary_variable_for_expr(
+                        item, name, al, current_scope, assignment);
+                items[j] = temporary;
+                pass_result.push_back(al, assignment);
+            }
+        }
+
         void visit_Print(const ASR::Print_t &x) {
             print = true;
             set_implied_do_variables_after(const_cast<ASR::expr_t**>(&x.m_text), 1);
@@ -2200,10 +2296,15 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             */
             if(ASR::is_a<ASR::String_t>(*ASRUtils::extract_type(ASRUtils::expr_type(x.m_text)))){
                 ASR::Print_t* print_stmt = const_cast<ASR::Print_t*>(&x);
-                ASR::expr_t** current_expr_copy_9 = current_expr;
-                current_expr = const_cast<ASR::expr_t**>(&(print_stmt->m_text));
-                this->call_replacer();
-                current_expr = current_expr_copy_9;
+                // A StringFormat is processed item by item in
+                // visit_StringFormat, where items before a hoisted implied
+                // do loop or array constructor are evaluated first.
+                if (!ASR::is_a<ASR::StringFormat_t>(*print_stmt->m_text)) {
+                    ASR::expr_t** current_expr_copy_9 = current_expr;
+                    current_expr = const_cast<ASR::expr_t**>(&(print_stmt->m_text));
+                    this->call_replacer();
+                    current_expr = current_expr_copy_9;
+                }
                 if( !remove_original_statement ) {
                     this->visit_expr(*print_stmt->m_text);
                 }
@@ -2224,8 +2325,25 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 write(*, '(i)') [(i, i=1, 10)]
             */
             ASR::StringFormat_t* string_format_stmt = const_cast<ASR::StringFormat_t*>(&x);
+            if (string_format_stmt->m_fmt != nullptr) {
+                ASR::expr_t** current_expr_copy_fmt = current_expr;
+                current_expr = &(string_format_stmt->m_fmt);
+                this->call_replacer();
+                current_expr = current_expr_copy_fmt;
+            }
+            if (string_format_stmt->m_dtio_unit != nullptr) {
+                ASR::expr_t** current_expr_copy_dtio = current_expr;
+                current_expr = &(string_format_stmt->m_dtio_unit);
+                this->call_replacer();
+                current_expr = current_expr_copy_dtio;
+            }
             for(size_t i = 0; i < x.n_args; i++) {
                 ASR::expr_t* value = x.m_args[i];
+                if (!remove_original_statement && value != nullptr &&
+                        output_item_is_hoisted(value)) {
+                    spill_output_items_before(string_format_stmt->m_args, i);
+                    value = string_format_stmt->m_args[i];
+                }
                 if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value)) {
                     ASR::ImpliedDoLoop_t* implied_do_loop = ASR::down_cast<ASR::ImpliedDoLoop_t>(value);
                     // Character values of differing lengths cannot share one
@@ -2338,6 +2456,19 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                             // variable).
                             ASR::ImpliedDoLoop_t* idl_for_loop = implied_do_loop;
                             if (x.n_args > 1) {
+                                // The merged loop body must not keep an
+                                // unlowered constructor from a sibling after
+                                // the loop.
+                                for (size_t j = i + 1; j < x.n_args; j++) {
+                                    if (!ASR::is_a<ASR::ImpliedDoLoop_t>(*x.m_args[j]) &&
+                                            output_item_is_hoisted(x.m_args[j])) {
+                                        ASR::expr_t** current_expr_copy = current_expr;
+                                        current_expr = const_cast<ASR::expr_t**>(
+                                            &(string_format_stmt->m_args[j]));
+                                        this->call_replacer();
+                                        current_expr = current_expr_copy;
+                                    }
+                                }
                                 Vec<ASR::expr_t*> merged_values;
                                 merged_values.reserve(al, x.n_args + implied_do_loop->n_values - 1);
                                 for (size_t j = 0; j < i; j++) {
@@ -3311,6 +3442,11 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             bool split_record = false;
             for(size_t i = 0; i < x.n_values; i++) {
                 ASR::expr_t* value = x.m_values[i];
+                if (!remove_original_statement && !split_record &&
+                        value != nullptr && output_item_is_hoisted(value)) {
+                    spill_output_items_before(write_stmt->m_values, i);
+                    value = write_stmt->m_values[i];
+                }
                 if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value)) {
                     ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(value);
                     if (ASR::is_a<ASR::Tuple_t>(*idl->m_type) ||
@@ -3353,10 +3489,16 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                         this->visit_expr(*write_stmt->m_values[i]);
                     }
                 } else {
-                    ASR::expr_t** current_expr_copy_9 = current_expr;
-                    current_expr = const_cast<ASR::expr_t**>(&(write_stmt->m_values[i]));
-                    this->call_replacer();
-                    current_expr = current_expr_copy_9;
+                    // A StringFormat is processed item by item in
+                    // visit_StringFormat, where items before a hoisted
+                    // implied do loop or array constructor are evaluated
+                    // first.
+                    if (!ASR::is_a<ASR::StringFormat_t>(*write_stmt->m_values[i])) {
+                        ASR::expr_t** current_expr_copy_9 = current_expr;
+                        current_expr = const_cast<ASR::expr_t**>(&(write_stmt->m_values[i]));
+                        this->call_replacer();
+                        current_expr = current_expr_copy_9;
+                    }
                     if( !remove_original_statement ) {
                         this->visit_expr(*write_stmt->m_values[i]);
                     }
