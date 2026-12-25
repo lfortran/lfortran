@@ -26,6 +26,12 @@ contains
         total = sum(v)
     end function
 
+    ! The component is not copied for a TARGET dummy argument
+    real function total_target(v)
+        real, target :: v(:)
+        total_target = sum(v)
+    end function
+
     real function total_of(n, v)
         integer :: n
         real :: v(n)
@@ -274,6 +280,12 @@ program function_argument_copy_back_01
     if (any(a%level /= [1, 2, 8])) error stop 36
     a%level = twice(reversed(a%level))
     if (any(a%level /= [16, 4, 2])) error stop 37
+
+    a%level = [1, 2, 3]
+    a%level = total_target(a%level) + total(a%level)
+    if (any(a%level /= 12)) error stop 38
+    if (total_target(twice(a%level)) > 71) a%level = total_target(a%level)
+    if (any(a%level /= 36)) error stop 39
 
     ! An input item may depend on the items before it
     a%level = 1

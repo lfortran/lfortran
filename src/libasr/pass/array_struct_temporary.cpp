@@ -6482,7 +6482,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
     // cannot associate a pointer with it. So is an inherited component, whose
     // pointer gets the address of the parent component, and one of a polymorphic
     // array, whose stride is known only at run time.
-    bool is_component_viewed_by_target_dummy(ASR::expr_t* arg, ASR::Variable_t* dummy) {
+    static bool is_component_viewed_by_target_dummy(ASR::expr_t* arg, ASR::Variable_t* dummy) {
         if( dummy == nullptr || !dummy->m_target_attr || dummy->m_contiguous_attr ||
             dummy->m_value_attr || !ASRUtils::is_array(dummy->m_type) ||
             ASRUtils::is_allocatable(dummy->m_type) ||
@@ -12220,7 +12220,8 @@ class FunctionArgumentCopyBack:
     static bool is_copied_back_argument(const ASR::FunctionCall_t& call, size_t i,
             ASR::expr_t** dummies) {
         ASR::expr_t* actual = call.m_args[i].m_value;
-        if( actual != nullptr && ASR::is_a<ASR::BufferCast_t>(*actual) ) {
+        bool is_buffer = actual != nullptr && ASR::is_a<ASR::BufferCast_t>(*actual);
+        if( is_buffer ) {
             actual = ASR::down_cast<ASR::BufferCast_t>(actual)->m_arg;
         }
         if( !is_strided_struct_designator(actual) ) {
@@ -12229,6 +12230,8 @@ class FunctionArgumentCopyBack:
         ASR::Variable_t* dummy = dummies ?
             ASRUtils::expr_to_variable_or_null(dummies[i]) : nullptr;
         return !(dummy && ASRUtils::is_pointer(dummy->m_type)) &&
+            (is_buffer || !ArgSimplifier::is_component_viewed_by_target_dummy(
+                actual, dummy)) &&
             is_copied_back(actual, dummy);
     }
 
