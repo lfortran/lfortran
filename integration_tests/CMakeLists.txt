@@ -1081,6 +1081,7 @@ RUN(NAME assumed_length_return_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc 
 RUN(NAME assumed_length_return_02 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 RUN(NAME character_kind4_write_array_01 LABELS gfortran llvm) # output of character(kind=4) arrays (#16845)
 RUN(NAME character_kind4_write_internal_01 LABELS gfortran llvm) # list-directed output of character(kind=4) to an internal file (#22001)
+RUN(NAME character_kind4_merge_01 LABELS gfortran llvm) # MERGE of character(kind=4) (#18323)
 RUN(NAME functions_41 LABELS llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME functions_42 LABELS llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME functions_43 LABELS llvm llvm_wasm llvm_wasm_emcc)
