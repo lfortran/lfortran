@@ -1580,6 +1580,45 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             pass_result.reserve(al, 0);
         }
 
+        // The condition of a DO WHILE is evaluated before every iteration, so
+        // the statements that evaluate its constructors go into the loop:
+        // `do while (sum([n, n]) < 10)` becomes `do while (.true.)`, these
+        // statements and `if (.not. (sum(t) < 10)) exit`.
+        void visit_WhileLoop(const ASR::WhileLoop_t &x) {
+            ASR::WhileLoop_t& xx = const_cast<ASR::WhileLoop_t&>(x);
+            Vec<ASR::stmt_t*> body;
+            body.reserve(al, x.n_body + 1);
+            pass_result.n = 0;
+            pass_result.reserve(al, 1);
+            ASR::expr_t** current_expr_copy = current_expr;
+            current_expr = &xx.m_test;
+            this->call_replacer();
+            current_expr = current_expr_copy;
+            this->visit_expr(*x.m_test);
+            add_generated_statements(body);
+            pass_result.n = 0;
+            transform_stmts(xx.m_body, xx.n_body);
+            transform_stmts(xx.m_orelse, xx.n_orelse);
+            if (body.empty()) {
+                return;
+            }
+            const Location& loc = x.base.base.loc;
+            ASRUtils::ASRBuilder builder(al, loc);
+            Vec<ASR::stmt_t*> exit_body;
+            exit_body.from_pointer_n_copy(al, x.m_orelse, x.n_orelse);
+            exit_body.push_back(al, ASRUtils::STMT(ASR::make_Exit_t(al, loc, x.m_name)));
+            body.push_back(al, ASRUtils::STMT(ASR::make_If_t(al, loc, nullptr,
+                builder.Not(x.m_test), exit_body.p, exit_body.size(), nullptr, 0)));
+            for (size_t i = 0; i < x.n_body; i++) {
+                body.push_back(al, x.m_body[i]);
+            }
+            xx.m_test = builder.logical_true();
+            xx.m_body = body.p;
+            xx.n_body = body.size();
+            xx.m_orelse = nullptr;
+            xx.n_orelse = 0;
+        }
+
         void visit_ForAllSingle(const ASR::ForAllSingle_t &x) {
             visit_do_loop_head(x.m_head);
             replacer.forall_indices.push_back(
