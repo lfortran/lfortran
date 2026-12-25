@@ -912,7 +912,8 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
     // Replaces each implied-do loop with an item that needs a temporary in
     // the constructor `x`, which is left to array_struct_temporary, by a
     // temporary. That pass evaluates such an item once, in front of the
-    // loop, where the variable of the loop is not defined.
+    // loop, where the variable of the loop is not defined. The constructors
+    // in the other items are replaced for the same reason.
     void replace_loops_with_array_items(ASR::ArrayConstructor_t* x) {
         for( size_t i = 0; i < x->n_args; i++ ) {
             if( ASR::is_a<ASR::ArrayConstructor_t>(*x->m_args[i]) ) {
@@ -920,8 +921,18 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
                     ASR::down_cast<ASR::ArrayConstructor_t>(x->m_args[i]));
                 continue;
             }
-            if( !ASR::is_a<ASR::ImpliedDoLoop_t>(*x->m_args[i]) ||
-                    !NeedsTemporaryVisitor::check(ASR::down_cast<ASR::ImpliedDoLoop_t>(x->m_args[i])) ) {
+            if( !ASR::is_a<ASR::ImpliedDoLoop_t>(*x->m_args[i]) ) {
+                // The constructors in the operands or arguments of the item
+                ASR::expr_t** current_expr_copy = current_expr;
+                bool allocate_target_copy = allocate_target;
+                current_expr = &(x->m_args[i]);
+                allocate_target = false;
+                self().replace_expr(x->m_args[i]);
+                allocate_target = allocate_target_copy;
+                current_expr = current_expr_copy;
+                continue;
+            }
+            if( !NeedsTemporaryVisitor::check(ASR::down_cast<ASR::ImpliedDoLoop_t>(x->m_args[i])) ) {
                 continue;
             }
             Vec<ASR::expr_t*> args;
@@ -1119,7 +1130,12 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
             pass_result.push_back(al, allocate_stmt);
         }
         for (size_t i = 0; i < x->n_args; i++) {
-            if(ASR::is_a<ASR::ArrayItem_t>(*x->m_args[i]) || ASR::is_a<ASR::ArraySection_t>(*x->m_args[i]) || ASR::is_a<ASR::FunctionCall_t>(*x->m_args[i])){
+            // The constructors in a scalar item, as in `[a, sum([(f(i), i=1, n)])]`,
+            // are evaluated before it
+            if (!ASRUtils::is_array(ASRUtils::expr_type(x->m_args[i])) ||
+                    ASR::is_a<ASR::ArrayItem_t>(*x->m_args[i]) ||
+                    ASR::is_a<ASR::ArraySection_t>(*x->m_args[i]) ||
+                    ASR::is_a<ASR::FunctionCall_t>(*x->m_args[i])) {
                 ASR::expr_t** temp = current_expr;
                 current_expr = &(x->m_args[i]);
                 self().replace_expr(x->m_args[i]);
@@ -1536,6 +1552,15 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                     pass_result.reserve(al, 1);
                     Vec<ASR::stmt_t*>* parent_body_copy = parent_body;
                     parent_body = &body;
+                    // The bounds of the loop can be shared with the size in
+                    // the allocation of the temporary, which must not get
+                    // the constructors that are replaced here
+                    ASRUtils::ExprStmtDuplicator duplicator(al);
+                    duplicator.success = true;
+                    ASR::stmt_t* copy = duplicator.duplicate_stmt(generated[j]);
+                    if (duplicator.success) {
+                        generated.p[j] = copy;
+                    }
                     visit_stmt(*generated[j]);
                     parent_body = parent_body_copy;
                 }
