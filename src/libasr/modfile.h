@@ -124,6 +124,17 @@ namespace LCompilers {
     Result<ASRObjectManifest, ErrorMessage> read_asr_object_manifest(
         const std::string &payload);
 
+    struct ASRObjectUnit {
+        std::string payload;
+        ASRObjectManifest manifest;
+    };
+
+    // Split the contents of an ASR section into its payloads and read their
+    // manifests. The section has several payloads if a linker merged several
+    // objects into one (`ld -r`).
+    Result<std::vector<ASRObjectUnit>, ErrorMessage> read_asr_object_units(
+        const std::string &section);
+
     // Deserialize the TranslationUnit_t from an embedded monolithic ASR object
     // payload, appending its LocationManager entries into `lm` with shifted
     // offsets and assigning fresh SymbolTable counters.

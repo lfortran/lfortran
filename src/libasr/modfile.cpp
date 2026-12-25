@@ -976,6 +976,40 @@ Result<ASRObjectManifest, ErrorMessage> read_asr_object_manifest(
     return manifest;
 }
 
+Result<std::vector<ASRObjectUnit>, ErrorMessage> read_asr_object_units(
+        const std::string &section) {
+    if (section.empty()) {
+        return ErrorMessage("Monolithic ASR object payload is empty");
+    }
+    BinaryReader b(section);
+    std::vector<ASRObjectUnit> units;
+    try {
+        while (b.position() < section.size()) {
+            // A linker can align the merged sections with zero bytes (GNU ld
+            // for COFF). A payload starts with the length of its type string.
+            if (section[b.position()] == '\0') {
+                b.read_int8();
+                continue;
+            }
+            const size_t begin = b.position();
+            ASRObjectUnit unit;
+            std::string error_message;
+            if (!read_asr_object_header_and_manifest(b, unit.manifest, error_message)) {
+                return ErrorMessage(error_message);
+            }
+            b.read_string(); // the serialized ASR
+            unit.payload = section.substr(begin, b.position() - begin);
+            units.push_back(std::move(unit));
+        }
+    } catch (const LCompilersException &e) {
+        return ErrorMessage("Monolithic ASR object is damaged: " + e.msg());
+    }
+    if (units.empty()) {
+        return ErrorMessage("Monolithic ASR object format not recognized");
+    }
+    return units;
+}
+
 Result<ASR::TranslationUnit_t*, ErrorMessage> load_asr_object_payload(
         Allocator &al, const std::string &payload, SymbolTable &symtab,
         LCompilers::LocationManager &lm) {
