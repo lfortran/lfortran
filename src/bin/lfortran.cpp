@@ -1,5 +1,6 @@
 #include "libasr/utils.h"
 #include <libasr/temp_dir.h>
+#include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <iostream>
@@ -3381,6 +3382,7 @@ int scan_monolithic_link_inputs(
 
 std::vector<const MonolithicASRUnit *> select_monolithic_units(
         const MonolithicLinkScanResult &scan, bool shared_link,
+        const LCompilers::PassOptions &link_options,
         std::unordered_set<std::string> &selected_foreign_defined_symbols) {
     std::vector<const MonolithicASRUnit *> selected;
     std::unordered_set<std::string> included_modules;
@@ -3396,7 +3398,37 @@ std::vector<const MonolithicASRUnit *> select_monolithic_units(
         return sub.root_module + ":" + sub.parent_module + ":" + sub.name;
     };
 
-    auto is_global_already_defined = [&](const std::string &dg) {
+    // Each option of the merged code is on if the link command or a selected
+    // unit has it. If the archive members can change the result, the symbol of
+    // an external procedure is not known here.
+    struct SymbolMangling {
+        bool external = false, all = false, underscore = false, bindc = false;
+
+        bool all_get_underscore() const { return all && underscore; }
+        bool external_gets_underscore() const { return external || all_get_underscore(); }
+    };
+    auto merge_mangling = [](SymbolMangling &mangling, const auto &options) {
+        mangling.external |= options.mangle_underscore_external;
+        mangling.all |= options.all_symbols_mangling;
+        mangling.underscore |= options.mangle_underscore || options.fortran_mangling;
+        mangling.bindc |= options.bindc_mangling;
+    };
+    SymbolMangling mangling;
+    merge_mangling(mangling, link_options);
+    for (const MonolithicASRUnit &u : scan.direct_units) {
+        merge_mangling(mangling, u.manifest.compile_options);
+    }
+    const bool external_underscore = mangling.external_gets_underscore();
+    for (const MonolithicASRUnit &u : scan.archive_units) {
+        merge_mangling(mangling, u.manifest.compile_options);
+    }
+    const bool is_external_symbol_known =
+        external_underscore == mangling.external_gets_underscore();
+    const bool is_default_label_known =
+        !(mangling.bindc && mangling.all_get_underscore());
+
+    auto is_global_already_defined = [&](const LCompilers::ASRObjectManifest &m,
+            const std::string &dg) {
         if (defined_globals.count(dg)) return true;
         if (scan.native_object_symbols.empty()) return false;
         if (LCompilers::startswith(dg, "symbol:")) {
@@ -3410,8 +3442,18 @@ std::vector<const MonolithicASRUnit *> select_monolithic_units(
         if (LCompilers::startswith(dg, "blockdata:")) {
             return false;
         }
-        return scan.native_object_symbols.count(dg) != 0
-            || scan.native_object_symbols.count(dg + "_") != 0;
+        // Compare symbols: a C function `f` does not define the external
+        // procedure `f` if the options add an underscore, and vice versa.
+        auto defines = [&](const std::string &name) {
+            return std::find(m.defined_globals.begin(), m.defined_globals.end(), name)
+                != m.defined_globals.end();
+        };
+        if (defines("symbol:" + dg)) {
+            return (is_default_label_known || !defines("default_label:" + dg))
+                && scan.native_object_symbols.count(dg) != 0;
+        }
+        return is_external_symbol_known && scan.native_object_symbols.count(
+            external_underscore ? dg + "_" : dg) != 0;
     };
 
     auto add_needed_foreign_symbol = [&](const std::string &sym) {
@@ -3533,7 +3575,7 @@ std::vector<const MonolithicASRUnit *> select_monolithic_units(
             }
             if (!pull) {
                 for (const std::string &dg : m.defined_globals) {
-                    if (needed_globals.count(dg) && !is_global_already_defined(dg)) {
+                    if (needed_globals.count(dg) && !is_global_already_defined(m, dg)) {
                         pull = true;
                         break;
                     }
@@ -4808,7 +4850,7 @@ MonolithicShowASR load_monolithic_asr_for_show(
                 selected_units.push_back(&u);
             }
         } else {
-            selected_units = select_monolithic_units(scan, true,
+            selected_units = select_monolithic_units(scan, true, compiler_options.po,
                 selected_foreign_defined_symbols);
         }
 
@@ -6797,7 +6839,7 @@ int main_app(int argc, char *argv[]) {
 
         std::unordered_set<std::string> selected_foreign_defined_symbols;
         std::vector<const MonolithicASRUnit *> selected_units =
-            select_monolithic_units(asr_scan, opts.shared_link,
+            select_monolithic_units(asr_scan, opts.shared_link, compiler_options.po,
                 selected_foreign_defined_symbols);
 
         std::string whole_program_o;
