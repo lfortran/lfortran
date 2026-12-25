@@ -1712,6 +1712,8 @@ intrinsic_type_spec
     | KW_CHARACTER "*" TK_INTEGER { $$ = ATTR_TYPE_INT(Character, $3, @$); WARN_CHARACTERSTAR($3, @$);}
     | KW_CHARACTER "*" "(" "*" ")" {
             $$ = ATTR_TYPE_STAR(Character, DoubleAsterisk, @$); }
+    | KW_CHARACTER "*" "(" ":" ")" {
+            $$ = ATTR_TYPE_KIND(Character, deferred_length(p.m_a, @$), @$); }
     | KW_CHARACTER "*" "(" expr ")" {
             $$ = ATTR_TYPE_EXPR(Character, $4, @$); WARN_CHARACTERSTAR_EXPR(@$); }
     | KW_REAL { $$ = ATTR_TYPE(Real, @$); }

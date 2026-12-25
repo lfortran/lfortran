@@ -306,6 +306,16 @@ static inline kind_item_t *make_kind_item_t(Allocator &al,
     return r;
 }
 
+// The length selector of `character(:)` and `character*(:)`
+static inline Vec<kind_item_t> deferred_length(Allocator &al, Location &loc)
+{
+    Vec<kind_item_t> v;
+    v.reserve(al, 1);
+    v.push_back(al, *make_kind_item_t(al, loc, nullptr, nullptr,
+        kind_item_typeType::Colon));
+    return v;
+}
+
 static inline Vec<kind_item_t> a2kind_list(Allocator &al,
     Location &loc, ast_t *value)
 {
