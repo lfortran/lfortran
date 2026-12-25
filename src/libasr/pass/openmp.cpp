@@ -2718,6 +2718,10 @@ class ParallelRegionVisitor :
             current_scope = saved_scope;
         }
 
+        // A FORALL contains no OpenMP construct. Lowering the IF of its mask
+        // here would replace the whole FORALL by that IF.
+        void visit_ForAllSingle(const ASR::ForAllSingle_t & /*x*/) {}
+
         void visit_AssociateBlock(const ASR::AssociateBlock_t & /*x*/) {}
 
         void visit_AssociateBlockCall(const ASR::AssociateBlockCall_t &x) {

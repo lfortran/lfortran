@@ -168,7 +168,7 @@ public:
         }
     };
 
-    // Source spelling of each compiler-generated DO CONCURRENT index
+    // Source spelling of each compiler-generated DO CONCURRENT or FORALL index
     // variable, so that diagnostics name the index-name the user wrote.
     std::map<ASR::symbol_t*, std::string> dc_index_source_names;
     std::vector<ASR::Variable_t*> dc_indices;
@@ -14583,7 +14583,7 @@ public:
     // Lower the optional scalar mask of a FORALL / DO CONCURRENT header into an
     // `if` wrapped around the loop body, so that the body only executes for the
     // index values that satisfy the mask.
-    ASR::stmt_t* mask_to_if(AST::expr_t &ast_mask, Vec<ASR::stmt_t*> &body) {
+    ASR::expr_t* visit_mask(AST::expr_t &ast_mask) {
         visit_expr(ast_mask);
         ASR::expr_t *test = ASRUtils::EXPR(tmp);
         ASR::ttype_t *test_type = ASRUtils::type_get_past_allocatable_pointer(
@@ -14596,6 +14596,11 @@ public:
                     " expression, expected logical", {test->base.loc})}));
             throw SemanticAbort();
         }
+        return test;
+    }
+
+    ASR::stmt_t* mask_to_if(AST::expr_t &ast_mask, Vec<ASR::stmt_t*> &body) {
+        ASR::expr_t *test = visit_mask(ast_mask);
         return ASRUtils::STMT(ASR::make_If_t(al, test->base.loc, nullptr, test,
             body.p, body.size(), nullptr, 0));
     }
@@ -14614,6 +14619,33 @@ public:
         masked_body.reserve(al, 1);
         masked_body.push_back(al, if_stmt);
         body = masked_body;
+    }
+
+    // The index-name of a DO CONCURRENT or FORALL has the scope of the
+    // construct or statement (F2018 19.4), so it is a new variable, distinct
+    // from any entity of the same name in the enclosing scope. Without a
+    // type-spec (`type` is null) it has the type the name has in the enclosing
+    // scope. `ConstructNameBindings` binds the name to it.
+    ASR::expr_t* new_construct_index(const Location &loc, const std::string &var_name,
+            ASR::ttype_t *type, std::vector<std::pair<std::string, ASR::symbol_t*>> &bindings) {
+        if (!type) {
+            ASR::expr_t *outer_var = ASRUtils::EXPR(resolve_variable(loc, var_name));
+            type = ASRUtils::duplicate_type(al,
+                ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(outer_var)));
+        }
+        // Keep the internal binding outside the source identifier
+        // namespace: even an undeclared, implicitly typed name must not
+        // resolve to it. Assign a printable name after all bodies.
+        std::string index_name = current_scope->get_unique_name("~" + var_name + "__dc", false);
+        ASR::symbol_t *index_sym = ASR::down_cast<ASR::symbol_t>(
+            ASRUtils::make_Variable_t_util(al, loc, current_scope, s2c(al, index_name),
+                nullptr, 0, ASR::intentType::Local, nullptr, nullptr, ASR::storage_typeType::Default,
+                type, nullptr, ASR::abiType::Source, ASR::Public, ASR::presenceType::Required, false));
+        current_scope->add_symbol(index_name, index_sym);
+        bindings.push_back({var_name, index_sym});
+        dc_index_source_names[index_sym] = var_name;
+        dc_indices.push_back(ASR::down_cast<ASR::Variable_t>(index_sym));
+        return ASRUtils::EXPR(ASR::make_Var_t(al, loc, index_sym));
     }
 
     void visit_DoConcurrentLoop(const AST::DoConcurrentLoop_t &x) {
@@ -14654,10 +14686,6 @@ public:
             if (h.m_type) {
                 current_type = h.m_type;
             }
-            // The index-name has the scope of the construct (F2018 19.4), so
-            // it is a new variable, distinct from any entity of the same name
-            // in the enclosing scope. Without a type-spec it has the type the
-            // name has in the enclosing scope.
             ASR::ttype_t *index_type = nullptr;
             if (current_type) {
                 Vec<ASR::dimension_t> dims;
@@ -14665,24 +14693,9 @@ public:
                 ASR::symbol_t *type_declaration;
                 index_type = determine_type(x.base.base.loc, var_name, current_type, false, false,
                                             dims, nullptr, type_declaration, ASR::abiType::Source);
-            } else {
-                ASR::expr_t *outer_var = ASRUtils::EXPR(resolve_variable(x.base.base.loc, var_name));
-                index_type = ASRUtils::duplicate_type(al,
-                    ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(outer_var)));
             }
-            // Keep the internal binding outside the source identifier
-            // namespace: even an undeclared, implicitly typed name must not
-            // resolve to it. Assign a printable name after all bodies.
-            std::string index_name = current_scope->get_unique_name("~" + var_name + "__dc", false);
-            ASR::symbol_t *index_sym = ASR::down_cast<ASR::symbol_t>(
-                ASRUtils::make_Variable_t_util(al, x.base.base.loc, current_scope, s2c(al, index_name),
-                    nullptr, 0, ASR::intentType::Local, nullptr, nullptr, ASR::storage_typeType::Default,
-                    index_type, nullptr, ASR::abiType::Source, ASR::Public, ASR::presenceType::Required, false));
-            current_scope->add_symbol(index_name, index_sym);
-            index_bindings.push_back({var_name, index_sym});
-            dc_index_source_names[index_sym] = var_name;
-            dc_indices.push_back(ASR::down_cast<ASR::Variable_t>(index_sym));
-            ASR::expr_t *var = ASRUtils::EXPR(ASR::make_Var_t(al, x.base.base.loc, index_sym));
+            ASR::expr_t *var = new_construct_index(x.base.base.loc, var_name, index_type,
+                index_bindings);
             visit_expr(*h.m_start);
             ASR::expr_t *start = ASRUtils::EXPR(tmp);
             visit_expr(*h.m_end);
@@ -14816,6 +14829,32 @@ public:
         all_loops_blocks_nesting -= 1;
     }
 
+    // The heads of a FORALL, with new variables for the index names.
+    template <typename T>
+    Vec<ASR::do_loop_head_t> forall_heads(const T &x,
+            std::vector<std::pair<std::string, ASR::symbol_t*>> &index_bindings) {
+        Vec<ASR::do_loop_head_t> heads;
+        heads.reserve(al, x.n_control);
+        for (size_t i = 0; i < x.n_control; i++) {
+            AST::ConcurrentControl_t &h = *(AST::ConcurrentControl_t*) x.m_control[i];
+            ASR::do_loop_head_t head;
+            head.m_v = new_construct_index(x.base.base.loc, to_lower(h.m_var), nullptr,
+                index_bindings);
+            visit_expr(*h.m_start);
+            head.m_start = ASRUtils::EXPR(tmp);
+            visit_expr(*h.m_end);
+            head.m_end = ASRUtils::EXPR(tmp);
+            head.m_increment = nullptr;
+            if (h.m_increment) {
+                visit_expr(*h.m_increment);
+                head.m_increment = ASRUtils::EXPR(tmp);
+            }
+            head.loc = head.m_v->base.loc;
+            heads.push_back(al, head);
+        }
+        return heads;
+    }
+
     void visit_ForAllSingle(const AST::ForAllSingle_t &x) {
         all_loops_blocks_nesting += 1;
         for (size_t i = 0; i < x.n_control; i++) {
@@ -14845,9 +14884,9 @@ public:
                 throw SemanticAbort();
             }
         }
-        for (size_t i = 0; i < x.n_control; i++) {
-            do_variable_assigned(((AST::ConcurrentControl_t*) x.m_control[i])->m_var);
-        }
+        std::vector<std::pair<std::string, ASR::symbol_t*>> index_bindings;
+        Vec<ASR::do_loop_head_t> heads = forall_heads(x, index_bindings);
+        ConstructNameBindings index_scope(current_scope, index_bindings);
 
         // Build the innermost assignment statement
         this->visit_decl_stmt(*x.m_assign);
@@ -14859,33 +14898,235 @@ public:
             inner_stmt = mask_to_if(*x.m_mask, inner_stmt);
         }
 
-        // Nest ForAllSingle nodes from innermost to outermost
-        for (size_t i = x.n_control; i-- > 0;) {
-            AST::ConcurrentControl_t &h = *(AST::ConcurrentControl_t*) x.m_control[i];
-            ASR::expr_t *var = ASRUtils::EXPR(
-                resolve_variable(x.base.base.loc, to_lower(h.m_var))
-            );
-            visit_expr(*h.m_start);
-            ASR::expr_t *start = ASRUtils::EXPR(tmp);
-            visit_expr(*h.m_end);
-            ASR::expr_t *end = ASRUtils::EXPR(tmp);
-            ASR::expr_t *increment;
-            if (h.m_increment) {
-                visit_expr(*h.m_increment);
-                increment = ASRUtils::EXPR(tmp);
-            } else {
-                increment = nullptr;
-            }
-            ASR::do_loop_head_t head;
-            head.m_v = var;
-            head.m_start = start;
-            head.m_end = end;
-            head.m_increment = increment;
-            head.loc = head.m_v->base.loc;
-            tmp = ASRUtils::make_ForAllSingle_t_util(al, x.base.base.loc, head, inner_stmt);
-            inner_stmt = ASRUtils::STMT(tmp);
-        }
+        tmp = (ASR::asr_t*) nest_forall_heads(x.base.base.loc, heads, inner_stmt);
         all_loops_blocks_nesting -= 1;
+    }
+
+    // The index variables of the FORALL constructs around the current statement.
+    std::vector<ASR::symbol_t*> forall_indices;
+
+    // Whether the statements of a FORALL construct can change the value of a
+    // bound: not if it uses only constants and indices of outer constructs.
+    bool is_fixed_forall_bound(ASR::expr_t *bound) {
+        struct Finder : ASR::BaseWalkVisitor<Finder> {
+            const std::vector<ASR::symbol_t*> &indices;
+            bool fixed = true;
+            explicit Finder(const std::vector<ASR::symbol_t*> &indices) : indices{indices} {}
+            void visit_Var(const ASR::Var_t &x) {
+                fixed = fixed && std::find(indices.begin(), indices.end(), x.m_v) != indices.end();
+            }
+            void visit_FunctionCall(const ASR::FunctionCall_t &/*x*/) { fixed = false; }
+        } finder(forall_indices);
+        if (!bound || ASRUtils::expr_value(bound)) return true;
+        finder.visit_expr(*bound);
+        return finder.fixed;
+    }
+
+    ASR::stmt_t* nest_forall_heads(const Location &loc,
+            const Vec<ASR::do_loop_head_t> &heads, ASR::stmt_t *stmt) {
+        for (size_t i = heads.size(); i-- > 0;) {
+            stmt = ASRUtils::STMT(ASRUtils::make_ForAllSingle_t_util(al, loc,
+                heads.p[i], stmt));
+        }
+        return stmt;
+    }
+
+    // One loop over the index values of the FORALL construct `x` that
+    // executes all statements of `stmts` for an index value before it
+    // continues with the next one.
+    ASR::asr_t* make_forall_loop(const AST::ForAll_t &x,
+            const Vec<ASR::do_loop_head_t> &heads, ASR::stmt_t **stmts, size_t n_stmts) {
+        Vec<ASR::stmt_t*> body;
+        body.reserve(al, n_stmts);
+        for (size_t i = 0; i < n_stmts; i++) body.push_back(al, stmts[i]);
+        if (x.m_mask) {
+            apply_mask(*x.m_mask, body);
+        }
+        return ASRUtils::make_DoConcurrentLoop_t_util(al, x.base.base.loc, heads.p, heads.n,
+            nullptr, 0, nullptr, 0, nullptr, 0, body.p, body.size());
+    }
+
+    // Lowers a FORALL construct with several statements to one FORALL per
+    // statement, because a statement is executed for all index values before
+    // the next statement starts (F2018 10.2.4.2.4):
+    //
+    //     forall (i = start:end:step, <mask>)
+    //         s1
+    //         s2
+    //     end forall
+    //
+    // becomes
+    //
+    //     block
+    //         integer :: bound
+    //         bound = end
+    //         block
+    //             logical(1) :: active((bound-start)/step+1)
+    //             forall (i = start:bound:step) active((i-start)/step+1) = <mask>
+    //             forall (i = start:bound:step, active((i-start)/step+1)) s1
+    //             forall (i = start:bound:step, active((i-start)/step+1)) s2
+    //         end block
+    //     end block
+    //
+    // The bounds and the mask are evaluated once, so bounds that a statement
+    // could change are first stored in variables. The variables are local to
+    // a BLOCK, because threads can execute the construct at the same time. A
+    // construct nested in another FORALL would need them for every index
+    // value of the outer FORALL; it is lowered to one loop instead.
+    void lower_forall_construct(const AST::ForAll_t &x, Vec<ASR::do_loop_head_t> &heads) {
+        const Location &loc = x.base.base.loc;
+        // The statements to execute one after another. A statement that is
+        // lowered to several ASR statements that belong together is one group.
+        std::vector<Vec<ASR::stmt_t*>> groups;
+        for (size_t i = 0; i < x.n_body; i++) {
+            Vec<ASR::stmt_t*> stmts;
+            stmts.reserve(al, 1);
+            transform_stmts(stmts, 1, &x.m_body[i]);
+            bool independent = x.m_body[i]->type == AST::decl_stmtType::ForAll;
+            bool new_group = true;
+            for (size_t j = 0; j < stmts.size(); j++) {
+                // Branching into a FORALL construct is not allowed.
+                if (ASR::is_a<ASR::GoToTarget_t>(*stmts[j])) continue;
+                if (new_group) {
+                    groups.emplace_back();
+                    groups.back().reserve(al, 1);
+                }
+                groups.back().push_back(al, stmts[j]);
+                new_group = independent;
+            }
+        }
+        tmp = nullptr;
+
+        bool store_mask = x.m_mask && groups.size() > 1;
+        bool store_bounds = false;
+        for (size_t i = 0; i < heads.size() && groups.size() > 1; i++) {
+            for (ASR::expr_t *e : {heads.p[i].m_start, heads.p[i].m_end, heads.p[i].m_increment}) {
+                store_bounds = store_bounds || !is_fixed_forall_bound(e);
+            }
+        }
+        bool nested = forall_indices.size() > heads.size();
+        if (compiler_options.po.forall_single_loop || (nested && (store_mask || store_bounds))) {
+            Vec<ASR::stmt_t*> stmts;
+            stmts.reserve(al, groups.size());
+            for (auto &group : groups) {
+                for (size_t j = 0; j < group.size(); j++) stmts.push_back(al, group[j]);
+            }
+            tmp = make_forall_loop(x, heads, stmts.p, stmts.size());
+            return;
+        }
+
+        ASRUtils::ASRBuilder b(al, loc);
+        ASRUtils::ExprStmtDuplicator dup(al);
+        SymbolTable *bound_scope = al.make_new<SymbolTable>(current_scope);
+        std::vector<ASR::asr_t*> bounds, result;
+        if (store_mask || store_bounds) {
+            for (size_t i = 0; i < heads.size(); i++) {
+                for (ASR::expr_t **e : {&heads.p[i].m_start, &heads.p[i].m_end,
+                        &heads.p[i].m_increment}) {
+                    // The size of a stored mask is not constant, so that a
+                    // large one is not on the stack.
+                    if (is_fixed_forall_bound(*e)
+                        && !(store_mask && e == &heads.p[i].m_end)) continue;
+                    ASR::expr_t *bound = b.Variable(bound_scope,
+                        bound_scope->get_unique_name("libasr_forall_bound"),
+                        ASRUtils::duplicate_type(al, ASRUtils::type_get_past_allocatable_pointer(
+                            ASRUtils::expr_type(*e))), ASRUtils::intent_local);
+                    bounds.push_back((ASR::asr_t*) b.Assignment(bound, *e));
+                    *e = bound;
+                }
+            }
+        }
+        auto new_heads = [&]() {
+            Vec<ASR::do_loop_head_t> copy;
+            copy.reserve(al, heads.size());
+            for (size_t i = 0; i < heads.size(); i++) {
+                ASR::do_loop_head_t head = heads.p[i];
+                head.m_v = dup.duplicate_expr(head.m_v);
+                head.m_start = dup.duplicate_expr(head.m_start);
+                head.m_end = dup.duplicate_expr(head.m_end);
+                head.m_increment = dup.duplicate_expr(head.m_increment);
+                copy.push_back(al, head);
+            }
+            return copy;
+        };
+        ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
+        SymbolTable *mask_scope = al.make_new<SymbolTable>(bound_scope);
+        ASR::expr_t *active = nullptr;
+        // `(value - start) / step + 1`
+        auto position = [&](const ASR::do_loop_head_t &head, ASR::expr_t *value) {
+            ASR::expr_t *e = b.Sub(b.i2i_t(dup.duplicate_expr(value), int_type),
+                b.i2i_t(dup.duplicate_expr(head.m_start), int_type));
+            if (head.m_increment) {
+                e = b.Div(e, b.i2i_t(dup.duplicate_expr(head.m_increment), int_type));
+            }
+            return b.Add(e, b.i64(1));
+        };
+        auto active_element = [&]() {
+            std::vector<ASR::expr_t*> subscripts;
+            for (size_t i = 0; i < heads.size(); i++) {
+                subscripts.push_back(position(heads.p[i], heads.p[i].m_v));
+            }
+            return b.ArrayItem_01(active, subscripts);
+        };
+        if (store_mask) {
+            ASR::expr_t *mask = visit_mask(*x.m_mask);
+            tmp = nullptr;
+            Vec<ASR::dimension_t> dims;
+            dims.reserve(al, heads.size());
+            for (size_t i = 0; i < heads.size(); i++) {
+                dims.push_back(al, b.set_dim(b.i64(1), position(heads.p[i], heads.p[i].m_end)));
+            }
+            ASR::ttype_t *flag_type = ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 1));
+            active = b.Variable(mask_scope, mask_scope->get_unique_name("libasr_forall_mask"),
+                ASRUtils::make_Array_t_util(al, loc, flag_type, dims.p, dims.size()),
+                ASRUtils::intent_local);
+            ASR::Variable_t *v = ASRUtils::EXPR2VAR(active);
+            SetChar dependencies;
+            dependencies.reserve(al, 1);
+            ASRUtils::collect_variable_dependencies(al, dependencies, v->m_type);
+            v->m_dependencies = dependencies.p;
+            v->n_dependencies = dependencies.size();
+            if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(mask)) != 1) {
+                mask = ASRUtils::EXPR(ASR::make_Cast_t(al, loc, mask,
+                    ASR::cast_kindType::LogicalToLogical, flag_type, nullptr, nullptr));
+            }
+            result.push_back((ASR::asr_t*) nest_forall_heads(loc, new_heads(),
+                b.Assignment(active_element(), mask)));
+        }
+        for (auto &group : groups) {
+            if (store_mask) {
+                ASR::stmt_t *if_stmt = ASRUtils::STMT(ASR::make_If_t(al, loc, nullptr,
+                    active_element(), group.p, group.size(), nullptr, 0));
+                group.reserve(al, 1);
+                group.push_back(al, if_stmt);
+            } else if (x.m_mask) {
+                apply_mask(*x.m_mask, group);
+                tmp = nullptr;
+            }
+            Vec<ASR::do_loop_head_t> group_heads = new_heads();
+            if (group.size() == 1) {
+                result.push_back((ASR::asr_t*) nest_forall_heads(loc, group_heads, group[0]));
+            } else {
+                result.push_back(ASRUtils::make_DoConcurrentLoop_t_util(al, loc, group_heads.p,
+                    group_heads.n, nullptr, 0, nullptr, 0, nullptr, 0, group.p, group.size()));
+            }
+        }
+        if (!store_mask && !store_bounds) {
+            tmp_vec.insert(tmp_vec.end(), result.begin(), result.end());
+            return;
+        }
+        auto make_block = [&](SymbolTable *scope, const std::vector<ASR::asr_t*> &stmts) {
+            Vec<ASR::stmt_t*> body;
+            body.reserve(al, stmts.size());
+            for (ASR::asr_t *stmt : stmts) body.push_back(al, ASRUtils::STMT(stmt));
+            std::string name = scope->parent->get_unique_name("libasr_forall_block");
+            ASR::symbol_t *block = ASR::down_cast<ASR::symbol_t>(ASR::make_Block_t(al, loc,
+                scope, s2c(al, name), body.p, body.n));
+            scope->parent->add_symbol(name, block);
+            return ASR::make_BlockCall_t(al, loc, -1, block);
+        };
+        bounds.push_back(make_block(mask_scope, result));
+        tmp = make_block(bound_scope, bounds);
     }
 
     void visit_ForAll(const AST::ForAll_t &x) {
@@ -14917,55 +15158,27 @@ public:
                 throw SemanticAbort();
             }
         }
-        for (size_t i = 0; i < x.n_control; i++) {
-            do_variable_assigned(((AST::ConcurrentControl_t*) x.m_control[i])->m_var);
-        }
+        std::vector<std::pair<std::string, ASR::symbol_t*>> index_bindings;
+        Vec<ASR::do_loop_head_t> heads = forall_heads(x, index_bindings);
+        ConstructNameBindings index_scope(current_scope, index_bindings);
 
-        Vec<ASR::do_loop_head_t> heads;
-        heads.reserve(al, x.n_control);
-        for (size_t i = 0; i < x.n_control; i++) {
-            AST::ConcurrentControl_t &h = *(AST::ConcurrentControl_t*) x.m_control[i];
-            ASR::expr_t *var = ASRUtils::EXPR(resolve_variable(x.base.base.loc, to_lower(h.m_var)));
-            visit_expr(*h.m_start);
-            ASR::expr_t *start = ASRUtils::EXPR(tmp);
-            visit_expr(*h.m_end);
-            ASR::expr_t *end = ASRUtils::EXPR(tmp);
-            ASR::expr_t *increment;
-            if (h.m_increment) {
-                visit_expr(*h.m_increment);
-                increment = ASRUtils::EXPR(tmp);
-            } else {
-                increment = nullptr;
-            }
-            ASR::do_loop_head_t head;
-            head.m_v = var;
-            head.m_start = start;
-            head.m_end = end;
-            head.m_increment = increment;
-            head.loc = head.m_v->base.loc;
-            heads.push_back(al, head);
+        for (size_t i = 0; i < heads.size(); i++) {
+            forall_indices.push_back(ASR::down_cast<ASR::Var_t>(heads.p[i].m_v)->m_v);
         }
-
-        if (x.n_body == 1) {
+        bool is_nested_construct = x.n_body == 1 && x.m_body[0]->type == AST::decl_stmtType::ForAll;
+        if (x.n_body == 0) {
+            tmp = make_forall_loop(x, heads, nullptr, 0);
+        } else if (x.n_body == 1 && !is_nested_construct) {
             this->visit_decl_stmt(*x.m_body[0]);
             ASR::stmt_t* stmt = ASRUtils::STMT(tmp);
             if (x.m_mask) {
                 stmt = mask_to_if(*x.m_mask, stmt);
             }
-            for (size_t i = heads.size(); i-- > 0;) {
-                tmp = ASRUtils::make_ForAllSingle_t_util(al, x.base.base.loc, heads.p[i], stmt);
-                stmt = ASRUtils::STMT(tmp);
-            }
+            tmp = (ASR::asr_t*) nest_forall_heads(x.base.base.loc, heads, stmt);
         } else {
-            Vec<ASR::stmt_t*> body;
-            body.reserve(al, x.n_body);
-            transform_stmts(body, x.n_body, x.m_body);
-            if (x.m_mask) {
-                apply_mask(*x.m_mask, body);
-            }
-            tmp = ASRUtils::make_DoConcurrentLoop_t_util(al, x.base.base.loc, heads.p, heads.n,
-                nullptr, 0, nullptr, 0, nullptr, 0, body.p, body.size());
+            lower_forall_construct(x, heads);
         }
+        forall_indices.resize(forall_indices.size() - heads.size());
         all_loops_blocks_nesting -= 1;
     }
 

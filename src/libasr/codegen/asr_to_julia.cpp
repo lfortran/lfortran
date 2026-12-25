@@ -2,6 +2,7 @@
 #include <libasr/asr_utils.h>
 #include <libasr/pass/intrinsic_function_registry.h>
 #include <libasr/pass/intrinsic_array_function_registry.h>
+#include <libasr/pass/replace_for_all.h>
 #include <libasr/diagnostics.h>
 #include <libasr/codegen/asr_to_julia.h>
 
@@ -1999,6 +2000,9 @@ public:
 Result<std::string>
 asr_to_julia(Allocator& al, ASR::TranslationUnit_t& asr, diag::Diagnostics& diag)
 {
+    PassOptions pass_options;
+    pass_options.forall_automatic_arrays = true;
+    pass_replace_for_all(al, asr, pass_options);
     ASRToJuliaVisitor v(al, diag);
     try {
         v.visit_asr((ASR::asr_t&) asr);
