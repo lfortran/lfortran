@@ -7655,3 +7655,19 @@ block data cc1_block_data
     common /cc1_block_common/ cc1_block_x
     data cc1_block_x /1.0/
 end block data
+
+! The items of an output implied DO loop with an array item or with a nested
+! loop with run-time bounds are stored in a derived type, in which a character
+! array component of an item cannot be written.
+subroutine cc1_implied_do_character_array_component(x, k, n)
+    type :: cc1_cac_t
+        integer :: i = 0
+        character(2) :: c(2) = 'ab'
+    end type
+    type(cc1_cac_t), intent(in) :: x(2)
+    integer, intent(in) :: k(2), n
+    integer :: i
+    print *, (k, x(i), i=1,n)  ! {Error} run-time bounds or step is not supported yet
+    print *, (i, x, i=1,n)  ! {Error} run-time bounds or step is not supported yet
+    print '(*(2i0,2a))', (i, x(i), i=1,n)
+end subroutine

@@ -9225,8 +9225,26 @@ semantic error: Symbol 'cc1_block_data' must be a variable or a procedure
      |    ~~~~~~~~~~~~~~~~~~~~~~~~~...
 ...
      |
-7657 |    end block data
-     | ...~~~~~~~~~~~~~~~ 'cc1_block_data' declared as a 'BlockData' here
+7661 |    ! array component of an item cannot be written.
+     | ...~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 'cc1_block_data' declared as a 'BlockData' here
+
+semantic error: output of an implied-do loop with run-time bounds or step and values of different types, including derived types, is not supported yet
+    --> tests/errors/continue_compilation_1.f90:7670:14
+     |
+7670 |     print *, (k, x(i), i=1,n)  ! {Error} run-time bounds or step is not supported yet
+     |              ^^^^^^^^^^^^^^^^ 
+     |
+7670 |     print *, (k, x(i), i=1,n)  ! {Error} run-time bounds or step is not supported yet
+     |                            ~ not a constant expression
+
+semantic error: output of an implied-do loop with run-time bounds or step and values of different types, including derived types, is not supported yet
+    --> tests/errors/continue_compilation_1.f90:7671:14
+     |
+7671 |     print *, (i, x, i=1,n)  ! {Error} run-time bounds or step is not supported yet
+     |              ^^^^^^^^^^^^^ 
+     |
+7671 |     print *, (i, x, i=1,n)  ! {Error} run-time bounds or step is not supported yet
+     |                         ~ not a constant expression
 
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
