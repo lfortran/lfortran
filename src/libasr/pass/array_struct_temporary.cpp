@@ -4832,6 +4832,27 @@ class TargetStorageReadFinder: public ASR::BaseWalkVisitor<TargetStorageReadFind
     void visit_ttype(const ASR::ttype_t& /*x*/) {}
 };
 
+// Finds an array result of TRANSFER that is not a constant
+class ArrayBitCastFinder: public ASR::BaseWalkVisitor<ArrayBitCastFinder> {
+public:
+    bool found = false;
+
+    void visit_BitCast(const ASR::BitCast_t& x) {
+        if( ASRUtils::is_array(x.m_type) && x.m_value == nullptr ) {
+            found = true;
+        }
+        ASR::BaseWalkVisitor<ArrayBitCastFinder>::visit_BitCast(x);
+    }
+
+    void visit_ttype(const ASR::ttype_t& /*x*/) {}
+};
+
+bool contains_array_bitcast(ASR::expr_t* expr) {
+    ArrayBitCastFinder finder;
+    finder.visit_expr(*expr);
+    return finder.found;
+}
+
 // Whether `value` is an array result of TRANSFER whose source or size may read
 // the storage of `target`, e.g. in `arr = transfer(arr(1), mold)`. The
 // assignment may reallocate `target` before it reads them.
@@ -8475,14 +8496,60 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         }
     }
 
+    // Whether the SIZE of a TRANSFER is to be evaluated into a variable, as it
+    // may not be evaluated again. Not in the body of a WHERE, which has no
+    // place for a scalar assignment.
+    bool is_transfer_size_evaluated_once(const ASR::BitCast_t& x) {
+        return current_body != nullptr && x.m_size != nullptr &&
+            ASRUtils::is_array(x.m_type) &&
+            (!inside_where || current_body == parent_body_for_where) &&
+            !ASRUtils::is_value_constant(ASRUtils::expr_value(x.m_size)) &&
+            !PassUtils::is_reevaluable_integer_expr(x.m_size, true, true);
+    }
+
+    // Evaluates the SIZE of a TRANSFER into a scalar variable before the
+    // statement. It is used for the shape of the result and of its
+    // temporaries, whose loops and bounds would otherwise reference a function
+    // in it again, e.g. for each element.
+    void evaluate_transfer_size(ASR::BitCast_t& x) {
+        ASR::expr_t* size = x.m_size;
+        const Location& loc = size->base.loc;
+        ASR::expr_t* variable = create_temporary_variable_for_scalar(
+            al, size, current_scope, "_transfer_size_", false);
+        visit_expr(*size);
+        exprs_with_target[size] = std::make_pair(variable, targetType::GeneratedTarget);
+        current_body->push_back(al, ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
+            al, loc, variable, size, nullptr, false, false)));
+        x.m_size = variable;
+        ASR::dimension_t* dims = nullptr;
+        size_t rank = ASRUtils::extract_dimensions_from_ttype(x.m_type, dims);
+        LCOMPILERS_ASSERT(rank == 1);
+        Vec<ASR::dimension_t> size_dims;
+        size_dims.reserve(al, rank);
+        ASR::dimension_t dim = dims[0];
+        dim.m_length = dim.m_length ? CastingUtil::perform_casting(variable,
+            ASRUtils::expr_type(dim.m_length), al, loc) : variable;
+        size_dims.push_back(al, dim);
+        x.m_type = ASRUtils::duplicate_type(al, x.m_type, &size_dims,
+            ASRUtils::extract_physical_type(x.m_type), true);
+    }
+
     void visit_BitCast(const ASR::BitCast_t& x) {
         ASR::BitCast_t& xx = const_cast<ASR::BitCast_t&>(x);
+        bool evaluate_size = is_transfer_size_evaluated_once(x);
+        // A function in the source is referenced before one in SIZE, which
+        // may depend on it, as in transfer(read_packet(), m, packet_length())
+        bool evaluate_source_first = evaluate_size &&
+            contains_function_reference(x.m_source);
+        if (evaluate_size && !evaluate_source_first) {
+            evaluate_transfer_size(xx);
+        }
         if (current_body != nullptr && ASRUtils::is_array(ASRUtils::expr_type(x.m_source))) {
             bool needs_temp_for_type = ASRUtils::is_array(x.m_type) &&
                 !ASRUtils::is_fixed_size_array(x.m_type) &&
                 is_temporary_needed(x.m_source);
             bool needs_contiguous_copy = !ASRUtils::is_simply_contiguous(x.m_source);
-            if (needs_temp_for_type || needs_contiguous_copy) {
+            if (needs_temp_for_type || needs_contiguous_copy || evaluate_source_first) {
                 // Evaluate the source once into a contiguous temporary: the
                 // backend reads the source bytes in order, and a runtime-sized
                 // result computes its extent from the size of the source.
@@ -8490,13 +8557,71 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                 visit_expr(*x.m_source);
                 xx.m_source = create_and_allocate_temporary_variable_for_array(x.m_source,
                     "_transfer_source_", al, current_body, current_scope, exprs_with_target);
+                if (ASRUtils::is_pointer(ASRUtils::expr_type(xx.m_source)) &&
+                        !ASRUtils::is_simply_contiguous(xx.m_source)) {
+                    // The temporary for a pointer function result is a
+                    // pointer to its target, which is copied
+                    xx.m_source = create_and_allocate_temporary_variable_for_array(
+                        xx.m_source, "_transfer_source_", al, current_body,
+                        current_scope, exprs_with_target);
+                }
                 if (ASRUtils::is_array(x.m_type) && !ASRUtils::is_fixed_size_array(x.m_type)) {
                     xx.m_type = rebind_prepared_actuals_in_type(al, x.m_type,
                         original_source, &xx.m_source);
                 }
             }
+        } else if (evaluate_source_first) {
+            visit_expr(*x.m_source);
+            xx.m_source = ASRUtils::is_struct(*ASRUtils::expr_type(x.m_source)) ?
+                create_and_allocate_temporary_variable_for_struct(x.m_source,
+                    "_transfer_source_", al, current_body, current_scope,
+                    exprs_with_target, realloc_lhs) :
+                create_and_declare_temporary_variable_for_scalar(x.m_source,
+                    "_transfer_source_", al, current_body, current_scope, exprs_with_target);
+        }
+        if (evaluate_source_first) {
+            evaluate_transfer_size(xx);
         }
         ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>::visit_BitCast(x);
+    }
+
+    void visit_Allocate(const ASR::Allocate_t& x) {
+        // The elements of an array result of TRANSFER are not those of its
+        // source, so array_op, which copies the source of the ALLOCATE
+        // element by element, needs the result itself.
+        if (current_body != nullptr && x.m_source != nullptr &&
+                ASRUtils::is_array(ASRUtils::expr_type(x.m_source)) &&
+                contains_array_bitcast(x.m_source)) {
+            evaluate_allocate_source(const_cast<ASR::Allocate_t&>(x));
+        }
+        ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>::visit_Allocate(x);
+    }
+
+    // Evaluates the array source of an ALLOCATE into a temporary. The objects
+    // that take their extents from the source take them from the temporary, so
+    // that a function in the source is not referenced again.
+    void evaluate_allocate_source(ASR::Allocate_t& x) {
+        ASR::dimension_t* source_dims = nullptr;
+        size_t source_rank = ASRUtils::extract_dimensions_from_ttype(
+            ASRUtils::expr_type(x.m_source), source_dims);
+        visit_expr(*x.m_source);
+        x.m_source = create_and_allocate_temporary_variable_for_array(x.m_source,
+            "_allocate_source_", al, current_body, current_scope, exprs_with_target);
+        for (size_t i = 0; i < x.n_args; i++) {
+            ASR::alloc_arg_t& object = x.m_args[i];
+            for (size_t j = 0; j < object.n_dims && j < source_rank; j++) {
+                // The bounds of an object without its own are those in the
+                // type of the source: the same expression, not a copy of it.
+                // Equal bounds that the user wrote are other expressions.
+                ASR::expr_t*& length = object.m_dims[j].m_length;
+                if (length != nullptr && length == source_dims[j].m_length &&
+                        !ASRUtils::is_value_constant(ASRUtils::expr_value(length))) {
+                    length = CastingUtil::perform_casting(
+                        ASRUtils::get_size(x.m_source, j + 1, al),
+                        ASRUtils::expr_type(length), al, length->base.loc);
+                }
+            }
+        }
     }
 
     void visit_ArrayIsContiguous(const ASR::ArrayIsContiguous_t& x) {
@@ -10769,6 +10894,15 @@ class ReplaceExprWithTemporaryVisitor:
         if( ASRUtils::is_array(ASRUtils::expr_type(x.m_target)) ) {
             lhs_array_var = ASRUtils::extract_array_variable(x.m_target);
         }
+        // An array result of TRANSFER can be copied into the target as a
+        // whole, which needs elements that are next to each other.
+        bool is_bitcast_to_noncontiguous_target =
+            !inside_where && x.m_overloaded == nullptr && lhs_array_var &&
+            ASR::is_a<ASR::BitCast_t>(*x.m_value) &&
+            ASRUtils::is_array(ASRUtils::expr_type(x.m_value)) &&
+            ASRUtils::is_array(ASRUtils::expr_type(
+                ASR::down_cast<ASR::BitCast_t>(x.m_value)->m_source)) &&
+            !ASRUtils::is_simply_contiguous(x.m_target);
         // Computed on the original target and value, before either is
         // bound to a temporary.
         bool value_may_read_target_through_associate =
@@ -10909,6 +11043,7 @@ class ReplaceExprWithTemporaryVisitor:
                 : (is_common_symbol_present_in_lhs_and_rhs(al, lhs_array_var, x.m_value, dummies_sharing_actual) ||
                    value_may_read_target_through_associate))) ||
             is_self_ref_allocatable_array ||
+            is_bitcast_to_noncontiguous_target ||
             is_defined_assignment_value_aliasing_target ) {
             ASR::ttype_t* value_type = ASRUtils::expr_type(x.m_value);
             if (ASRUtils::is_array(value_type)) {

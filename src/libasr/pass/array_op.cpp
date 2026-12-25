@@ -944,6 +944,29 @@ class BitCastArrayReplacer: public ASR::BaseExprReplacer<BitCastArrayReplacer> {
         bc_stmts.n = 0;
     }
 
+    // An extent of a declared temporary is evaluated at the start of the
+    // scoping unit, where a variable in it, such as the SIZE of the TRANSFER,
+    // need not be defined yet.
+    static bool has_runtime_extents(ASR::ttype_t* type) {
+        return ASRUtils::is_array(type) && !ASRUtils::is_fixed_size_array(type) &&
+            (!ASRUtils::is_character(*type) ||
+             ASRUtils::is_value_constant(ASRUtils::get_string_type(type)->m_len));
+    }
+
+    // Allocates `tmp` with the extents of `type`, again in each execution
+    void allocate_temporary(ASR::expr_t* tmp, ASR::ttype_t* type, const Location& loc) {
+        Vec<ASR::expr_t*> tmps;
+        tmps.reserve(al, 1);
+        tmps.push_back(al, tmp);
+        bc_stmts.push_back(al, ASRUtils::STMT(ASR::make_ImplicitDeallocate_t(
+            al, loc, tmps.p, tmps.size())));
+        ASR::dimension_t* dims = nullptr;
+        size_t rank = ASRUtils::extract_dimensions_from_ttype(type, dims);
+        ASRUtils::ASRBuilder b(al, loc);
+        bc_stmts.push_back(al, b.Allocate(tmp, dims, rank, ASRUtils::is_character(*type) ?
+            ASRUtils::get_string_type(type)->m_len : nullptr));
+    }
+
     void replace_BitCast(ASR::BitCast_t* x) {
         ASR::BaseExprReplacer<BitCastArrayReplacer>::replace_BitCast(x);
         if( !ASRUtils::is_array(x->m_type) &&
@@ -953,8 +976,13 @@ class BitCastArrayReplacer: public ASR::BaseExprReplacer<BitCastArrayReplacer> {
         // Create a temporary variable with the BitCast's result type
         const Location& loc = x->base.base.loc;
         ASR::ttype_t* tmp_type = x->m_type;
+        bool allocate_with_extents = has_runtime_extents(tmp_type);
         if( !ASRUtils::is_array(tmp_type) ) {
             tmp_type = normalize_string_temporary_type(al, loc, tmp_type, true);
+        } else if( allocate_with_extents ) {
+            tmp_type = ASRUtils::TYPE(ASRUtils::make_Allocatable_t_util(al, loc,
+                ASRUtils::create_array_type_with_empty_dims(al,
+                    ASRUtils::extract_n_dims_from_ttype(tmp_type), tmp_type)));
         }
         std::string tmp_name = current_scope->get_unique_name(
             "__libasr_bitcast_tmp_");
@@ -968,12 +996,16 @@ class BitCastArrayReplacer: public ASR::BaseExprReplacer<BitCastArrayReplacer> {
         current_scope->add_symbol(tmp_name, tmp_sym);
         ASR::expr_t* tmp_var = ASRUtils::EXPR(ASR::make_Var_t(al, loc, tmp_sym));
 
+        if( allocate_with_extents ) {
+            allocate_temporary(tmp_var, x->m_type, loc);
+        }
+
         // Create assignment: tmp = BitCast(...)
         ASR::expr_t* bitcast_expr = ASRUtils::EXPR((ASR::asr_t*)x);
         bc_stmts.push_back(al, ASRUtils::STMT(
             ASRUtils::make_Assignment_t_util(
                 al, loc, tmp_var, bitcast_expr, nullptr,
-                ASRUtils::is_allocatable(tmp_type), false)));
+                ASRUtils::is_allocatable(tmp_type) && !allocate_with_extents, false)));
 
         // Replace the BitCast in the expression with the temporary
         *current_expr = tmp_var;
@@ -2344,7 +2376,8 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                        const std::set<ASR::expr_t*>* conforming_operands = nullptr,
                        bool check_section_ends = false,
                        ASR::stmt_t* next_stmt = nullptr,
-                       char* outer_loop_name = nullptr) {
+                       char* outer_loop_name = nullptr,
+                       bool rank_one_in_element_order = false) {
         Vec<size_t> var_ranks;
         Vec<ASR::expr_t*> vars_expr;
         var_ranks.reserve(al, vars.size()); vars_expr.reserve(al, vars.size());
@@ -2486,8 +2519,13 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             do_loop_head.m_end, do_loop_head.m_increment);
         Vec<ASR::stmt_t*> parent_do_loop_body; parent_do_loop_body.reserve(al, 1);
         Vec<ASR::stmt_t*> do_loop_body; do_loop_body.reserve(al, 1);
-        set_index_variables(var2indices, vars_expr, var_with_maxrank,
-                            0, parent_do_loop_body, loc);
+        // With `rank_one_in_element_order`, an operand of rank one has one
+        // element for each element of the operand with the maximum rank, in
+        // array element order, instead of one for each index of its first
+        // dimension: its index starts once, before all loops.
+        Vec<ASR::stmt_t*> before_loops; before_loops.reserve(al, 1);
+        set_index_variables(var2indices, vars_expr, var_with_maxrank, 0,
+            rank_one_in_element_order ? before_loops : parent_do_loop_body, loc);
         do_loop_body.push_back(al, const_cast<ASR::stmt_t*>(&(x.base)));
         if( next_stmt != nullptr ) {
             do_loop_body.push_back(al, next_stmt);
@@ -2520,6 +2558,9 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             parent_do_loop_body.reserve(al, 1);
         }
 
+        for( size_t i = 0; i < before_loops.size(); i++ ) {
+            pass_result.push_back(al, before_loops[i]);
+        }
         for( size_t i = 0; i < do_loop_body.size(); i++ ) {
             pass_result.push_back(al, do_loop_body[i]);
         }
@@ -3668,6 +3709,26 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                 ASR::make_ImplicitDeallocate_t(al, loc,
                     dealloc_vars.p, dealloc_vars.size())));
         }
+    }
+
+    // An element of the array `mold`, for its type. It is not evaluated.
+    ASR::expr_t* get_element_as_mold(ASR::expr_t* mold, const Location& loc) {
+        ASR::ttype_t* mold_type = ASRUtils::expr_type(mold);
+        size_t rank = ASRUtils::extract_n_dims_from_ttype(mold_type);
+        Vec<ASR::array_index_t> indices;
+        indices.reserve(al, rank);
+        for (size_t i = 0; i < rank; i++) {
+            ASR::array_index_t index;
+            index.loc = loc;
+            index.m_left = nullptr;
+            index.m_right = make_ConstantWithKind(make_IntegerConstant_t,
+                make_Integer_t, 1, get_index_kind(), loc);
+            index.m_step = nullptr;
+            indices.push_back(al, index);
+        }
+        return ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_util(al, loc, mold,
+            indices.p, indices.size(), ASRUtils::extract_type(mold_type),
+            ASR::arraystorageType::ColMajor, nullptr, true));
     }
 
     bool is_looping_necessary_for_bitcast(ASR::expr_t* value) {
@@ -5022,6 +5083,16 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             lower_bitcast_stmts(bc_visitor.get_bc_stmts());
         }
 
+        // Only the type of the mold is used. The loops below run over the
+        // source, so a mold of a higher rank must not take part in them.
+        if (ASR::is_a<ASR::BitCast_t>(*xx.m_value) &&
+                ASRUtils::is_array(ASRUtils::expr_type(xx.m_value))) {
+            ASR::BitCast_t* bc = ASR::down_cast<ASR::BitCast_t>(xx.m_value);
+            if (ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(bc->m_mold)) > 1) {
+                bc->m_mold = get_element_as_mold(bc->m_mold, loc);
+            }
+        }
+
         Vec<ASR::expr_t**> vars;
         vars.reserve(al, 1);
         ArrayVarAddressCollector var_collector_target(al, vars);
@@ -5461,7 +5532,11 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         fix_type_args.reserve(al, 2);
         fix_type_args.push_back(al, const_cast<ASR::expr_t**>(&(xx.m_target)));
         fix_type_args.push_back(al, const_cast<ASR::expr_t**>(&(xx.m_value)));
-        generate_loop(x, vars, fix_type_args, loc, nullptr, &conforming_operands);
+        // The result of TRANSFER has rank one, whatever the rank of the source.
+        bool is_bitcast = ASR::is_a<ASR::BitCast_t>(*xx.m_value) &&
+            ASRUtils::is_array(ASRUtils::expr_type(xx.m_value));
+        generate_loop(x, vars, fix_type_args, loc, nullptr, &conforming_operands,
+            false, nullptr, nullptr, is_bitcast);
     }
 
     void visit_IntrinsicImpureSubroutine(const ASR::IntrinsicImpureSubroutine_t &x) {

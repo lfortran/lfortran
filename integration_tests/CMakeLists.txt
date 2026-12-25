@@ -7691,6 +7691,8 @@ RUN(NAME transfer_23 LABELS gfortran llvm)
 RUN(NAME transfer_24 LABELS gfortran llvm)
 RUN(NAME transfer_section_mold_01 LABELS gfortran llvm) # transfer with an array section as MOLD (#19530, #21107)
 RUN(NAME transfer_section_mold_02 LABELS gfortran llvm) # size of a transfer of characters of kind 4 (#20006)
+RUN(NAME transfer_source_rank_01 LABELS gfortran llvm) # a source of rank two or higher without SIZE
+RUN(NAME transfer_runtime_size_01 LABELS gfortran llvm) # SIZE that is not a constant: named constants and expressions
 RUN(NAME transfer_25 LABELS gfortran llvm)
 RUN(NAME transfer_26 LABELS gfortran llvm)
 RUN(NAME transfer_27 LABELS gfortran llvm)
