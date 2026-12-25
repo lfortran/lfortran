@@ -11,6 +11,12 @@ module function_argument_copy_back_01_m
     type :: sample_t
         real, allocatable :: values(:)
     end type
+    type :: shape_t
+        integer :: n = 0
+    end type
+    type, extends(shape_t) :: named_shape_t
+        character(:), allocatable :: name
+    end type
     integer :: calls = 0
 contains
     ! The dummy arguments without INTENT are only read
@@ -48,6 +54,44 @@ contains
         real :: v(:)
         class(*), allocatable :: r
         allocate(r, source=sum(v))
+    end function
+
+    function new_shape(v) result(r)
+        real :: v(:)
+        class(shape_t), allocatable :: r
+        allocate(r, source=named_shape_t(nint(sum(v)), "abc"))
+    end function
+
+    function shared_shape(v) result(r)
+        real :: v(:)
+        class(shape_t), pointer :: r
+        type(named_shape_t), target, save :: s
+        s%n = nint(sum(v))
+        s%name = "abcd"
+        r => s
+    end function
+
+    integer function shape_value(s)
+        class(shape_t), intent(in) :: s
+        shape_value = s%n
+        select type (s)
+        type is (named_shape_t)
+            shape_value = s%n + 100*len(s%name)
+        end select
+    end function
+
+    subroutine get_shape_value(s, n)
+        class(shape_t), intent(in) :: s
+        integer, intent(out) :: n
+        n = shape_value(s)
+    end subroutine
+
+    ! An index that depends on `i`
+    integer function shifted(i, v)
+        integer, intent(in) :: i
+        real :: v(:)
+        shifted = i + nint(sum(v))
+        if (shifted > 6 .or. shifted < 1) shifted = 1
     end function
 
     real function total_of_sample(s)
@@ -99,7 +143,9 @@ program function_argument_copy_back_01
     type(tank_t), pointer :: p(:)
     real, allocatable :: copy(:)
     real :: w(3)
-    integer :: n
+    integer :: n, m
+    character(10) :: line = "2 7 8"
+    integer :: found(6)
 
     ! Assignments
     a%level = total(a%level)
@@ -197,5 +243,23 @@ program function_argument_copy_back_01
     if (any(a%level /= 12)) error stop 26
     if (real_value(any_total(a%level)) > 35) a%level = 1
     if (any(a%level /= 1)) error stop 27
+    a%level = shape_value(new_shape(a%level))
+    if (any(a%level /= 303)) error stop 28
+    if (shape_value(new_shape(a%level)) > 1200) a%level = 1
+    if (any(a%level /= 1)) error stop 29
+    if (shape_value(shared_shape(a%level)) == 403) a%level = 2
+    if (any(a%level /= 2)) error stop 30
+    call get_shape_value(new_shape(a%level), n)
+    if (n /= 306) error stop 31
+    call get_shape_value(shared_shape(a%level), n)
+    if (n /= 406) error stop 32
+
+    ! An input item may depend on the items before it
+    a%level = 1
+    n = 9
+    found = 0
+    read (line, *) n, found(shifted(n, a%level)), m
+    if (n /= 2 .or. m /= 8) error stop 33
+    if (any(found /= [0, 0, 0, 0, 7, 0])) error stop 34
     print *, a%level
 end program

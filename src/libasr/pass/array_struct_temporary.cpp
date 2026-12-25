@@ -12203,8 +12203,10 @@ class TransformVariableInitialiser:
 // `do while` loop is evaluated in each iteration.
 //
 // References that are evaluated repeatedly by one statement (in an implied do
-// loop or in the body of a WHERE construct), or only under a condition (in the
-// branches of a conditional expression), are not changed.
+// loop or in the body of a WHERE construct), only under a condition (in the
+// branches of a conditional expression) or after a part of the statement is
+// executed (in an input item) are not changed, nor polymorphic results that are
+// arguments of a CALL statement.
 class FunctionArgumentCopyBack:
     public ASR::CallReplacerOnExpressionsVisitor<FunctionArgumentCopyBack> {
 
@@ -12280,6 +12282,9 @@ class FunctionArgumentCopyBack:
                 ASRUtils::is_pointer(variable->m_type) ) {
             return false;
         }
+        if( !has_copied_back_argument(call) ) {
+            return false;
+        }
         ASR::expr_t** dummies = get_dummy_args(call.m_name);
         for( size_t i = 0; i < call.n_args; i++ ) {
             if( !is_copied_back_argument(call, i, dummies) ) {
@@ -12297,37 +12302,33 @@ class FunctionArgumentCopyBack:
         return true;
     }
 
-    // Evaluates `call` before the current statement and returns the temporary
+    // Evaluates `value` before the current statement and returns the temporary
     // with its value.
-    ASR::expr_t* evaluate_before_statement(ASR::expr_t* call) {
-        const Location& loc = call->base.loc;
+    ASR::expr_t* evaluate_before_statement(ASR::expr_t* value) {
+        const Location& loc = value->base.loc;
         const std::string name_hint = "_function_value_";
         SymbolTable* scope = get_scope_for_temporaries(current_scope);
-        ASR::ttype_t* type = ASRUtils::expr_type(call);
-        ASR::ttype_t* element_type = ASRUtils::extract_type(type);
+        ASR::ttype_t* type = ASRUtils::expr_type(value);
         if( ASRUtils::is_array(type) ) {
-            return assign_array_to_new_temporary(al, call, name_hint,
+            return assign_array_to_new_temporary(al, value, name_hint,
                 current_body, scope, exprs_with_target, allocating_assignments);
         }
-        bool is_unlimited_polymorphic =
-            ASRUtils::is_unlimited_polymorphic_type(element_type);
-        if( ASR::is_a<ASR::StructType_t>(*element_type) &&
-                !is_unlimited_polymorphic ) {
-            return create_and_allocate_temporary_variable_for_struct(call,
+        if( ASRUtils::is_struct(*type) ) {
+            return create_and_allocate_temporary_variable_for_struct(value,
                 name_hint, al, current_body, scope, exprs_with_target, false);
         }
-        ASR::expr_t* temporary = create_temporary_variable_for_scalar(al, call,
+        ASR::expr_t* temporary = create_temporary_variable_for_scalar(al, value,
             scope, name_hint, false);
         ASR::Variable_t* variable = ASRUtils::EXPR2VAR(temporary);
         if( ASRUtils::is_pointer(variable->m_type) ) {
             current_body->push_back(al, ASRUtils::STMT(ASR::make_Associate_t(al, loc,
-                temporary, call, ASR::pointer_bounds_formType::NoPointerBounds)));
+                temporary, value, ASR::pointer_bounds_formType::NoPointerBounds)));
             return temporary;
         }
-        if( !ASRUtils::is_character(*variable->m_type) && !is_unlimited_polymorphic ) {
+        if( !ASRUtils::is_character(*variable->m_type) ) {
             variable->m_type = ASRUtils::type_get_past_allocatable(variable->m_type);
         }
-        assign(temporary, call);
+        assign(temporary, value);
         return temporary;
     }
 
@@ -12341,6 +12342,16 @@ class FunctionArgumentCopyBack:
         FunctionArgumentCopyBack& v;
         // A reference that stays where it is; its arguments are replaced
         ASR::expr_t* kept_call;
+        // Whether the expression contains a reference with a polymorphic result
+        // whose arguments are copied back. The result is not copied into a
+        // temporary, which would be finalized as well: the smallest expression
+        // around it that is not polymorphic is evaluated before the statement.
+        bool has_polymorphic_call = false;
+
+        static bool is_polymorphic(ASR::expr_t* expr) {
+            return ASRUtils::is_class_type(
+                ASRUtils::extract_type(ASRUtils::expr_type(expr)));
+        }
 
         void replace(ASR::expr_t** expr) {
             if( *expr == nullptr ) {
@@ -12364,6 +12375,19 @@ class FunctionArgumentCopyBack:
         Replacer(FunctionArgumentCopyBack& v_, ASR::expr_t* kept_call_):
                 v(v_), kept_call(kept_call_) {
             call_replacer_on_value = false;
+        }
+
+        void replace_expr(ASR::expr_t* x) {
+            bool has_polymorphic_call_copy = has_polymorphic_call;
+            has_polymorphic_call = false;
+            ASR::BaseExprReplacer<Replacer>::replace_expr(x);
+            if( has_polymorphic_call && *current_expr == x && x != kept_call &&
+                    !is_polymorphic(x) && (ASR::is_a<ASR::FunctionCall_t>(*x) ||
+                    !ASRUtils::is_struct(*ASRUtils::expr_type(x))) ) {
+                *current_expr = v.evaluate_before_statement(x);
+            }
+            has_polymorphic_call = has_polymorphic_call_copy ||
+                (has_polymorphic_call && *current_expr == x);
         }
 
         void replace_ttype(ASR::ttype_t* /*x*/) {}
@@ -12403,7 +12427,12 @@ class FunctionArgumentCopyBack:
                 return;
             }
             replace_arguments(*x);
-            if( &x->base != kept_call && has_copied_back_argument(*x) ) {
+            if( &x->base == kept_call || !has_copied_back_argument(*x) ) {
+                return;
+            }
+            if( is_polymorphic(&x->base) ) {
+                has_polymorphic_call = true;
+            } else {
                 *current_expr = v.evaluate_before_statement(&x->base);
             }
         }
@@ -12501,6 +12530,33 @@ class FunctionArgumentCopyBack:
         }
         Replacer(*this, nullptr).replace_arguments(
             const_cast<ASR::SubroutineCall_t&>(x));
+    }
+
+    // An input item may depend on the items before it, as in
+    // `read *, n, b(f(n, w%y))`, so the items are not changed. The specifiers
+    // of an input/output statement do not depend on one another or on the items
+    // (F2018 12.12), nor the bounds and SOURCE= of an ALLOCATE statement on STAT=
+    // or on the allocated objects (F2018 9.7.1.1).
+    void visit_FileRead(const ASR::FileRead_t& x) {
+        ASR::FileRead_t& xx = const_cast<ASR::FileRead_t&>(x);
+        size_t n_values = x.n_values;
+        ASR::stmt_t* overloaded = x.m_overloaded;
+        xx.n_values = 0;
+        xx.m_overloaded = nullptr;
+        ASR::CallReplacerOnExpressionsVisitor<FunctionArgumentCopyBack>::visit_FileRead(x);
+        xx.n_values = n_values;
+        xx.m_overloaded = overloaded;
+    }
+
+    // The items of defined output are arguments of the call `m_overloaded`
+    void visit_FileWrite(const ASR::FileWrite_t& x) {
+        ASR::FileWrite_t& xx = const_cast<ASR::FileWrite_t&>(x);
+        size_t n_values = x.n_values;
+        if( x.m_overloaded != nullptr ) {
+            xx.n_values = 0;
+        }
+        ASR::CallReplacerOnExpressionsVisitor<FunctionArgumentCopyBack>::visit_FileWrite(x);
+        xx.n_values = n_values;
     }
 
     void visit_Where(const ASR::Where_t& x) {
