@@ -3,6 +3,7 @@
 
 import argparse
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -2870,6 +2871,16 @@ def test_monolithic_native_object_symbol_names(lfortran, workdir):
         failures += expect_output(
             ["tank_main.o", "tank_native.o", "libtank.a"], "native_block_data", ["5"]
         )
+
+        # 5. The macOS linker ignores an object for another CPU type, so it
+        #    replaces nothing.
+        if sys.platform == "darwin":
+            other = "x86_64" if platform.machine() == "arm64" else "arm64"
+            write("scale_other.c", "int scale_it(int *n) { return *n; }\n")
+            failures += expect_ok([cc, "-arch", other, "-c", "scale_other.c"], cwd, "cc scale_other.c")
+            failures += expect_output(
+                ["scale_main.o", "scale_other.o", "libscale.a"], "other_cpu_type", ["40"]
+            )
 
     return failures
 

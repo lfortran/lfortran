@@ -3325,8 +3325,9 @@ int scan_monolithic_link_inputs(
                 } else {
                     scan.has_foreign_native_file = true;
                     bool is_matching_reloc = obj->isRelocatableObject()
-                        && (compiler_options.target.empty()
-                            || obj->getArch() == llvm::Triple(compiler_options.target).getArch());
+                        && (obj->getArch() == llvm::Triple(compiler_options.target.empty()
+                            ? LCompilers::LLVMEvaluator::get_default_target_triple()
+                            : compiler_options.target).getArch());
                     collect_symbols_from_object(*obj,
                         scan.foreign_defined_symbols, scan.foreign_undefined_symbols,
                         is_matching_reloc ? &scan.native_object_symbols : nullptr);
@@ -4740,8 +4741,9 @@ MonolithicShowASR load_monolithic_asr_for_show(
                     }
                     scan.has_foreign_native_file = true;
                     bool is_matching_reloc = obj->isRelocatableObject()
-                        && (compiler_options.target.empty()
-                            || obj->getArch() == llvm::Triple(compiler_options.target).getArch());
+                        && (obj->getArch() == llvm::Triple(compiler_options.target.empty()
+                            ? LCompilers::LLVMEvaluator::get_default_target_triple()
+                            : compiler_options.target).getArch());
                     collect_symbols_from_object(*obj,
                         scan.foreign_defined_symbols, scan.foreign_undefined_symbols,
                         is_matching_reloc ? &scan.native_object_symbols : nullptr);
