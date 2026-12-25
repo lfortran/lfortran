@@ -1083,6 +1083,7 @@ RUN(NAME character_kind4_write_array_01 LABELS gfortran llvm) # output of charac
 RUN(NAME character_kind4_write_internal_01 LABELS gfortran llvm) # list-directed output of character(kind=4) to an internal file (#22001)
 RUN(NAME character_kind4_merge_01 LABELS gfortran llvm) # MERGE of character(kind=4) (#18323)
 RUN(NAME character_kind4_compare_01 LABELS gfortran llvm) # comparison of character(kind=4) (#18544)
+RUN(NAME character_kind4_write_g_01 LABELS gfortran llvm) # G editing of character(kind=4) (#22071)
 RUN(NAME functions_41 LABELS llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME functions_42 LABELS llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME functions_43 LABELS llvm llvm_wasm llvm_wasm_emcc)
