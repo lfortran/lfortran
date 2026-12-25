@@ -33620,10 +33620,17 @@ public:
             return;
         }
         ASR::Function_t* fn = ASR::down_cast<ASR::Function_t>(definition);
+        size_t n_lengths = 0;
         if (has_by_value(by_value)) {
             check_definition_callable_by_value(loc, fn, by_value);
+            n_lengths = number_of_length_actuals(fn, args.size(), by_value);
         }
-        validate_function_call_argument_count(loc, args, fn);
+        Vec<ASR::call_arg_t> checked_args;
+        checked_args.from_pointer_n_copy(al, args.p, args.size() - n_lengths);
+        validate_function_call_argument_count(loc, checked_args, fn);
+        if (has_by_value(by_value)) {
+            check_length_actuals(loc, fn, args, by_value, n_lengths);
+        }
         // The interface built from the actuals has no dummy for an absent
         // optional argument, so the definition would not receive it.
         for (size_t i = args.size(); i < fn->n_args; i++) {
@@ -33638,9 +33645,7 @@ public:
                 throw SemanticAbort();
             }
         }
-        Vec<ASR::call_arg_t> checked_args;
-        checked_args.from_pointer_n_copy(al, args.p, args.size());
-        for (size_t i = 0; i < by_value.size(); i++) {
+        for (size_t i = 0; i < checked_args.size() && i < by_value.size(); i++) {
             if (by_value[i]) {
                 check_by_value_address(checked_args[i].m_value, fn->m_args[i]);
                 checked_args.p[i].m_value = nullptr;
@@ -33762,6 +33767,102 @@ public:
                 "procedure '" + std::string(fn->m_name) + "': its " + reason,
                 Level::Error, Stage::Semantic, {Label("", {loc})}));
             throw SemanticAbort();
+        }
+    }
+
+    // A character dummy that is passed an address with `%VAL(arg)` gets its
+    // length from an additional `%VAL(length)` after all the other actuals:
+    // the hidden argument that this compiler passes itself for a character
+    // actual. Returns the number of these lengths at the end of `n_actuals`
+    // actuals: one for each such dummy of the definition `fn`, or zero if
+    // their number is another one.
+    size_t number_of_length_actuals(ASR::Function_t* fn, size_t n_actuals,
+            const std::vector<bool> &by_value) {
+        size_t n_addresses = 0;
+        for (size_t i = 0; i < fn->n_args && i < by_value.size(); i++) {
+            if (by_value[i] && ASRUtils::is_string_dummy_with_hidden_length(
+                    *fn, fn->m_args[i])) {
+                n_addresses++;
+            }
+        }
+        size_t n_lengths = 0;
+        while (n_lengths < n_addresses && fn->n_args + n_lengths < n_actuals
+                && fn->n_args + n_lengths < by_value.size()
+                && by_value[fn->n_args + n_lengths]) {
+            n_lengths++;
+        }
+        return n_lengths == n_addresses ? n_lengths : 0;
+    }
+
+    // The definition `fn` has the hidden lengths of its character dummies in
+    // the order of the dummies. A reference passes the `n_lengths` lengths in
+    // `args` that belong to addresses first, then those of its ordinary
+    // character actuals, whatever the type of their dummies is. Reports a
+    // reference in which a dummy would get the length of another one or none,
+    // except that a constant length does not need one, and converts the
+    // lengths to the kind of a hidden length.
+    void check_length_actuals(const Location &loc, ASR::Function_t* fn,
+            Vec<ASR::call_arg_t> &args, const std::vector<bool> &by_value,
+            size_t n_lengths) {
+        std::vector<size_t> expected, addresses, ordinary;
+        for (size_t i = 0; i < fn->n_args && i < args.size(); i++) {
+            bool is_address = i < by_value.size() && by_value[i];
+            if (ASRUtils::is_string_dummy_with_hidden_length(*fn, fn->m_args[i])) {
+                expected.push_back(i);
+                if (is_address) {
+                    addresses.push_back(i);
+                }
+            }
+            if (!is_address && args[i].m_value != nullptr && ASRUtils::is_character(
+                    *ASRUtils::expr_type(args[i].m_value))) {
+                ordinary.push_back(i);
+            }
+        }
+        if (addresses.empty()) {
+            return;
+        }
+        std::vector<size_t> passed;
+        if (n_lengths > 0) {
+            passed = addresses;
+        }
+        passed.insert(passed.end(), ordinary.begin(), ordinary.end());
+        for (size_t i = 0; i < expected.size(); i++) {
+            if (i < passed.size() && passed[i] == expected[i]) {
+                continue;
+            }
+            ASR::expr_t* dummy = fn->m_args[expected[i]];
+            ASR::ttype_t* type = ASRUtils::extract_type(ASRUtils::expr_type(dummy));
+            if (n_lengths == 0 && ASR::down_cast<ASR::String_t>(type)->m_len_kind
+                    != ASR::string_length_kindType::AssumedLength) {
+                continue;
+            }
+            std::string name = ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(dummy)->m_v);
+            diag.add(Diagnostic(n_lengths == 0
+                ? "the length of the character dummy argument '" + name + "' is missing"
+                : "the character dummy argument '" + name + "' would get a wrong length",
+                Level::Error, Stage::Semantic, {Label(n_lengths == 0
+                    ? "help: pass the length of each address with `%val(length)` "
+                        "after all the other arguments"
+                    : "an ordinary character argument must follow all addresses that "
+                        "are passed to character dummy arguments with `%val`, and "
+                        "correspond to a character dummy argument", {loc})}));
+            throw SemanticAbort();
+        }
+        for (size_t i = fn->n_args; i < fn->n_args + n_lengths; i++) {
+            ASR::expr_t* length = args[i].m_value;
+            ASR::ttype_t* type = ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(length));
+            if (!ASR::is_a<ASR::Integer_t>(*type)) {
+                diag.add(Diagnostic("the length of a character dummy argument must be "
+                    "an integer", Level::Error, Stage::Semantic,
+                    {Label("", {length->base.loc})}));
+                throw SemanticAbort();
+            }
+            if (ASRUtils::extract_kind_from_ttype_t(type) != 8) {
+                args.p[i].m_value = ASRUtils::EXPR(ASRUtils::make_Cast_t_value(al,
+                    length->base.loc, length, ASR::cast_kindType::IntegerToInteger,
+                    ASRUtils::TYPE(ASR::make_Integer_t(al, length->base.loc, 8))));
+            }
         }
     }
 

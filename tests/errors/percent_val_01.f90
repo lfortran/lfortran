@@ -120,3 +120,48 @@ character(len=4) function name_of(a, b)
     character(len=2) :: a, b
     name_of = a // b
 end function
+
+! The lengths of character dummies that receive an address follow the actuals.
+subroutine character_lengths(p)
+    integer(8) :: p
+    integer, external :: letters
+    call two_characters(%val(p), %val(p), %val(3_8), %val(4_8))  ! Ok
+    call two_characters(%val(p), %val(p), %val(3_8))  ! {Error}, one length is missing
+    call two_characters(%val(p), %val(p), %val(3_8), %val(4_8), %val(5_8))  ! {Error}, one too many
+    call two_characters(%val(p), 'ab', %val(3_8), %val(4_8))  ! {Error}, only one address
+    call two_characters(%val(p), %val(p), 3_8, 4_8)  ! {Error}, not passed by value
+    call two_characters(%val(p), %val(p))  ! {Error}, no length
+    call two_characters(%val(p), 'ab', %val(3_8))  ! Ok
+    call two_characters('ab', %val(p), %val(3_8))  ! {Error}, an ordinary argument before the address
+    call two_characters(%val(p), 'ab', %val(3))  ! Ok, converted to integer(8)
+    call two_characters(%val(p), 'ab', %val(3.0))  ! {Error}, not an integer
+    call two_characters(%val(p), 'ab', %val(.true.))  ! {Error}, not an integer
+    call constant_length(%val(p), 1)  ! Ok, the length is not needed
+    call constant_length_first(%val(p), 'ab')  ! {Error}, 'b' would get no length
+    print *, letters(%val(p), 1, %val(3_8))  ! Ok
+    print *, letters(%val(p), 1)  ! {Error}, no length
+    print *, letters(%val(p), 1, %val(3_8), %val(3_8))  ! {Error}, one too many
+end subroutine
+
+subroutine two_characters(a, b)
+    character(len=*) :: a, b
+    print *, a, b
+end subroutine
+
+subroutine constant_length(a, n)
+    character(len=3) :: a
+    integer :: n
+    print *, a, n
+end subroutine
+
+subroutine constant_length_first(a, b)
+    character(len=3) :: a
+    character(len=*) :: b
+    print *, a, b
+end subroutine
+
+integer function letters(a, n)
+    character(len=*) :: a
+    integer :: n
+    letters = len(a) + n
+end function

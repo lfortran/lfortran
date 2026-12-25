@@ -29,6 +29,15 @@ subroutine not_declared(p)
     call set_last(%val(p), (n))  ! {Error}, an expression for an intent(out) argument
 end subroutine
 
+! The hidden length of an ordinary character argument is passed even if the
+! dummy argument has another type.
+subroutine character_for_integer(p)
+    integer(8) :: p
+    external :: integer_between
+    call integer_between(%val(p), 1, 'xyz', %val(3_8))  ! Ok
+    call integer_between(%val(p), 'ab', 'xyz', %val(3_8))  ! {Error}, 'b' would get the length of 'ab'
+end subroutine
+
 integer function external_function(a, n)
     integer :: a(*), n
     external_function = a(n)
@@ -47,6 +56,12 @@ end subroutine
 subroutine external_subroutine_2(a, n)
     integer :: a(*), n
     print *, a(1:n)
+end subroutine
+
+subroutine integer_between(a, n, b)
+    character(len=*) :: a, b
+    integer :: n
+    print *, a, n, b
 end subroutine
 
 integer function count_up(a, n)
