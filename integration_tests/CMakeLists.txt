@@ -5858,6 +5858,8 @@ RUN(NAME external_45 LABELS gfortran llvm) # procedure interfaces, nested BLOCK,
 RUN(NAME external_46 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # interface body with an EXTERNAL dummy whose definition has an explicit interface
 RUN(NAME external_47 LABELS gfortran llvm EXTRA_ARGS --implicit-interface --implicit-typing) # a subroutine passed to an EXTERNAL dummy of an interface body (#21523)
 RUN(NAME external_48 LABELS gfortran llvm EXTRAFILES external_48b.f90 EXTRA_ARGS --implicit-interface) # an interface body with an EXTERNAL dummy precedes the definition, in the same and in another file
+RUN(NAME external_49 LABELS gfortran llvm EXTRAFILES external_49c.c
+    EXTRA_ARGS --implicit-interface --mangle=underscore-ext) # local symbol `f_` in a scope that references the external procedure `f`
 RUN(NAME external_50 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # a PROCEDURE(type) dummy is passed on (#12929)
 RUN(NAME external_string_arg_01 LABELS gfortran llvm
     EXTRAFILES external_string_arg_01_stubs.c)

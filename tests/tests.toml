@@ -8042,6 +8042,11 @@ llvm = true
 options = "--mangle-underscore-external"
 
 [[test]]
+filename = "mangle_underscore_external_02.f90"
+llvm = true
+options = "--mangle-underscore-external"
+
+[[test]]
 filename = "../integration_tests/file_open_06.f90"
 run = true
 
