@@ -60,6 +60,7 @@ ListAppend
 ListClear
 ListInsert
 ListRemove
+NotifyWait
 Nullify
 OMPRegion
 Print
