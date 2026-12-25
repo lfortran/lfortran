@@ -2301,7 +2301,8 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                        const std::set<ASR::expr_t*>* conforming_operands = nullptr,
                        bool check_section_ends = false,
                        ASR::stmt_t* next_stmt = nullptr,
-                       char* outer_loop_name = nullptr) {
+                       char* outer_loop_name = nullptr,
+                       bool rank_one_in_element_order = false) {
         Vec<size_t> var_ranks;
         Vec<ASR::expr_t*> vars_expr;
         var_ranks.reserve(al, vars.size()); vars_expr.reserve(al, vars.size());
@@ -2443,8 +2444,13 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             do_loop_head.m_end, do_loop_head.m_increment);
         Vec<ASR::stmt_t*> parent_do_loop_body; parent_do_loop_body.reserve(al, 1);
         Vec<ASR::stmt_t*> do_loop_body; do_loop_body.reserve(al, 1);
-        set_index_variables(var2indices, vars_expr, var_with_maxrank,
-                            0, parent_do_loop_body, loc);
+        // With `rank_one_in_element_order`, an operand of rank one has one
+        // element for each element of the operand with the maximum rank, in
+        // array element order, instead of one for each index of its first
+        // dimension: its index starts once, before all loops.
+        Vec<ASR::stmt_t*> before_loops; before_loops.reserve(al, 1);
+        set_index_variables(var2indices, vars_expr, var_with_maxrank, 0,
+            rank_one_in_element_order ? before_loops : parent_do_loop_body, loc);
         do_loop_body.push_back(al, const_cast<ASR::stmt_t*>(&(x.base)));
         if( next_stmt != nullptr ) {
             do_loop_body.push_back(al, next_stmt);
@@ -2477,6 +2483,9 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             parent_do_loop_body.reserve(al, 1);
         }
 
+        for( size_t i = 0; i < before_loops.size(); i++ ) {
+            pass_result.push_back(al, before_loops[i]);
+        }
         for( size_t i = 0; i < do_loop_body.size(); i++ ) {
             pass_result.push_back(al, do_loop_body[i]);
         }
@@ -3625,6 +3634,26 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                 ASR::make_ImplicitDeallocate_t(al, loc,
                     dealloc_vars.p, dealloc_vars.size())));
         }
+    }
+
+    // An element of the array `mold`, for its type. It is not evaluated.
+    ASR::expr_t* get_element_as_mold(ASR::expr_t* mold, const Location& loc) {
+        ASR::ttype_t* mold_type = ASRUtils::expr_type(mold);
+        size_t rank = ASRUtils::extract_n_dims_from_ttype(mold_type);
+        Vec<ASR::array_index_t> indices;
+        indices.reserve(al, rank);
+        for (size_t i = 0; i < rank; i++) {
+            ASR::array_index_t index;
+            index.loc = loc;
+            index.m_left = nullptr;
+            index.m_right = make_ConstantWithKind(make_IntegerConstant_t,
+                make_Integer_t, 1, get_index_kind(), loc);
+            index.m_step = nullptr;
+            indices.push_back(al, index);
+        }
+        return ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_util(al, loc, mold,
+            indices.p, indices.size(), ASRUtils::extract_type(mold_type),
+            ASR::arraystorageType::ColMajor, nullptr, true));
     }
 
     bool is_looping_necessary_for_bitcast(ASR::expr_t* value) {
@@ -4955,6 +4984,16 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             lower_bitcast_stmts(bc_visitor.get_bc_stmts());
         }
 
+        // Only the type of the mold is used. The loops below run over the
+        // source, so a mold of a higher rank must not take part in them.
+        if (ASR::is_a<ASR::BitCast_t>(*xx.m_value) &&
+                ASRUtils::is_array(ASRUtils::expr_type(xx.m_value))) {
+            ASR::BitCast_t* bc = ASR::down_cast<ASR::BitCast_t>(xx.m_value);
+            if (ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(bc->m_mold)) > 1) {
+                bc->m_mold = get_element_as_mold(bc->m_mold, loc);
+            }
+        }
+
         Vec<ASR::expr_t**> vars;
         vars.reserve(al, 1);
         ArrayVarAddressCollector var_collector_target(al, vars);
@@ -5394,7 +5433,11 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         fix_type_args.reserve(al, 2);
         fix_type_args.push_back(al, const_cast<ASR::expr_t**>(&(xx.m_target)));
         fix_type_args.push_back(al, const_cast<ASR::expr_t**>(&(xx.m_value)));
-        generate_loop(x, vars, fix_type_args, loc, nullptr, &conforming_operands);
+        // The result of TRANSFER has rank one, whatever the rank of the source.
+        bool is_bitcast = ASR::is_a<ASR::BitCast_t>(*xx.m_value) &&
+            ASRUtils::is_array(ASRUtils::expr_type(xx.m_value));
+        generate_loop(x, vars, fix_type_args, loc, nullptr, &conforming_operands,
+            false, nullptr, nullptr, is_bitcast);
     }
 
     void visit_IntrinsicImpureSubroutine(const ASR::IntrinsicImpureSubroutine_t &x) {
