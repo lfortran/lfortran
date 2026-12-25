@@ -1,0 +1,1836 @@
+(TranslationUnit
+    (SymbolTable
+        1
+        {
+            character_kind4_array_02:
+                (Program
+                    (SymbolTable
+                        2
+                        {
+                            a:
+                                (Variable
+                                    2
+                                    a
+                                    []
+                                    Local
+                                    (ArrayConstant
+                                        24
+                                        ["ab", "cd", "ef"]
+                                        (Array
+                                            (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 3 (Integer 4) Decimal))]
+                                            PointerArray
+                                            Global
+                                        )
+                                        ColMajor
+                                    )
+                                    (ArrayConstant
+                                        24
+                                        ["ab", "cd", "ef"]
+                                        (Array
+                                            (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 3 (Integer 4) Decimal))]
+                                            PointerArray
+                                            Global
+                                        )
+                                        ColMajor
+                                    )
+                                    Parameter
+                                    (Array
+                                        (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                        [((IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 3 (Integer 4) Decimal))]
+                                        PointerArray
+                                        Global
+                                    )
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
+                            b:
+                                (Variable
+                                    2
+                                    b
+                                    []
+                                    Local
+                                    (ArrayConstant
+                                        24
+                                        ["uv", "wx", "yz"]
+                                        (Array
+                                            (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 3 (Integer 4) Decimal))]
+                                            PointerArray
+                                            Global
+                                        )
+                                        ColMajor
+                                    )
+                                    (ArrayConstant
+                                        24
+                                        ["uv", "wx", "yz"]
+                                        (Array
+                                            (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 3 (Integer 4) Decimal))]
+                                            PointerArray
+                                            Global
+                                        )
+                                        ColMajor
+                                    )
+                                    Parameter
+                                    (Array
+                                        (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                        [((IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 3 (Integer 4) Decimal))]
+                                        PointerArray
+                                        Global
+                                    )
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
+                            back:
+                                (Variable
+                                    2
+                                    back
+                                    []
+                                    Local
+                                    (BitCast
+                                        (ArrayConstant
+                                            16
+                                            [97, 98, 945, 100]
+                                            (Array
+                                                (Integer 4)
+                                                [((IntegerConstant 1 (Integer 4) Decimal)
+                                                (IntegerConstant 4 (Integer 4) Decimal))]
+                                                FixedSizeArray
+                                                Global
+                                            )
+                                            ColMajor
+                                        )
+                                        (ArrayConstant
+                                            8
+                                            ["  "]
+                                            (Array
+                                                (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                                [((IntegerConstant 1 (Integer 4) Decimal)
+                                                (IntegerConstant 1 (Integer 4) Decimal))]
+                                                PointerArray
+                                                Global
+                                            )
+                                            ColMajor
+                                        )
+                                        ()
+                                        (Array
+                                            (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 2 (Integer 4) Decimal))]
+                                            PointerArray
+                                            Global
+                                        )
+                                        (ArrayConstant
+                                            16
+                                            ["ab", "αd"]
+                                            (Array
+                                                (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                                [((IntegerConstant 1 (Integer 4) Decimal)
+                                                (IntegerConstant 2 (Integer 4) Decimal))]
+                                                PointerArray
+                                                Global
+                                            )
+                                            ColMajor
+                                        )
+                                    )
+                                    (ArrayConstant
+                                        16
+                                        ["ab", "αd"]
+                                        (Array
+                                            (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 2 (Integer 4) Decimal))]
+                                            PointerArray
+                                            Global
+                                        )
+                                        ColMajor
+                                    )
+                                    Parameter
+                                    (Array
+                                        (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                        [((IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 2 (Integer 4) Decimal))]
+                                        PointerArray
+                                        Global
+                                    )
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
+                            both:
+                                (Variable
+                                    2
+                                    both
+                                    [a
+                                    b]
+                                    Local
+                                    (IntrinsicElementalFunction
+                                        StringConcat
+                                        [(Var 2 a)
+                                        (Var 2 b)]
+                                        0
+                                        (Array
+                                            (String 4 (IntegerConstant 4 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 3 (Integer 4) Decimal))]
+                                            PointerArray
+                                            Global
+                                        )
+                                        (ArrayConstant
+                                            48
+                                            ["abuv", "cdwx", "efyz"]
+                                            (Array
+                                                (String 4 (IntegerConstant 4 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                [((IntegerConstant 1 (Integer 4) Decimal)
+                                                (IntegerConstant 3 (Integer 4) Decimal))]
+                                                PointerArray
+                                                Global
+                                            )
+                                            ColMajor
+                                        )
+                                    )
+                                    (ArrayConstant
+                                        48
+                                        ["abuv", "cdwx", "efyz"]
+                                        (Array
+                                            (String 4 (IntegerConstant 4 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 3 (Integer 4) Decimal))]
+                                            PointerArray
+                                            Global
+                                        )
+                                        ColMajor
+                                    )
+                                    Parameter
+                                    (Array
+                                        (String 4 (IntegerConstant 4 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                        [((IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 3 (Integer 4) Decimal))]
+                                        PointerArray
+                                        Global
+                                    )
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
+                            check:
+                                (Function
+                                    (SymbolTable
+                                        3
+                                        {
+                                            expected:
+                                                (Variable
+                                                    3
+                                                    expected
+                                                    []
+                                                    In
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Array
+                                                        (Integer 4)
+                                                        [(()
+                                                        ())]
+                                                        DescriptorArray
+                                                        Global
+                                                    )
+                                                    ()
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                ),
+                                            i:
+                                                (Variable
+                                                    3
+                                                    i
+                                                    []
+                                                    Local
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Integer 4)
+                                                    ()
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                ),
+                                            s:
+                                                (Variable
+                                                    3
+                                                    s
+                                                    []
+                                                    In
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (String 4 () AssumedLength DescriptorString)
+                                                    ()
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                )
+                                        })
+                                    check
+                                    (FunctionType
+                                        [(String 4 () AssumedLength DescriptorString)
+                                        (Array
+                                            (Integer 4)
+                                            [(()
+                                            ())]
+                                            DescriptorArray
+                                            Global
+                                        )]
+                                        ()
+                                        Source
+                                        Implementation
+                                        ()
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                        []
+                                        .false.
+                                        Host
+                                    )
+                                    []
+                                    [(Var 3 s)
+                                    (Var 3 expected)]
+                                    [(If
+                                        ()
+                                        (IntegerCompare
+                                            (StringLen
+                                                (Var 3 s)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            NotEq
+                                            (ArraySize
+                                                (Var 3 expected)
+                                                ()
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            (Logical 4)
+                                            ()
+                                        )
+                                        [(ErrorStop
+                                            ()
+                                        )]
+                                        []
+                                    )
+                                    (DoLoop
+                                        ()
+                                        ((Var 3 i)
+                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                        (StringLen
+                                            (Var 3 s)
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        (IntegerConstant 1 (Integer 4) Decimal))
+                                        [(If
+                                            ()
+                                            (IntegerCompare
+                                                (IntrinsicElementalFunction
+                                                    Ichar
+                                                    [(StringItem
+                                                        (Var 3 s)
+                                                        (Var 3 i)
+                                                        (String 4 (IntegerConstant 1 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                                        ()
+                                                    )]
+                                                    0
+                                                    (Integer 4)
+                                                    ()
+                                                )
+                                                NotEq
+                                                (ArrayItem
+                                                    (Var 3 expected)
+                                                    [(()
+                                                    (Var 3 i)
+                                                    ())]
+                                                    (Integer 4)
+                                                    ColMajor
+                                                    ()
+                                                    .false.
+                                                )
+                                                (Logical 4)
+                                                ()
+                                            )
+                                            [(ErrorStop
+                                                ()
+                                            )]
+                                            []
+                                        )]
+                                        []
+                                    )]
+                                    ()
+                                    Public
+                                    .false.
+                                    .false.
+                                    ()
+                                ),
+                            ck:
+                                (Variable
+                                    2
+                                    ck
+                                    []
+                                    Local
+                                    (IntrinsicElementalFunction
+                                        SelectedCharKind
+                                        [(StringConstant
+                                            "ISO_10646"
+                                            (String 1 (IntegerConstant 9 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                        )]
+                                        0
+                                        (Integer 4)
+                                        (IntegerConstant 4 (Integer 4) Decimal)
+                                    )
+                                    (IntegerConstant 4 (Integer 4) Decimal)
+                                    Parameter
+                                    (Integer 4)
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
+                            down:
+                                (Variable
+                                    2
+                                    down
+                                    [a
+                                    k]
+                                    Local
+                                    (ArrayConstructor
+                                        [(ImpliedDoLoop
+                                            [(ArrayItem
+                                                (Var 2 a)
+                                                [(()
+                                                (Var 2 k)
+                                                ())]
+                                                (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                                ColMajor
+                                                ()
+                                                .false.
+                                            )]
+                                            (Var 2 k)
+                                            (IntegerConstant 3 (Integer 4) Decimal)
+                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerUnaryMinus
+                                                (IntegerConstant 1 (Integer 4) Decimal)
+                                                (Integer 4)
+                                                (IntegerConstant -1 (Integer 4) Decimal)
+                                            )
+                                            (Array
+                                                (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                                [((IntegerConstant 1 (Integer 4) Decimal)
+                                                (IntegerConstant 3 (Integer 4) Decimal))]
+                                                PointerArray
+                                                Global
+                                            )
+                                            (ArrayConstant
+                                                24
+                                                ["ef", "cd", "ab"]
+                                                (Array
+                                                    (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                                    [((IntegerConstant 1 (Integer 4) Decimal)
+                                                    (IntegerConstant 3 (Integer 4) Decimal))]
+                                                    PointerArray
+                                                    Global
+                                                )
+                                                ColMajor
+                                            )
+                                        )]
+                                        (Array
+                                            (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 3 (Integer 4) Decimal))]
+                                            PointerArray
+                                            Global
+                                        )
+                                        (ArrayConstant
+                                            24
+                                            ["ef", "cd", "ab"]
+                                            (Array
+                                                (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                                [((IntegerConstant 1 (Integer 4) Decimal)
+                                                (IntegerConstant 3 (Integer 4) Decimal))]
+                                                PointerArray
+                                                Global
+                                            )
+                                            ColMajor
+                                        )
+                                        ColMajor
+                                        ()
+                                    )
+                                    (ArrayConstant
+                                        24
+                                        ["ef", "cd", "ab"]
+                                        (Array
+                                            (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 3 (Integer 4) Decimal))]
+                                            PointerArray
+                                            Global
+                                        )
+                                        ColMajor
+                                    )
+                                    Parameter
+                                    (Array
+                                        (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                        [((IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 3 (Integer 4) Decimal))]
+                                        PointerArray
+                                        Global
+                                    )
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
+                            grid:
+                                (Variable
+                                    2
+                                    grid
+                                    []
+                                    Local
+                                    (ArrayReshape
+                                        (ArrayConstant
+                                            32
+                                            ["ab", "ef", "cd", "uv"]
+                                            (Array
+                                                (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                                [((IntegerConstant 1 (Integer 4) Decimal)
+                                                (IntegerConstant 2 (Integer 4) Decimal))
+                                                ((IntegerConstant 1 (Integer 4) Decimal)
+                                                (IntegerConstant 2 (Integer 4) Decimal))]
+                                                PointerArray
+                                                Global
+                                            )
+                                            ColMajor
+                                        )
+                                        (ArrayPhysicalCast
+                                            (ArrayConstant
+                                                8
+                                                [2, 2]
+                                                (Array
+                                                    (Integer 4)
+                                                    [((IntegerConstant 1 (Integer 4) Decimal)
+                                                    (IntegerConstant 2 (Integer 4) Decimal))]
+                                                    FixedSizeArray
+                                                    Global
+                                                )
+                                                ColMajor
+                                            )
+                                            FixedSizeArray
+                                            DescriptorArray
+                                            (Array
+                                                (Integer 4)
+                                                [((IntegerConstant 1 (Integer 4) Decimal)
+                                                (IntegerConstant 2 (Integer 4) Decimal))]
+                                                DescriptorArray
+                                                Global
+                                            )
+                                            ()
+                                        )
+                                        ()
+                                        ()
+                                        (Array
+                                            (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 2 (Integer 4) Decimal))
+                                            ((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 2 (Integer 4) Decimal))]
+                                            PointerArray
+                                            Global
+                                        )
+                                        (ArrayConstant
+                                            32
+                                            ["ab", "ef", "cd", "uv"]
+                                            (Array
+                                                (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                                [((IntegerConstant 1 (Integer 4) Decimal)
+                                                (IntegerConstant 2 (Integer 4) Decimal))
+                                                ((IntegerConstant 1 (Integer 4) Decimal)
+                                                (IntegerConstant 2 (Integer 4) Decimal))]
+                                                PointerArray
+                                                Global
+                                            )
+                                            ColMajor
+                                        )
+                                        ()
+                                    )
+                                    (ArrayConstant
+                                        32
+                                        ["ab", "ef", "cd", "uv"]
+                                        (Array
+                                            (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 2 (Integer 4) Decimal))
+                                            ((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 2 (Integer 4) Decimal))]
+                                            PointerArray
+                                            Global
+                                        )
+                                        ColMajor
+                                    )
+                                    Parameter
+                                    (Array
+                                        (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                        [((IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 2 (Integer 4) Decimal))
+                                        ((IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 2 (Integer 4) Decimal))]
+                                        PointerArray
+                                        Global
+                                    )
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
+                            k:
+                                (Variable
+                                    2
+                                    k
+                                    []
+                                    Local
+                                    ()
+                                    ()
+                                    Default
+                                    (Integer 4)
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
+                            left:
+                                (Variable
+                                    2
+                                    left
+                                    [a]
+                                    Local
+                                    (IntrinsicElementalFunction
+                                        StringConcat
+                                        [(IntrinsicElementalFunction
+                                            Char
+                                            [(IntegerConstant 945 (Integer 4) Decimal)]
+                                            0
+                                            (String 4 (IntegerConstant 1 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                            (StringConstant
+                                                "α"
+                                                (String 4 (IntegerConstant 1 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                            )
+                                        )
+                                        (Var 2 a)]
+                                        0
+                                        (Array
+                                            (String 4 (IntegerConstant 3 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 3 (Integer 4) Decimal))]
+                                            PointerArray
+                                            Global
+                                        )
+                                        (ArrayConstant
+                                            36
+                                            ["αab", "αcd", "αef"]
+                                            (Array
+                                                (String 4 (IntegerConstant 3 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                [((IntegerConstant 1 (Integer 4) Decimal)
+                                                (IntegerConstant 3 (Integer 4) Decimal))]
+                                                PointerArray
+                                                Global
+                                            )
+                                            ColMajor
+                                        )
+                                    )
+                                    (ArrayConstant
+                                        36
+                                        ["αab", "αcd", "αef"]
+                                        (Array
+                                            (String 4 (IntegerConstant 3 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 3 (Integer 4) Decimal))]
+                                            PointerArray
+                                            Global
+                                        )
+                                        ColMajor
+                                    )
+                                    Parameter
+                                    (Array
+                                        (String 4 (IntegerConstant 3 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                        [((IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 3 (Integer 4) Decimal))]
+                                        PointerArray
+                                        Global
+                                    )
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
+                            padded:
+                                (Variable
+                                    2
+                                    padded
+                                    []
+                                    Local
+                                    (ArrayConstant
+                                        24
+                                        ["g  ", "€hi"]
+                                        (Array
+                                            (String 4 (IntegerConstant 3 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 2 (Integer 4) Decimal))]
+                                            PointerArray
+                                            Global
+                                        )
+                                        ColMajor
+                                    )
+                                    (ArrayConstant
+                                        24
+                                        ["g  ", "€hi"]
+                                        (Array
+                                            (String 4 (IntegerConstant 3 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 2 (Integer 4) Decimal))]
+                                            PointerArray
+                                            Global
+                                        )
+                                        ColMajor
+                                    )
+                                    Parameter
+                                    (Array
+                                        (String 4 (IntegerConstant 3 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                        [((IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 2 (Integer 4) Decimal))]
+                                        PointerArray
+                                        Global
+                                    )
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
+                            right:
+                                (Variable
+                                    2
+                                    right
+                                    [a]
+                                    Local
+                                    (IntrinsicElementalFunction
+                                        StringConcat
+                                        [(Var 2 a)
+                                        (StringConstant
+                                            "!"
+                                            (String 4 (IntegerConstant 1 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                        )]
+                                        0
+                                        (Array
+                                            (String 4 (IntegerConstant 3 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 3 (Integer 4) Decimal))]
+                                            PointerArray
+                                            Global
+                                        )
+                                        (ArrayConstant
+                                            36
+                                            ["ab!", "cd!", "ef!"]
+                                            (Array
+                                                (String 4 (IntegerConstant 3 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                                [((IntegerConstant 1 (Integer 4) Decimal)
+                                                (IntegerConstant 3 (Integer 4) Decimal))]
+                                                PointerArray
+                                                Global
+                                            )
+                                            ColMajor
+                                        )
+                                    )
+                                    (ArrayConstant
+                                        36
+                                        ["ab!", "cd!", "ef!"]
+                                        (Array
+                                            (String 4 (IntegerConstant 3 (Integer 8) Decimal) ExpressionLength DescriptorString)
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 3 (Integer 4) Decimal))]
+                                            PointerArray
+                                            Global
+                                        )
+                                        ColMajor
+                                    )
+                                    Parameter
+                                    (Array
+                                        (String 4 (IntegerConstant 3 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                        [((IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 3 (Integer 4) Decimal))]
+                                        PointerArray
+                                        Global
+                                    )
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                )
+                        })
+                    character_kind4_array_02
+                    []
+                    [(DoLoop
+                        ()
+                        ((Var 2 k)
+                        (IntegerConstant 1 (Integer 4) Decimal)
+                        (IntegerConstant 3 (Integer 4) Decimal)
+                        (IntegerConstant 1 (Integer 4) Decimal))
+                        [(SubroutineCall
+                            2 check
+                            ()
+                            [((ArrayItem
+                                (Var 2 both)
+                                [(()
+                                (Var 2 k)
+                                ())]
+                                (String 4 (IntegerConstant 4 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                ColMajor
+                                ()
+                                .false.
+                            ))
+                            ((ArrayPhysicalCast
+                                (ArrayConstructor
+                                    [(IntegerBinOp
+                                        (IntegerBinOp
+                                            (IntrinsicElementalFunction
+                                                Iachar
+                                                [(StringConstant
+                                                    "a"
+                                                    (String 1 (IntegerConstant 1 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                                )]
+                                                0
+                                                (Integer 4)
+                                                (IntegerConstant 97 (Integer 4) Decimal)
+                                            )
+                                            Add
+                                            (IntegerBinOp
+                                                (IntegerConstant 2 (Integer 4) Decimal)
+                                                Mul
+                                                (Var 2 k)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        Sub
+                                        (IntegerConstant 2 (Integer 4) Decimal)
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    (IntegerBinOp
+                                        (IntegerBinOp
+                                            (IntrinsicElementalFunction
+                                                Iachar
+                                                [(StringConstant
+                                                    "a"
+                                                    (String 1 (IntegerConstant 1 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                                )]
+                                                0
+                                                (Integer 4)
+                                                (IntegerConstant 97 (Integer 4) Decimal)
+                                            )
+                                            Add
+                                            (IntegerBinOp
+                                                (IntegerConstant 2 (Integer 4) Decimal)
+                                                Mul
+                                                (Var 2 k)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        Sub
+                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    (IntegerBinOp
+                                        (IntegerBinOp
+                                            (IntrinsicElementalFunction
+                                                Iachar
+                                                [(StringConstant
+                                                    "u"
+                                                    (String 1 (IntegerConstant 1 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                                )]
+                                                0
+                                                (Integer 4)
+                                                (IntegerConstant 117 (Integer 4) Decimal)
+                                            )
+                                            Add
+                                            (IntegerBinOp
+                                                (IntegerConstant 2 (Integer 4) Decimal)
+                                                Mul
+                                                (Var 2 k)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        Sub
+                                        (IntegerConstant 2 (Integer 4) Decimal)
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    (IntegerBinOp
+                                        (IntegerBinOp
+                                            (IntrinsicElementalFunction
+                                                Iachar
+                                                [(StringConstant
+                                                    "u"
+                                                    (String 1 (IntegerConstant 1 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                                )]
+                                                0
+                                                (Integer 4)
+                                                (IntegerConstant 117 (Integer 4) Decimal)
+                                            )
+                                            Add
+                                            (IntegerBinOp
+                                                (IntegerConstant 2 (Integer 4) Decimal)
+                                                Mul
+                                                (Var 2 k)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        Sub
+                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                        (Integer 4)
+                                        ()
+                                    )]
+                                    (Array
+                                        (Integer 4)
+                                        [((IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 4 (Integer 4) Decimal))]
+                                        FixedSizeArray
+                                        Global
+                                    )
+                                    ()
+                                    ColMajor
+                                    ()
+                                )
+                                FixedSizeArray
+                                DescriptorArray
+                                (Array
+                                    (Integer 4)
+                                    [((IntegerConstant 1 (Integer 4) Decimal)
+                                    (IntegerConstant 4 (Integer 4) Decimal))]
+                                    DescriptorArray
+                                    Global
+                                )
+                                ()
+                            ))]
+                            ()
+                            .false.
+                        )
+                        (SubroutineCall
+                            2 check
+                            ()
+                            [((ArrayItem
+                                (Var 2 right)
+                                [(()
+                                (Var 2 k)
+                                ())]
+                                (String 4 (IntegerConstant 3 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                ColMajor
+                                ()
+                                .false.
+                            ))
+                            ((ArrayPhysicalCast
+                                (ArrayConstructor
+                                    [(IntegerBinOp
+                                        (IntegerBinOp
+                                            (IntrinsicElementalFunction
+                                                Iachar
+                                                [(StringConstant
+                                                    "a"
+                                                    (String 1 (IntegerConstant 1 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                                )]
+                                                0
+                                                (Integer 4)
+                                                (IntegerConstant 97 (Integer 4) Decimal)
+                                            )
+                                            Add
+                                            (IntegerBinOp
+                                                (IntegerConstant 2 (Integer 4) Decimal)
+                                                Mul
+                                                (Var 2 k)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        Sub
+                                        (IntegerConstant 2 (Integer 4) Decimal)
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    (IntegerBinOp
+                                        (IntegerBinOp
+                                            (IntrinsicElementalFunction
+                                                Iachar
+                                                [(StringConstant
+                                                    "a"
+                                                    (String 1 (IntegerConstant 1 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                                )]
+                                                0
+                                                (Integer 4)
+                                                (IntegerConstant 97 (Integer 4) Decimal)
+                                            )
+                                            Add
+                                            (IntegerBinOp
+                                                (IntegerConstant 2 (Integer 4) Decimal)
+                                                Mul
+                                                (Var 2 k)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        Sub
+                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    (IntrinsicElementalFunction
+                                        Iachar
+                                        [(StringConstant
+                                            "!"
+                                            (String 1 (IntegerConstant 1 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                        )]
+                                        0
+                                        (Integer 4)
+                                        (IntegerConstant 33 (Integer 4) Decimal)
+                                    )]
+                                    (Array
+                                        (Integer 4)
+                                        [((IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 3 (Integer 4) Decimal))]
+                                        FixedSizeArray
+                                        Global
+                                    )
+                                    ()
+                                    ColMajor
+                                    ()
+                                )
+                                FixedSizeArray
+                                DescriptorArray
+                                (Array
+                                    (Integer 4)
+                                    [((IntegerConstant 1 (Integer 4) Decimal)
+                                    (IntegerConstant 3 (Integer 4) Decimal))]
+                                    DescriptorArray
+                                    Global
+                                )
+                                ()
+                            ))]
+                            ()
+                            .false.
+                        )
+                        (SubroutineCall
+                            2 check
+                            ()
+                            [((ArrayItem
+                                (Var 2 left)
+                                [(()
+                                (Var 2 k)
+                                ())]
+                                (String 4 (IntegerConstant 3 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                ColMajor
+                                ()
+                                .false.
+                            ))
+                            ((ArrayPhysicalCast
+                                (ArrayConstructor
+                                    [(IntegerConstant 945 (Integer 4) Decimal)
+                                    (IntegerBinOp
+                                        (IntegerBinOp
+                                            (IntrinsicElementalFunction
+                                                Iachar
+                                                [(StringConstant
+                                                    "a"
+                                                    (String 1 (IntegerConstant 1 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                                )]
+                                                0
+                                                (Integer 4)
+                                                (IntegerConstant 97 (Integer 4) Decimal)
+                                            )
+                                            Add
+                                            (IntegerBinOp
+                                                (IntegerConstant 2 (Integer 4) Decimal)
+                                                Mul
+                                                (Var 2 k)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        Sub
+                                        (IntegerConstant 2 (Integer 4) Decimal)
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    (IntegerBinOp
+                                        (IntegerBinOp
+                                            (IntrinsicElementalFunction
+                                                Iachar
+                                                [(StringConstant
+                                                    "a"
+                                                    (String 1 (IntegerConstant 1 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                                )]
+                                                0
+                                                (Integer 4)
+                                                (IntegerConstant 97 (Integer 4) Decimal)
+                                            )
+                                            Add
+                                            (IntegerBinOp
+                                                (IntegerConstant 2 (Integer 4) Decimal)
+                                                Mul
+                                                (Var 2 k)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        Sub
+                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                        (Integer 4)
+                                        ()
+                                    )]
+                                    (Array
+                                        (Integer 4)
+                                        [((IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 3 (Integer 4) Decimal))]
+                                        FixedSizeArray
+                                        Global
+                                    )
+                                    ()
+                                    ColMajor
+                                    ()
+                                )
+                                FixedSizeArray
+                                DescriptorArray
+                                (Array
+                                    (Integer 4)
+                                    [((IntegerConstant 1 (Integer 4) Decimal)
+                                    (IntegerConstant 3 (Integer 4) Decimal))]
+                                    DescriptorArray
+                                    Global
+                                )
+                                ()
+                            ))]
+                            ()
+                            .false.
+                        )
+                        (SubroutineCall
+                            2 check
+                            ()
+                            [((ArrayItem
+                                (Var 2 down)
+                                [(()
+                                (Var 2 k)
+                                ())]
+                                (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                ColMajor
+                                ()
+                                .false.
+                            ))
+                            ((ArrayPhysicalCast
+                                (ArrayConstructor
+                                    [(IntegerBinOp
+                                        (IntegerBinOp
+                                            (IntrinsicElementalFunction
+                                                Iachar
+                                                [(StringConstant
+                                                    "e"
+                                                    (String 1 (IntegerConstant 1 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                                )]
+                                                0
+                                                (Integer 4)
+                                                (IntegerConstant 101 (Integer 4) Decimal)
+                                            )
+                                            Sub
+                                            (IntegerBinOp
+                                                (IntegerConstant 2 (Integer 4) Decimal)
+                                                Mul
+                                                (Var 2 k)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        Add
+                                        (IntegerConstant 2 (Integer 4) Decimal)
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    (IntegerBinOp
+                                        (IntegerBinOp
+                                            (IntrinsicElementalFunction
+                                                Iachar
+                                                [(StringConstant
+                                                    "f"
+                                                    (String 1 (IntegerConstant 1 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                                )]
+                                                0
+                                                (Integer 4)
+                                                (IntegerConstant 102 (Integer 4) Decimal)
+                                            )
+                                            Sub
+                                            (IntegerBinOp
+                                                (IntegerConstant 2 (Integer 4) Decimal)
+                                                Mul
+                                                (Var 2 k)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        Add
+                                        (IntegerConstant 2 (Integer 4) Decimal)
+                                        (Integer 4)
+                                        ()
+                                    )]
+                                    (Array
+                                        (Integer 4)
+                                        [((IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 2 (Integer 4) Decimal))]
+                                        FixedSizeArray
+                                        Global
+                                    )
+                                    ()
+                                    ColMajor
+                                    ()
+                                )
+                                FixedSizeArray
+                                DescriptorArray
+                                (Array
+                                    (Integer 4)
+                                    [((IntegerConstant 1 (Integer 4) Decimal)
+                                    (IntegerConstant 2 (Integer 4) Decimal))]
+                                    DescriptorArray
+                                    Global
+                                )
+                                ()
+                            ))]
+                            ()
+                            .false.
+                        )]
+                        []
+                    )
+                    (DoLoop
+                        ()
+                        ((Var 2 k)
+                        (IntegerConstant 1 (Integer 4) Decimal)
+                        (IntegerConstant 2 (Integer 4) Decimal)
+                        (IntegerConstant 1 (Integer 4) Decimal))
+                        [(SubroutineCall
+                            2 check
+                            ()
+                            [((ArrayItem
+                                (Var 2 grid)
+                                [(()
+                                (Var 2 k)
+                                ())
+                                (()
+                                (IntegerConstant 1 (Integer 4) Decimal)
+                                ())]
+                                (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                ColMajor
+                                ()
+                                .false.
+                            ))
+                            ((ArrayPhysicalCast
+                                (ArrayConstructor
+                                    [(IntegerBinOp
+                                        (IntegerBinOp
+                                            (IntrinsicElementalFunction
+                                                Iachar
+                                                [(StringConstant
+                                                    "a"
+                                                    (String 1 (IntegerConstant 1 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                                )]
+                                                0
+                                                (Integer 4)
+                                                (IntegerConstant 97 (Integer 4) Decimal)
+                                            )
+                                            Add
+                                            (IntegerBinOp
+                                                (IntegerConstant 4 (Integer 4) Decimal)
+                                                Mul
+                                                (Var 2 k)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        Sub
+                                        (IntegerConstant 4 (Integer 4) Decimal)
+                                        (Integer 4)
+                                        ()
+                                    )
+                                    (IntegerBinOp
+                                        (IntegerBinOp
+                                            (IntrinsicElementalFunction
+                                                Iachar
+                                                [(StringConstant
+                                                    "b"
+                                                    (String 1 (IntegerConstant 1 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                                )]
+                                                0
+                                                (Integer 4)
+                                                (IntegerConstant 98 (Integer 4) Decimal)
+                                            )
+                                            Add
+                                            (IntegerBinOp
+                                                (IntegerConstant 4 (Integer 4) Decimal)
+                                                Mul
+                                                (Var 2 k)
+                                                (Integer 4)
+                                                ()
+                                            )
+                                            (Integer 4)
+                                            ()
+                                        )
+                                        Sub
+                                        (IntegerConstant 4 (Integer 4) Decimal)
+                                        (Integer 4)
+                                        ()
+                                    )]
+                                    (Array
+                                        (Integer 4)
+                                        [((IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 2 (Integer 4) Decimal))]
+                                        FixedSizeArray
+                                        Global
+                                    )
+                                    ()
+                                    ColMajor
+                                    ()
+                                )
+                                FixedSizeArray
+                                DescriptorArray
+                                (Array
+                                    (Integer 4)
+                                    [((IntegerConstant 1 (Integer 4) Decimal)
+                                    (IntegerConstant 2 (Integer 4) Decimal))]
+                                    DescriptorArray
+                                    Global
+                                )
+                                ()
+                            ))]
+                            ()
+                            .false.
+                        )
+                        (SubroutineCall
+                            2 check
+                            ()
+                            [((ArrayItem
+                                (Var 2 padded)
+                                [(()
+                                (Var 2 k)
+                                ())]
+                                (String 4 (IntegerConstant 3 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                ColMajor
+                                ()
+                                .false.
+                            ))
+                            ((ArrayPhysicalCast
+                                (IntrinsicElementalFunction
+                                    Merge
+                                    [(ArrayConstructor
+                                        [(IntrinsicElementalFunction
+                                            Iachar
+                                            [(StringConstant
+                                                "g"
+                                                (String 1 (IntegerConstant 1 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                            )]
+                                            0
+                                            (Integer 4)
+                                            (IntegerConstant 103 (Integer 4) Decimal)
+                                        )
+                                        (IntegerConstant 32 (Integer 4) Decimal)
+                                        (IntegerConstant 32 (Integer 4) Decimal)]
+                                        (Array
+                                            (Integer 4)
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 3 (Integer 4) Decimal))]
+                                            FixedSizeArray
+                                            Global
+                                        )
+                                        (ArrayConstant
+                                            12
+                                            [103, 32, 32]
+                                            (Array
+                                                (Integer 4)
+                                                [((IntegerConstant 1 (Integer 4) Decimal)
+                                                (IntegerConstant 3 (Integer 4) Decimal))]
+                                                FixedSizeArray
+                                                Global
+                                            )
+                                            ColMajor
+                                        )
+                                        ColMajor
+                                        ()
+                                    )
+                                    (ArrayConstant
+                                        12
+                                        [8364, 104, 105]
+                                        (Array
+                                            (Integer 4)
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 3 (Integer 4) Decimal))]
+                                            FixedSizeArray
+                                            Global
+                                        )
+                                        ColMajor
+                                    )
+                                    (IntegerCompare
+                                        (Var 2 k)
+                                        Eq
+                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                        (Logical 4)
+                                        ()
+                                    )]
+                                    0
+                                    (Array
+                                        (Integer 4)
+                                        [((IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 3 (Integer 4) Decimal))]
+                                        FixedSizeArray
+                                        Global
+                                    )
+                                    ()
+                                )
+                                FixedSizeArray
+                                DescriptorArray
+                                (Array
+                                    (Integer 4)
+                                    [((IntegerConstant 1 (Integer 4) Decimal)
+                                    (IntegerConstant 3 (Integer 4) Decimal))]
+                                    DescriptorArray
+                                    Global
+                                )
+                                ()
+                            ))]
+                            ()
+                            .false.
+                        )
+                        (SubroutineCall
+                            2 check
+                            ()
+                            [((ArrayItem
+                                (Var 2 back)
+                                [(()
+                                (Var 2 k)
+                                ())]
+                                (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                ColMajor
+                                ()
+                                .false.
+                            ))
+                            ((ArrayPhysicalCast
+                                (IntrinsicElementalFunction
+                                    Merge
+                                    [(ArrayConstant
+                                        8
+                                        [97, 98]
+                                        (Array
+                                            (Integer 4)
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 2 (Integer 4) Decimal))]
+                                            FixedSizeArray
+                                            Global
+                                        )
+                                        ColMajor
+                                    )
+                                    (ArrayConstant
+                                        8
+                                        [945, 100]
+                                        (Array
+                                            (Integer 4)
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            (IntegerConstant 2 (Integer 4) Decimal))]
+                                            FixedSizeArray
+                                            Global
+                                        )
+                                        ColMajor
+                                    )
+                                    (IntegerCompare
+                                        (Var 2 k)
+                                        Eq
+                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                        (Logical 4)
+                                        ()
+                                    )]
+                                    0
+                                    (Array
+                                        (Integer 4)
+                                        [((IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 2 (Integer 4) Decimal))]
+                                        FixedSizeArray
+                                        Global
+                                    )
+                                    ()
+                                )
+                                FixedSizeArray
+                                DescriptorArray
+                                (Array
+                                    (Integer 4)
+                                    [((IntegerConstant 1 (Integer 4) Decimal)
+                                    (IntegerConstant 2 (Integer 4) Decimal))]
+                                    DescriptorArray
+                                    Global
+                                )
+                                ()
+                            ))]
+                            ()
+                            .false.
+                        )]
+                        []
+                    )
+                    (SubroutineCall
+                        2 check
+                        ()
+                        [((ArrayItem
+                            (Var 2 grid)
+                            [(()
+                            (IntegerConstant 1 (Integer 4) Decimal)
+                            ())
+                            (()
+                            (IntegerConstant 2 (Integer 4) Decimal)
+                            ())]
+                            (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                            ColMajor
+                            (StringConstant
+                                "cd"
+                                (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                            )
+                            .true.
+                        ))
+                        ((ArrayPhysicalCast
+                            (ArrayConstructor
+                                [(IntrinsicElementalFunction
+                                    Iachar
+                                    [(StringConstant
+                                        "c"
+                                        (String 1 (IntegerConstant 1 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                    )]
+                                    0
+                                    (Integer 4)
+                                    (IntegerConstant 99 (Integer 4) Decimal)
+                                )
+                                (IntrinsicElementalFunction
+                                    Iachar
+                                    [(StringConstant
+                                        "d"
+                                        (String 1 (IntegerConstant 1 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                    )]
+                                    0
+                                    (Integer 4)
+                                    (IntegerConstant 100 (Integer 4) Decimal)
+                                )]
+                                (Array
+                                    (Integer 4)
+                                    [((IntegerConstant 1 (Integer 4) Decimal)
+                                    (IntegerConstant 2 (Integer 4) Decimal))]
+                                    FixedSizeArray
+                                    Global
+                                )
+                                (ArrayConstant
+                                    8
+                                    [99, 100]
+                                    (Array
+                                        (Integer 4)
+                                        [((IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 2 (Integer 4) Decimal))]
+                                        FixedSizeArray
+                                        Global
+                                    )
+                                    ColMajor
+                                )
+                                ColMajor
+                                ()
+                            )
+                            FixedSizeArray
+                            DescriptorArray
+                            (Array
+                                (Integer 4)
+                                [((IntegerConstant 1 (Integer 4) Decimal)
+                                (IntegerConstant 2 (Integer 4) Decimal))]
+                                DescriptorArray
+                                Global
+                            )
+                            ()
+                        ))]
+                        ()
+                        .false.
+                    )
+                    (SubroutineCall
+                        2 check
+                        ()
+                        [((ArrayItem
+                            (Var 2 grid)
+                            [(()
+                            (IntegerConstant 2 (Integer 4) Decimal)
+                            ())
+                            (()
+                            (IntegerConstant 2 (Integer 4) Decimal)
+                            ())]
+                            (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                            ColMajor
+                            (StringConstant
+                                "uv"
+                                (String 4 (IntegerConstant 2 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                            )
+                            .true.
+                        ))
+                        ((ArrayPhysicalCast
+                            (ArrayConstructor
+                                [(IntrinsicElementalFunction
+                                    Iachar
+                                    [(StringConstant
+                                        "u"
+                                        (String 1 (IntegerConstant 1 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                    )]
+                                    0
+                                    (Integer 4)
+                                    (IntegerConstant 117 (Integer 4) Decimal)
+                                )
+                                (IntrinsicElementalFunction
+                                    Iachar
+                                    [(StringConstant
+                                        "v"
+                                        (String 1 (IntegerConstant 1 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                    )]
+                                    0
+                                    (Integer 4)
+                                    (IntegerConstant 118 (Integer 4) Decimal)
+                                )]
+                                (Array
+                                    (Integer 4)
+                                    [((IntegerConstant 1 (Integer 4) Decimal)
+                                    (IntegerConstant 2 (Integer 4) Decimal))]
+                                    FixedSizeArray
+                                    Global
+                                )
+                                (ArrayConstant
+                                    8
+                                    [117, 118]
+                                    (Array
+                                        (Integer 4)
+                                        [((IntegerConstant 1 (Integer 4) Decimal)
+                                        (IntegerConstant 2 (Integer 4) Decimal))]
+                                        FixedSizeArray
+                                        Global
+                                    )
+                                    ColMajor
+                                )
+                                ColMajor
+                                ()
+                            )
+                            FixedSizeArray
+                            DescriptorArray
+                            (Array
+                                (Integer 4)
+                                [((IntegerConstant 1 (Integer 4) Decimal)
+                                (IntegerConstant 2 (Integer 4) Decimal))]
+                                DescriptorArray
+                                Global
+                            )
+                            ()
+                        ))]
+                        ()
+                        .false.
+                    )]
+                    ()
+                )
+        })
+    []
+    ()
+)

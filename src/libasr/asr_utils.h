@@ -5785,6 +5785,18 @@ T* set_data_complex(T* data, ASR::expr_t** a_args, size_t n_args) {
     return data;
 }
 
+// The storage of `len` characters of kind `kind` with the value `s`, padded
+// with blanks or truncated: one byte for each character of default kind, and
+// the code point in `kind` bytes for another kind.
+std::string string_constant_storage(const ASR::StringConstant_t* s,
+    int64_t len, int kind);
+
+// Pads `storage` with blanks, or truncates it, to `len` characters of kind
+// `kind`.
+void resize_character_storage(std::string &storage, int64_t len, int kind);
+
+// The data of an ArrayConstant. The characters of a string are stored as by
+// `string_constant_storage`.
 void* set_ArrayConstant_data(ASR::expr_t** a_args, size_t n_args, ASR::ttype_t* a_type);
 
 int64_t get_ArrayConstant_data_size(size_t n_args, ASR::ttype_t* a_type);
