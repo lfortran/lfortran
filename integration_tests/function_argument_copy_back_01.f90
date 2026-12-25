@@ -38,6 +38,13 @@ contains
         r = 2*v
     end function
 
+    function reversed(v) result(r)
+        real :: v(:)
+        real, allocatable :: r(:)
+        allocate(r(size(v)))
+        r = v(size(v):1:-1)
+    end function
+
     function last(names) result(r)
         character(*) :: names(:)
         character(len(names)) :: r
@@ -253,6 +260,20 @@ program function_argument_copy_back_01
     if (n /= 306) error stop 31
     call get_shape_value(shared_shape(a%level), n)
     if (n /= 406) error stop 32
+
+    ! The extent of the result of `twice` depends on another reference
+    a%level = [1, 2, 3]
+    w = 0
+    where (twice(reversed(a%level)) > 3) w = 5
+    if (any(w /= [5, 5, 0])) error stop 35
+    where (w > 1)
+        w = 1
+    elsewhere (twice(reversed(a%level)) > 1)
+        a%level = 8
+    end where
+    if (any(a%level /= [1, 2, 8])) error stop 36
+    a%level = twice(reversed(a%level))
+    if (any(a%level /= [16, 4, 2])) error stop 37
 
     ! An input item may depend on the items before it
     a%level = 1

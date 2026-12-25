@@ -12347,6 +12347,34 @@ class FunctionArgumentCopyBack:
         // temporary, which would be finalized as well: the smallest expression
         // around it that is not polymorphic is evaluated before the statement.
         bool has_polymorphic_call = false;
+        // The references evaluated before the statement, with their temporaries.
+        // The extents and lengths in the types of the expressions around a
+        // reference may contain it as well, e.g. `size(g(w%y))` in the type of
+        // `f(g(w%y))`, and then use its temporary.
+        std::vector<std::pair<ASR::FunctionCall_t*, ASR::expr_t*>> evaluated;
+        bool inside_type = false;
+
+        void evaluate(ASR::expr_t* x) {
+            *current_expr = v.evaluate_before_statement(x);
+            if( ASR::is_a<ASR::FunctionCall_t>(*x) ) {
+                evaluated.push_back(std::make_pair(
+                    ASR::down_cast<ASR::FunctionCall_t>(x), *current_expr));
+            }
+        }
+
+        // The temporary with the value of `x`, a copy of an evaluated
+        // reference in a type, or nullptr. The copy has the same location.
+        ASR::expr_t* evaluated_value(ASR::FunctionCall_t* x) {
+            const Location& loc = x->base.base.loc;
+            for( auto it = evaluated.rbegin(); it != evaluated.rend(); it++ ) {
+                const Location& call_loc = it->first->base.base.loc;
+                if( it->first->m_name == x->m_name && call_loc.first == loc.first &&
+                        call_loc.last == loc.last ) {
+                    return it->second;
+                }
+            }
+            return nullptr;
+        }
 
         static bool is_polymorphic(ASR::expr_t* expr) {
             return ASRUtils::is_class_type(
@@ -12368,6 +12396,7 @@ class FunctionArgumentCopyBack:
         template <typename T>
         void replace_defined_operation(T* x) {
             replace(&x->m_overloaded);
+            replace_ttype(x->m_type);
         }
 
         public:
@@ -12384,13 +12413,22 @@ class FunctionArgumentCopyBack:
             if( has_polymorphic_call && *current_expr == x && x != kept_call &&
                     !is_polymorphic(x) && (ASR::is_a<ASR::FunctionCall_t>(*x) ||
                     !ASRUtils::is_struct(*ASRUtils::expr_type(x))) ) {
-                *current_expr = v.evaluate_before_statement(x);
+                evaluate(x);
             }
             has_polymorphic_call = has_polymorphic_call_copy ||
                 (has_polymorphic_call && *current_expr == x);
         }
 
-        void replace_ttype(ASR::ttype_t* /*x*/) {}
+        void replace_ttype(ASR::ttype_t* x) {
+            if( evaluated.empty() ) {
+                return;
+            }
+            bool inside_type_copy = inside_type;
+            inside_type = true;
+            ASR::BaseExprReplacer<Replacer>::replace_ttype(x);
+            inside_type = inside_type_copy;
+        }
+
         void replace_StructConstant(ASR::StructConstant_t* /*x*/) {}
         void replace_ImpliedDoLoop(ASR::ImpliedDoLoop_t* /*x*/) {}
 
@@ -12417,6 +12455,7 @@ class FunctionArgumentCopyBack:
         void replace_ArrayPhysicalCast(ASR::ArrayPhysicalCast_t* x) {
             ASR::expr_t* arg = x->m_arg;
             replace(&x->m_arg);
+            replace_ttype(x->m_type);
             if( x->m_arg != arg ) {
                 *current_expr = rebuild_array_physical_cast(v.al, x, x->m_arg);
             }
@@ -12426,14 +12465,25 @@ class FunctionArgumentCopyBack:
             if( x->m_value != nullptr ) {
                 return;
             }
+            if( inside_type ) {
+                ASR::expr_t* value = evaluated_value(x);
+                if( value != nullptr ) {
+                    *current_expr = ASRUtils::ExprStmtDuplicator(v.al)
+                        .duplicate_expr(value);
+                } else {
+                    ASR::BaseExprReplacer<Replacer>::replace_FunctionCall(x);
+                }
+                return;
+            }
             replace_arguments(*x);
+            replace_ttype(x->m_type);
             if( &x->base == kept_call || !has_copied_back_argument(*x) ) {
                 return;
             }
             if( is_polymorphic(&x->base) ) {
                 has_polymorphic_call = true;
             } else {
-                *current_expr = v.evaluate_before_statement(&x->base);
+                evaluate(&x->base);
             }
         }
 
