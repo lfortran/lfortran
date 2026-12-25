@@ -7712,3 +7712,14 @@ module cc1_implied_do_lengths_m
     integer :: i
     character(3), parameter :: lengths(3) = [(repeat("a", i), i=1, 3)]  ! {Error} Different `character` lengths 1 and 2 in array constructor
 end module
+
+subroutine cc1_random_seed_kinds()
+    ! The arguments of RANDOM_SEED are of type default integer
+    integer(8) :: cc1_rs_n, cc1_rs_v(8)
+    integer :: cc1_rs_m, cc1_rs_w(8)
+    call random_seed(size=cc1_rs_n)  ! {Error} argument `size` of random_seed must be of type default integer(4), found integer(8)
+    call random_seed(put=cc1_rs_v)  ! {Error} argument `put` of random_seed must be of type default integer(4), found integer(8)
+    call random_seed(get=cc1_rs_v)  ! {Error} argument `get` of random_seed must be of type default integer(4), found integer(8)
+    call random_seed(size=cc1_rs_m)
+    call random_seed(put=cc1_rs_w)
+end subroutine cc1_random_seed_kinds

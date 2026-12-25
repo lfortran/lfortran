@@ -12643,6 +12643,33 @@ public:
         }
     }
 
+    // The standard requires the arguments of random_seed to be of type default
+    // integer.
+    void check_random_seed_kinds(const Vec<ASR::expr_t*> &args) {
+        const char* arg_names[] = {"size", "put", "get"};
+        bool has_error = false;
+        for (int i = 0; i < (int) args.size() && i < 3; i++) {
+            if (args[i] == nullptr || !ASRUtils::is_integer(*ASRUtils::expr_type(args[i]))) {
+                continue;
+            }
+            int kind = ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(args[i]));
+            if (kind != compiler_options.po.default_integer_kind) {
+                diag.add(Diagnostic(
+                    "argument `" + std::string(arg_names[i]) + "` of random_seed must be "
+                    "of type default integer(" +
+                    std::to_string(compiler_options.po.default_integer_kind) +
+                    "), found integer(" + std::to_string(kind) + ")",
+                    Level::Error, Stage::Semantic, {
+                        Label("", {args[i]->base.loc})
+                    }));
+                has_error = true;
+            }
+        }
+        if (has_error && !compiler_options.continue_compilation) {
+            throw SemanticAbort();
+        }
+    }
+
     ASR::asr_t* intrinsic_subroutine_as_node(const AST::SubroutineCall_t &x, std::string var_name) {
         if (is_intrinsic_registry_subroutine(var_name)) {
             if ( ASRUtils::IntrinsicImpureSubroutineRegistry::is_intrinsic_subroutine(var_name)) {
@@ -12745,6 +12772,9 @@ public:
                     fill_optional_kind_arg(var_name, args);
                     if (var_name == "system_clock" && compiler_options.std_f23_conformance) {
                         check_system_clock_f23_kinds(args);
+                    }
+                    if (var_name == "random_seed") {
+                        check_random_seed_kinds(args);
                     }
 
                     ASRUtils::create_intrinsic_subroutine create_func =
