@@ -5519,7 +5519,12 @@ public:
         // do loop is a list of output items rather than a single character
         // value, even when all its items happen to be of character type, so
         // it is excluded here and wrapped in a StringFormat below.
+        // A second statement would start an internal file again at its first
+        // record, so the leading blank must be a part of the value there.
+        bool blank_in_internal_file = list_directed_leading_blank && a_unit
+            && ASRUtils::is_character(*ASRUtils::expr_type(a_unit));
         if (!a_fmt
+            && !blank_in_internal_file
             && _type == AST::decl_stmtType::Write
             && a_values_vec.size() == 1
             && !ASR::is_a<ASR::ImpliedDoLoop_t>(*a_values_vec[0])
