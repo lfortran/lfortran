@@ -31463,11 +31463,14 @@ public:
         }
         ASR::ttype_t *size_type = ASRUtils::TYPE(
             ASR::make_Integer_t(al, loc, 8));
+        // The size of a derived type is computed from its declaration: the
+        // type alone has no inherited components, and does not say how its
+        // character components are stored.
+        int64_t element_size = ASRUtils::get_expr_element_byte_size(arg);
         if (ASRUtils::is_array(arg_type) &&
                 !ASRUtils::is_fixed_size_array(arg_type)) {
             ASR::ttype_t *element_type = ASRUtils::extract_type(arg_type);
             ASR::expr_t *element_value = nullptr;
-            int64_t element_size = ASRUtils::get_type_byte_size(element_type);
             if (element_size > 0) {
                 element_value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
                     al, loc, element_size, size_type));
@@ -31480,10 +31483,11 @@ public:
                 array_size, ASR::binopType::Mul, element_bytes, size_type, nullptr);
         }
         ASR::expr_t *value = nullptr;
-        int64_t type_size = ASRUtils::get_type_byte_size(arg_type);
-        if (type_size > 0) {
+        if (element_size > 0) {
+            int64_t n_elements = ASRUtils::is_array(arg_type)
+                ? ASRUtils::get_fixed_size_of_array(arg_type) : 1;
             value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                al, loc, type_size, size_type));
+                al, loc, n_elements * element_size, size_type));
         }
         return ASR::make_SizeOfType_t(al, loc, arg_type,
             size_type, value);
