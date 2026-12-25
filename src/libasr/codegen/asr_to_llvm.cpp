@@ -7171,8 +7171,7 @@ public:
                 break ;
             }
             case ASRUtils::IntrinsicElementalFunctions::Isnan: {
-                this->visit_expr_wrapper(x.m_args[0], true);
-                llvm::Value *val = tmp;
+                llvm::Value *val = get_math_intrinsic_arg_value(x.m_args[0]);
                 if (compiler_options.po.fast && val->getType()->isFloatTy()) {
                     // Under `--fast`, LLVM's isKnownNeverNaN can fold
                     // `fcmp uno` on results of `nnan` instructions (e.g.
