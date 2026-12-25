@@ -1427,6 +1427,12 @@ char *strptr2str_null(Allocator &al, const LCompilers::Str *s) {
     }
 }
 
+static inline ast_t* make_hollerith(Allocator &al, const Location &l,
+        const LCompilers::Str &token) {
+    return make_Hollerith_t(al, l,
+        LCompilers::s2c(al, LCompilers::LFortran::hollerith_text(token.str())));
+}
+
 #define SYMBOL(x, l) make_Name_t(p.m_a, l, x.c_str(p.m_a), nullptr, 0)
 // `x.int_n` is of type BigInt but we store the int64_t directly in AST
 #define INTEGER(x, l) make_Num_t(p.m_a, l, x.int_n.n, str2str_null(p.m_a, x.int_kind))

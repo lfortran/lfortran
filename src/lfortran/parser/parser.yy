@@ -99,6 +99,7 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 %token <n> TK_LABEL
 %token <string> TK_REAL
 %token <string> TK_BOZ_CONSTANT
+%token <string> TK_HOLLERITH
 
 %token TK_PLUS "+"
 %token TK_MINUS "-"
@@ -1607,6 +1608,7 @@ data_stmt_constant
     | signed_numeric_constant { $$ = $1; }
     | TK_STRING { $$ = STRING($1, @$); }
     | TK_BOZ_CONSTANT { $$ = BOZ($1, @$); }
+    | TK_HOLLERITH { $$ = make_hollerith(p.m_a, @$, $1); }
     | ".true."  { $$ = TRUE($1, @$); }
     | ".false." { $$ = FALSE($1, @$); }
     | "(" data_complex_part "," data_complex_part ")" { $$ = COMPLEX($2, $4, @$); }
@@ -2787,6 +2789,7 @@ def_unary_operand
     | TK_REAL           { $$ = REAL($1, @$); }
     | TK_STRING         { $$ = STRING($1, @$); }
     | TK_BOZ_CONSTANT   { $$ = BOZ($1, @$); }
+    | TK_HOLLERITH      { $$ = make_hollerith(p.m_a, @$, $1); }
     | ".true."          { $$ = TRUE($1, @$); }
     | ".false."         { $$ = FALSE($1, @$); }
     | "(" expr ")"      { $$ = PAREN($2, @$); }
@@ -2827,6 +2830,7 @@ expr
     | TK_REAL { $$ = REAL($1, @$); }
     | TK_STRING { $$ = STRING($1, @$); }
     | TK_BOZ_CONSTANT { $$ = BOZ($1, @$); }
+    | TK_HOLLERITH { $$ = make_hollerith(p.m_a, @$, $1); }
     | ".true."  { $$ = TRUE($1, @$); }
     | ".false." { $$ = FALSE($1, @$); }
     | "(" expr ")" { $$ = PAREN($2, @$); }

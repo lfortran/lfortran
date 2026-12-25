@@ -11815,6 +11815,9 @@ public:
             tmp = (ASR::asr_t*)previsited_value;
         } else {
             try {
+                HollerithTypeScope hollerith_scope(*this,
+                    AST::is_a<AST::Hollerith_t>(*x.m_value)
+                        ? ASRUtils::expr_type(target) : nullptr);
                 this->visit_expr(*x.m_value);
             } catch (const SemanticAbort &e) {
                 if (!compiler_options.continue_compilation) throw e;
