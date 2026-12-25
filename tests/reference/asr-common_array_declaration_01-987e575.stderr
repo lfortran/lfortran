@@ -1,0 +1,48 @@
+semantic error: Duplicate DIMENSION attribute specified
+ --> tests/errors/common_array_declaration_01.f90:6:13
+  |
+6 |     integer n(3)
+  |             ^^^^ 
+
+semantic error: Duplicate DIMENSION attribute specified
+  --> tests/errors/common_array_declaration_01.f90:12:30
+   |
+12 |     integer, dimension(3) :: n
+   |                              ^ 
+
+semantic error: the procedure 'n' has an implicit interface, so it is not a specification function and cannot be referenced in a specification expression
+  --> tests/errors/common_array_declaration_01.f90:18:12
+   |
+18 |     real a(n(1))
+   |            ^^^^ 
+
+semantic error: Symbol is already declared in the same scope
+  --> tests/errors/common_array_declaration_01.f90:19:13
+   |
+19 |     integer n(3)
+   |             ^^^^ redeclaration
+   |
+18 |     real a(n(1))
+   |            ~~~~ original declaration
+
+semantic error: the procedure 'n' has an implicit interface, so it is not a specification function and cannot be referenced in a specification expression
+  --> tests/errors/common_array_declaration_01.f90:17:20
+   |
+17 |     common /block/ n(3)
+   |                    ^^^^ 
+
+semantic error: Dummy argument 'a' not defined
+  --> tests/errors/common_array_declaration_01.f90:15:1 - 20:14
+   |
+15 |    subroutine typed(a)
+   |    ^^^^^^^^^^^^^^^^^^^...
+...
+   |
+20 |    end subroutine
+   | ...^^^^^^^^^^^^^^ 
+
+semantic error: Duplicate DIMENSION attribute specified
+  --> tests/errors/common_array_declaration_01.f90:24:13
+   |
+24 |     integer n(3)
+   |             ^^^^ 

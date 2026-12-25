@@ -5960,15 +5960,25 @@ public:
     // common blocks, which are not set yet while a bound is built.
     std::set<std::string> current_common_block_objects;
 
+    // Those of them that their COMMON statement gives an array specification,
+    // until it is applied, and the scope they belong to.
+    std::map<std::string, const AST::var_sym_t*> common_array_objects;
+    SymbolTable *common_array_objects_scope = nullptr;
+
     // Collects them for the specification part `items`, and restores the
     // enclosing scoping unit's set when it goes out of scope.
     struct CommonBlockObjectsScope {
         CommonVisitor &v;
         std::set<std::string> previous;
+        std::map<std::string, const AST::var_sym_t*> previous_arrays;
+        SymbolTable *previous_arrays_scope;
 
         CommonBlockObjectsScope(CommonVisitor &v_, AST::decl_stmt_t **items,
-                size_t n) : v{v_}, previous{v_.current_common_block_objects} {
+                size_t n) : v{v_}, previous{v_.current_common_block_objects},
+                previous_arrays_scope{v_.common_array_objects_scope} {
             v.current_common_block_objects.clear();
+            previous_arrays.swap(v.common_array_objects);
+            v.common_array_objects_scope = v.current_scope;
             for (size_t i = 0; i < n; i++) {
                 if (!AST::is_a<AST::Declaration_t>(*items[i])) {
                     continue;
@@ -5982,9 +5992,13 @@ public:
                         d->m_attributes[j]);
                     for (size_t b = 0; b < c->n_blks; b++) {
                         for (size_t o = 0; o < c->m_blks[b].n_objects; o++) {
-                            char *name = c->m_blks[b].m_objects[o].m_name;
-                            if (name) {
-                                v.current_common_block_objects.insert(to_lower(name));
+                            const AST::var_sym_t &object = c->m_blks[b].m_objects[o];
+                            if (object.m_name) {
+                                std::string name = to_lower(object.m_name);
+                                v.current_common_block_objects.insert(name);
+                                if (object.n_dim > 0) {
+                                    v.common_array_objects.emplace(name, &object);
+                                }
                             }
                         }
                     }
@@ -5994,11 +6008,43 @@ public:
 
         ~CommonBlockObjectsScope() {
             v.current_common_block_objects = previous;
+            v.common_array_objects.swap(previous_arrays);
+            v.common_array_objects_scope = previous_arrays_scope;
         }
 
         CommonBlockObjectsScope(const CommonBlockObjectsScope &) = delete;
         CommonBlockObjectsScope &operator=(const CommonBlockObjectsScope &) = delete;
     };
+
+    // Gives the common block object `name` the array specification of its
+    // COMMON statement, which is visited only after the other declarations,
+    // when a specification expression of one of them reads the object.
+    // The COMMON statement has to precede the reference at `loc`.
+    void dimension_common_array_object(const std::string &name,
+            const Location &loc) {
+        auto object = common_array_objects.find(name);
+        if (object == common_array_objects.end()
+                || object->second->loc.first > loc.first) {
+            return;
+        }
+        ASR::symbol_t *sym = common_array_objects_scope->get_symbol(name);
+        if (sym == nullptr ? !compiler_options.implicit_typing
+                : !ASR::is_a<ASR::Variable_t>(*sym)
+                    || ASRUtils::is_array(ASRUtils::symbol_type(sym))) {
+            return;
+        }
+        const AST::var_sym_t &array = *object->second;
+        common_array_objects.erase(object);
+        SymbolTable *scope = current_scope;
+        current_scope = common_array_objects_scope;
+        try {
+            dimension_variable(array, array.loc);
+        } catch (SemanticAbort &) {
+            current_scope = scope;
+            throw;
+        }
+        current_scope = scope;
+    }
 
     // The dummy arguments of the procedure with the symbol table
     // `dummy_names_scope`, also those of its ENTRY statements, lower cased,
@@ -13534,6 +13580,13 @@ public:
             ASRUtils::type_get_past_allocatable_pointer(current_type));
         ASR::ttype_t* element_type =
             ASRUtils::type_get_past_allocatable_pointer(declared_type);
+        if (ASRUtils::is_array(element_type)) {
+            diag.add(Diagnostic(
+                "Duplicate DIMENSION attribute specified",
+                Level::Error, Stage::Semantic, {
+                    Label("", {loc})}));
+            throw SemanticAbort();
+        }
         ASR::ttype_t* array = nullptr;
         if (array_type->m_physical_type ==
                 ASR::array_physical_typeType::AssumedRankArray) {
@@ -14395,7 +14448,13 @@ public:
 			for (size_t oi = 0; oi < cb.n_objects; ++oi) {
 			    AST::var_sym_t const & vs = cb.m_objects[oi];
 			    objs_by_blk[common_block_name].push_back(vs);
-			    if (vs.n_dim) {
+			    // A specification expression that reads the object may have
+			    // applied its array specification already.
+			    std::string name = to_lower(vs.m_name);
+			    auto array = common_array_objects.find(name);
+			    bool is_applied = common_array_objects_scope == current_scope
+				&& array == common_array_objects.end();
+			    if (vs.n_dim && !is_applied) {
 				/* Treat this as a dimension statement. */
 				dimension_variable(vs, x.base.base.loc);
 			    }
@@ -34943,6 +35002,7 @@ public:
             return;
         }
         std::string var_name = to_lower(x.m_func);
+        dimension_common_array_object(var_name, x.base.base.loc);
         // Inside a call or array reference (such as int(z'...'), real(z'...', 8),
         // dble(z'...'), or transfer(int(z'...'), 1.0)), a BOZ literal must not
         // inherit an enclosing real variable's type context.
@@ -40221,6 +40281,7 @@ public:
     }
 
     void visit_Name(const AST::Name_t &x) {
+        dimension_common_array_object(to_lower(x.m_id), x.base.base.loc);
         visit_NameUtil(x.m_member, x.n_member, x.m_id, x.base.base.loc, x.n_member,
             &x.base != assignment_target);
     }
