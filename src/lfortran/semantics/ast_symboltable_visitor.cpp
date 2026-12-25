@@ -1339,13 +1339,27 @@ public:
                             || ast_type == AST::decl_typeType::TypeComplex) {
                         a_kind = compiler_options.po.default_real_kind;
                     }
-                    int a_len = -10;
+                    int a_len = 1;
                     if (attr_type->m_kind != nullptr) {
                        if (attr_type->n_kind == 1) {
-                          visit_expr(*attr_type->m_kind->m_value);
-                          ASR::expr_t* kind_expr = ASRUtils::EXPR(tmp);
+                          ASR::expr_t* kind_expr = nullptr;
+                          if (attr_type->m_kind->m_type == AST::kind_item_typeType::Value) {
+                             visit_expr(*attr_type->m_kind->m_value);
+                             kind_expr = ASRUtils::EXPR(tmp);
+                          }
+                          ASR::expr_t* kind_value = kind_expr
+                              ? ASRUtils::expr_value(kind_expr) : nullptr;
+                          if (kind_value == nullptr && (kind_expr == nullptr
+                                  || attr_type->m_type == AST::decl_typeType::TypeCharacter)) {
+                             diag.semantic_error_label("a length that is not constant "
+                                 "is not supported in an IMPLICIT statement yet",
+                                 {attr_type->m_kind->loc}, "not a constant length");
+                             throw SemanticAbort();
+                          }
                           if (attr_type->m_type == AST::decl_typeType::TypeCharacter) {
-                             a_len = ASRUtils::extract_len<SemanticAbort>(kind_expr, x.base.base.loc, diag);
+                             // A negative length means zero.
+                             a_len = std::max(0, ASRUtils::extract_len<SemanticAbort>(
+                                 kind_value, x.base.base.loc, diag));
                           } else {
                              a_kind = ASRUtils::extract_kind<SemanticAbort>(kind_expr, x.base.base.loc, diag);
                              i_kind = a_kind;
@@ -3622,15 +3636,8 @@ public:
                     break;
                 }
                 case ASR::ttypeType::Real: {
-                    // check if it is a double precision
-                    int64_t a_kind = ASR::down_cast<ASR::Real_t>(t)->m_kind;
-                    if (a_kind == 8) {
-                        ttype = AST::decl_typeType::TypeDoublePrecision;
-                        break;
-                    } else {
-                        ttype = AST::decl_typeType::TypeReal;
-                        break;
-                    }
+                    ttype = AST::decl_typeType::TypeReal;
+                    break;
                 }
                 case ASR::ttypeType::Complex: {
                     ttype = AST::decl_typeType::TypeComplex;
@@ -3652,7 +3659,18 @@ public:
                     throw SemanticAbort();
                 }
             }
-            AST::ast_t* r_ast = AST::make_AttrType_t(al, loc, ttype, nullptr, 0, nullptr, nullptr, AST::symbolType::None);
+            // The kind of the implicit type, or the length of a character
+            int64_t kind_or_len = ASRUtils::extract_kind_from_ttype_t(t);
+            if (ASR::is_a<ASR::String_t>(*t)) {
+                ASRUtils::extract_value(ASR::down_cast<ASR::String_t>(t)->m_len, kind_or_len);
+            }
+            AST::kind_item_t* kind = al.allocate<AST::kind_item_t>();
+            kind->loc = loc;
+            kind->m_id = nullptr;
+            kind->m_value = AST::down_cast<AST::expr_t>(
+                AST::make_Num_t(al, loc, kind_or_len, nullptr));
+            kind->m_type = AST::kind_item_typeType::Value;
+            AST::ast_t* r_ast = AST::make_AttrType_t(al, loc, ttype, kind, 1, nullptr, nullptr, AST::symbolType::None);
             AST::decl_attribute_t* r_attr = AST::down_cast<AST::decl_attribute_t>(r_ast);
             r = AST::down_cast<AST::AttrType_t>(r_attr);
         }
@@ -4624,7 +4642,15 @@ public:
                 if (std::find(result_names.begin(), result_names.end(), name) == result_names.end()) {
                     result_names.push_back(name);
                 }
-                if (current_scope->get_symbol(name) == nullptr) {
+                ASR::ttype_t* implicit_type = nullptr;
+                if (compiler_options.implicit_typing) {
+                    auto it = implicit_dictionary.find(std::string(1, name[0]));
+                    if (it != implicit_dictionary.end()) implicit_type = it->second;
+                }
+                if (current_scope->get_symbol(name) == nullptr && implicit_type != nullptr) {
+                    declare_implicit_variable2(entry->base.base.loc, name,
+                        ASRUtils::intent_local, implicit_type);
+                } else if (current_scope->get_symbol(name) == nullptr) {
                     // an undeclared entry result takes the type of the function result
                     current_scope->add_symbol(name, ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(al,
                         entry->base.base.loc, current_scope, s2c(al, name), nullptr, 0,
