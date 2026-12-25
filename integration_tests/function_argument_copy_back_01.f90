@@ -32,6 +32,12 @@ contains
         total_target = sum(v)
     end function
 
+    function twice_target(v) result(r)
+        real, target, intent(in) :: v(:)
+        real :: r(size(v))
+        r = 2*v
+    end function
+
     real function total_of(n, v)
         integer :: n
         real :: v(n)
@@ -286,6 +292,11 @@ program function_argument_copy_back_01
     if (any(a%level /= 12)) error stop 38
     if (total_target(twice(a%level)) > 71) a%level = total_target(a%level)
     if (any(a%level /= 36)) error stop 39
+    a%level = [1, 2, 3]
+    where (total_target(a%level)*a%level > 6) a%level = 7
+    if (any(a%level /= [1, 7, 7])) error stop 40
+    where (twice_target(a%level) > 4) a%level = 0
+    if (any(a%level /= [1, 0, 0])) error stop 41
 
     ! An input item may depend on the items before it
     a%level = 1

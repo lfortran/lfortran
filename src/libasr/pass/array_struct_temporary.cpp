@@ -12216,8 +12216,13 @@ class FunctionArgumentCopyBack:
     ExprsWithTargetType& exprs_with_target;
     std::set<ASR::stmt_t*>& allocating_assignments;
     Vec<ASR::stmt_t*>* current_body = nullptr;
+    bool inside_where_mask = false;
 
-    static bool is_copied_back_argument(const ASR::FunctionCall_t& call, size_t i,
+    // Whether argument `i` of `call` is a component that is copied back after
+    // the call. In the mask of a WHERE construct ArgSimplifier does not
+    // associate a component with a TARGET dummy argument, so such a call is
+    // evaluated before the statement as well.
+    bool is_copied_back_argument(const ASR::FunctionCall_t& call, size_t i,
             ASR::expr_t** dummies) {
         ASR::expr_t* actual = call.m_args[i].m_value;
         bool is_buffer = actual != nullptr && ASR::is_a<ASR::BufferCast_t>(*actual);
@@ -12229,6 +12234,9 @@ class FunctionArgumentCopyBack:
         }
         ASR::Variable_t* dummy = dummies ?
             ASRUtils::expr_to_variable_or_null(dummies[i]) : nullptr;
+        if( inside_where_mask && dummy != nullptr && dummy->m_target_attr ) {
+            return true;
+        }
         return !(dummy && ASRUtils::is_pointer(dummy->m_type)) &&
             (is_buffer || !ArgSimplifier::is_component_viewed_by_target_dummy(
                 actual, dummy)) &&
@@ -12236,7 +12244,7 @@ class FunctionArgumentCopyBack:
     }
 
     // Whether an argument of `call` is copied back after the call
-    static bool has_copied_back_argument(const ASR::FunctionCall_t& call) {
+    bool has_copied_back_argument(const ASR::FunctionCall_t& call) {
         if( call.m_value != nullptr ) {
             return false;
         }
@@ -12249,15 +12257,18 @@ class FunctionArgumentCopyBack:
         return false;
     }
 
-    static bool contains_copied_back_argument(ASR::expr_t* expr) {
+    bool contains_copied_back_argument(ASR::expr_t* expr) {
         class Finder: public ASR::BaseWalkVisitor<Finder> {
         public:
+            FunctionArgumentCopyBack& v;
             bool found = false;
-            Finder() { visit_compile_time_value = false; }
+            Finder(FunctionArgumentCopyBack& v_): v(v_) {
+                visit_compile_time_value = false;
+            }
             void visit_ttype(const ASR::ttype_t& /*x*/) {}
             void visit_ImpliedDoLoop(const ASR::ImpliedDoLoop_t& /*x*/) {}
             void visit_FunctionCall(const ASR::FunctionCall_t& x) {
-                if( has_copied_back_argument(x) ) {
+                if( v.has_copied_back_argument(x) ) {
                     found = true;
                     return;
                 }
@@ -12267,7 +12278,7 @@ class FunctionArgumentCopyBack:
                     }
                 }
             }
-        } finder;
+        } finder(*this);
         finder.visit_expr(*expr);
         return finder.found;
     }
@@ -12275,7 +12286,7 @@ class FunctionArgumentCopyBack:
     // Whether the arguments of `call`, the value of an assignment to `target`,
     // may be copied back after the assignment: `target` is a variable that
     // shares no storage with them.
-    static bool is_assigned_before_copy_back(ASR::expr_t* target,
+    bool is_assigned_before_copy_back(ASR::expr_t* target,
             const ASR::FunctionCall_t& call) {
         if( !ASR::is_a<ASR::Var_t>(*target) ) {
             return false;
@@ -12480,7 +12491,7 @@ class FunctionArgumentCopyBack:
             }
             replace_arguments(*x);
             replace_ttype(x->m_type);
-            if( &x->base == kept_call || !has_copied_back_argument(*x) ) {
+            if( &x->base == kept_call || !v.has_copied_back_argument(*x) ) {
                 return;
             }
             if( is_polymorphic(&x->base) ) {
@@ -12613,7 +12624,9 @@ class FunctionArgumentCopyBack:
     }
 
     void visit_Where(const ASR::Where_t& x) {
+        inside_where_mask = true;
         replace(&const_cast<ASR::Where_t&>(x).m_test);
+        inside_where_mask = false;
     }
 
     void visit_WhileLoop(const ASR::WhileLoop_t& x) {
