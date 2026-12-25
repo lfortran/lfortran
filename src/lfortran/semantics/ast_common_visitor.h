@@ -28747,24 +28747,6 @@ public:
         } else {
             if( ASR::is_a<ASR::ArrayConstant_t>(*mold) ||
                 ASRUtils::is_array(ASRUtils::expr_type(mold)) ) {
-                // Check if mold is an ArraySection with explicit bounds 
-                if (ASR::is_a<ASR::ArraySection_t>(*mold)) {
-                    ASR::ArraySection_t* array_section = ASR::down_cast<ASR::ArraySection_t>(mold);
-                    if (array_section->n_args > 0 && array_section->m_args[0].m_right) {
-                        ASR::dimension_t size_dim;
-                        size_dim.loc = x.base.base.loc;
-                        ASR::expr_t* start = array_section->m_args[0].m_left;
-                        if (!start) {
-                            ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, compiler_options.po.default_integer_kind));
-                            start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc, 1, int_type));
-                        }
-                        size_dim.m_start = start;
-                        size_dim.m_length = array_section->m_args[0].m_right;
-                        new_dims.push_back(al, size_dim);
-                        ASR::ttype_t* type = ASRUtils::duplicate_type(al, mold_type, &new_dims);
-                        return ASR::make_BitCast_t(al, x.base.base.loc, source, mold, size, type, nullptr);
-                    }
-                }
                 // Calculate resulting array size from source and mold byte sizes
                 ASR::ttype_t* src_type = ASRUtils::type_get_past_allocatable(
                     ASRUtils::type_get_past_pointer(ASRUtils::expr_type(source)));
@@ -28821,12 +28803,12 @@ public:
                         }
                     }
                 } else if( ASR::is_a<ASR::String_t>(*src_type) ) {
-                    // For scalar strings: use string length as mold size
+                    // A scalar string takes kind * len(source) bytes
                     ASR::String_t* str_type = ASR::down_cast<ASR::String_t>(src_type);
                     if( str_type->m_len ) {
                         if( ASRUtils::expr_value(str_type->m_len) &&
                             ASRUtils::extract_int64_from_constant(ASRUtils::expr_value(str_type->m_len), src_bytes) ) {
-                            // extracted constant length
+                            src_bytes *= str_type->m_kind;
                         } else {
                             // Runtime-sized string
                             src_len_expr = str_type->m_len;
@@ -28838,6 +28820,11 @@ public:
                         src_len_expr = ASRUtils::EXPR(ASR::make_StringLen_t(
                             al, x.base.base.loc, source, int_type, nullptr));
                         src_bytes = -1;
+                    }
+                    if( src_len_expr && str_type->m_kind != 1 ) {
+                        ASRUtils::ASRBuilder builder(al, x.base.base.loc);
+                        src_len_expr = builder.Mul(src_len_expr, builder.i_t(
+                            str_type->m_kind, ASRUtils::expr_type(src_len_expr)));
                     }
                 }
                 int64_t result_size = 64; // Fallback for runtime-sized sources
