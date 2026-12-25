@@ -37,8 +37,9 @@ integer, intent(inout) :: c(:, :)
 integer :: j
 j = 55
 forall (i = 1:4)
-    ! j <= i is in the mask rather than in the bound: GFortran 15 may crash
-    ! when the inner bound uses an index that is also a module variable
+    ! j <= i is in the mask rather than in the bound: when the inner bound
+    ! depends on the outer index, GFortran 15 sizes the temporary of the
+    ! inner mask with the outer index before setting it
     forall (j = 1:4, j <= i .and. mod(i + j, 2) == 0) c(i, j) = c(j, i) + 100
 end forall
 if (j /= 55) error stop 1
