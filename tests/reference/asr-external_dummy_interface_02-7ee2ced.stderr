@@ -1,0 +1,19 @@
+semantic error: Function already defined
+ --> tests/errors/external_dummy_interface_02.f90:6:9 - 8:20
+  |
+6 |            integer function exi_f(k)  ! {Error} Function already defined
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+...
+  |
+8 |            end function
+  | ...^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Subroutine already defined exi_s
+  --> tests/errors/external_dummy_interface_02.f90:16:9 - 18:22
+   |
+16 |            subroutine exi_s(k)  ! {Error} Subroutine already defined
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+...
+   |
+18 |            end subroutine
+   | ...^^^^^^^^^^^^^^^^^^^^^^ 
