@@ -6822,6 +6822,8 @@ RUN(NAME data_implied_do_18 LABELS gfortran llvm) # loop variables of different 
 RUN(NAME data_program_array_01 LABELS gfortran llvm) # static small and runtime-initialized large DATA arrays (#21471)
 RUN(NAME data_large_repeat_01 LABELS gfortran llvm) # O(runs) large repeated DATA values
 RUN(NAME data_module_array_01 LABELS gfortran llvm) # large module DATA arrays via global_init
+RUN(NAME data_large_saved_01 LABELS gfortran llvm)
+RUN(NAME data_large_saved_02 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 
 RUN(NAME save_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME save_02 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc fortran)

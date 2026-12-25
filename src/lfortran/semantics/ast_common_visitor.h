@@ -7139,6 +7139,10 @@ public:
 
     static constexpr int64_t MAX_STATIC_DATA_ARRAY_BYTES = 1024 * 1024;
 
+    // The largest number of assignments that initialize a large array at
+    // runtime. With more, a static initial value costs less.
+    static constexpr size_t MAX_RUNTIME_DATA_ASSIGNMENTS = 1024;
+
     // Byte size of a fixed-size intrinsic numeric/logical array, or -1 if
     // unknown or not a fixed-size numeric/logical array.
     static int64_t data_array_byte_size(ASR::ttype_t* arr_ttype) {
@@ -7165,7 +7169,10 @@ public:
 
     // Whether a DATA-initialized array `v` exceeds MAX_STATIC_DATA_ARRAY_BYTES
     // and should be kept zero-initialized in `.bss` and initialized at runtime
-    // rather than materialized into a huge static `.data` array.
+    // rather than materialized into a huge static `.data` array. Only the body
+    // of the main program is known to run once, in one thread, from its start.
+    // A procedure can be entered by several threads at a time, through ENTRY,
+    // or branch past the DATA statement, so its arrays need static values.
     bool should_runtime_init_large_data_array(ASR::Variable_t* v) {
         if (!v || in_block_data || v->m_common_block != nullptr
                 || v->m_storage == ASR::storage_typeType::Parameter
@@ -7178,9 +7185,7 @@ public:
         }
         ASR::symbol_t* owner = ASRUtils::get_asr_owner(&v->base);
         if (!owner || !(ASR::is_a<ASR::Program_t>(*owner)
-                || ASR::is_a<ASR::Module_t>(*owner)
-                || ASR::is_a<ASR::Function_t>(*owner)
-                || ASR::is_a<ASR::Block_t>(*owner))) {
+                || ASR::is_a<ASR::Module_t>(*owner))) {
             return false;
         }
         if (v->m_value != nullptr) {
@@ -7493,9 +7498,9 @@ public:
                     || extract_data_bound(array_type->m_dims[0].m_start, lb);
                 if (lb_known && should_runtime_init_large_data_array(run_var)) {
                     std::vector<DataValueSlicedRun> runs;
-                    constexpr size_t MAX_RUNTIME_RUNS = 1024;
                     bool too_many_runs = !values.slice_runs(
-                        tmp_curr_value, curr_value, runs, MAX_RUNTIME_RUNS);
+                        tmp_curr_value, curr_value, runs,
+                        MAX_RUNTIME_DATA_ASSIGNMENTS);
                     if (!too_many_runs) {
                         ensure_data_save_storage(run_var);
                         ASR::ttype_t* int_t = ASRUtils::TYPE(ASR::make_Integer_t(
@@ -8627,11 +8632,13 @@ public:
     // whole array, whose other elements keep the values earlier DATA
     // statements gave them or are zero/default. A later element at the same
     // position replaces an earlier one. Returns false when uninitialized
-    // elements cannot be given a compile-time default value.
+    // elements cannot be given a compile-time default value, or when the few
+    // elements of a large array are to be assigned at runtime.
     bool set_data_array_elements_value(ASR::Variable_t* arr_var,
             const std::vector<std::pair<int64_t, ASR::expr_t*>> &elements,
             const Location &loc) {
-        if (should_runtime_init_large_data_array(arr_var)) {
+        if (elements.size() <= MAX_RUNTIME_DATA_ASSIGNMENTS
+                && should_runtime_init_large_data_array(arr_var)) {
             ensure_data_save_storage(arr_var);
             return false;
         }
