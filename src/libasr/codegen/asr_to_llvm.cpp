@@ -4582,9 +4582,13 @@ public:
     // `source=` expression refers to. A variable yields it with one pointer
     // load, but a non-character component is lowered to the address of its
     // slot, which holds the data address, so that slot is loaded as well.
-    // A character component stores its string descriptor inline, so its
-    // address is already what the copy expects.
+    // A character variable or component stores its string descriptor inline,
+    // so its address is already what the copy expects.
     llvm::Value* visit_allocatable_or_pointer_source(ASR::expr_t* source) {
+        if (ASRUtils::is_string_only(ASRUtils::expr_type(source))) {
+            visit_expr_load_wrapper(source, 0);
+            return tmp;
+        }
         visit_expr_load_wrapper(source, 1);
         if ((ASR::is_a<ASR::StructInstanceMember_t>(*source) ||
              (ASR::is_a<ASR::Cast_t>(*source) &&
@@ -4848,6 +4852,10 @@ public:
                             || ASRUtils::is_pointer(ASRUtils::expr_type(m_source)));
                     if (m_source && source_is_allocatable_or_pointer) {
                         llvm::Value* source_ptr = visit_allocatable_or_pointer_source(m_source);
+                        if (ASRUtils::is_string_only(ASRUtils::expr_type(m_source))) {
+                            source_ptr = llvm_utils->get_string_data(
+                                ASRUtils::get_string_type(m_source), source_ptr);
+                        }
 
                         llvm::Value* is_source_not_allocated = builder->CreateICmpEQ(
                             builder->CreatePtrToInt(source_ptr, llvm::Type::getInt64Ty(context)),
