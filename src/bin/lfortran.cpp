@@ -3488,10 +3488,11 @@ std::unordered_set<const MonolithicASRUnit *> members_of_first_mentions(
 // object files come before the archive member. An input that cannot be read may
 // have any definition.
 //
-// `contested` has the external procedures that several archives define, with the
-// index of the first definition, which is the selected one. A linker that reads
-// each archive once uses it only if it is needed by then. An interface that is
-// declared and not used counts as needed too.
+// `contested` has the external procedures and common blocks that several archives
+// define, with the index of the first definition, which is the selected one. A
+// linker that reads each archive once uses it only if its member is needed by
+// then, for any of its definitions. An interface that is declared and not used
+// counts as needed too.
 //
 // Without `is_replaced`, only a repeated archive is the reason for the check.
 // An input that cannot be read and bodies are not checked then.
@@ -3505,7 +3506,7 @@ bool has_ambiguous_archive_definition(
         return true;
     };
     std::unordered_set<const MonolithicASRUnit *> first_members;
-    if (!scan.repeated_archive_ends.empty()) {
+    if (!scan.repeated_archive_ends.empty() || !contested.empty()) {
         first_members = members_of_first_mentions(scan, selected, contested);
     }
     // Whether a linker can extract the member only at a later mention of its archive
@@ -3515,11 +3516,18 @@ bool has_ambiguous_archive_definition(
             && first_members.count(u) == 0;
     };
     for (const auto &[name, definition] : contested) {
+        const MonolithicASRUnit &definer = scan.archive_units[definition];
+        const std::vector<std::string> &defined = definer.manifest.defined_globals;
+        // A linker does not report a common block without its initial values. If it
+        // skips the member that needs them, it silently uses another definition.
+        const bool is_common = LCompilers::startswith(name, "common:");
         bool is_needed_in_time = false;
         for (size_t i = 0; i < selected.size() && !is_needed_in_time; i++) {
             const MonolithicASRUnit *u = selected[i];
+            if (u == &definer) continue;
             const std::vector<std::string> &needed = u->manifest.needed_globals;
-            if (std::find(needed.begin(), needed.end(), name) == needed.end()) continue;
+            if (std::find_first_of(needed.begin(), needed.end(),
+                    defined.begin(), defined.end()) == needed.end()) continue;
             if (i < scan.direct_units.size()) {
                 is_needed_in_time = definition >= scan.n_units_before_last_object;
             } else {
@@ -3527,13 +3535,14 @@ bool has_ambiguous_archive_definition(
                 is_needed_in_time = static_cast<size_t>(u - scan.archive_units.data())
                         < scan.archive_ends[definition]
                     && !is_late(u)
+                    && (!is_common || first_members.count(u) != 0)
                     && std::count_if(selected.begin(), selected.end(),
                         [&](const MonolithicASRUnit *v) {
                             return v->payload == u->payload;
                         }) == 1;
             }
         }
-        if (!is_needed_in_time) return report(name);
+        if (!is_needed_in_time) return report(name.substr(name.find_last_of(":~") + 1));
     }
     std::unordered_set<std::string> bodies;
     for (size_t i = 0; i < selected.size(); i++) {
@@ -3689,17 +3698,22 @@ bool select_monolithic_units(
     std::unordered_map<std::string, size_t> first_definitions;
     for (size_t i = 0; i < scan.archive_units.size(); i++) {
         for (const std::string &dg : scan.archive_units[i].manifest.defined_globals) {
-            if (LCompilers::startswith(dg, "external:")) first_definitions.emplace(dg, i);
+            if (LCompilers::startswith(dg, "external:")
+                    || LCompilers::startswith(dg, "common:")) {
+                first_definitions.emplace(dg, i);
+            }
         }
     }
-    // Like a linker, do not extract a member for an external procedure that an
-    // object file or an earlier archive member defines. If the member is needed
-    // for something else too, the merge reports the duplicate. The same member of
-    // a repeated archive is not another definition.
+    // Like a linker, do not extract a member for an external procedure, or for the
+    // initial values of a common block, that an object file or an earlier archive
+    // member defines. If the member is needed for something else too, the merge
+    // reports the duplicate. The same member of a repeated archive is not another
+    // definition.
     bool is_replaced = false;
     std::map<std::string, size_t> contested;
     auto is_defined_before = [&](size_t i, const std::string &name) {
-        const std::string external = "external:" + name;
+        const std::string external = LCompilers::startswith(name, "common:")
+            ? name : "external:" + name;
         const std::vector<std::string> &defined =
             scan.archive_units[i].manifest.defined_globals;
         if (std::find(defined.begin(), defined.end(), external) == defined.end()) {

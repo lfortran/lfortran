@@ -1336,9 +1336,10 @@ def test_monolithic_three_way_distinct_bindc_and_interface_orders(lfortran, work
 
 
 def test_monolithic_first_archive_definition(lfortran, workdir):
-    # If several archives define a procedure, the first one is used. The link
-    # stops if a member is needed that defines the procedure again, or if a
-    # linker that reads each archive once would use another definition.
+    # If several archives define a procedure, or give the initial values of a
+    # common block, the first one is used. The link stops if a member is needed
+    # that defines the procedure again, or if a linker that reads each archive
+    # once would use another definition.
     failures = []
     ar = None if os.name == "nt" else shutil.which("ar")
     if ar is None:
@@ -1354,7 +1355,7 @@ def test_monolithic_first_archive_definition(lfortran, workdir):
         program = "integer, external :: {names}\nprint *, {calls}\nend\n"
         block_data = (
             "block data b{n}\n    common /cc/ q\n    integer :: q\n"
-            "    data q /{n}/\nend block data\n"
+            "    data q /{value}/\nend block data\n"
         )
         sources = {
             "f1.f90": function.format(name="f", value=1)
@@ -1363,14 +1364,29 @@ def test_monolithic_first_archive_definition(lfortran, workdir):
                 + function.format(name="only2", value=20),
             "g.f90": caller.format(name="g", callee="f", factor=100),
             "h.f90": caller.format(name="h", callee="only2", factor=1000),
-            "k1.f90": block_data.format(n=1) + function.format(name="f", value=1),
-            "k2.f90": block_data.format(n=2) + function.format(name="f", value=2),
+            "k1.f90": block_data.format(n=1, value=1) + function.format(name="f", value=1),
+            "k2.f90": block_data.format(n=2, value=2) + function.format(name="f", value=2),
             "main_f.f90": program.format(names="f", calls="f()"),
             "main_g.f90": program.format(names="g", calls="g()"),
             "main_fg.f90": program.format(names="f, g", calls="f(), g()"),
             "main_fh.f90": program.format(names="f, h", calls="f(), h()"),
             "main_k.f90": "common /cc/ q\ninteger :: q\n"
                 + program.format(names="f", calls="f(), q"),
+            # Two libraries with a block data of the same name
+            "b3.f90": block_data.format(n="", value=3),
+            "b4.f90": block_data.format(n="", value=4),
+            "e5.f90": "block data b\n    common /cc/ q\n    common /ee/ r\n"
+                "    integer :: q, r\n    data q /5/, r /6/\nend block data\n",
+            "d.f90": "integer function d()\n    common /cc/ q\n    integer :: q\n"
+                "    d = q\nend function\n",
+            # Declares /cc/ and initializes /ee/
+            "e6.f90": "block data e\n    common /cc/ q\n    common /ee/ r\n"
+                "    integer :: q, r\n    data r /6/\nend block data\n",
+            "de.f90": "integer function d()\n    common /cc/ q\n    common /ee/ r\n"
+                "    integer :: q, r\n    d = 10*q + r\nend function\n",
+            "main_d.f90": "common /ee/ r\ninteger :: r\n"
+                + program.format(names="d", calls="r, d()"),
+            "main_c.f90": program.format(names="d", calls="d()"),
         }
         for name, text in sources.items():
             with open(os.path.join(cwd, name), "w") as f:
@@ -1389,6 +1405,12 @@ def test_monolithic_first_archive_definition(lfortran, workdir):
             ("libh.a", ["h.o"]),
             ("libk1.a", ["k1.o"]),
             ("libk2.a", ["k2.o"]),
+            ("libb3.a", ["b3.o"]),
+            ("libb4.a", ["b4.o"]),
+            ("libe5.a", ["e5.o"]),
+            ("libd.a", ["d.o"]),
+            ("libbe.a", ["b3.o", "e6.o"]),
+            ("libde.a", ["de.o"]),
         ]:
             failures += expect_ok([ar, "rcs", lib] + members, cwd, f"archive {lib}")
         if failures:
@@ -1404,6 +1426,14 @@ def test_monolithic_first_archive_definition(lfortran, workdir):
             (["main_fg.o", "lib2.a", "libg.a", "lib1.a"], ["2", "200"]),
             (["main_fh.o", "libh.a", "lib2.a", "lib1.a"], ["2", "20000"]),
             (["main_k.o", "libk1.a", "lib2.a"], ["1", "1"]),
+            (["main_k.o", "libk1.a", "libk2.a"], ["1", "1"]),
+            (["main_k.o", "libk2.a", "libk1.a"], ["2", "2"]),
+            # The initial values are in an object file, or in the first library
+            # that is needed for them or for another common block
+            (["main_k.o", "b3.o", "lib1.a", "libb4.a"], ["1", "3"]),
+            (["main_k.o", "lib1.a", "libb3.a", "libb4.a"], ["1", "3"]),
+            (["main_k.o", "lib1.a", "libb4.a", "libb3.a"], ["1", "4"]),
+            (["main_d.o", "libe5.a", "libd.a", "libb4.a"], ["6", "5"]),
         ]:
             exe = os.path.join(cwd, "app")
             link_failures = expect_ok(
@@ -1421,7 +1451,10 @@ def test_monolithic_first_archive_definition(lfortran, workdir):
             (["main_fh.o", "libh.a", "lib1.a", "lib2.a"], "duplicate global procedure 'f'"),
             # The block data of the second library is needed too
             (["main_k.o", "lib1.a", "libk2.a"], "duplicate global procedure 'f'"),
-            (["main_k.o", "libk1.a", "libk2.a"], "duplicate global procedure 'f'"),
+            # GNU ld reads the first library before /cc/ is used
+            (["main_c.o", "libb3.a", "libd.a", "libb4.a"], "more than one definition of 'cc'"),
+            # The other member of that library is not needed before either
+            (["main_c.o", "libbe.a", "libde.a", "libb4.a"], "more than one definition of 'cc'"),
             # GNU ld reads the first library before `f` is needed
             (["main_g.o", "lib1.a", "libg.a", "lib2.a"], "more than one definition of 'f'"),
             (["lib1.a", "main_f.o", "lib2.a"], "more than one definition of 'f'"),
