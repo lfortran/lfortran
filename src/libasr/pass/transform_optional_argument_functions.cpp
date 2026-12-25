@@ -323,8 +323,9 @@ void associate_maybe_absent_target_with_pointer(Allocator& al,
 
 // An absent optional dummy of a bind(C) procedure is a null pointer, and
 // there is no storage behind it. A scalar dummy that the call reads by value
-// (a VALUE dummy, or an intent(in) type(c_ptr) dummy without TARGET) would
-// be read through that pointer before the call, so `call_arg`, which names
+// (a VALUE dummy, or an intent(in) type(c_ptr) dummy without TARGET of a
+// procedure that is not bind(C)) would be read through that pointer before
+// the call, so `call_arg`, which names
 // the optional dummy of the bind(C) procedure, is replaced by a temporary
 // pointer that is associated with it when it is present and with a local
 // placeholder otherwise:
@@ -345,7 +346,8 @@ void associate_maybe_absent_bindc_dummy_for_value(Allocator& al,
     ASR::ttype_t* dummy_type = dummy->m_type;
     bool is_read_by_value = dummy->m_value_attr ||
         (ASR::is_a<ASR::CPtr_t>(*dummy_type) &&
-         dummy->m_intent == ASR::intentType::In && !dummy->m_target_attr);
+         dummy->m_intent == ASR::intentType::In && !dummy->m_target_attr &&
+         dummy->m_abi != ASR::abiType::BindC);
     if( call_arg.m_value == nullptr || !is_read_by_value ||
             ASRUtils::is_array(dummy_type) || ASRUtils::is_pointer(dummy_type) ||
             ASRUtils::is_allocatable(dummy_type) ||

@@ -6876,6 +6876,7 @@ RUN(NAME c_ptr_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME c_ptr_03 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME c_ptr_04 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME c_ptr_05 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
+RUN(NAME c_ptr_pointer_dummy_01 LABELS gfortran llvm)
 RUN(NAME c_ptr_06 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME c_ptr_07 LABELS gfortran llvm)
 RUN(NAME c_ptr_08 LABELS gfortran llvm)
@@ -6894,6 +6895,10 @@ RUN(NAME c_ptr_20 LABELS gfortran llvm)
 RUN(NAME c_ptr_21 LABELS gfortran llvm)
 RUN(NAME c_ptr_22 LABELS gfortran llvm)
 RUN(NAME c_ptr_23 LABELS gfortran llvm)
+RUN(NAME c_ptr_bindc_dummy_01 LABELS gfortran llvm EXTRAFILES c_ptr_bindc_dummy_01c.c) # C and Fortran bind(c) callees
+RUN(NAME c_ptr_bindc_dummy_02 LABELS gfortran llvm EXTRAFILES c_ptr_bindc_dummy_02a.f90 c_ptr_bindc_dummy_02c.c) # procedures and interfaces in different files
+RUN(NAME c_ptr_bindc_dummy_03 LABELS gfortran llvm) # TARGET dummies passed to POINTER dummies
+RUN(NAME c_ptr_bindc_value_01 LABELS gfortran llvm) # pointers, allocatables and ASSOCIATE names passed to VALUE dummies
 RUN(NAME c_ptr_24 LABELS gfortran llvm)
 RUN(NAME c_ptr_25 LABELS gfortran llvm)
 RUN(NAME c_ptr_26 LABELS gfortran llvm)

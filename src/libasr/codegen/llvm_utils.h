@@ -322,11 +322,13 @@ class ASRToLLVMVisitor;
 
         // A type(c_ptr) dummy argument that is intent(out), intent(inout),
         // or of unspecified intent without VALUE is passed by reference
-        // (`void**`). So is an intent(in) TARGET dummy without VALUE of a
-        // non-bind(c) procedure, so that it is associated with the actual
-        // argument (F2018 15.5.2.4): c_loc of it is the address of the
-        // actual, and a pointer associated with it stays associated with the
-        // actual after the call. Any other type(c_ptr) dummy is passed by
+        // (`void**`). So is an intent(in) TARGET dummy without VALUE, so
+        // that it is associated with the actual argument (F2018 15.5.2.4):
+        // c_loc of it is the address of the actual, and a pointer associated
+        // with it stays associated with the actual after the call. So is
+        // every dummy without VALUE of a bind(c) procedure, which is a
+        // pointer to a `void*` in C (F2018 18.3.6 p2 (5)). Any other
+        // type(c_ptr) dummy is passed by
         // value (`void*`). The function signature, the callee and every call
         // site must agree on this.
         static inline bool is_cptr_dummy_passed_by_reference(const ASR::Variable_t& v) {
@@ -335,29 +337,15 @@ class ASRToLLVMVisitor;
                  v.m_intent == ASR::intentType::InOut ||
                  (v.m_intent == ASR::intentType::Unspecified && !v.m_value_attr) ||
                  (v.m_intent == ASR::intentType::In && !v.m_value_attr &&
-                  v.m_target_attr && v.m_abi != ASR::abiType::BindC));
+                  (v.m_target_attr || v.m_abi == ASR::abiType::BindC)));
         }
 
+        // A type(c_ptr) dummy passed by value is copied into local storage on
+        // entry, so, like a local variable, it is held as a `void**`.
         static inline bool is_cptr_dummy_passed_by_value(const ASR::Variable_t& v) {
             return ASR::is_a<ASR::CPtr_t>(*v.m_type) &&
                 ASRUtils::is_arg_dummy(v.m_intent) &&
                 !is_cptr_dummy_passed_by_reference(v);
-        }
-
-        // A type(c_ptr) dummy passed by value (VALUE, or intent(in) without
-        // TARGET) of a non-bind(c) procedure, or a VALUE type(c_ptr) dummy
-        // of a bind(c) procedure, is copied into local storage on entry, so,
-        // like a local variable, it is held as a `void**`.
-        static inline bool is_cptr_dummy_in_local_storage(const ASR::Variable_t& v) {
-            return is_cptr_dummy_passed_by_value(v) &&
-                (v.m_abi != ASR::abiType::BindC || v.m_value_attr);
-        }
-
-        // Any other type(c_ptr) dummy passed by value is held as the
-        // `void*` itself.
-        static inline bool is_cptr_dummy_held_by_value(const ASR::Variable_t& v) {
-            return is_cptr_dummy_passed_by_value(v) &&
-                !is_cptr_dummy_in_local_storage(v);
         }
 
         // A procedure dummy argument (`m_type_declaration` resolving to a

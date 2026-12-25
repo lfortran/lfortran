@@ -1123,6 +1123,10 @@ namespace LCompilers {
             if( !is_pointer_ ) { \
                 type = type->getPointerTo(); \
             } \
+            /* A CPtr by itself is passed as the void*, not as a reference */ \
+            if( ASR::is_a<ASR::CPtr_t>(*t2) ) { \
+                type = type->getPointerTo(); \
+            } \
 
 
         switch (asr_type->type) {
