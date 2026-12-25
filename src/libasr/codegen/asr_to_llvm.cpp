@@ -13154,6 +13154,9 @@ public:
     }
 
     void set_VariableInital_value(ASR::Variable_t* v, llvm::Value* target_var){
+        if (save_value_in_global_initializer(v)) {
+            return;
+        }
         ASR::expr_t* initial_expr = v->m_value ? v->m_value : v->m_symbolic_value;
         // A struct array broadcast that reaches here is one the `global_init`
         // pass left on the declaration: a parameter, which has no variable
@@ -13952,9 +13955,10 @@ public:
             }
             if( init_expr != nullptr && !is_list && !is_dict && !is_tuple && !is_set) {
                 target_var = ptr;
-                if (save_struct_initialized || is_named_array_constant_global) {
+                if (save_struct_initialized || is_named_array_constant_global
+                        || save_value_in_global_initializer(v)) {
                     // Already initialized: inside the one-time guard above,
-                    // or by the static initializer of the constant global
+                    // or by the static initializer of the global
                 } else if ((v->m_storage == ASR::Save   ||
                     v->m_storage == ASR::Parameter)
                     &&
@@ -41304,6 +41308,7 @@ Result<std::unique_ptr<LLVMModule>> asr_to_llvm(ASR::TranslationUnit_t &asr,
     co.po.always_run = false;
     co.po.skip_optimization_func_instantiation = skip_optimization_func_instantiation;
     co.po.skip_bodies_defined_elsewhere = true;
+    co.po.static_saved_arrays = true;
     pass_manager.rtlib = co.rtlib;
     auto t1 = std::chrono::high_resolution_clock::now();
     // A pass reports a hard error by adding it to the diagnostics, so the
