@@ -354,6 +354,23 @@ class IsAllocatedCalled: public ASR::CallReplacerOnExpressionsVisitor<IsAllocate
             return false;
         }
 
+        // Whether a bound calls a function. An ALLOCATE statement calls it
+        // once, when it is executed. As an extent of an array type it would
+        // be called on entry, where it can have another value, and again
+        // wherever the extent is needed.
+        static bool is_function_called(ASR::dimension_t* m_dims, size_t n_dims) {
+            PassUtils::FunctionCallFinder finder;
+            for( size_t i = 0; i < n_dims; i++ ) {
+                if( m_dims[i].m_start ) {
+                    finder.visit_expr(*m_dims[i].m_start);
+                }
+                if( m_dims[i].m_length ) {
+                    finder.visit_expr(*m_dims[i].m_length);
+                }
+            }
+            return finder.found;
+        }
+
         void check_allocation(const ASR::alloc_arg_t& alloc_arg) {
             ASR::dimension_t* dims = alloc_arg.m_dims;
             bool on_entry = false;
@@ -404,7 +421,8 @@ class IsAllocatedCalled: public ASR::CallReplacerOnExpressionsVisitor<IsAllocate
             }
             bool sized = in_device ? on_entry :
                 ASRUtils::is_dimension_dependent_only_on_arguments(
-                    dims, alloc_arg.n_dims, true, false);
+                    dims, alloc_arg.n_dims, true, false) &&
+                !is_function_called(dims, alloc_arg.n_dims);
             if( !sized ||
                 is_array_size_called_on_pointer(dims, alloc_arg.n_dims) ) {
                 if( ASR::is_a<ASR::Var_t>(*alloc_arg.m_a) ) {
