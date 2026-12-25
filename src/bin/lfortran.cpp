@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <queue>
 #include <set>
@@ -3110,7 +3111,8 @@ LCompilers::ASRObjectCompileOptions build_asr_object_compile_options(
 void collect_symbols_from_object(
         const llvm::object::ObjectFile &object,
         std::unordered_set<std::string> &defined_symbols,
-        std::unordered_set<std::string> &undefined_symbols) {
+        std::unordered_set<std::string> &undefined_symbols,
+        std::unordered_set<std::string> *strong_defined_symbols = nullptr) {
     bool strip_leading_underscore = llvm::isa<llvm::object::MachOObjectFile>(&object);
     if (llvm::isa<llvm::object::COFFObjectFile>(&object)) {
         if (object.getArch() == llvm::Triple::x86) {
@@ -3132,11 +3134,18 @@ void collect_symbols_from_object(
             raw = raw.drop_front();
         }
         if (raw.empty()) return;
-        if (*flags & llvm::object::SymbolRef::SF_Undefined) {
+        // Common symbols are tentative definitions and can be satisfied by
+        // initialized BLOCK DATA in a static library.
+        if (*flags & (llvm::object::SymbolRef::SF_Undefined
+                | llvm::object::SymbolRef::SF_Common)) {
             undefined_symbols.insert(raw.str());
         } else if (*flags & (llvm::object::SymbolRef::SF_Global
                 | llvm::object::SymbolRef::SF_Exported)) {
             defined_symbols.insert(raw.str());
+            if (strong_defined_symbols != nullptr
+                    && !(*flags & llvm::object::SymbolRef::SF_Weak)) {
+                strong_defined_symbols->insert(raw.str());
+            }
         }
     };
 
@@ -3162,11 +3171,19 @@ struct MonolithicNativeArchiveMember {
 };
 
 struct MonolithicLinkScanResult {
+    struct ScannedArchive {
+        bool has_asr_members = false;
+        bool has_native_members = false;
+    };
     std::vector<MonolithicASRUnit> direct_units;
     std::vector<MonolithicASRUnit> archive_units;
     std::vector<MonolithicNativeArchiveMember> native_archive_members;
     std::unordered_set<std::string> foreign_defined_symbols;
     std::unordered_set<std::string> foreign_undefined_symbols;
+    // Strong global symbols defined by direct native relocatable object files
+    // on the command line (which override static library members).
+    std::unordered_set<std::string> native_object_symbols;
+    std::map<std::filesystem::path, ScannedArchive> scanned_archives;
     std::vector<bool> consumed_link_inputs;
     bool has_foreign_native_file = false;
     bool has_foreign_native_library = false;
@@ -3179,6 +3196,15 @@ int inspect_archive_for_asr(
         MonolithicLinkScanResult &scan,
         bool &has_asr_members,
         bool &has_native_members) {
+    std::error_code ec;
+    std::filesystem::path canonical_path = std::filesystem::canonical(archive_path, ec);
+    if (ec) canonical_path = archive_path;
+    auto it = scan.scanned_archives.find(canonical_path);
+    if (it != scan.scanned_archives.end()) {
+        has_asr_members = it->second.has_asr_members;
+        has_native_members = it->second.has_native_members;
+        return 0;
+    }
     has_asr_members = false;
     has_native_members = false;
     llvm::Error err = llvm::Error::success();
@@ -3236,6 +3262,7 @@ int inspect_archive_for_asr(
             << "': " << llvm::toString(std::move(err)) << std::endl;
         return 1;
     }
+    scan.scanned_archives[canonical_path] = {has_asr_members, has_native_members};
     return 0;
 }
 
@@ -3296,8 +3323,12 @@ int scan_monolithic_link_inputs(
                     return 1;
                 } else {
                     scan.has_foreign_native_file = true;
+                    bool is_matching_reloc = obj->isRelocatableObject()
+                        && (compiler_options.target.empty()
+                            || obj->getArch() == llvm::Triple(compiler_options.target).getArch());
                     collect_symbols_from_object(*obj,
-                        scan.foreign_defined_symbols, scan.foreign_undefined_symbols);
+                        scan.foreign_defined_symbols, scan.foreign_undefined_symbols,
+                        is_matching_reloc ? &scan.native_object_symbols : nullptr);
                 }
             } else if (auto *archive = llvm::dyn_cast<llvm::object::Archive>(bin)) {
                 bool has_asr_members = false;
@@ -3353,14 +3384,40 @@ std::vector<const MonolithicASRUnit *> select_monolithic_units(
         std::unordered_set<std::string> &selected_foreign_defined_symbols) {
     std::vector<const MonolithicASRUnit *> selected;
     std::unordered_set<std::string> included_modules;
+    std::unordered_set<std::string> defined_modules;
+    std::unordered_set<std::string> defined_submodules;
+    std::unordered_set<std::string> defined_globals;
     std::unordered_set<std::string> needed_modules;
     std::unordered_set<std::string> needed_globals;
     bool has_program = false;
     selected_foreign_defined_symbols = scan.foreign_defined_symbols;
 
+    auto submodule_key = [](const LCompilers::ASRObjectSubmoduleEntry &sub) {
+        return sub.root_module + ":" + sub.parent_module + ":" + sub.name;
+    };
+
+    auto is_global_already_defined = [&](const std::string &dg) {
+        if (defined_globals.count(dg)) return true;
+        if (scan.native_object_symbols.empty()) return false;
+        if (LCompilers::startswith(dg, "symbol:")) {
+            return scan.native_object_symbols.count(dg.substr(7)) != 0;
+        }
+        if (LCompilers::startswith(dg, "common:")) {
+            std::string name = dg.substr(7);
+            return scan.native_object_symbols.count(name) != 0
+                || scan.native_object_symbols.count(name + "_") != 0;
+        }
+        if (LCompilers::startswith(dg, "blockdata:")) {
+            return false;
+        }
+        return scan.native_object_symbols.count(dg) != 0
+            || scan.native_object_symbols.count(dg + "_") != 0;
+    };
+
     auto add_needed_foreign_symbol = [&](const std::string &sym) {
         if (sym.empty()) return;
         needed_globals.insert(sym);
+        needed_globals.insert("symbol:" + sym);
         std::string lower = LCompilers::to_lower(sym);
         needed_globals.insert(lower);
         if (lower.size() > 1 && lower.back() == '_') {
@@ -3371,7 +3428,14 @@ std::vector<const MonolithicASRUnit *> select_monolithic_units(
     auto add_unit = [&](const MonolithicASRUnit &u) {
         selected.push_back(&u);
         for (const std::string &m : u.manifest.defined_modules) {
+            defined_modules.insert(m);
             included_modules.insert(m);
+        }
+        for (const LCompilers::ASRObjectSubmoduleEntry &sub : u.manifest.defined_submodules) {
+            defined_submodules.insert(submodule_key(sub));
+        }
+        for (const std::string &g : u.manifest.defined_globals) {
+            defined_globals.insert(g);
         }
         for (const std::string &m : u.manifest.needed_modules) {
             included_modules.insert(m);
@@ -3452,15 +3516,16 @@ std::vector<const MonolithicASRUnit *> select_monolithic_units(
             const LCompilers::ASRObjectManifest &m = scan.archive_units[i].manifest;
             bool pull = false;
             for (const std::string &dm : m.defined_modules) {
-                if (needed_modules.count(dm)) {
+                if (needed_modules.count(dm) && !defined_modules.count(dm)) {
                     pull = true;
                     break;
                 }
             }
             if (!pull) {
                 for (const LCompilers::ASRObjectSubmoduleEntry &sub : m.defined_submodules) {
-                    if (included_modules.count(sub.root_module)
-                            || included_modules.count(sub.parent_module)) {
+                    if (!defined_submodules.count(submodule_key(sub))
+                            && (included_modules.count(sub.root_module)
+                                || included_modules.count(sub.parent_module))) {
                         pull = true;
                         break;
                     }
@@ -3468,7 +3533,7 @@ std::vector<const MonolithicASRUnit *> select_monolithic_units(
             }
             if (!pull) {
                 for (const std::string &dg : m.defined_globals) {
-                    if (needed_globals.count(dg)) {
+                    if (needed_globals.count(dg) && !is_global_already_defined(dg)) {
                         pull = true;
                         break;
                     }
@@ -3478,8 +3543,10 @@ std::vector<const MonolithicASRUnit *> select_monolithic_units(
                 archive_selected[i] = true;
                 add_unit(scan.archive_units[i]);
                 changed = true;
+                break;
             }
         }
+        if (changed) continue;
         for (size_t i = 0; i < scan.native_archive_members.size(); i++) {
             if (native_selected[i]) continue;
             if (native_member_is_needed(scan.native_archive_members[i])) {
@@ -4632,8 +4699,12 @@ MonolithicShowASR load_monolithic_asr_for_show(
                         return out;
                     }
                     scan.has_foreign_native_file = true;
+                    bool is_matching_reloc = obj->isRelocatableObject()
+                        && (compiler_options.target.empty()
+                            || obj->getArch() == llvm::Triple(compiler_options.target).getArch());
                     collect_symbols_from_object(*obj,
-                        scan.foreign_defined_symbols, scan.foreign_undefined_symbols);
+                        scan.foreign_defined_symbols, scan.foreign_undefined_symbols,
+                        is_matching_reloc ? &scan.native_object_symbols : nullptr);
                 }
             } else if (auto *archive = llvm::dyn_cast<llvm::object::Archive>(bin)) {
                 bool has_asr_members = false;

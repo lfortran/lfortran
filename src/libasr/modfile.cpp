@@ -532,7 +532,11 @@ ASRObjectManifest build_asr_object_manifest(const ASR::TranslationUnit_t &tu) {
             for (const auto &bkv : bd->m_symtab->get_scope()) {
                 if (ASR::is_a<ASR::CommonBlock_t>(*bkv.second)) {
                     ASR::CommonBlock_t *cb = ASR::down_cast<ASR::CommonBlock_t>(bkv.second);
+                    if (cb->m_role != ASR::common_block_roleType::Initialized) continue;
                     defined_globals.insert("common:" + to_lower(cb->m_name));
+                    if (cb->m_link_name != nullptr && cb->m_link_name[0] != '\0') {
+                        defined_globals.insert("symbol:" + std::string(cb->m_link_name));
+                    }
                 }
             }
             refs.visit_BlockData(*bd);
