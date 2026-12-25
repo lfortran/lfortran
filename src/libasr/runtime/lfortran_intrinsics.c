@@ -4678,7 +4678,9 @@ static void move_containing_ptr_next(Serialization_Info* s_info){
         16/*INTEGER_128: 16 bytes = 128 bits*/ };
     if (s_info->current_is_string_array_elem) { // Array of strings (Consecutive memory)
         char* arr_str_ptr = *(char**)s_info->current_arg_info.current_arg;
-        s_info->temp_char_pp =  arr_str_ptr + s_info->current_arg_info.current_string_len;
+        // The length counts characters of `kind` bytes each.
+        s_info->temp_char_pp =  arr_str_ptr + s_info->current_arg_info.current_string_len
+            * s_info->current_arg_info.current_string_kind;
         s_info->current_arg_info.current_arg = (void*)&s_info->temp_char_pp;
     } else {
         int64_t element_size = (s_info->current_element_type == DTIO_TYPE) ?
