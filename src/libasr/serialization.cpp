@@ -1495,36 +1495,26 @@ ASR::asr_t* deserialize_asr(Allocator &al, const std::string &s,
 
 namespace {
 
-class SymbolPointerRemapper :
-        public ASR::BaseSymbolRefWalkVisitor<SymbolPointerRemapper> {
+// Calls `visit_symbol_ref` of `Derived` for each reference to a symbol, and
+// visits a type or an expression that several nodes share only once.
+template <class Derived>
+class SymbolRefVisitor : public ASR::BaseSymbolRefWalkVisitor<Derived> {
 public:
-    const std::unordered_map<ASR::symbol_t *, ASR::symbol_t *> &remap;
     std::unordered_set<const ASR::ttype_t *> visited_ttypes;
     std::unordered_set<const ASR::expr_t *> visited_exprs;
 
-    explicit SymbolPointerRemapper(
-            const std::unordered_map<ASR::symbol_t *, ASR::symbol_t *> &r)
-        : remap(r) {}
-
-    void visit_symbol_ref(ASR::symbol_t *&s) {
-        auto it = remap.find(s);
-        if (it != remap.end()) {
-            s = it->second;
-        }
-    }
-
     void visit_ttype(const ASR::ttype_t &x) {
         if (!visited_ttypes.insert(&x).second) return;
-        ASR::BaseSymbolRefWalkVisitor<SymbolPointerRemapper>::visit_ttype(x);
+        ASR::BaseSymbolRefWalkVisitor<Derived>::visit_ttype(x);
     }
 
     void visit_expr(const ASR::expr_t &x) {
         if (!visited_exprs.insert(&x).second) return;
-        ASR::BaseSymbolRefWalkVisitor<SymbolPointerRemapper>::visit_expr(x);
+        ASR::BaseSymbolRefWalkVisitor<Derived>::visit_expr(x);
     }
 
     void visit_ArrayConstant(const ASR::ArrayConstant_t &x) {
-        ASR::BaseSymbolRefWalkVisitor<SymbolPointerRemapper>::visit_ArrayConstant(x);
+        ASR::BaseSymbolRefWalkVisitor<Derived>::visit_ArrayConstant(x);
         if (x.m_data && ASRUtils::array_constant_stores_expr_ptrs(x.m_type)) {
             int64_t n_exprs = x.m_n_data / static_cast<int64_t>(sizeof(ASR::expr_t*));
             ASR::expr_t **exprs = static_cast<ASR::expr_t**>(x.m_data);
@@ -1537,7 +1527,71 @@ public:
     }
 };
 
+class SymbolPointerRemapper : public SymbolRefVisitor<SymbolPointerRemapper> {
+public:
+    const std::unordered_map<ASR::symbol_t *, ASR::symbol_t *> &remap;
+
+    explicit SymbolPointerRemapper(
+            const std::unordered_map<ASR::symbol_t *, ASR::symbol_t *> &r)
+        : remap(r) {}
+
+    void visit_symbol_ref(ASR::symbol_t *&s) {
+        auto it = remap.find(s);
+        if (it != remap.end()) {
+            s = it->second;
+        }
+    }
+};
+
+// Removes the symbols that something references from `candidates`.
+class ReferencedSymbolRemover : public SymbolRefVisitor<ReferencedSymbolRemover> {
+public:
+    std::unordered_set<ASR::symbol_t *> &candidates;
+
+    explicit ReferencedSymbolRemover(std::unordered_set<ASR::symbol_t *> &c)
+        : candidates(c) {}
+
+    void visit_symbol_ref(ASR::symbol_t *&s) {
+        candidates.erase(s);
+    }
+};
+
+// Collects the use-associated entities in `scope` and in the scopes nested in
+// it that are not resolved yet, and that the module of `modules` they come
+// from does not have.
+void collect_missing_externals(SymbolTable &scope, SymbolTable &modules,
+        std::unordered_set<ASR::symbol_t *> &missing) {
+    for (auto &item : scope.get_scope()) {
+        if (ASR::is_a<ASR::ExternalSymbol_t>(*item.second)) {
+            ASR::ExternalSymbol_t *x = ASR::down_cast<ASR::ExternalSymbol_t>(item.second);
+            if (x->m_external != nullptr || x->m_module_name == nullptr) {
+                continue;
+            }
+            ASR::symbol_t *module = modules.get_symbol(x->m_module_name);
+            if (module != nullptr && ASR::is_a<ASR::Module_t>(*module)
+                    && ASR::down_cast<ASR::Module_t>(module)->m_symtab->find_scoped_symbol(
+                        x->m_original_name, x->n_scope_names, x->m_scope_names) == nullptr) {
+                missing.insert(item.second);
+            }
+        } else if (SymbolTable *nested = ASRUtils::symbol_symtab(item.second)) {
+            collect_missing_externals(*nested, modules, missing);
+        }
+    }
+}
+
 } // namespace
+
+void drop_unused_missing_externals(ASR::TranslationUnit_t &unit) {
+    std::unordered_set<ASR::symbol_t *> missing;
+    collect_missing_externals(*unit.m_symtab, *unit.m_symtab, missing);
+    if (missing.empty()) return;
+    ReferencedSymbolRemover remover(missing);
+    remover.visit_TranslationUnit(unit);
+    for (ASR::symbol_t *s : missing) {
+        ASR::ExternalSymbol_t *x = ASR::down_cast<ASR::ExternalSymbol_t>(s);
+        x->m_parent_symtab->erase_symbol(x->m_name);
+    }
+}
 
 void remap_symbol_pointers(ASR::TranslationUnit_t &unit,
         const std::unordered_map<ASR::symbol_t *, ASR::symbol_t *> &remap) {
