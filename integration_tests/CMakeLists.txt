@@ -1286,6 +1286,11 @@ RUN(NAME arrays_reshape_63 LABELS gfortran llvm) # reshape of a character array 
 RUN(NAME arrays_reshape_64 LABELS gfortran llvm llvm_integer_8) # reshape with order= and an integer(8) shape (#17234)
 RUN(NAME arrays_reshape_65 LABELS gfortran llvm) # reshape of an explicit-shape derived-type dummy copies allocatable components (#13796)
 RUN(NAME reshape_shape_bounds_01 LABELS gfortran llvm) # shape= array whose lower bound is not one
+RUN(NAME character_kind4_array_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # constant arrays of character(kind=4) (#17581)
+RUN(NAME character_kind4_array_02 LABELS gfortran llvm) # constant expressions with arrays of character(kind=4)
+RUN(NAME character_kind4_array_03 LABELS gfortran llvm) # initial values of character(kind=4) variables (#13588)
+RUN(NAME character_kind4_array_04 LABELS gfortran llvm) # a small version for the ASR reference test
+RUN(NAME character_kind4_null_01 LABELS gfortran llvm) # null characters in constants of character(kind=4) (#21978)
 RUN(NAME character_reshape_01 LABELS gfortran llvm) # reshape of character arrays of run-time size or length (#13512, #14673, #16939, #20009)
 RUN(NAME character_reshape_02 LABELS gfortran llvm) # the same with pad=, order=, and zero sizes and lengths
 RUN(NAME character_reshape_03 LABELS gfortran llvm) # the same as an operand, argument or output item (#15264, #19539, #19540)

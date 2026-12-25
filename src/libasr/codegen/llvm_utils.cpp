@@ -3482,7 +3482,7 @@ namespace LCompilers {
         if(ASRUtils::extract_int64_from_constant(str->m_len, str_len) && ASRUtils::is_fixed_size_array(type)){
             int64_t arr_size = ASRUtils::get_fixed_size_of_array(type);
             return llvm::ConstantInt::get(
-                context, llvm::APInt(64, arr_size * str_len));
+                context, llvm::APInt(64, arr_size * str_len * str->m_kind));
         } else {
             LCOMPILERS_ASSERT_MSG(false, "Not Implemented case : Array size and string length should be compile time constants");
         }
@@ -3856,11 +3856,10 @@ namespace LCompilers {
         int64_t elem_len;
         ASRUtils::extract_value(elem_string->m_len, elem_len);
 
-        // Calculate total length (element length * array size)
-        int64_t total_len = elem_len * ASRUtils::get_fixed_size_of_array(arr_const->m_type);
-
-        // Pad the sequence to the total length
-        sequence.resize(total_len, ' ');
+        // Calculate the total size (element length * kind * array size)
+        int64_t total_len = elem_len * elem_string->m_kind
+            * ASRUtils::get_fixed_size_of_array(arr_const->m_type);
+        LCOMPILERS_ASSERT((int64_t)sequence.size() == total_len)
 
         // For DescriptorString, we need to create a global variable with the correct initializer
         if(elem_string->m_physical_type == ASR::DescriptorString){
@@ -4049,7 +4048,9 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
     
     // 2. Calculate total length for the data block without the fake_string hack
     int64_t num_elements = ASRUtils::get_fixed_size_of_array((ASR::ttype_t*)array_t);
-    int64_t total_len = elem_len * num_elements;
+    int kind = checked_integer_cast<int>(elem_string->m_kind);
+    int64_t elem_size = elem_len * kind;
+    int64_t total_len = elem_size * num_elements;
 
     llvm::Constant* len_constant = llvm::ConstantInt::get(context, llvm::APInt(64, elem_len));
     llvm::Constant* string_constant = nullptr;
@@ -4078,15 +4079,8 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                     if (elem == nullptr) elem = broadcast->m_array;
                     LCOMPILERS_ASSERT(ASR::is_a<ASR::StringConstant_t>(*elem));
                     ASR::StringConstant_t* sc = ASR::down_cast<ASR::StringConstant_t>(elem);
-                    ASR::String_t* literal_elem_string =
-                        ASRUtils::get_string_type(sc->m_type);
-                    int64_t literal_elem_len = 0;
-                    ASRUtils::extract_value(literal_elem_string->m_len, literal_elem_len);
-                    int64_t copy_len = std::min(literal_elem_len, elem_len);
-                    std::string elem_str(sc->m_s, static_cast<size_t>(copy_len));
-                    if (copy_len < elem_len) {
-                        elem_str.append(static_cast<size_t>(elem_len - copy_len), ' ');
-                    }
+                    std::string elem_str = ASRUtils::string_constant_storage(
+                        sc, elem_len, kind);
                     bool all_zero = std::all_of(elem_str.begin(), elem_str.end(),
                         [](char c) { return c == '\0'; });
                     if (all_zero || total_len == 0) {
@@ -4110,15 +4104,15 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                         ASRUtils::extract_value(literal_elem_string->m_len, literal_elem_len);
                         const char* raw = (const char*)arrayConst_t->m_data;
                         sequence.reserve(total_len);
-                        int64_t copy_len = std::min(literal_elem_len, elem_len);
+                        int64_t literal_elem_size = literal_elem_len * kind;
                         for (int64_t i = 0; i < num_elements; i++) {
-                            sequence.append(raw + i * literal_elem_len, copy_len);
-                            if (copy_len < elem_len) {
-                                sequence.append(elem_len - copy_len, ' ');
-                            }
+                            std::string element(raw + i * literal_elem_size,
+                                std::min(literal_elem_size, elem_size));
+                            ASRUtils::resize_character_storage(element, elem_len, kind);
+                            sequence.append(element);
                         }
                     }
-                    sequence.resize(total_len, ' ');
+                    ASRUtils::resize_character_storage(sequence, elem_len * num_elements, kind);
                     const_data_as_array = llvm::ConstantDataArray::getString(context, sequence, false);
                 }
 

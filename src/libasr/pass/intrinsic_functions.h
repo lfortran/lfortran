@@ -3970,12 +3970,22 @@ static inline std::vector<std::string> blank_pad_string_args(Vec<ASR::expr_t*>& 
     return values;
 }
 
+// Compares two values returned by `blank_pad_string_args`; `arg` has their kind.
+static inline int compare_string_values(ASR::expr_t* arg,
+        const std::string& a, const std::string& b) {
+    if (extract_kind_from_ttype_t(expr_type(arg)) > 1) {
+        return utf8_compare_blank_padded(a, b);
+    }
+    return a.compare(b);
+}
+
 namespace Lgt {
 
     static ASR::expr_t *eval_Lgt(Allocator &al, const Location &loc,
         ASR::ttype_t* t1, Vec<ASR::expr_t*> &args, diag::Diagnostics& /*diag*/) {
         std::vector<std::string> values = blank_pad_string_args(args);
-        return make_ConstantWithType(make_LogicalConstant_t, values[0] > values[1], t1, loc);
+        return make_ConstantWithType(make_LogicalConstant_t,
+            compare_string_values(args[0], values[0], values[1]) > 0, t1, loc);
     }
 
     static inline ASR::expr_t* instantiate_Lgt(Allocator &al, const Location &loc,
@@ -4000,7 +4010,8 @@ namespace Llt {
     static ASR::expr_t *eval_Llt(Allocator &al, const Location &loc,
         ASR::ttype_t* t1, Vec<ASR::expr_t*> &args, diag::Diagnostics& /*diag*/) {
         std::vector<std::string> values = blank_pad_string_args(args);
-        return make_ConstantWithType(make_LogicalConstant_t, values[0] < values[1], t1, loc);
+        return make_ConstantWithType(make_LogicalConstant_t,
+            compare_string_values(args[0], values[0], values[1]) < 0, t1, loc);
     }
 
     static inline ASR::expr_t* instantiate_Llt(Allocator &al, const Location &loc,
@@ -4025,7 +4036,8 @@ namespace Lge {
     static ASR::expr_t *eval_Lge(Allocator &al, const Location &loc,
         ASR::ttype_t* t1, Vec<ASR::expr_t*> &args, diag::Diagnostics& /*diag*/) {
         std::vector<std::string> values = blank_pad_string_args(args);
-        return make_ConstantWithType(make_LogicalConstant_t, values[0] >= values[1], t1, loc);
+        return make_ConstantWithType(make_LogicalConstant_t,
+            compare_string_values(args[0], values[0], values[1]) >= 0, t1, loc);
     }
 
     static inline ASR::expr_t* instantiate_Lge(Allocator &al, const Location &loc,
@@ -4050,7 +4062,8 @@ namespace Lle {
     static ASR::expr_t *eval_Lle(Allocator &al, const Location &loc,
         ASR::ttype_t* t1, Vec<ASR::expr_t*> &args, diag::Diagnostics& /*diag*/) {
         std::vector<std::string> values = blank_pad_string_args(args);
-        return make_ConstantWithType(make_LogicalConstant_t, values[0] <= values[1], t1, loc);
+        return make_ConstantWithType(make_LogicalConstant_t,
+            compare_string_values(args[0], values[0], values[1]) <= 0, t1, loc);
     }
 
     static inline ASR::expr_t* instantiate_Lle(Allocator &al, const Location &loc,
@@ -8638,7 +8651,6 @@ namespace StringConcat {
                 ASR::String_t* arr_str_t = ASR::down_cast<ASR::String_t>(arr_elem_type);
                 int64_t arr_elem_len;
                 ASRUtils::extract_value(arr_str_t->m_len, arr_elem_len);
-                char* arr_data = (char*)arr_const->m_data;
 
                 // For the both-arrays case the second operand is itself an array;
                 // extract its element type/length so each pair of elements can be
@@ -8646,7 +8658,6 @@ namespace StringConcat {
                 ASR::ArrayConstant_t* arr1_const = nullptr;
                 ASR::ttype_t* arr1_elem_type = nullptr;
                 int64_t arr1_elem_len = 0;
-                char* arr1_data = nullptr;
                 ASR::expr_t* scl_val = nullptr;
                 int64_t scl_len = 0;
                 if (both_arrays) {
@@ -8655,7 +8666,6 @@ namespace StringConcat {
                     arr1_elem_type = ASRUtils::type_get_past_array(ASRUtils::expr_type(scl_arg));
                     ASR::String_t* arr1_str_t = ASR::down_cast<ASR::String_t>(arr1_elem_type);
                     ASRUtils::extract_value(arr1_str_t->m_len, arr1_elem_len);
-                    arr1_data = (char*)arr1_const->m_data;
                 } else {
                     scl_val = ASRUtils::expr_value(scl_arg);
                     extract_value(ASRUtils::expr_value(get_string_type(scl_val)->m_len), scl_len);
@@ -8663,33 +8673,19 @@ namespace StringConcat {
 
                 int64_t result_elem_len = arr_elem_len + (both_arrays ? arr1_elem_len : scl_len);
                 size_t n = ASRUtils::get_constant_ArrayConstant_size(arr_const);
-                char* result_buf = al.allocate<char>(n * result_elem_len);
+                Vec<ASR::expr_t*> results; results.reserve(al, n);
                 for (size_t i = 0; i < n; i++) {
-                    char* elem0_buf = al.allocate<char>(arr_elem_len + 1);
-                    memcpy(elem0_buf, arr_data + i * arr_elem_len, arr_elem_len);
-                    elem0_buf[arr_elem_len] = '\0';
-                    ASR::expr_t* left_elem = ASRUtils::EXPR(ASR::make_StringConstant_t(
-                        al, loc, elem0_buf, arr_elem_type));
-
-                    ASR::expr_t* right_elem;
-                    if (both_arrays) {
-                        char* elem1_buf = al.allocate<char>(arr1_elem_len + 1);
-                        memcpy(elem1_buf, arr1_data + i * arr1_elem_len, arr1_elem_len);
-                        elem1_buf[arr1_elem_len] = '\0';
-                        right_elem = ASRUtils::EXPR(ASR::make_StringConstant_t(
-                            al, loc, elem1_buf, arr1_elem_type));
-                    } else {
-                        right_elem = scl_val;
-                    }
+                    ASR::expr_t* left_elem = ASRUtils::fetch_ArrayConstant_value(
+                        al, arr_const, i);
+                    ASR::expr_t* right_elem = both_arrays
+                        ? ASRUtils::fetch_ArrayConstant_value(al, arr1_const, i) : scl_val;
 
                     Vec<ASR::expr_t*> elem_args; elem_args.reserve(al, 2);
                     elem_args.push_back(al, arg0_is_array ? left_elem : right_elem);
                     elem_args.push_back(al, arg0_is_array ? right_elem : left_elem);
                     ASR::ttype_t* res_type = b.String(b.i64(result_elem_len), ASR::ExpressionLength,
                         ASR::DescriptorString, char_kind);
-                    ASR::StringConstant_t* res_i = ASR::down_cast<ASR::StringConstant_t>(
-                        eval_StringConcat(al, loc, res_type, elem_args, diag));
-                    memcpy(result_buf + i * result_elem_len, res_i->m_s, result_elem_len);
+                    results.push_back(al, eval_StringConcat(al, loc, res_type, elem_args, diag));
                 }
                 return_type = b.String(b.i64(result_elem_len), ASR::ExpressionLength,
                     ASR::DescriptorString, char_kind);
@@ -8698,7 +8694,8 @@ namespace StringConcat {
                 ASR::ttype_t* result_arr_type = ASRUtils::TYPE(ASR::make_Array_t(
                     al, loc, return_type, arr_t->m_dims, arr_t->n_dims, arr_t->m_physical_type, arr_t->m_memory_space));
                 value = ASRUtils::EXPR(ASRUtils::make_ArrayConstant_t_util(
-                    al, loc, (void*)result_buf, result_arr_type,
+                    al, loc, ASRUtils::set_ArrayConstant_data(results.p, n, return_type),
+                    result_arr_type,
                     ASR::arraystorageType::ColMajor));
             }
         } else {
@@ -9016,7 +9013,9 @@ namespace Char {
         int kind = checked_integer_cast<int>(ASR::down_cast<ASR::String_t>(
             ASRUtils::extract_type(t1))->m_kind);
         std::string svalue;
-        if (kind <= 1 || i <= 0x7F) {
+        if (kind > 1 && i == 0) {
+            utf8_encode_constant_character(svalue, 0);
+        } else if (kind <= 1 || i <= 0x7F) {
             svalue += (char)i;
         } else if (i <= 0x7FF) {
             svalue += (char)(0xC0 | (i >> 6));
@@ -9091,7 +9090,9 @@ namespace Achar {
         int kind = checked_integer_cast<int>(ASR::down_cast<ASR::String_t>(
             ASRUtils::extract_type(t1))->m_kind);
         std::string svalue;
-        if (kind <= 1 || i <= 0x7F) {
+        if (kind > 1 && i == 0) {
+            utf8_encode_constant_character(svalue, 0);
+        } else if (kind <= 1 || i <= 0x7F) {
             svalue += (char)i;
         } else if (i <= 0x7FF) {
             svalue += (char)(0xC0 | (i >> 6));
@@ -10623,7 +10624,7 @@ namespace Max {
             std::vector<std::string> values = blank_pad_string_args(args);
             std::string max_val = values[0];
             for (size_t i = 1; i < values.size(); i++) {
-                if (values[i] > max_val) {
+                if (compare_string_values(args[0], values[i], max_val) > 0) {
                     max_val = values[i];
                 }
             }
@@ -10923,7 +10924,7 @@ namespace Min {
             std::vector<std::string> values = blank_pad_string_args(args);
             std::string min_val = values[0];
             for (size_t i = 1; i < values.size(); i++) {
-                if (values[i] < min_val) {
+                if (compare_string_values(args[0], values[i], min_val) < 0) {
                     min_val = values[i];
                 }
             }

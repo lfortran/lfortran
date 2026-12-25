@@ -10734,8 +10734,14 @@ public:
                     std::string initial_string_value;
                     if (x.m_symbolic_value) {
                         ASR::StringConstant_t* str_const = ASR::down_cast<ASR::StringConstant_t>(ASRUtils::expr_value(x.m_symbolic_value));
-                        int64_t len; ASRUtils::extract_value(ASRUtils::get_string_type(str_const->m_type)->m_len, len);
-                        initial_string_value = std::string(str_const->m_s, len);
+                        ASR::String_t* str_const_type = ASRUtils::get_string_type(str_const->m_type);
+                        if (str_const_type->m_kind > 1) {
+                            // UTF-8: the length counts characters, not bytes
+                            initial_string_value = std::string(str_const->m_s);
+                        } else {
+                            int64_t len; ASRUtils::extract_value(str_const_type->m_len, len);
+                            initial_string_value = std::string(str_const->m_s, len);
+                        }
                     } else {
                         initial_string_value = "";
                     }
@@ -12385,7 +12391,8 @@ public:
                             llvm::Value* n_bytes = builder->CreateMul(
                                 llvm_utils->get_string_length(str_type, ptr_member),
                                 llvm::ConstantInt::get(context, llvm::APInt(64,
-                                    ASRUtils::get_fixed_size_of_array(v->m_type))));
+                                    ASRUtils::get_fixed_size_of_array(v->m_type)
+                                        * str_type->m_kind)));
                             builder->CreateMemCpy(
                                 llvm_utils->get_stringArray_data(v->m_type, ptr_member, false),
                                 llvm::MaybeAlign(),
@@ -12590,15 +12597,14 @@ public:
     llvm::Constant* get_inline_char_member_constant(ASR::ttype_t* member_type,
             ASR::expr_t* value_expr) {
         int64_t total = ASRUtils::inline_character_storage_size(member_type);
+        int kind = ASRUtils::extract_kind_from_ttype_t(member_type);
         llvm::ArrayType* blob_type = llvm::ArrayType::get(
             llvm::Type::getInt8Ty(context), (uint64_t)total);
         std::string bytes;
         ASR::expr_t* value = value_expr ? ASRUtils::expr_value(value_expr) : nullptr;
         if (value && ASR::is_a<ASR::StringConstant_t>(*value)) {
             ASR::StringConstant_t* sc = ASR::down_cast<ASR::StringConstant_t>(value);
-            int64_t sc_len = 1;
-            ASRUtils::extract_value(ASRUtils::get_string_type(sc->m_type)->m_len, sc_len);
-            bytes.assign(sc->m_s, (size_t)sc_len);
+            bytes = ASRUtils::string_constant_storage(sc, total / kind, kind);
         } else if (value && ASR::is_a<ASR::ArrayConstant_t>(*value)) {
             ASR::ArrayConstant_t* ac = ASR::down_cast<ASR::ArrayConstant_t>(value);
             bytes.assign((char*)ac->m_data, (size_t)ac->m_n_data);
@@ -12609,11 +12615,7 @@ public:
             return llvm::ConstantAggregateZero::get(blob_type);
         }
         // Blank-pad a DATA-initialized member (Fortran blank fill).
-        if ((int64_t)bytes.size() < total) {
-            bytes.append((size_t)(total - bytes.size()), ' ');
-        } else if ((int64_t)bytes.size() > total) {
-            bytes.resize((size_t)total);
-        }
+        ASRUtils::resize_character_storage(bytes, total / kind, kind);
         return llvm::ConstantDataArray::getString(context, bytes, false);
     }
 

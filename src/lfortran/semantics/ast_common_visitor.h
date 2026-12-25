@@ -924,7 +924,10 @@ static inline ASR::expr_t* compare_helper(Allocator &al, ASR::expr_t* left_value
                                 right_value)->m_s;
         std::string left_str = ASRUtils::remove_trailing_white_spaces(std::string(left_val));
         std::string right_str = ASRUtils::remove_trailing_white_spaces(std::string(right_val));
-        int strcmp_result = left_str.compare(right_str);
+        int strcmp_result = ASRUtils::extract_kind_from_ttype_t(
+                ASRUtils::expr_type(left_value)) > 1
+            ? utf8_compare_blank_padded(left_str, right_str)
+            : left_str.compare(right_str);
         bool result = true;
         switch (asr_op) {
             case (ASR::cmpopType::Eq) : {
@@ -7153,25 +7156,8 @@ public:
                         bool value_len_known = ASRUtils::extract_value(value_str_type->m_len, value_len);
                         
                         if (target_len_known && value_len_known && target_len != value_len) {
-                            ASR::StringConstant_t* str_const = ASR::down_cast<ASR::StringConstant_t>(value_to_check);
-                            char* original_str = str_const->m_s;
-                            size_t new_length = static_cast<size_t>(target_len);
-                            char* adjusted_str = al.allocate<char>(new_length + 1);
-                            
-                            if (target_len < value_len) {
-                                std::memcpy(adjusted_str, original_str, new_length);
-                            } else {
-                                std::memcpy(adjusted_str, original_str, value_len);
-                                std::memset(adjusted_str + value_len, ' ', new_length - value_len);
-                            }
-                            adjusted_str[new_length] = '\0';
-                            
-                            // Create new string constant with adjusted value and correct type
-                            ASR::ttype_t* adjusted_type = ASRUtils::TYPE(ASR::make_String_t(al, value->base.loc, 1,
-                                ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, value->base.loc, target_len, ASRUtils::TYPE(ASR::make_Integer_t(al, value->base.loc, 4)))),
-                                ASR::string_length_kindType::ExpressionLength,
-                                ASR::string_physical_typeType::DescriptorString));
-                            value = ASRUtils::EXPR(ASR::make_StringConstant_t(al, value->base.loc, adjusted_str, adjusted_type));
+                            value = ASRUtils::adjust_character_length(value,
+                                target_len, value_len, value->base.loc, al);
                         }
                     }
                 }
@@ -17210,6 +17196,21 @@ public:
                     init_expr = ASRUtils::EXPR(tmp);
                     value = ASRUtils::expr_value(init_expr);
 
+                    if (is_char_type && value && ASR::is_a<ASR::StringConstant_t>(*value)
+                            && !has_pdt_kind_placeholder(type)) {
+                        int kind = ASRUtils::extract_kind_from_ttype_t(type);
+                        if (ASRUtils::extract_kind_from_ttype_t(
+                                ASRUtils::expr_type(value)) != kind) {
+                            ASR::expr_t* converted = ASRUtils::convert_string_constant_kind(
+                                al, value->base.loc,
+                                ASR::down_cast<ASR::StringConstant_t>(value), kind);
+                            if (converted) {
+                                value = converted;
+                                init_expr = converted;
+                            }
+                        }
+                    }
+
                     if (is_null_intrinsic_reference(s.m_initializer)
                             && !is_pointer && !is_allocatable) {
                         reject_null_initializer_if_not_pointer_or_allocatable(
@@ -17297,12 +17298,21 @@ public:
                                 ASR::String_t* str_type = ASR::down_cast<ASR::String_t>(element_type);
                                 ASR::StringConstant_t* str_const = ASR::down_cast<ASR::StringConstant_t>(tmp_init);
                                 int64_t target_len = ASRUtils::extract_len<SemanticAbort>(str_type->m_len, x.base.base.loc, diag);                                
-                                // The constant may include null characters.
                                 int64_t source_len = ASRUtils::get_fixed_string_len(str_const->m_type);
-                                std::string s = source_len < 0 ? std::string(str_const->m_s)
-                                    : std::string(str_const->m_s, source_len);
-                                if ((int64_t)s.length() < target_len) {
-                                    s.resize(target_len, ' ');
+                                std::string s;
+                                if (ASRUtils::get_string_type(str_const->m_type)->m_kind > 1
+                                        && target_len >= 0 && source_len >= 0) {
+                                    // UTF-8: the lengths count characters, not bytes
+                                    s = ASR::down_cast<ASR::StringConstant_t>(
+                                        ASRUtils::adjust_character_length(tmp_init, target_len,
+                                            source_len, tmp_init->base.loc, al))->m_s;
+                                } else {
+                                    // The constant may include null characters.
+                                    s = source_len < 0 ? std::string(str_const->m_s)
+                                        : std::string(str_const->m_s, source_len);
+                                    if ((int64_t)s.length() < target_len) {
+                                        s.resize(target_len, ' ');
+                                    }
                                 }
                                 tmp_init = ASRUtils::EXPR(ASR::make_StringConstant_t(al, str_const->base.base.loc, s2c(al, s), element_type
                                 ));
@@ -29036,6 +29046,10 @@ public:
                                        reinterpret_cast<const uint8_t*>(sc->m_s) + len);
                 } else {
                     std::string val = sc->m_s;
+                    if (st->m_kind > 1 && st->m_len && ASRUtils::extract_value(st->m_len, len) && len >= 0) {
+                        val = ASRUtils::string_constant_storage(sc, len,
+                            checked_integer_cast<int>(st->m_kind));
+                    }
                     source_bits.assign(val.begin(), val.end());
                 }
             } else if (ASRUtils::is_array(ASRUtils::expr_type(source)) && ASRUtils::is_value_constant(source_value)) {
@@ -29125,12 +29139,9 @@ public:
                         ASRUtils::extract_int64_from_constant(
                             ASRUtils::expr_value(str_type->m_len), str_len);
                     }
-                    char* data = (char*)const_source->m_data;
-                    for (size_t i = 0; i < n_elements; i++) {
-                        for (int64_t j = 0; j < str_len; j++) {
-                            source_bits.push_back(static_cast<uint8_t>(data[i * str_len + j]));
-                        }
-                    }
+                    const uint8_t* data = static_cast<const uint8_t*>(const_source->m_data);
+                    source_bits.insert(source_bits.end(), data,
+                        data + n_elements * str_len * str_type->m_kind);
                 }
             } else {
                 return ASR::make_BitCast_t(al, x.base.base.loc, source, mold, size, type, nullptr);
@@ -29154,7 +29165,7 @@ public:
                     if (len < 0) {
                         return false;
                     }
-                    n_bytes = len;
+                    n_bytes = len * ASR::down_cast<ASR::String_t>(base_t)->m_kind;
                 } else {
                     return false;
                 }
@@ -29299,6 +29310,11 @@ public:
                 std::string new_value = "";
                 for (size_t i = 0; i < result_bits.size(); i++) {
                     new_value.push_back(result_bits[i]);
+                }
+                int result_kind = ASRUtils::extract_kind_from_ttype_t(result_elem_type);
+                if (result_kind > 1) {
+                    new_value = unicode_bytes_to_utf8(result_bits.data(),
+                        result_bits.size() / result_kind, result_kind);
                 }
                 Str s; s.from_str_view(new_value);
                 transfer_value = ASRUtils::EXPR(
@@ -34334,19 +34350,14 @@ public:
             else if (ASRUtils::is_character(*type)){
                 Vec<char*> array; array.reserve(al, 1);
                 populate_compiletime_array_for_idl(idl, array, loop_vars, loop_indices, curr_nesting_level, itr);
-                //Get length of Do-Loop Character Type
-                int len = -1;
-                ASRUtils::extract_value(
-                    ASR::down_cast<ASR::String_t>(ASRUtils::extract_type(type))->m_len, len);
                 if (!idl_not_evaluated) {
-                    char* char_data = new char[len * itr + 1];
+                    ASR::ttype_t* element_type = ASRUtils::extract_type(type);
+                    Vec<ASR::expr_t*> values; values.reserve(al, itr);
                     for (int i = 0; i < itr; i++) {
-                        for (int j = 0; j < len; j++) {
-                            char_data[i*len + j] = array.p[i][j];
-                        }
+                        values.push_back(al, ASRUtils::EXPR(ASR::make_StringConstant_t(
+                            al, x.base.base.loc, array.p[i], element_type)));
                     }
-                    char_data[len * itr] = '\0';
-                    data = (void*) char_data;
+                    data = ASRUtils::set_ArrayConstant_data(values.p, values.size(), element_type);
                 }
             } else if (ASR::is_a<ASR::StructType_t>(*type)
                     && implied_do_loop_has_scalar_values(idl)) {
