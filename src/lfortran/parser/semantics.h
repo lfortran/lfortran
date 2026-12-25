@@ -2350,15 +2350,21 @@ static inline Vec<ast_t*> concat_prefix(Allocator &al, Vec<ast_t*> first,
 
 static inline void repeat_list_add(Vec<ast_t*> &v, Allocator &al,
         ast_t *repeat, ast_t *e) {
+    // Keep small literal repeats expanded in the AST for backwards
+    // compatibility with existing AST tests, while keeping large repeats as
+    // `repeat * e` so parsing `100000000*1` stays O(1) in memory and time.
+    constexpr int64_t MAX_PARSER_DATA_REPEAT_EXPAND = 1024;
     if (LCompilers::LFortran::AST::is_a<LCompilers::LFortran::AST::expr_t>(*repeat)) {
         LCompilers::LFortran::AST::expr_t* repeat_expr = 
             LCompilers::LFortran::AST::down_cast<LCompilers::LFortran::AST::expr_t>(repeat);
         if (LCompilers::LFortran::AST::is_a<LCompilers::LFortran::AST::Num_t>(*repeat_expr)) {
             int64_t n = LCompilers::LFortran::AST::down_cast<LCompilers::LFortran::AST::Num_t>(repeat_expr)->m_n;
-            for (int64_t i=0; i<n; i++) {
-                v.push_back(al, e);
+            if (n >= 0 && n <= MAX_PARSER_DATA_REPEAT_EXPAND) {
+                for (int64_t i=0; i<n; i++) {
+                    v.push_back(al, e);
+                }
+                return;
             }
-            return;
         }
     }
     Location loc = repeat->loc;
