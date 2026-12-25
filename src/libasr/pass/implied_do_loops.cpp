@@ -1898,6 +1898,19 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 });
         }
 
+        // How many values an output loop may have to be expanded into them.
+        // The compile time grows faster than linearly with their number.
+        // A loop that cannot be stored, or that calls functions, which would
+        // run before those of the items in front of it, has no limit.
+        uint64_t max_expanded_values(ASR::ImpliedDoLoop_t* idl) {
+            if (!ASR::is_a<ASR::Tuple_t>(*idl->m_type)) {
+                return ASRUtils::implied_do_loop_folded_bounds_expansion_limit;
+            }
+            return ASRUtils::can_store_io_items(idl) && !any_value(idl, has_function_call)
+                ? ASRUtils::implied_do_loop_expansion_limit
+                : std::numeric_limits<uint64_t>::max();
+        }
+
         // The items of an implied do loop of an output list that one array
         // cannot hold, because they have different types, shapes or character
         // lengths, are stored before the statement in an array of a derived
@@ -2426,9 +2439,7 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                         values.reserve(al, 16);
                         if (any_value(implied_do_loop, is_character_array_loop) ||
                                 !expand_implied_do_loop_flat(implied_do_loop, values,
-                                    ASR::is_a<ASR::Tuple_t>(*implied_do_loop->m_type) ?
-                                    std::numeric_limits<uint64_t>::max() :
-                                    ASRUtils::implied_do_loop_folded_bounds_expansion_limit)) {
+                                    max_expanded_values(implied_do_loop))) {
                             values.n = 0;
                             values.push_back(al, stored_io_items(implied_do_loop));
                         }
