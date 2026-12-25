@@ -20,6 +20,7 @@
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
+#include <llvm/IR/InlineAsm.h>
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/Intrinsics.h>
@@ -13994,6 +13995,36 @@ public:
                         ASR::storage_typeType::Association) continue;
                 process_Variable(var_sym, x, debug_arg_count);
             }
+        }
+        escape_asynchronous_variables(*x.m_symtab);
+    }
+
+    // A call that gets an ASYNCHRONOUS variable can start a communication that
+    // later calls use or complete (F2018 18.10.4), such as an MPI persistent
+    // request, but its parameter is nocapture when the dummy argument is not
+    // ASYNCHRONOUS, and LLVM concludes that the later calls do not access the
+    // variable. Therefore let the address of each variable of `scope` that is
+    // ASYNCHRONOUS there, in a construct or in an internal procedure escape
+    // once, through an inline assembly statement without instructions. For a
+    // pointer or an allocatable it is the address of the pointer or the
+    // descriptor, and storing the address of the data there lets it escape.
+    void escape_asynchronous_variables(const SymbolTable &scope) {
+        if (!alias_info_enabled()) return;
+        for (auto &item : scope.get_scope()) {
+            if (!ASR::is_a<ASR::Variable_t>(*item.second)) continue;
+            ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(item.second);
+            if (!v->m_is_asynchronous &&
+                    !ASRUtils::has_scoped_variable_attribute(*v, &scope)) {
+                continue;
+            }
+            auto it = llvm_symtab.find(get_hash((ASR::asr_t*)v));
+            if (it == llvm_symtab.end() || !it->second->getType()->isPointerTy()) {
+                continue;
+            }
+            llvm::FunctionType *type = llvm::FunctionType::get(
+                llvm::Type::getVoidTy(context), {it->second->getType()}, false);
+            builder->CreateCall(type, llvm::InlineAsm::get(type, "", "r,~{memory}",
+                /* hasSideEffects */ true), {it->second});
         }
     }
 
