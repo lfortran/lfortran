@@ -48,12 +48,6 @@ namespace LCompilers {
     bool protect_short_vector_loads(llvm::Function &f, const llvm::LoopInfo &loops);
     void unprotect_short_vector_loads(llvm::Function &f);
 
-    // On x86, keeps the products that a loop accumulates in a scalar, as in
-    // `s = s + a(k)*b(k)`, from being fused with the additions. Runs on
-    // optimized IR, after every pass that may vectorize the loop.
-    void separate_accumulated_products(llvm::Function &f,
-        const llvm::TargetMachine &tm);
-
     // Lets LLVM 21 or newer vectorize the loops of MAXVAL and MINVAL of real
     // arrays without fast-math. Runs before the vectorizers and returns
     // whether `f` was changed; `expand_extremum_intrinsics` reverts what is

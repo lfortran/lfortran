@@ -2212,17 +2212,10 @@ public:
         strings_to_be_deallocated.reserve(al, 1);
         heap_fixed_size_arrays.reserve(al, 1);
 
-        if (compiler_options.po.assume_no_runtime_errors()) {
+        if (compiler_options.po.assume_no_runtime_errors()
+                && !compiler_options.po.no_fast_math) {
             llvm::FastMathFlags fmf;
-            if (compiler_options.po.no_fast_math) {
-                // A product may be fused with an addition, which skips the
-                // rounding of the product (F2018 10.1.5.2.4), as GFortran,
-                // Flang and Clang do by default. NaN, Inf and signed zeros
-                // are still respected.
-                fmf.setAllowContract(true);
-            } else {
-                fmf.setFast();
-            }
+            fmf.setFast();
             builder->setFastMathFlags(fmf);
         }
         // The storage of a common block is shared with the object files of

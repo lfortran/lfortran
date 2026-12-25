@@ -2067,7 +2067,6 @@ void LLVMEvaluator::opt(llvm::Module &m) {
         expand_reciprocal_sqrt(f, TM->getTargetTriple());
         split_descriptor_loads(f);
         unprotect_short_vector_loads(f);
-        separate_accumulated_products(f, *TM);
         expand_extremum_intrinsics(f);
     }
 }
