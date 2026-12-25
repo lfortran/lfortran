@@ -21591,8 +21591,16 @@ LFORTRAN_API void _lfortran_string_write(lfortran_allocator_t* al, char **str_ho
     int64_t str_len = 0;
     char* end_data = "";
     int64_t end_len = 0;
+    char* wide_encoded = NULL;
 
-    if(strcmp(format, "%s%s") == 0){
+    if(strcmp(format, "%S%s") == 0 || strcmp(format, "%S") == 0){
+        // A value of kind > 1: code units, which become a UTF-8 record.
+        str = va_arg(args, char*);
+        str_len = va_arg(args, int64_t);
+        int32_t str_kind = va_arg(args, int32_t);
+        wide_encoded = _lfortran_unicode_to_utf8(str, str_len, str_kind, &str_len);
+        str = wide_encoded;
+    } else if(strcmp(format, "%s%s") == 0){
         str = va_arg(args, char*);
         str_len = va_arg(args, int64_t);
         end_data = va_arg(args, char*);
@@ -21621,6 +21629,7 @@ LFORTRAN_API void _lfortran_string_write(lfortran_allocator_t* al, char **str_ho
             error_exit();
         } else { // Delegate error handling to the user.
             *iostat = 11;
+            internal_free(wide_encoded);
             return;
         }
     }
@@ -21707,6 +21716,7 @@ LFORTRAN_API void _lfortran_string_write(lfortran_allocator_t* al, char **str_ho
     }
 
     va_end(args);
+    internal_free(wide_encoded);
     int32_t final_iostat = (dtio_iostat != 0) ? dtio_iostat : write_iostat;
     if (iostat != NULL) {
         *iostat = final_iostat;
