@@ -2386,6 +2386,42 @@ struct FixedFormRecursiveDescent {
         }
     }
 
+    // Is `cur` at `functionNAME(ARGS)`, followed by the end of the statement,
+    // `result(` or `bind(`? The dummy arguments of a function are names.
+    // This excludes variables whose names start with `function`, such as in
+    // `integer functionx(3)` and `realfunctionx = 3`
+    bool is_function_header(unsigned char *cur) {
+        if (!try_next(cur, "function") || !try_name(cur)) return false;
+        if (!try_next(cur, "(")) return false;
+        if (!try_next(cur, ")")) {
+            do {
+                if (!try_name(cur)) return false;
+            } while (try_next(cur, ","));
+            if (!try_next(cur, ")")) return false;
+        }
+        return next_is_eos(cur) || next_is(cur, "result(")
+            || next_is(cur, "bind(");
+    }
+
+    // Is the statement at `cur` a function header with any number of the
+    // prefixes `keywords`, also repeated ones?
+    bool is_function_statement(unsigned char *cur,
+            const std::vector<std::string>& keywords) {
+        while (!is_function_header(cur)) {
+            auto kw = std::find_if(keywords.begin(), keywords.end(),
+                [&](const std::string &k) { return next_is(cur, k); });
+            if (kw == keywords.end()) return false;
+            cur += kw->size();
+            while (is_digit(*cur)) cur++;
+            unsigned char *end = cur;
+            if (try_next(end, "(") && (try_next(end, "*") || try_expr(end, true))
+                    && try_next(end, ")")) {
+                cur = end;
+            }
+        }
+        return true;
+    }
+
     bool is_declaration(unsigned char *&cur,
 			std::string declaration_type /*function, subroutine, program*/,
 			const std::vector<std::string>& keywords) {
@@ -2394,6 +2430,8 @@ struct FixedFormRecursiveDescent {
         std::string line{tostr(cur, nextline-1)};
         // current line does not contain type -> we abort
         if (!(line.find(declaration_type) != std::string::npos)) return false;
+        if (declaration_type == "function"
+                && !is_function_statement(cur, keywords)) return false;
         std::vector<std::string> kw_found;
         std::vector<std::string> decls{keywords.begin(), keywords.end()};
         while(decls.size() != 0) {
@@ -2494,7 +2532,7 @@ struct FixedFormRecursiveDescent {
             "complex*", "complex",
             "integer*", "integer",
             "logical*", "logical",
-            "doubleprecision", "doublecomplex"};
+            "doubleprecision", "doublecomplex", "byte"};
         if (is_declaration(cur, "subroutine", subroutine_keywords)) {
             lex_subroutine(cur);
             return true;
