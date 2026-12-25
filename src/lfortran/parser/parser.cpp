@@ -1880,6 +1880,8 @@ bool prescan_impl(std::string &out, const std::string &s, LocationManager &lm,
                         include_dirs, col, diagnostics)) {
                     return false;
                 }
+                // The INCLUDE line can be the last line, without a newline
+                if (pos >= s.size()) break;
             }
             newline = false;
             if (s[pos] == '!' && !in_string) in_comment = true;
