@@ -3744,8 +3744,8 @@ public:
     // An output implied-do loop with values of different types is written in
     // one data transfer either by expanding it at compile time (see
     // `ASRUtils::expand_implied_do_loop`) or, for formatted output, by
-    // wrapping each iteration's values in a temporary struct (see
-    // `ASRUtils::can_wrap_tuple_io_items`), both used by the
+    // storing its values in an array of a derived type (see
+    // `ASRUtils::can_store_io_items`), both used by the
     // `implied_do_loops` pass. Otherwise the values are written a record per
     // iteration, or through a temporary array that cannot hold values of
     // different derived types. An unformatted transfer cannot write derived
@@ -3774,7 +3774,7 @@ public:
             ASRUtils::ImpliedDoExpansion expansion =
                 ASRUtils::expand_implied_do_loop(al, idl, expanded);
             if (expansion.blocker == ASRUtils::ImpliedDoExpansionBlocker::None ||
-                    ASRUtils::can_wrap_tuple_io_items(al, idl)) {
+                    ASRUtils::can_store_io_items(idl)) {
                 return;
             }
             switch (expansion.blocker) {

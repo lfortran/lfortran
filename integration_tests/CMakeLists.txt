@@ -5892,6 +5892,7 @@ RUN(NAME implied_do_loops65 LABELS gfortran llvm)
 RUN(NAME implied_do_loops66 LABELS gfortran llvm EXTRA_ARGS --fast --realloc-lhs-arrays) # substring length uses the implied-do variable (#20924, #20925, #17396)
 RUN(NAME implied_do_loops67 LABELS gfortran llvm)
 RUN(NAME implied_do_loops68 LABELS gfortran llvm)
+RUN(NAME implied_do_mixed_items_01 LABELS gfortran llvm)
 RUN(NAME internal_write_trim_idl_01 LABELS gfortran llvm)
 
 RUN(NAME minpack_01 LABELS gfortran llvm_rtlib EXTRAFILES

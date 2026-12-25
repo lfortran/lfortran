@@ -3299,19 +3299,10 @@ ImpliedDoExpansion expand_implied_do_loop(Allocator &al,
     ASR::ImpliedDoLoop_t* idl, Vec<ASR::expr_t*> &result,
     uint64_t max_values = std::numeric_limits<uint64_t>::max());
 
-// Flattens one iteration's values of `idl` (expanding any constant-bound
-// nested implied-do loops that do not reuse an enclosing loop variable) into
-// `items` and returns whether every item can be stored in a temporary struct
-// (see `wrap_tuple_io_items` in the `implied_do_loops` pass).
-bool flatten_tuple_io_items(Allocator &al, ASR::ImpliedDoLoop_t* idl,
-    Vec<ASR::expr_t*> &items,
-    const std::vector<ASR::symbol_t*> &enclosing = {});
-
-// Whether the formatted output implied-do loop `idl` with values of different
-// types can be lowered by wrapping each iteration's values into a temporary
-// struct (see `wrap_tuple_io_items` in the `implied_do_loops` pass).
-bool can_wrap_tuple_io_items(Allocator &al, ASR::ImpliedDoLoop_t* idl,
-    std::vector<ASR::symbol_t*> enclosing = {});
+// Whether the values of the formatted output implied-do loop `idl`, which have
+// different types, can be stored in an array of a derived type (see
+// `stored_io_items` in the `implied_do_loops` pass).
+bool can_store_io_items(ASR::ImpliedDoLoop_t* idl);
 
 // Returns a copy of `expr`, a value of an implied-do loop with the variable
 // `var`, with every reference to `var` replaced by `value`, e.g. the value

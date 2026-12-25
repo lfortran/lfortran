@@ -3685,21 +3685,21 @@ subroutine implied_do_mixed_derived_types_error(n)
     integer, parameter :: m = 300
     type(cc1_idl_a) :: x(3)
     type(cc1_idl_b) :: y(3)
-    integer :: i, j, k(3)
+    class(cc1_idl_a), allocatable :: c(:); integer :: i, j, k(3)
     character(80) :: line
     k = 3
     print '(*(i0,1x))', (x(i), y(i), i=1,n)
     print *, (x(i), y(i), i=1,3,n)
-    print '(*(i0,1x))', (x, y(1), i=1,n)  ! {Error} run-time bounds or step is not supported yet
+    print '(*(i0,1x))', (c, y(1), i=1,n)  ! {Error} run-time bounds or step is not supported yet
     print '(*(i0,1x))', ((x(1), i=1,2), y(1), i=1,3)  ! not conforming, but accepted: the nested loop has a variable of its own
-    print '(*(i0,1x))', (x, y(1), i=1,m)  ! {Error} more than 256 iterations, bounds that are not all literals ... is not supported yet
+    print '(*(i0,1x))', (c, y(1), i=1,m)  ! {Error} more than 256 iterations, bounds that are not all literals ... is not supported yet
     write(10) (x(i), y(i), i=1,3)  ! {Error} unformatted output of an implied-do loop ... is not supported yet
     print '(*(i0,1x))', (x(i), y(i), i=1,3)
     print '(*(i0,1x))', (x(i), (y(j), j=1,2), i=1,3)
     print '(*(i0,1x))', ((x(i), j=1,1), y(i), i=1,3)
     print '(*(i0,1x))', (x(i), (y(j), j=1,i), i=1,3)
     write(line, '(*(i0,1x))') (k(i), x(i), i=1,n)
-    print '(*(i0,1x))', (x, y(1), i=1,501)  ! {Error} more than 1000 values ... is not supported yet
+    print '(*(i0,1x))', (c, y(1), i=1,501)  ! {Error} more than 1000 values ... is not supported yet
     print '(*(i0,1x))', (x(1), y(1), i=1,500)
     print '(*(i0,1x))', (x(1), k(1), i=1,501)
     print *, (x(i), (y(j), j=1,n), i=1,0)

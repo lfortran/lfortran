@@ -4524,6 +4524,11 @@ typedef struct serialization_info{
     int32_t current_stop; // current stop index in the serialization_string.
     Stack* array_sizes_stack; // Holds the sizes of the arrays (while nesting).
     Stack* array_serialiation_start_index; // Holds the index of '[' char in serialization
+    // For each array in `array_serialiation_start_index`: 0, or, for an array
+    // that a descriptor inside a struct describes (`A<rank>-<bytes>[...]`), the
+    // address just past the descriptor, where the walk of the struct continues.
+    Stack* array_descriptor_end;
+    int64_t next_array_descriptor_end; // Its value for the array about to start
     Primitive_Types current_element_type;
     struct current_arg_info{
         va_list* args;
@@ -4643,6 +4648,7 @@ static bool array_of_string_special_case(Serialization_Info* s_info){ // {string
         }
     }
     if(in_struct && (get_stack_top(s_info->array_sizes_stack) > 0) &&
+        get_stack_top(s_info->array_descriptor_end) == 0 &&
         (s_info->current_element_type == CHAR_PTR_TYPE ||
         s_info->current_element_type == STRING_DESCRIPTOR_TYPE)){ 
         return true;
@@ -4830,6 +4836,35 @@ static void set_current_PrimitiveType(Serialization_Info* s_info){
         (*PrimitiveType == CHAR_PTR_TYPE || *PrimitiveType == STRING_DESCRIPTOR_TYPE);
 }
 
+/* Starts the walk of an array that is a component of a struct and is stored as
+ an array descriptor --> `(I4,A1-64[R4])`. `current_stop` is just past the `A`.
+ The elements of the array are contiguous. */
+static void enter_array_descriptor(Serialization_Info* s_info, bool zero_size){
+    int64_t rank = transform_string_size_into_int(s_info);
+    ASSERT_MSG(s_info->serialization_string[s_info->current_stop++] == '-',
+        "%s\n", s_info->serialization_string);
+    int64_t bytes = transform_string_size_into_int(s_info);
+    if(zero_size){ // There is no descriptor to look at
+        push_stack(s_info->array_sizes_stack, 0);
+        return;
+    }
+    move_containing_ptr_next(s_info);
+    char* descriptor = (char*)s_info->current_arg_info.current_arg;
+    // The descriptor starts with the address of the data and ends with the
+    // lower bound, the extent and the stride of each dimension.
+    void* data = *(void**)descriptor;
+    int64_t* dims = (int64_t*)(descriptor + bytes) - 3 * rank;
+    int64_t size = (data == NULL) ? 0 : 1;
+    for(int64_t i = 0; i < rank; i++){
+        size *= dims[3 * i + 1];
+    }
+    push_stack(s_info->array_sizes_stack, size);
+    s_info->next_array_descriptor_end = (int64_t)(intptr_t)(descriptor + bytes);
+    s_info->current_arg_info.current_arg = data;
+    s_info->current_element_type = NONE_TYPE;
+    s_info->current_is_string_array_elem = false;
+}
+
 /*
     Fetches the type of next element that will get printed + 
     sets the `current_arg` to the desired pointer.
@@ -4858,6 +4893,9 @@ static bool move_to_next_element(struct serialization_info* s_info, bool peek){
                 s_info->serialization_string);
             zero_size ? push_stack(s_info->array_sizes_stack, 0):
                         push_stack(s_info->array_sizes_stack, array_size);
+        } else if (cur == 'A'){ // Array in a struct, described by a descriptor
+            ++s_info->current_stop;
+            enter_array_descriptor(s_info, zero_size);
         } else if (cur == '['){ //ArrayStart
             if(stack_empty(s_info->array_sizes_stack)){// Runtime-NonStringSerialized arraysize.
                 push_stack(s_info->array_sizes_stack,
@@ -4866,11 +4904,21 @@ static bool move_to_next_element(struct serialization_info* s_info, bool peek){
             // Remeber where the array starts to handle this nested case --> `10[(10[I4]))]`
             ++s_info->current_stop;
             push_stack(s_info->array_serialiation_start_index, s_info->current_stop);
+            push_stack(s_info->array_descriptor_end, s_info->next_array_descriptor_end);
+            s_info->next_array_descriptor_end = 0;
         } else if (cur == ']'){ // ArrayEnd
             if(!zero_size &&  (get_stack_top(s_info->array_sizes_stack) - 1 == 0) || 
                 (zero_size &&  (get_stack_top(s_info->array_sizes_stack) - 1 == -1))){ // Move to the next element.
                 pop_stack(s_info->array_sizes_stack);
                 pop_stack(s_info->array_serialiation_start_index);
+                int64_t descriptor_end = get_stack_top(s_info->array_descriptor_end);
+                pop_stack(s_info->array_descriptor_end);
+                if(descriptor_end != 0){ // Continue after the descriptor
+                    s_info->current_arg_info.current_arg = (void*)(intptr_t)descriptor_end;
+                    s_info->current_element_type = NONE_TYPE;
+                    s_info->current_is_string_array_elem = false;
+                    s_info->pending_padding = 0;
+                }
                 ++s_info->current_stop;
             } else { // Decrement Size + Move to the begining of the array.
                 ASSERT_MSG(!zero_size,
@@ -5412,6 +5460,7 @@ static void free_serialization_info(Serialization_Info* s_info){
     internal_free(s_info->string_lengths.ptr);
     free_stack(s_info->array_sizes_stack);
     free_stack(s_info->array_serialiation_start_index);
+    free_stack(s_info->array_descriptor_end);
     va_end(*s_info->current_arg_info.args);
 }
 
@@ -6430,6 +6479,8 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
     struct serialization_info s_info;
     s_info.serialization_string = serialization_string;
     s_info.array_serialiation_start_index = create_stack();
+    s_info.array_descriptor_end = create_stack();
+    s_info.next_array_descriptor_end = 0;
     s_info.array_sizes_stack = create_stack();
     s_info.current_stop = 0;
     s_info.current_arg_info.args = &args;
