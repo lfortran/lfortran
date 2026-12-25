@@ -7079,31 +7079,31 @@ public:
         BaseWalkVisitor<VerifyVisitor>::visit_SyncTeam(x);
     }
 
-    void verify_event_variable(const std::string &node, const Location &loc,
-            ASR::expr_t *event_var, const std::string &field = "m_event_var",
+    void verify_event_notify_variable(const std::string &node, const Location &loc,
+            ASR::expr_t *var, const std::string &field = "m_event_var",
             const std::string &type_name = "event_type") {
-        // Like stat and errmsg, the event variable may reference an
-        // ExternalSymbol that is not resolved yet.
+        // Like stat and errmsg, the variable may reference an ExternalSymbol
+        // that is not resolved yet.
         if (!check_external) return;
-        ASR::ttype_t *event_type = ASRUtils::expr_type(event_var);
-        require_with_loc(!ASRUtils::is_array(event_type),
+        ASR::ttype_t *type = ASRUtils::expr_type(var);
+        require_with_loc(!ASRUtils::is_array(type),
             node + "::" + field + " must be a scalar", loc);
-        require_with_loc(ASR::is_a<ASR::StructType_t>(*event_type),
+        require_with_loc(ASR::is_a<ASR::StructType_t>(*type),
             node + "::" + field + " must be of a derived type", loc);
         require_with_loc(ASRUtils::is_iso_fortran_env_type_symbol(current_symtab,
-                ASRUtils::get_struct_sym_from_struct_expr(event_var), type_name.c_str()),
+                ASRUtils::get_struct_sym_from_struct_expr(var), type_name.c_str()),
             node + "::" + field + " must be of type " + type_name
                 + " from iso_fortran_env", loc);
     }
 
     void visit_EventPost(const EventPost_t &x) {
-        verify_event_variable("EventPost", x.base.base.loc, x.m_event_var);
+        verify_event_notify_variable("EventPost", x.base.base.loc, x.m_event_var);
         verify_sync_stat_list("EventPost", x.base.base.loc, x.m_stat, x.m_errmsg);
         BaseWalkVisitor<VerifyVisitor>::visit_EventPost(x);
     }
 
     void visit_EventWait(const EventWait_t &x) {
-        verify_event_variable("EventWait", x.base.base.loc, x.m_event_var);
+        verify_event_notify_variable("EventWait", x.base.base.loc, x.m_event_var);
         require(!ASR::is_a<ASR::CoarrayRef_t>(*x.m_event_var),
             "EventWait::m_event_var must not be coindexed");
         if (x.m_until_count) {
@@ -7118,7 +7118,7 @@ public:
     }
 
     void visit_NotifyWait(const NotifyWait_t &x) {
-        verify_event_variable("NotifyWait", x.base.base.loc, x.m_notify_var,
+        verify_event_notify_variable("NotifyWait", x.base.base.loc, x.m_notify_var,
             "m_notify_var", "notify_type");
         require(!ASR::is_a<ASR::CoarrayRef_t>(*x.m_notify_var),
             "NotifyWait::m_notify_var must not be coindexed");

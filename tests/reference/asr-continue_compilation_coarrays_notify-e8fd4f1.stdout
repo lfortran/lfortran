@@ -152,44 +152,6 @@
                                     ()
                                     CodimensionStar)]
                                     ()
-                                ),
-                            plain:
-                                (Variable
-                                    2
-                                    plain
-                                    []
-                                    Local
-                                    ()
-                                    ()
-                                    Default
-                                    (StructType
-                                        [(Integer 8)
-                                        (Integer 8)
-                                        (Integer 8)
-                                        (Integer 8)
-                                        (Integer 8)
-                                        (Integer 8)
-                                        (Integer 8)
-                                        (Integer 8)]
-                                        []
-                                        .true.
-                                        .false.
-                                    )
-                                    2 notify_type
-                                    Source
-                                    Public
-                                    Required
-                                    .false.
-                                    .false.
-                                    .false.
-                                    ()
-                                    .false.
-                                    .false.
-                                    .false.
-                                    NotMethod
-                                    ()
-                                    []
-                                    ()
                                 )
                         })
                     continue_compilation_coarrays_notify

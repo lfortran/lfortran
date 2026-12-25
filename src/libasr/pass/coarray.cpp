@@ -2567,18 +2567,18 @@ class PRIFInterface {
         }
 
         // EVENT WAIT (event_var [, UNTIL_COUNT=until_count] [, STAT=stat]
-        // [, ERRMSG=errmsg]), lowered to prif_event_wait on the address of
-        // `event_var`, which is not coindexed. With `notify` it is NOTIFY WAIT,
-        // lowered to prif_notify_wait in the same way.
-        ASR::stmt_t* make_prif_event_wait_call(const Location &loc, ASR::expr_t *event_var,
+        // [, ERRMSG=errmsg]) is lowered to prif_event_wait, and with `notify`
+        // NOTIFY WAIT (notify_var [, ...]) to prif_notify_wait, on the address
+        // of `var`, which is not coindexed.
+        ASR::stmt_t* make_prif_wait_call(const Location &loc, ASR::expr_t *var,
                 ASR::expr_t *until_count, ASR::expr_t *stat, ASR::expr_t *errmsg,
                 bool notify = false) {
             ASRUtils::ASRBuilder b(al, loc);
-            ASR::ttype_t *event_type = ASRUtils::type_get_past_allocatable_pointer(
-                ASRUtils::expr_type(event_var));
-            ASR::expr_t *event_var_ptr = ASRUtils::EXPR(ASR::make_PointerToCPtr_t(al, loc,
-                ASRUtils::EXPR(ASR::make_GetPointer_t(al, loc, event_var,
-                    ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, event_type)), nullptr)),
+            ASR::ttype_t *type = ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(var));
+            ASR::expr_t *var_ptr = ASRUtils::EXPR(ASR::make_PointerToCPtr_t(al, loc,
+                ASRUtils::EXPR(ASR::make_GetPointer_t(al, loc, var,
+                    ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, type)), nullptr)),
                 b.CPtr(), nullptr));
             if (until_count && ASRUtils::extract_kind_from_ttype_t(
                     ASRUtils::expr_type(until_count)) != 8) {
@@ -2588,7 +2588,7 @@ class PRIFInterface {
             select_errmsg_arg(errmsg, errmsg_alloc);
             Vec<ASR::call_arg_t> args; args.reserve(al, 5);
             ASR::call_arg_t a; a.loc = loc;
-            a.m_value = event_var_ptr; args.push_back(al, a);
+            a.m_value = var_ptr; args.push_back(al, a);
             a.m_value = until_count; args.push_back(al, a);
             a.m_value = stat; args.push_back(al, a);
             a.m_value = errmsg; args.push_back(al, a);
@@ -6205,12 +6205,12 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                         x->m_event_var, x->m_stat, x->m_errmsg, current_scope, body);
                 } else if (m_body[i]->type == ASR::stmtType::EventWait) {
                     ASR::EventWait_t *x = ASR::down_cast<ASR::EventWait_t>(m_body[i]);
-                    body.push_back(replacer.al, replacer.prif.make_prif_event_wait_call(
+                    body.push_back(replacer.al, replacer.prif.make_prif_wait_call(
                         x->base.base.loc, x->m_event_var, x->m_until_count,
                         x->m_stat, x->m_errmsg));
                 } else if (m_body[i]->type == ASR::stmtType::NotifyWait) {
                     ASR::NotifyWait_t *x = ASR::down_cast<ASR::NotifyWait_t>(m_body[i]);
-                    body.push_back(replacer.al, replacer.prif.make_prif_event_wait_call(
+                    body.push_back(replacer.al, replacer.prif.make_prif_wait_call(
                         x->base.base.loc, x->m_notify_var, x->m_until_count,
                         x->m_stat, x->m_errmsg, true));
                 } else if (m_body[i]->type == ASR::stmtType::FormTeam) {

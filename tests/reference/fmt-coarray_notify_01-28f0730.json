@@ -1,0 +1,13 @@
+{
+    "basename": "fmt-coarray_notify_01-28f0730",
+    "cmd": "lfortran fmt --no-color {infile}",
+    "infile": "tests/coarray_notify_01.f90",
+    "infile_hash": "007c86cafb1254ec291c61d13bb9a286fc31434656e2eb092089073e",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "fmt-coarray_notify_01-28f0730.stdout",
+    "stdout_hash": "841702e0d1a5ea181aed0a7b3a6dc58fef1a58e8566aeb9d3ee3228b",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}
