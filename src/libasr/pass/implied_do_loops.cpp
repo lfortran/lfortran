@@ -2122,15 +2122,15 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             return true;
         }
 
-        // The value of `bound` of the outermost loop, evaluated before the
-        // statement into a variable unless it is a constant.
-        ASR::expr_t* bound_before_statement(ASR::expr_t* bound) {
-            if (ASRUtils::expr_value(bound)) return ASRUtils::expr_value(bound);
-            std::string name = current_scope->get_unique_name("__implied_do_bound");
+        // The value of `expr`, evaluated before the statement into a variable
+        // unless it is a constant.
+        ASR::expr_t* value_before_statement(ASR::expr_t* expr) {
+            if (ASRUtils::expr_value(expr)) return ASRUtils::expr_value(expr);
+            std::string name = current_scope->get_unique_name("__implied_do_value");
             ASR::stmt_t* assign = nullptr;
             ASRUtils::ExprStmtDuplicator duplicator(al);
             ASR::expr_t* var = PassUtils::create_auxiliary_variable_for_expr(
-                duplicator.duplicate_expr(bound), name, al, current_scope, assign);
+                duplicator.duplicate_expr(expr), name, al, current_scope, assign);
             pass_result.push_back(al, assign);
             return var;
         }
@@ -2151,10 +2151,10 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             head.loc = idl->base.base.loc;
             head.m_v = idl->m_var;
             if (outermost) {
-                head.m_start = bound_before_statement(idl->m_start);
-                head.m_end = bound_before_statement(idl->m_end);
+                head.m_start = value_before_statement(idl->m_start);
+                head.m_end = value_before_statement(idl->m_end);
                 head.m_increment = idl->m_increment
-                    ? bound_before_statement(idl->m_increment) : nullptr;
+                    ? value_before_statement(idl->m_increment) : nullptr;
             } else {
                 head.m_start = duplicator.duplicate_expr(idl->m_start);
                 head.m_end = duplicator.duplicate_expr(idl->m_end);
@@ -2163,6 +2163,100 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             }
             return ASRUtils::STMT(ASRUtils::make_DoLoop_t_util(al, idl->base.base.loc,
                 nullptr, head, body.p, body.size(), nullptr, 0));
+        }
+
+        // A copy of `expr` in which each variable of `value_of` is replaced by
+        // its value.
+        ASR::expr_t* replace_variables(ASR::expr_t* expr,
+                std::map<ASR::symbol_t*, ASR::expr_t*>& value_of) {
+            if (!expr || value_of.empty()) return expr;
+            ASRUtils::ExprStmtDuplicator duplicator(al);
+            ASR::expr_t* copy = duplicator.duplicate_expr(expr);
+            AssociateVarResolver resolver(al, value_of);
+            resolver.current_expr = &copy;
+            resolver.replace_expr(copy);
+            return copy;
+        }
+
+        // The value of the variable of `idl` after the loop from `m` to `n`
+        // with step `s`: `m + max((n - m + s) / s, 0) * s`.
+        ASR::expr_t* value_after_loop(ASR::ImpliedDoLoop_t* idl) {
+            ASRUtils::ASRBuilder b(al, idl->base.base.loc);
+            ASRUtils::ExprStmtDuplicator dup(al);
+            ASR::ttype_t* type = ASRUtils::expr_type(idl->m_var);
+            ASR::expr_t* step = idl->m_increment ? idl->m_increment : b.i_t(1, type);
+            ASR::expr_t* length = b.Sub(dup.duplicate_expr(idl->m_end),
+                dup.duplicate_expr(idl->m_start));
+            ASR::expr_t* trips = b.Max(b.Div(b.Add(length, dup.duplicate_expr(step)),
+                dup.duplicate_expr(step)), b.i_t(0, type));
+            return b.Add(dup.duplicate_expr(idl->m_start),
+                b.Mul(trips, dup.duplicate_expr(step)));
+        }
+
+        // The items of an output list are evaluated in order: an item before
+        // an implied do loop has the value that the variable of the loop had
+        // before, and an item after it the value that the loop leaves. This
+        // pass evaluates the loops before the statement or expands them, so
+        // the value that an item outside of a loop needs is stored in a
+        // variable before the statement.
+        void set_implied_do_variables_of_items(ASR::expr_t** values, size_t n_values) {
+            std::vector<std::vector<ASR::symbol_t*>> nests(n_values);
+            for (size_t i = 0; i < n_values; i++) {
+                if (ASR::is_a<ASR::StringFormat_t>(*values[i])) {
+                    ASR::StringFormat_t* format = ASR::down_cast<ASR::StringFormat_t>(values[i]);
+                    set_implied_do_variables_of_items(format->m_args, format->n_args);
+                } else if (ASR::is_a<ASR::ImpliedDoLoop_t>(*values[i])) {
+                    implied_do_variables(
+                        ASR::down_cast<ASR::ImpliedDoLoop_t>(values[i]), nests[i]);
+                }
+            }
+            // The values at item `i` of the variables of implied do loops
+            std::map<ASR::symbol_t*, ASR::expr_t*> value_of;
+            // The variables of earlier loops whose value is not known
+            std::set<ASR::symbol_t*> unknown;
+            for (size_t i = 0; i < n_values; i++) {
+                for (size_t j = i + 1; j < n_values; j++) {
+                    for (ASR::symbol_t* var : nests[j]) {
+                        if (value_of.count(var) == 0 && unknown.count(var) == 0 &&
+                                ASRUtils::expr_references_symbol(values[i], var)) {
+                            value_of[var] = value_before_statement(ASRUtils::EXPR(
+                                ASR::make_Var_t(al, values[i]->base.loc, var)));
+                        }
+                    }
+                }
+                if (!ASR::is_a<ASR::ImpliedDoLoop_t>(*values[i])) {
+                    values[i] = replace_variables(values[i], value_of);
+                    continue;
+                }
+                if (!value_of.empty()) {
+                    ASRUtils::ExprStmtDuplicator duplicator(al);
+                    values[i] = duplicator.duplicate_expr(values[i]);
+                }
+                ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(values[i]);
+                idl->m_start = replace_variables(idl->m_start, value_of);
+                idl->m_end = replace_variables(idl->m_end, value_of);
+                idl->m_increment = replace_variables(idl->m_increment, value_of);
+                for (ASR::symbol_t* var : nests[i]) {
+                    value_of.erase(var);
+                    unknown.insert(var);
+                }
+                for (size_t j = 0; j < idl->n_values; j++) {
+                    idl->m_values[j] = replace_variables(idl->m_values[j], value_of);
+                }
+                if (!ASR::is_a<ASR::Var_t>(*idl->m_var) || has_function_call(idl->m_start)
+                        || has_function_call(idl->m_end) || (idl->m_increment
+                        && has_function_call(idl->m_increment))) {
+                    continue;
+                }
+                ASR::symbol_t* var = ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v;
+                for (size_t j = i + 1; j < n_values; j++) {
+                    if (ASRUtils::expr_references_symbol(values[j], var)) {
+                        value_of[var] = value_before_statement(value_after_loop(idl));
+                        unknown.erase(var);
+                        break;
+                    }
+                }
+            }
         }
 
         // An implied do loop of an output list leaves its variable at its
@@ -2188,6 +2282,7 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
 
         void visit_Print(const ASR::Print_t &x) {
             print = true;
+            set_implied_do_variables_of_items(const_cast<ASR::expr_t**>(&x.m_text), 1);
             set_implied_do_variables_after(const_cast<ASR::expr_t**>(&x.m_text), 1);
             /*
                 integer :: i
@@ -3285,6 +3380,9 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
 
         void visit_FileWrite(const ASR::FileWrite_t &x) {
             file_write = true;
+            if (!x.m_overloaded) {
+                set_implied_do_variables_of_items(x.m_values, x.n_values);
+            }
             set_implied_do_variables_after(x.m_values, x.n_values);
             m_unit = x.m_unit;
             m_iomsg = x.m_iomsg;
