@@ -30170,6 +30170,86 @@ public:
                 fetch_arrayconstant(ASRUtils::EXPR2VAR(var_value)->m_value) : nullptr;
     }
 
+    // Whether an implied do with constant bounds must be evaluated at compile
+    // time: everywhere except in executable statements, where it stays a loop.
+    // The body visitor also processes the declarations of a BLOCK, whose
+    // initializers and bounds must be evaluated at compile time just as in any
+    // other scoping unit (#16159, #16160).
+    bool needs_compiletime_value() const {
+        return !is_body_visitor
+            || restricted_expr_context != RestrictedExprContext::None;
+    }
+
+    // Turns the arguments (n1, n2, x) of the transformational form of bessel_jn
+    // and bessel_yn into those of the elemental form, ([(n, n = n1, n2)], x).
+    void bessel_orders_to_elemental_args(const std::string& name,
+            Vec<ASR::expr_t*>& args, const Location& loc) {
+        for (size_t i = 0; i < 3; i++) {
+            ASR::ttype_t* type = ASRUtils::expr_type(args[i]);
+            bool is_valid = (i < 2) ? ASRUtils::is_integer(*type) : ASRUtils::is_real(*type);
+            if (!is_valid || ASRUtils::is_array(type)) {
+                diag.semantic_error_label("argument " + std::to_string(i + 1) + " of `" + name
+                    + "` with three arguments must be " + (i < 2 ? "an integer" : "a real")
+                    + " scalar", {args[i]->base.loc}, "");
+                throw SemanticAbort();
+            }
+        }
+        for (size_t i = 0; i < 2; i++) {
+            int64_t order = 0;
+            if (!ASRUtils::extract_value(ASRUtils::expr_value(args[i]), order)) continue;
+            // The runtime functions take an integer(4) order.
+            const int64_t max_order = std::numeric_limits<int32_t>::max();
+            if (order < 0 || order > max_order) {
+                diag.semantic_error_label("argument " + std::to_string(i + 1) + " of `" + name
+                    + "` with three arguments must not be " + (order < 0 ? "negative"
+                    : "greater than " + std::to_string(max_order)), {args[i]->base.loc}, "");
+                throw SemanticAbort();
+            }
+        }
+        ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+        ASR::expr_t* n1 = CastingUtil::perform_casting(args[0], int_type, al, loc);
+        ASR::expr_t* n2 = CastingUtil::perform_casting(args[1], int_type, al, loc);
+        Vec<ASR::expr_t*> orders;
+        orders.reserve(al, 1);
+        int64_t first = 0, last = 0;
+        const bool constant_orders = needs_compiletime_value()
+            && ASRUtils::extract_value(ASRUtils::expr_value(n1), first)
+            && ASRUtils::extract_value(ASRUtils::expr_value(n2), last);
+        if (constant_orders) {
+            for (int64_t n = first; n <= last; n++) {
+                orders.push_back(al, ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                    al, loc, n, int_type)));
+            }
+        } else {
+            ASR::expr_t* order = ASRUtils::EXPR(ASR::make_Var_t(al, loc,
+                declare_implicit_variable2(loc,
+                    current_scope->get_unique_name("__lfortran_bessel_order"),
+                    ASRUtils::intent_local, int_type)));
+            Vec<ASR::expr_t*> values;
+            values.reserve(al, 1);
+            values.push_back(al, order);
+            orders.push_back(al, ASRUtils::EXPR(ASR::make_ImpliedDoLoop_t(al, loc,
+                values.p, values.size(), order, n1, n2, nullptr, int_type, nullptr)));
+        }
+        ASRUtils::ASRBuilder b(al, loc);
+        Vec<ASR::dimension_t> dims;
+        dims.reserve(al, 1);
+        ASR::dimension_t dim;
+        dim.loc = loc;
+        dim.m_start = b.i32(1);
+        dim.m_length = constant_orders
+            ? b.i32(static_cast<int64_t>(orders.size())) : nullptr;
+        dims.push_back(al, dim);
+        ASR::ttype_t* orders_type = ASRUtils::duplicate_type(al, int_type, &dims,
+            constant_orders ? ASR::array_physical_typeType::FixedSizeArray
+                : ASR::array_physical_typeType::DescriptorArray, true);
+        ASR::expr_t* real_arg = args[2];
+        args.n = 2;
+        args.p[0] = ASRUtils::EXPR(ASRUtils::make_ArrayConstructor_t_util(al, loc,
+            orders.p, orders.size(), orders_type, ASR::arraystorageType::ColMajor));
+        args.p[1] = real_arg;
+    }
+
     ASR::symbol_t* intrinsic_as_node(const AST::FuncCallOrArray_t &x,
                                      bool& is_function,
                                      bool unmatched_generic=false) {
@@ -30198,6 +30278,9 @@ public:
             // to another intrinsic, but diagnostics name the one referenced.
             const std::string diag_var_name = var_name;
             bool is_two_argument_form = false;
+            const bool is_bessel_orders_form =
+                (var_name == "bessel_jn" || var_name == "bessel_yn")
+                && x.n_args + x.n_keywords == 3;
             if (is_specific_type_intrinsic) {
                 specific_var_name = var_name;
                 var_name = intrinsic_mapping[var_name].first;
@@ -30212,7 +30295,9 @@ public:
             }
             if( ASRUtils::IntrinsicElementalFunctionRegistry::is_intrinsic_function(var_name) ||
                     ASRUtils::IntrinsicArrayFunctionRegistry::is_intrinsic_function(var_name) ) {
-                IntrinsicSignature signature = get_intrinsic_signature(var_name);
+                IntrinsicSignature signature = is_bessel_orders_form
+                    ? IntrinsicSignature({"n1", "n2", "x"}, 3, 3)
+                    : get_intrinsic_signature(var_name);
                 Vec<ASR::expr_t*> args;
                 bool signature_matched = false;
                 signature_matched = handle_intrinsic_node_args(
@@ -30224,6 +30309,9 @@ public:
                     diag.add(Diagnostic("No matching signature found for intrinsic " + diag_var_name,
                                         Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
                     throw SemanticAbort();
+                }
+                if (is_bessel_orders_form) {
+                    bessel_orders_to_elemental_args(var_name, args, x.base.base.loc);
                 }
                 if (is_two_argument_form) {
                     check_two_argument_intrinsic_args(diag_var_name, args,
@@ -34100,11 +34188,7 @@ public:
             var->m_storage = ASR::storage_typeType::Default;
             current_scope->add_symbol(unique_name, implicit_sym);
         };
-        // The body visitor also processes the declarations of a BLOCK, whose
-        // initializers and bounds must be evaluated at compile time just as
-        // in any other scoping unit (#16159, #16160).
-        if (is_body_visitor
-                && restricted_expr_context == RestrictedExprContext::None) {
+        if (!needs_compiletime_value()) {
             idl_nesting_level--;
             rename_implicit_idl_var();
             return;

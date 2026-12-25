@@ -7495,3 +7495,15 @@ subroutine goto_into_type_is_in_continue_compilation_1(x)
 10      print *, "integer"
     end select
 end subroutine
+
+subroutine cc1_bessel_orders()
+    integer :: cc1_bo_n(2)
+    real :: cc1_bo_x, cc1_bo_v(2), cc1_bo_r(2)
+    cc1_bo_r = bessel_jn(1.0, 2, cc1_bo_x)  ! {Error} argument 1 of `bessel_jn` with three arguments must be an integer scalar
+    cc1_bo_r = bessel_jn(1, cc1_bo_n, cc1_bo_x)  ! {Error} argument 2 of `bessel_jn` with three arguments must be an integer scalar
+    cc1_bo_r = bessel_yn(1, 2, 3)  ! {Error} argument 3 of `bessel_yn` with three arguments must be a real scalar
+    cc1_bo_r = bessel_yn(1, 2, cc1_bo_v)  ! {Error} argument 3 of `bessel_yn` with three arguments must be a real scalar
+    cc1_bo_r = bessel_jn(-1, 0, cc1_bo_x)  ! {Error} argument 1 of `bessel_jn` with three arguments must not be negative
+    cc1_bo_r = bessel_jn(2147483648_8, 2147483649_8, cc1_bo_x)  ! {Error} argument 1 of `bessel_jn` with three arguments must not be greater than 2147483647
+    cc1_bo_r = bessel_yn(1, 4294967298_8, cc1_bo_x)  ! {Error} argument 2 of `bessel_yn` with three arguments must not be greater than 2147483647
+end subroutine cc1_bessel_orders

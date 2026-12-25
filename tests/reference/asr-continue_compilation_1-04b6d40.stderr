@@ -8981,6 +8981,48 @@ semantic error: the variable `y` of an assign or assigned go to statement must b
 7475 |     assign 10 to y  ! {Error} the variable `y` of an assign or assigned go to statement must be a scalar integer(4)
      |     ^^^^^^^^^^^^^^ 
 
+semantic error: argument 1 of `bessel_jn` with three arguments must be an integer scalar
+    --> tests/errors/continue_compilation_1.f90:7502:26
+     |
+7502 |     cc1_bo_r = bessel_jn(1.0, 2, cc1_bo_x)  ! {Error} argument 1 of `bessel_jn` with three arguments must be an integer scalar
+     |                          ^^^ 
+
+semantic error: argument 2 of `bessel_jn` with three arguments must be an integer scalar
+    --> tests/errors/continue_compilation_1.f90:7503:29
+     |
+7503 |     cc1_bo_r = bessel_jn(1, cc1_bo_n, cc1_bo_x)  ! {Error} argument 2 of `bessel_jn` with three arguments must be an integer scalar
+     |                             ^^^^^^^^ 
+
+semantic error: argument 3 of `bessel_yn` with three arguments must be a real scalar
+    --> tests/errors/continue_compilation_1.f90:7504:32
+     |
+7504 |     cc1_bo_r = bessel_yn(1, 2, 3)  ! {Error} argument 3 of `bessel_yn` with three arguments must be a real scalar
+     |                                ^ 
+
+semantic error: argument 3 of `bessel_yn` with three arguments must be a real scalar
+    --> tests/errors/continue_compilation_1.f90:7505:32
+     |
+7505 |     cc1_bo_r = bessel_yn(1, 2, cc1_bo_v)  ! {Error} argument 3 of `bessel_yn` with three arguments must be a real scalar
+     |                                ^^^^^^^^ 
+
+semantic error: argument 1 of `bessel_jn` with three arguments must not be negative
+    --> tests/errors/continue_compilation_1.f90:7506:26
+     |
+7506 |     cc1_bo_r = bessel_jn(-1, 0, cc1_bo_x)  ! {Error} argument 1 of `bessel_jn` with three arguments must not be negative
+     |                          ^^ 
+
+semantic error: argument 1 of `bessel_jn` with three arguments must not be greater than 2147483647
+    --> tests/errors/continue_compilation_1.f90:7507:26
+     |
+7507 |     cc1_bo_r = bessel_jn(2147483648_8, 2147483649_8, cc1_bo_x)  ! {Error} argument 1 of `bessel_jn` with three arguments must not be greater than 2147483647
+     |                          ^^^^^^^^^^^^ 
+
+semantic error: argument 2 of `bessel_yn` with three arguments must not be greater than 2147483647
+    --> tests/errors/continue_compilation_1.f90:7508:29
+     |
+7508 |     cc1_bo_r = bessel_yn(1, 4294967298_8, cc1_bo_x)  ! {Error} argument 2 of `bessel_yn` with three arguments must not be greater than 2147483647
+     |                             ^^^^^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
