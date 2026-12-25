@@ -4,7 +4,7 @@
 module transfer_runtime_size_01_mod
     implicit none
     integer, parameter :: c(2, 2) = reshape([1, 2, 3, 4], [2, 2])
-    integer :: calls = 0
+    integer :: calls = 0, packet = 0
 contains
     subroutine check_named_constant()
         integer :: n, r(4), m(1)
@@ -96,6 +96,40 @@ contains
         if (i /= 2 .or. calls /= 3) error stop 21
     end subroutine
 
+    function read_packet() result(r)
+        integer :: r(4)
+        packet = 4
+        r = [1, 2, 3, 4]
+    end function
+
+    integer function read_item()
+        packet = 4
+        read_item = 10
+    end function
+
+    integer function packet_length()
+        packet_length = packet
+    end function
+
+    ! A function in the source is referenced before one in SIZE
+    subroutine check_order(x)
+        integer, intent(in) :: x(4)
+        integer :: r(4)
+        integer(1) :: bytes(4)
+        packet = 2
+        r = transfer(read_packet(), r, packet_length())
+        if (any(r /= [1, 2, 3, 4])) error stop 26
+        packet = 2
+        r = transfer(x + read_item(), r, packet_length())
+        if (any(r /= [11, 12, 13, 14])) error stop 27
+        packet = 2
+        r(4:1:-1) = transfer(read_packet(), r, packet_length())
+        if (any(r /= [4, 3, 2, 1])) error stop 28
+        packet = 2
+        bytes = transfer(read_item(), bytes, packet_length())
+        if (transfer(bytes, 0) /= 10) error stop 29
+    end subroutine
+
     integer function size_from(i)
         integer, intent(in) :: i
         calls = calls + 1
@@ -138,5 +172,6 @@ program transfer_runtime_size_01
     call check_expression(reshape([1, 2, 3, 4, 5, 6], [2, 3]), 2)
     call check_calls(reshape([1, 2, 3, 4, 5, 6], [2, 3]))
     call check_internal_function(reshape([1, 2, 3, 4, 5, 6], [2, 3]), 4)
+    call check_order([1, 2, 3, 4])
     print *, "ok"
 end program

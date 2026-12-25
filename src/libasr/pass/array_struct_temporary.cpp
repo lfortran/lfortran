@@ -8443,19 +8443,22 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         }
     }
 
+    // Whether the SIZE of a TRANSFER is to be evaluated into a variable, as it
+    // may not be evaluated again. Not in the body of a WHERE, which has no
+    // place for a scalar assignment.
+    bool is_transfer_size_evaluated_once(const ASR::BitCast_t& x) {
+        return current_body != nullptr && x.m_size != nullptr &&
+            ASRUtils::is_array(x.m_type) &&
+            (!inside_where || current_body == parent_body_for_where) &&
+            !ASRUtils::is_value_constant(ASRUtils::expr_value(x.m_size)) &&
+            !PassUtils::is_reevaluable_integer_expr(x.m_size, true, true);
+    }
+
     // Evaluates the SIZE of a TRANSFER into a scalar variable before the
-    // statement, unless it may be evaluated again. It is used for the shape of
-    // the result and of its temporaries, whose loops and bounds would
-    // otherwise reference a function in it again, e.g. for each element.
-    // Not in the body of a WHERE, which has no place for a scalar assignment.
-    void evaluate_transfer_size_once(ASR::BitCast_t& x) {
-        if (current_body == nullptr || x.m_size == nullptr ||
-                !ASRUtils::is_array(x.m_type) ||
-                (inside_where && current_body != parent_body_for_where) ||
-                ASRUtils::is_value_constant(ASRUtils::expr_value(x.m_size)) ||
-                PassUtils::is_reevaluable_integer_expr(x.m_size, true, true)) {
-            return;
-        }
+    // statement. It is used for the shape of the result and of its
+    // temporaries, whose loops and bounds would otherwise reference a function
+    // in it again, e.g. for each element.
+    void evaluate_transfer_size(ASR::BitCast_t& x) {
         ASR::expr_t* size = x.m_size;
         const Location& loc = size->base.loc;
         ASR::expr_t* variable = create_temporary_variable_for_scalar(
@@ -8480,13 +8483,20 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
 
     void visit_BitCast(const ASR::BitCast_t& x) {
         ASR::BitCast_t& xx = const_cast<ASR::BitCast_t&>(x);
-        evaluate_transfer_size_once(xx);
+        bool evaluate_size = is_transfer_size_evaluated_once(x);
+        // A function in the source is referenced before one in SIZE, which
+        // may depend on it, as in transfer(read_packet(), m, packet_length())
+        bool evaluate_source_first = evaluate_size &&
+            contains_function_reference(x.m_source);
+        if (evaluate_size && !evaluate_source_first) {
+            evaluate_transfer_size(xx);
+        }
         if (current_body != nullptr && ASRUtils::is_array(ASRUtils::expr_type(x.m_source))) {
             bool needs_temp_for_type = ASRUtils::is_array(x.m_type) &&
                 !ASRUtils::is_fixed_size_array(x.m_type) &&
                 is_temporary_needed(x.m_source);
             bool needs_contiguous_copy = !ASRUtils::is_simply_contiguous(x.m_source);
-            if (needs_temp_for_type || needs_contiguous_copy) {
+            if (needs_temp_for_type || needs_contiguous_copy || evaluate_source_first) {
                 // Evaluate the source once into a contiguous temporary: the
                 // backend reads the source bytes in order, and a runtime-sized
                 // result computes its extent from the size of the source.
@@ -8499,6 +8509,17 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                         original_source, &xx.m_source);
                 }
             }
+        } else if (evaluate_source_first) {
+            visit_expr(*x.m_source);
+            xx.m_source = ASRUtils::is_struct(*ASRUtils::expr_type(x.m_source)) ?
+                create_and_allocate_temporary_variable_for_struct(x.m_source,
+                    "_transfer_source_", al, current_body, current_scope,
+                    exprs_with_target, realloc_lhs) :
+                create_and_declare_temporary_variable_for_scalar(x.m_source,
+                    "_transfer_source_", al, current_body, current_scope, exprs_with_target);
+        }
+        if (evaluate_source_first) {
+            evaluate_transfer_size(xx);
         }
         ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>::visit_BitCast(x);
     }
