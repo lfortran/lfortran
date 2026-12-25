@@ -8827,6 +8827,46 @@ semantic error: Incorrect number of arguments passed to the 'dtime' intrinsic. I
 7292 |     call dtime(t)  ! {Error} Incorrect number of arguments passed to the 'dtime' intrinsic
      |     ^^^^^^^^^^^^^ 
 
+semantic error: Argument type not supported yet
+    --> tests/errors/continue_compilation_1.f90:7298:1 - 7308:14
+     |
+7298 |    subroutine cc1_entry_class(n)  ! {Error} Argument type not supported yet
+     |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+...
+     |
+7308 |    end subroutine
+     | ...^^^^^^^^^^^^^^ 
+
+semantic error: Argument type not supported yet
+    --> tests/errors/continue_compilation_1.f90:7321:5 - 7328:18
+     |
+7321 |        subroutine cc1_entry_final(n)  ! {Error} Argument type not supported yet
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+...
+     |
+7328 |        end subroutine
+     | ...^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Argument type not supported yet
+    --> tests/errors/continue_compilation_1.f90:7337:5 - 7344:18
+     |
+7337 |        subroutine cc1_entry_final_component(n)  ! {Error} Argument type not supported yet
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+...
+     |
+7344 |        end subroutine
+     | ...^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Argument type not supported yet
+    --> tests/errors/continue_compilation_1.f90:7348:1 - 7359:14
+     |
+7348 |    subroutine cc1_entry_bounds(k)  ! {Error} Argument type not supported yet
+     |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+...
+     |
+7359 |    end subroutine
+     | ...^^^^^^^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

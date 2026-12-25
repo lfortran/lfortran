@@ -2451,7 +2451,12 @@ public:
                     rebind_dims.visit_expr(*var->m_value);
                 }
                 if (std::find(current_procedure_args.begin(), current_procedure_args.end(), item.first) != current_procedure_args.end()) {
-                    var->m_intent = ASR::intentType::Unspecified;
+                    // The master is also called for the entry points that do not
+                    // have this dummy argument. What INTENT(OUT) does on entry
+                    // is done by the entry point that has it.
+                    if (is_master || !ASRUtils::is_arg_dummy(var->m_intent)) {
+                        var->m_intent = ASR::intentType::Unspecified;
+                    }
                 } else {
                     var->m_ignore_tkr = nullptr;
                 }

@@ -7291,3 +7291,69 @@ subroutine dtime_invalid_args(t, d, short, n, c)
     call dtime(t, n)  ! {Error} dtime time argument must be a scalar real(4) output variable
     call dtime(t)  ! {Error} Incorrect number of arguments passed to the 'dtime' intrinsic
 end subroutine
+
+! Not supported yet: the entry point `cc1_entry_class_set` has a polymorphic dummy argument,
+! `cc1_entry_final_set` and `cc1_entry_final_component_set` a finalizable one, that the
+! procedure itself does not have.
+subroutine cc1_entry_class(n)  ! {Error} Argument type not supported yet
+    type :: t
+        integer :: i
+    end type
+    integer :: n
+    class(t) :: v
+    n = 1
+    return
+    entry cc1_entry_class_set(v)
+    v%i = 2
+end subroutine
+
+module cc1_entry_final_m
+    type :: t
+        integer :: i
+    contains
+        final :: finish
+    end type
+contains
+    subroutine finish(x)
+        type(t), intent(inout) :: x
+    end subroutine
+
+    subroutine cc1_entry_final(n)  ! {Error} Argument type not supported yet
+        integer :: n
+        type(t) :: v
+        n = 1
+        return
+        entry cc1_entry_final_set(v)
+        v%i = 2
+    end subroutine
+end module
+
+module cc1_entry_final_component_m
+    use cc1_entry_final_m, only: t
+    type :: holder
+        type(t) :: a
+    end type
+contains
+    subroutine cc1_entry_final_component(n)  ! {Error} Argument type not supported yet
+        integer :: n
+        type(holder) :: v
+        n = 1
+        return
+        entry cc1_entry_final_component_set(v)
+        v%a%i = 2
+    end subroutine
+end module
+
+! The bounds of `w` depend on `p`, which the procedure itself does not have.
+subroutine cc1_entry_bounds(k)  ! {Error} Argument type not supported yet
+    type :: t
+        integer :: n
+    end type
+    integer :: k
+    type(t) :: p
+    integer :: w(p%n)
+    k = 1
+    return
+    entry cc1_entry_bounds_set(p, w)
+    w = k
+end subroutine
