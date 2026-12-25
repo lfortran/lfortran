@@ -2122,15 +2122,15 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             return true;
         }
 
-        // The value of `bound` of the outermost loop, evaluated before the
-        // statement into a variable unless it is a constant.
-        ASR::expr_t* bound_before_statement(ASR::expr_t* bound) {
-            if (ASRUtils::expr_value(bound)) return ASRUtils::expr_value(bound);
-            std::string name = current_scope->get_unique_name("__implied_do_bound");
+        // The value of `expr`, evaluated before the statement into a variable
+        // unless it is a constant.
+        ASR::expr_t* value_before_statement(ASR::expr_t* expr) {
+            if (ASRUtils::expr_value(expr)) return ASRUtils::expr_value(expr);
+            std::string name = current_scope->get_unique_name("__implied_do_value");
             ASR::stmt_t* assign = nullptr;
             ASRUtils::ExprStmtDuplicator duplicator(al);
             ASR::expr_t* var = PassUtils::create_auxiliary_variable_for_expr(
-                duplicator.duplicate_expr(bound), name, al, current_scope, assign);
+                duplicator.duplicate_expr(expr), name, al, current_scope, assign);
             pass_result.push_back(al, assign);
             return var;
         }
@@ -2151,10 +2151,10 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             head.loc = idl->base.base.loc;
             head.m_v = idl->m_var;
             if (outermost) {
-                head.m_start = bound_before_statement(idl->m_start);
-                head.m_end = bound_before_statement(idl->m_end);
+                head.m_start = value_before_statement(idl->m_start);
+                head.m_end = value_before_statement(idl->m_end);
                 head.m_increment = idl->m_increment
-                    ? bound_before_statement(idl->m_increment) : nullptr;
+                    ? value_before_statement(idl->m_increment) : nullptr;
             } else {
                 head.m_start = duplicator.duplicate_expr(idl->m_start);
                 head.m_end = duplicator.duplicate_expr(idl->m_end);
@@ -2163,6 +2163,193 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             }
             return ASRUtils::STMT(ASRUtils::make_DoLoop_t_util(al, idl->base.base.loc,
                 nullptr, head, body.p, body.size(), nullptr, 0));
+        }
+
+        // Replaces variables by their values, but not where the address of
+        // the variable is taken (`c_loc(j)`, `loc(j)`).
+        class ReplaceVariablesByValues :
+                public ASR::BaseExprReplacer<ReplaceVariablesByValues> {
+        public:
+            Allocator& al;
+            const std::map<ASR::symbol_t*, ASR::expr_t*>& value_of;
+
+            ReplaceVariablesByValues(Allocator& al_,
+                const std::map<ASR::symbol_t*, ASR::expr_t*>& value_of_) :
+                al(al_), value_of(value_of_) {}
+
+            void replace_Var(ASR::Var_t* x) {
+                auto value = value_of.find(x->m_v);
+                if (value == value_of.end()) return;
+                ASRUtils::ExprStmtDuplicator duplicator(al);
+                *current_expr = duplicator.duplicate_expr(value->second);
+            }
+
+            void replace_GetPointer(ASR::GetPointer_t* x) {
+                if (ASR::is_a<ASR::Var_t>(*x->m_arg)) return;
+                ASR::BaseExprReplacer<ReplaceVariablesByValues>::replace_GetPointer(x);
+            }
+
+            void replace_CLoc(ASR::CLoc_t* x) {
+                if (ASR::is_a<ASR::Var_t>(*x->m_arg)) return;
+                ASR::BaseExprReplacer<ReplaceVariablesByValues>::replace_CLoc(x);
+            }
+        };
+
+        // A copy of `expr` in which each variable of `value_of` is replaced by
+        // its value.
+        ASR::expr_t* replace_variables(ASR::expr_t* expr,
+                std::map<ASR::symbol_t*, ASR::expr_t*>& value_of) {
+            if (!expr || value_of.empty()) return expr;
+            ASRUtils::ExprStmtDuplicator duplicator(al);
+            ASR::expr_t* copy = duplicator.duplicate_expr(expr);
+            ReplaceVariablesByValues replacer(al, value_of);
+            replacer.current_expr = &copy;
+            replacer.replace_expr(copy);
+            return copy;
+        }
+
+        // The value of the variable of `idl` after the loop from `m` to `n`
+        // with step `s`, `m + max((n - m + s) / s, 0) * s`, or nullptr if it
+        // is not known before the statement: a bound calls a function, which
+        // must be called only once, or uses one of the `unknown` variables,
+        // or the variable has 8 bytes.
+        // It is computed with 8 byte integers, because `n - m` and the value
+        // can be outside the range of the kind of the variable.
+        ASR::expr_t* value_after_loop(ASR::ImpliedDoLoop_t* idl,
+                const std::set<ASR::symbol_t*>& unknown) {
+            ASR::ttype_t* type = ASRUtils::expr_type(idl->m_var);
+            if (!ASR::is_a<ASR::Var_t>(*idl->m_var) ||
+                    ASRUtils::extract_kind_from_ttype_t(type) >= 8) {
+                return nullptr;
+            }
+            for (ASR::expr_t* bound : {idl->m_start, idl->m_end, idl->m_increment}) {
+                if (bound && (has_function_call(bound) || references_any(bound, unknown))) {
+                    return nullptr;
+                }
+            }
+            ASRUtils::ASRBuilder b(al, idl->base.base.loc);
+            ASRUtils::ExprStmtDuplicator dup(al);
+            ASR::ttype_t* type_int64 = ASRUtils::TYPE(
+                ASR::make_Integer_t(al, idl->base.base.loc, 8));
+            auto as_int64 = [&](ASR::expr_t* bound) {
+                return bound ? b.i2i_t(dup.duplicate_expr(bound), type_int64)
+                    : b.i64(1);
+            };
+            ASR::expr_t* length = b.Sub(as_int64(idl->m_end), as_int64(idl->m_start));
+            ASR::expr_t* trips = b.Max(b.Div(b.Add(length, as_int64(idl->m_increment)),
+                as_int64(idl->m_increment)), b.i64(0));
+            return b.i2i_t(b.Add(as_int64(idl->m_start),
+                b.Mul(trips, as_int64(idl->m_increment))), ASRUtils::extract_type(type));
+        }
+
+        // The unit, REC=, POS= and the format of an output statement are
+        // evaluated before the items are transferred, so they see the
+        // variables `vars` of the implied do loops as they are before the
+        // statement.
+        void set_implied_do_variables_of_specifier(ASR::expr_t*& specifier,
+                const std::vector<ASR::symbol_t*>& vars) {
+            if (!specifier) return;
+            std::map<ASR::symbol_t*, ASR::expr_t*> value_of;
+            for (ASR::symbol_t* var : vars) {
+                if (value_of.count(var) == 0 &&
+                        ASRUtils::expr_references_symbol(specifier, var)) {
+                    value_of[var] = value_before_statement(ASRUtils::EXPR(
+                        ASR::make_Var_t(al, specifier->base.loc, var)));
+                }
+            }
+            specifier = replace_variables(specifier, value_of);
+        }
+
+        // Collects the variables of all implied do loops of an output list.
+        static void output_list_variables(ASR::expr_t** values, size_t n_values,
+                std::vector<ASR::symbol_t*>& vars) {
+            for (size_t i = 0; i < n_values; i++) {
+                if (ASR::is_a<ASR::StringFormat_t>(*values[i])) {
+                    ASR::StringFormat_t* format = ASR::down_cast<ASR::StringFormat_t>(values[i]);
+                    output_list_variables(format->m_args, format->n_args, vars);
+                } else if (ASR::is_a<ASR::ImpliedDoLoop_t>(*values[i])) {
+                    implied_do_variables(
+                        ASR::down_cast<ASR::ImpliedDoLoop_t>(values[i]), vars);
+                }
+            }
+        }
+
+        // Whether the bounds of the implied do loop `idl` refer to `var`.
+        static bool bounds_reference(ASR::expr_t* idl, ASR::symbol_t* var) {
+            ASR::ImpliedDoLoop_t* loop = ASR::down_cast<ASR::ImpliedDoLoop_t>(idl);
+            return ASRUtils::expr_references_symbol(loop->m_start, var) ||
+                ASRUtils::expr_references_symbol(loop->m_end, var) ||
+                ASRUtils::expr_references_symbol(loop->m_increment, var);
+        }
+
+        // The items of an output list are evaluated in order: an item before
+        // an implied do loop has the value that the variable of the loop had
+        // before, and an item after it the value that the loop leaves. This
+        // pass evaluates the loops before the statement or expands them, so
+        // the value that an item outside of a loop needs is stored in a
+        // variable before the statement.
+        void set_implied_do_variables_of_items(ASR::expr_t** values, size_t n_values) {
+            std::vector<std::vector<ASR::symbol_t*>> nests(n_values);
+            for (size_t i = 0; i < n_values; i++) {
+                if (ASR::is_a<ASR::StringFormat_t>(*values[i])) {
+                    ASR::StringFormat_t* format = ASR::down_cast<ASR::StringFormat_t>(values[i]);
+                    std::vector<ASR::symbol_t*> vars;
+                    output_list_variables(format->m_args, format->n_args, vars);
+                    set_implied_do_variables_of_specifier(format->m_fmt, vars);
+                    set_implied_do_variables_of_items(format->m_args, format->n_args);
+                } else if (ASR::is_a<ASR::ImpliedDoLoop_t>(*values[i])) {
+                    implied_do_variables(
+                        ASR::down_cast<ASR::ImpliedDoLoop_t>(values[i]), nests[i]);
+                }
+            }
+            // The values at item `i` of the variables of implied do loops
+            std::map<ASR::symbol_t*, ASR::expr_t*> value_of;
+            // The variables of earlier loops whose value is not known
+            std::set<ASR::symbol_t*> unknown;
+            for (size_t i = 0; i < n_values; i++) {
+                // Item `i` can use the variable of a later loop, and the bounds
+                // of a loop its own variable (`j = j, n`)
+                for (size_t j = i; j < n_values; j++) {
+                    for (ASR::symbol_t* var : nests[j]) {
+                        if (value_of.count(var) == 0 && unknown.count(var) == 0 &&
+                                (j == i ? bounds_reference(values[i], var)
+                                : ASRUtils::expr_references_symbol(values[i], var))) {
+                            value_of[var] = value_before_statement(ASRUtils::EXPR(
+                                ASR::make_Var_t(al, values[i]->base.loc, var)));
+                        }
+                    }
+                }
+                if (!ASR::is_a<ASR::ImpliedDoLoop_t>(*values[i])) {
+                    values[i] = replace_variables(values[i], value_of);
+                    continue;
+                }
+                if (!value_of.empty()) {
+                    ASRUtils::ExprStmtDuplicator duplicator(al);
+                    values[i] = duplicator.duplicate_expr(values[i]);
+                }
+                ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(values[i]);
+                idl->m_start = replace_variables(idl->m_start, value_of);
+                idl->m_end = replace_variables(idl->m_end, value_of);
+                idl->m_increment = replace_variables(idl->m_increment, value_of);
+                std::set<ASR::symbol_t*> unknown_before = unknown;
+                for (ASR::symbol_t* var : nests[i]) {
+                    value_of.erase(var);
+                    unknown.insert(var);
+                }
+                for (size_t j = 0; j < idl->n_values; j++) {
+                    idl->m_values[j] = replace_variables(idl->m_values[j], value_of);
+                }
+                ASR::expr_t* value = value_after_loop(idl, unknown_before);
+                if (!value) continue;
+                ASR::symbol_t* var = ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v;
+                for (size_t j = i + 1; j < n_values; j++) {
+                    if (ASRUtils::expr_references_symbol(values[j], var)) {
+                        value_of[var] = value_before_statement(value);
+                        unknown.erase(var);
+                        break;
+                    }
+                }
+            }
         }
 
         // An implied do loop of an output list leaves its variable at its
@@ -2188,6 +2375,7 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
 
         void visit_Print(const ASR::Print_t &x) {
             print = true;
+            set_implied_do_variables_of_items(const_cast<ASR::expr_t**>(&x.m_text), 1);
             set_implied_do_variables_after(const_cast<ASR::expr_t**>(&x.m_text), 1);
             /*
                 integer :: i
@@ -3285,6 +3473,15 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
 
         void visit_FileWrite(const ASR::FileWrite_t &x) {
             file_write = true;
+            if (!x.m_overloaded) {
+                std::vector<ASR::symbol_t*> vars;
+                output_list_variables(x.m_values, x.n_values, vars);
+                ASR::FileWrite_t& write = const_cast<ASR::FileWrite_t&>(x);
+                for (ASR::expr_t** specifier : {&write.m_unit, &write.m_rec, &write.m_pos}) {
+                    set_implied_do_variables_of_specifier(*specifier, vars);
+                }
+                set_implied_do_variables_of_items(x.m_values, x.n_values);
+            }
             set_implied_do_variables_after(x.m_values, x.n_values);
             m_unit = x.m_unit;
             m_iomsg = x.m_iomsg;
