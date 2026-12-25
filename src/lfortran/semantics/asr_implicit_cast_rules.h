@@ -229,7 +229,11 @@ public:
     } else if (cast_kind != no_cast_required) {
         ASR::expr_t *value=nullptr;
         ASR::expr_t *source_value = ASRUtils::expr_value(*convert_can);
-        if (source_value && ASR::is_a<ASR::ArrayConstant_t>(*source_value)
+        if (source_value && !ASRUtils::is_value_constant(source_value)) {
+            // The value holds expressions that only the running program can
+            // evaluate, as the shape of an automatic array does
+            value = nullptr;
+        } else if (source_value && ASR::is_a<ASR::ArrayConstant_t>(*source_value)
                 && is_extended_array_cast(source_value, dest_type2)) {
             value = fold_array_cast_by_element(al, a_loc,
                 ASR::down_cast<ASR::ArrayConstant_t>(source_value), dest_type2, diag);
