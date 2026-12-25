@@ -10111,6 +10111,24 @@ namespace ElementwiseReduction {
             (is_designator(x) || is_elementwise_operation(x));
     }
 
+    // Whether the elemental reference `call` passes an array to an optional
+    // dummy. It may be absent, and has no elements for the loop to read then.
+    // The actual argument does not tell: it can be replaced by a pointer
+    // while the statement is prepared, which must not change the answer.
+    static inline bool passes_array_to_optional_dummy(const ASR::FunctionCall_t& call,
+            const ASR::Function_t& function) {
+        for (size_t i = 0; i < call.n_args && i < function.n_args; i++) {
+            ASR::expr_t* arg = call.m_args[i].m_value;
+            ASR::Variable_t* dummy = ASRUtils::expr_to_variable_or_null(function.m_args[i]);
+            if (arg != nullptr && dummy != nullptr &&
+                    dummy->m_presence == ASR::presenceType::Optional &&
+                    ASRUtils::is_array(ASRUtils::expr_type(arg))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // Whether `x` is a reference to a pure elemental function that is
     // invoked once for each element of its array actuals, so that the loop
     // can evaluate it element by element instead of once into an array
@@ -10127,9 +10145,12 @@ namespace ElementwiseReduction {
             return false;
         }
         ASR::symbol_t* symbol = ASRUtils::symbol_get_past_external(call->m_name);
-        return ASR::is_a<ASR::Function_t>(*symbol) &&
-            ASRUtils::is_side_effect_free_function(
-                *ASR::down_cast<ASR::Function_t>(symbol));
+        if (!ASR::is_a<ASR::Function_t>(*symbol)) {
+            return false;
+        }
+        ASR::Function_t* function = ASR::down_cast<ASR::Function_t>(symbol);
+        return !passes_array_to_optional_dummy(*call, *function) &&
+            ASRUtils::is_side_effect_free_function(*function);
     }
 
     // Whether `x` is an array computed element by element from its operands

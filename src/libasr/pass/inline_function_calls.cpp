@@ -318,6 +318,25 @@ class InlineFunctionCalls: public ASR::BaseExprReplacer<InlineFunctionCalls> {
         return true;
     }
 
+    // The presence flag that transform_optional_argument_functions passes
+    // after argument `i` of an optional dummy, or nullptr if the argument is
+    // always present
+    static ASR::expr_t* get_presence_flag(const ASR::Function_t& function,
+            const ASR::FunctionCall_t& call, size_t i) {
+        if( i + 1 >= function.n_args ) {
+            return nullptr;
+        }
+        ASR::Variable_t* next = ASRUtils::expr_to_variable_or_null(function.m_args[i + 1]);
+        ASR::expr_t* flag = call.m_args[i + 1].m_value;
+        bool is_present = false;
+        if( next == nullptr ||
+            std::string(next->m_name).rfind("__libasr_is_present_", 0) != 0 ||
+            (ASRUtils::is_value_constant(flag, is_present) && is_present) ) {
+            return nullptr;
+        }
+        return flag;
+    }
+
     // Only the arm of a conditional expression that is chosen is evaluated
     // (Fortran 2023, 10.1.4 NOTE 3), while inlining appends the body of the
     // called function to the enclosing statement list, which would run it
@@ -364,10 +383,17 @@ class InlineFunctionCalls: public ASR::BaseExprReplacer<InlineFunctionCalls> {
                 PassUtils::inline_local_name(scope, dummy->m_name), type,
                 ASR::intentType::Local);
             substitutions.emplace(&dummy->base, local);
-            bindings.push_back(reference
+            ASR::stmt_t *binding = reference
                 ? ASRUtils::STMT(ASRUtils::make_Associate_t_util(al, loc,
                     local, x->m_args[i].m_value))
-                : b.Assignment(local, x->m_args[i].m_value));
+                : b.Assignment(local, x->m_args[i].m_value);
+            ASR::expr_t *is_present = get_presence_flag(*function, *x, i);
+            if (!reference && is_present) {
+                // An absent argument has no value to copy
+                ASRUtils::ExprStmtDuplicator duplicator(al);
+                binding = b.If(duplicator.duplicate_expr(is_present), {binding}, {});
+            }
+            bindings.push_back(binding);
         }
         ASR::expr_t *result = b.Variable(current_scope,
             current_scope->get_unique_name(
