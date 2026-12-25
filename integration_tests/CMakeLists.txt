@@ -588,6 +588,7 @@ RUN(NAME stop_05 LABELS gfortran llvm)
 RUN(NAME stop_06 LABELS gfortran llvm)
 RUN(NAME pause_01 LABELS gfortran llvm)
 RUN(NAME ilp64_stop_01 LABELS gfortran llvm EXTRA_ARGS --default-integer-kind=8 GFORTRAN_ARGS -fdefault-integer-8)
+RUN(NAME ilp64_assign_01 LABELS gfortran llvm EXTRA_ARGS --default-integer-kind=8 GFORTRAN_ARGS -fdefault-integer-8)
 RUN(NAME ilp64_file_ops_01 LABELS gfortran llvm EXTRA_ARGS --default-integer-kind=8 GFORTRAN_ARGS -fdefault-integer-8)
 RUN(NAME ilp64_logical_read_01 LABELS gfortran llvm EXTRA_ARGS --default-integer-kind=8 GFORTRAN_ARGS -fdefault-integer-8)
 RUN(NAME ilp64_complex_literal_01 LABELS gfortran llvm EXTRA_ARGS --default-integer-kind=8 GFORTRAN_ARGS -fdefault-integer-8)
@@ -3542,6 +3543,7 @@ RUN(NAME implicit_typing_28 LABELS gfortran llvm EXTRA_ARGS --implicit-typing) #
 RUN(NAME implicit_typing_31 LABELS gfortran llvm EXTRA_ARGS --implicit-typing --implicit-interface) # SAVE without a list and implicitly typed variables
 RUN(NAME implicit_typing_29 LABELS gfortran llvm EXTRA_ARGS --implicit-typing) # IMPLICIT letter range whose ends differ in case
 RUN(NAME implicit_typing_33 LABELS gfortran llvm EXTRA_ARGS --implicit-typing) # DATA of a module uses the implicit typing rules of the module
+RUN(NAME implicit_typing_30 LABELS llvm EXTRA_ARGS --implicit-typing) # variables typed implicitly inside constructs belong to the program unit (gfortran makes them local to the arm)
 
 RUN(NAME generic_name_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME generic_name_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
@@ -5516,6 +5518,10 @@ RUN(NAME assign_to2 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME assign_to3 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME assign_format_01 LABELS gfortran llvm) # ASSIGN of a FORMAT label, used as a format
 RUN(NAME assign_format_02 LABELS gfortran llvm EXTRA_ARGS --implicit-typing --implicit-interface) # assigned formats in procedures with ENTRY and in the next unit
+RUN(NAME assign_format_03 LABELS gfortran llvm) # assigned formats in equivalenced, pointer and allocatable variables
+RUN(NAME assign_goto_forward_01 LABELS gfortran llvm) # assigned GO TO before the ASSIGN of its variable
+RUN(NAME assign_goto_forward_02 LABELS llvm EXTRA_ARGS --implicit-typing) # the same with an implicitly typed variable (gfortran makes it local to the arm)
+RUN(NAME assign_goto_kind_01 LABELS gfortran llvm EXTRA_ARGS --implicit-typing -fdefault-integer-8 GFORTRAN_ARGS -fdefault-integer-8) # ASSIGN variables with -fdefault-integer-8
 
 RUN(NAME conv_complex2real LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm)
 

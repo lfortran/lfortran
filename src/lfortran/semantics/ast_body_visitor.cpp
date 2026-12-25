@@ -132,6 +132,7 @@ public:
     // The interface blocks of the specification part of the BLOCK construct
     // being visited
     std::unique_ptr<BlockInterfaceVisitor> block_interfaces;
+    // The statement labels and the ASSIGN variables of the program unit
     std::set<std::string> labels;
     // The labels that the ASSIGN statements of the program unit assign to each
     // variable.
@@ -1508,7 +1509,7 @@ public:
 
     static bool is_integer_variable(ASR::expr_t* expr) {
         return ASR::is_a<ASR::Var_t>(*expr) && ASR::is_a<ASR::Integer_t>(
-            *ASRUtils::type_get_past_pointer(ASRUtils::expr_type(expr)));
+            *ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(expr)));
     }
 
     // The format that the integer variable `var` stands for: the text of the
@@ -1532,7 +1533,8 @@ public:
     void handle_assigned_formats() {
         for (const AssignedFormat &x : assigned_formats) {
             const Location &loc = x.select->base.base.loc;
-            ASR::ttype_t* label_type = ASRUtils::expr_type(x.select->m_test);
+            ASR::ttype_t* label_type = ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(x.select->m_test));
             Vec<ASR::case_stmt_t*> cases;
             const std::set<int64_t> &labels = assigned_labels[x.variable];
             cases.reserve(al, labels.size());
@@ -3386,6 +3388,11 @@ public:
             }
 
             switch (stmt->type) {
+                case AST::decl_stmtType::Assign: {
+                    AST::Assign_t* s = AST::down_cast<AST::Assign_t>(stmt);
+                    labels.insert(to_lower(std::string{s->m_variable}));
+                    break;
+                }
                 case AST::decl_stmtType::If: {
                     AST::If_t* s = AST::down_cast<AST::If_t>(stmt);
                     collect_labels_in_stmts(s->m_body, s->n_body, collect_labels_in_stmt_ref);
@@ -3427,6 +3434,66 @@ public:
                 case AST::decl_stmtType::Block: {
                     AST::Block_t* s = AST::down_cast<AST::Block_t>(stmt);
                     collect_labels_in_stmts(s->m_items, s->n_items, collect_labels_in_stmt_ref);
+                    break;
+                }
+                case AST::decl_stmtType::DoConcurrentLoop: {
+                    AST::DoConcurrentLoop_t* s = AST::down_cast<AST::DoConcurrentLoop_t>(stmt);
+                    collect_labels_in_stmts(s->m_body, s->n_body, collect_labels_in_stmt_ref);
+                    break;
+                }
+                case AST::decl_stmtType::SelectType: {
+                    AST::SelectType_t* s = AST::down_cast<AST::SelectType_t>(stmt);
+                    for (size_t i = 0; i < s->n_body; ++i) {
+                        AST::type_stmt_t* c = s->m_body[i];
+                        if (!c) continue;
+                        switch (c->type) {
+                            case AST::type_stmtType::TypeStmtName: {
+                                AST::TypeStmtName_t* cs = AST::down_cast<AST::TypeStmtName_t>(c);
+                                collect_labels_in_stmts(cs->m_body, cs->n_body, collect_labels_in_stmt_ref);
+                                break;
+                            }
+                            case AST::type_stmtType::TypeStmtType: {
+                                AST::TypeStmtType_t* cs = AST::down_cast<AST::TypeStmtType_t>(c);
+                                collect_labels_in_stmts(cs->m_body, cs->n_body, collect_labels_in_stmt_ref);
+                                break;
+                            }
+                            case AST::type_stmtType::ClassStmt: {
+                                AST::ClassStmt_t* cs = AST::down_cast<AST::ClassStmt_t>(c);
+                                collect_labels_in_stmts(cs->m_body, cs->n_body, collect_labels_in_stmt_ref);
+                                break;
+                            }
+                            case AST::type_stmtType::ClassDefault: {
+                                AST::ClassDefault_t* cs = AST::down_cast<AST::ClassDefault_t>(c);
+                                collect_labels_in_stmts(cs->m_body, cs->n_body, collect_labels_in_stmt_ref);
+                                break;
+                            }
+                        }
+                    }
+                    break;
+                }
+                case AST::decl_stmtType::SelectRank: {
+                    AST::SelectRank_t* s = AST::down_cast<AST::SelectRank_t>(stmt);
+                    for (size_t i = 0; i < s->n_body; ++i) {
+                        AST::rank_stmt_t* c = s->m_body[i];
+                        if (!c) continue;
+                        switch (c->type) {
+                            case AST::rank_stmtType::RankExpr: {
+                                AST::RankExpr_t* cs = AST::down_cast<AST::RankExpr_t>(c);
+                                collect_labels_in_stmts(cs->m_body, cs->n_body, collect_labels_in_stmt_ref);
+                                break;
+                            }
+                            case AST::rank_stmtType::RankStar: {
+                                AST::RankStar_t* cs = AST::down_cast<AST::RankStar_t>(c);
+                                collect_labels_in_stmts(cs->m_body, cs->n_body, collect_labels_in_stmt_ref);
+                                break;
+                            }
+                            case AST::rank_stmtType::RankDefault: {
+                                AST::RankDefault_t* cs = AST::down_cast<AST::RankDefault_t>(c);
+                                collect_labels_in_stmts(cs->m_body, cs->n_body, collect_labels_in_stmt_ref);
+                                break;
+                            }
+                        }
+                    }
                     break;
                 }
                 case AST::decl_stmtType::ChangeTeam: {
@@ -8790,13 +8857,12 @@ public:
                         assumed_rank_arrays.erase(array_var_name);
                         assumed_size_selectors.erase(array_var_name);
                     }
-                    if (!x.m_assoc_name) {
-                        current_scope = parent_scope;
-                        transform_stmts(select_rank_default, rank_default->n_body, rank_default->m_body);
-                        break;
-                    }
+                    // A block, like the other arms, so that branches into it
+                    // from outside are diagnosed.
                     Vec<ASR::stmt_t*> default_body; default_body.reserve(al, rank_default->n_body + 1);
-                    add_assumed_rank_assoc(default_body);
+                    if (x.m_assoc_name) {
+                        add_assumed_rank_assoc(default_body);
+                    }
                     std::string block_name = parent_scope->get_unique_name("~select_rank_block_");
                     ASR::symbol_t* block_sym = ASR::down_cast<ASR::symbol_t>(ASR::make_Block_t(al,
                         rank_default->base.base.loc, current_scope, s2c(al, block_name),
@@ -11019,45 +11085,66 @@ public:
         tmp = nullptr;
     }
 
-    void visit_Assign(const AST::Assign_t &x) {
-        std::string var_name = to_lower(std::string{x.m_variable});
-        assigned_labels[var_name].insert(x.m_assign_label);
+    // The type of the labels that the variable of ASSIGN and assigned GO TO
+    // statements holds.
+    static ASR::ttype_t* get_assign_label_type(ASR::symbol_t *var) {
+        return ASRUtils::type_get_past_allocatable_pointer(
+            ASR::down_cast<ASR::Variable_t>(var)->m_type);
+    }
+
+    // Returns the variable that holds the label of ASSIGN and assigned GO TO
+    // statements, declaring it if it is implicitly typed. Either statement can
+    // come first in the source.
+    ASR::symbol_t* get_assign_variable(const Location &loc, const std::string &var_name) {
         ASR::symbol_t *sym = resolve_symbol_in_enclosing_scopes(var_name);
-        ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, compiler_options.po.default_integer_kind));
+        ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, compiler_options.po.default_integer_kind));
         if (!sym) {
-            labels.insert(var_name);
             Str a_var_name_f;
             a_var_name_f.from_str(al, var_name);
             SetChar variable_dependencies_vec;
             variable_dependencies_vec.reserve(al, 1);
             ASRUtils::collect_variable_dependencies(al, variable_dependencies_vec, int_type, nullptr, nullptr, var_name);
-            ASR::asr_t* a_variable = ASRUtils::make_Variable_t_util(al, x.base.base.loc, current_scope, a_var_name_f.c_str(al),
+            SymbolTable *unit_scope = get_program_unit_scope();
+            ASR::asr_t* a_variable = ASRUtils::make_Variable_t_util(al, loc, unit_scope, a_var_name_f.c_str(al),
                                                           variable_dependencies_vec.p, variable_dependencies_vec.size(),
                                                           ASR::intentType::Local, nullptr, nullptr,
                                                           ASR::storage_typeType::Default, int_type, nullptr,
                                                           ASR::abiType::Source, ASR::Public, ASR::presenceType::Optional, false);
-            current_scope->add_symbol(var_name, ASR::down_cast<ASR::symbol_t>(a_variable));
+            unit_scope->add_symbol(var_name, ASR::down_cast<ASR::symbol_t>(a_variable));
             sym = ASR::down_cast<ASR::symbol_t>(a_variable);
         } else {
-            // symbol found but we need to have consistent types
             if (!ASR::is_a<ASR::Variable_t>(*sym)) {
                 diag.add(Diagnostic(
                         "Assign target needs to be a variable.",
                         Level::Error, Stage::Semantic, {
-                            Label("",{x.base.base.loc})
+                            Label("",{loc})
                         }));
                     throw SemanticAbort();
             }
 
-            if (std::find(labels.begin(), labels.end(), var_name) == labels.end()) {
-                labels.insert(var_name);
+            // F77 10.3: the variable is a scalar of type default integer.
+            ASR::ttype_t *type = get_assign_label_type(sym);
+            if (!ASR::is_a<ASR::Integer_t>(*type)
+                    || ASRUtils::extract_kind_from_ttype_t(type)
+                        != compiler_options.po.default_integer_kind) {
+                diag.add(Diagnostic(
+                    "the variable `" + var_name + "` of an assign or assigned "
+                        "go to statement must be a scalar integer("
+                        + std::to_string(compiler_options.po.default_integer_kind) + ")",
+                    Level::Error, Stage::Semantic, {
+                        Label("", {loc})
+                    }));
+                throw SemanticAbort();
             }
-            // ensure the precision is consistent
-            auto v = ASR::down_cast<ASR::Variable_t>(sym);
-            LCOMPILERS_ASSERT(ASR::is_a<ASR::Integer_t>(*v->m_type));
-            v->m_type = ASRUtils::TYPE(ASR::make_Integer_t(al,
-                v->m_type->base.loc, 4));
         }
+        return sym;
+    }
+
+    void visit_Assign(const AST::Assign_t &x) {
+        std::string var_name = to_lower(std::string{x.m_variable});
+        assigned_labels[var_name].insert(x.m_assign_label);
+        ASR::symbol_t *sym = get_assign_variable(x.base.base.loc, var_name);
+        ASR::ttype_t *int_type = get_assign_label_type(sym);
 
         // ASSIGN XXX TO k -- XXX can only be integer for now.
         ASR::expr_t* target_var = ASRUtils::EXPR(ASR::make_Var_t(al, x.base.base.loc, sym));
@@ -11159,6 +11246,7 @@ public:
         current_function_dependencies.clear(al);
         SymbolTable *parent_scope = current_scope;
         current_scope = al.make_new<SymbolTable>(parent_scope);
+        statement_function_scope = current_scope;
 
         if (compiler_options.implicit_typing && implicit_mapping.size() != 0) {
             implicit_dictionary = implicit_mapping[get_hash(parent_scope->asr_owner)];
@@ -15388,7 +15476,7 @@ public:
                            a_body_vec.size(), def_body.p, def_body.size(), false);
             }
         } else if (x.m_int_var) {
-            std::string label{x.m_int_var};
+            std::string label = to_lower(std::string{x.m_int_var});
             if (std::find(labels.begin(), labels.end(), label) == labels.end()) {
                 diag.add(Diagnostic(
                     "Cannot GOTO unknown label",
@@ -15397,7 +15485,8 @@ public:
                     }));
                 throw SemanticAbort();
             }
-            auto sym = current_scope->resolve_symbol(label);
+            ASR::symbol_t *sym = get_assign_variable(x.base.base.loc, label);
+            ASR::ttype_t *int_type = get_assign_label_type(sym);
 
             if(starting_m_body == nullptr) {
                 diag.add(Diagnostic(
@@ -15434,7 +15523,6 @@ public:
                     body.push_back(al, branch);
                     Vec<ASR::expr_t*> comparator_one;
                     comparator_one.reserve(al, 1);
-                    ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, compiler_options.po.default_integer_kind));
                     comparator_one.push_back(al, ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc, num, int_type)));
                     a_body_vec.push_back(al, ASR::down_cast<ASR::case_stmt_t>(ASR::make_CaseStmt_t(al, x.base.base.loc, comparator_one.p, 1, body.p, 1, false)));
                 }
@@ -15454,7 +15542,6 @@ public:
                         body.push_back(al, ASRUtils::STMT(ASR::make_GoTo_t(al, x.base.base.loc, l->m_n, s2c(al, std::to_string(l->m_n)))));
                         Vec<ASR::expr_t*> comparator_one;
                         comparator_one.reserve(al, 1);
-                        ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, compiler_options.po.default_integer_kind));
                         comparator_one.push_back(al, ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc, l->m_n, int_type)));
                         a_body_vec.push_back(al, ASR::down_cast<ASR::case_stmt_t>(ASR::make_CaseStmt_t(al, x.base.base.loc, comparator_one.p, 1, body.p, 1, false)));
                     }
