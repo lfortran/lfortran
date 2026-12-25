@@ -3307,6 +3307,14 @@ ASR::symbol_t* host_generic(ASR::symbol_t* generic, const std::string &name,
     return host_sym;
 }
 
+bool operand_rank_matches_dummy(ASR::ttype_t* operand_type,
+        ASR::ttype_t* dummy_type, bool is_elemental) {
+    return is_elemental || ASRUtils::is_assumed_rank_array(dummy_type) ||
+        (!ASRUtils::is_assumed_rank_array(operand_type) &&
+         ASRUtils::extract_n_dims_from_ttype(operand_type) ==
+            ASRUtils::extract_n_dims_from_ttype(dummy_type));
+}
+
 // Whether an operand of a defined binary operator can be passed to the
 // matching dummy argument of one specific function of that operator.
 static bool operand_matches_dummy(ASR::expr_t* operand, ASR::expr_t* dummy,
@@ -3324,12 +3332,7 @@ static bool operand_matches_dummy(ASR::expr_t* operand, ASR::expr_t* dummy,
     operand_type = ASRUtils::type_get_past_allocatable_pointer(operand_type);
     dummy_type = ASRUtils::type_get_past_allocatable_pointer(dummy_type);
 
-    // The operand and the dummy have the same rank, unless the function is
-    // elemental or the dummy is assumed-rank.
-    if (!is_elemental && !ASRUtils::is_assumed_rank_array(dummy_type) &&
-        (ASRUtils::is_assumed_rank_array(operand_type) ||
-         ASRUtils::extract_n_dims_from_ttype(operand_type) !=
-            ASRUtils::extract_n_dims_from_ttype(dummy_type))) {
+    if (!operand_rank_matches_dummy(operand_type, dummy_type, is_elemental)) {
         return false;
     }
     operand_type = ASRUtils::type_get_past_array(operand_type);
