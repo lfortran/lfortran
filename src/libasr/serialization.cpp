@@ -187,32 +187,25 @@ public:
     }
 
     void visit_Function(const ASR::Function_t &x) {
-        if (collecting_module) {
-            if (ASRUtils::is_eligible_for_available_externally_body(x)) {
-                // Keep tiny inlinable bodies intact for `--fast` cross-module
-                // available_externally inlining, so also mark symbols they use.
-                ASR::SerializationBaseVisitor<InterfaceRefCollector>::visit_Function(x);
-                return;
-            }
-            // Walk ONLY the procedure's interface (never m_body or dead locals).
-            InterfaceRefCollector fic(x.m_symtab, false, target_symtab);
-            fic.collect_function_interface(x);
-            for (const auto &d : fic.mod_deps) mod_deps.insert(d);
-            // Visit the kept interface symbols and signature in this collector
-            // so any module-scope symbols they reference are marked kept.
-            for (const auto &kv : x.m_symtab->get_scope()) {
-                if (fic.kept.count(kv.second) || is_preserved_fn_local(kv.second)) {
-                    this->visit_symbol(*kv.second);
-                }
-            }
-            visit_ttype(*x.m_function_signature);
-            for (size_t i = 0; i < x.n_args; i++) visit_expr(*x.m_args[i]);
-            if (x.m_return_var) visit_expr(*x.m_return_var);
-            if (x.m_gpu) visit_gpu_kernel_layout(*x.m_gpu);
-            if (x.m_interface_body) visit_interface_body(*x.m_interface_body);
+        if (ASRUtils::is_eligible_for_available_externally_body(x)) {
+            // Keep tiny inlinable bodies intact for `--fast` cross-module
+            // available_externally inlining, so also mark symbols they use.
+            ASR::SerializationBaseVisitor<InterfaceRefCollector>::visit_Function(x);
             return;
         }
-        // Nested function inside a procedure interface: only walk its interface.
+        // Walk ONLY the procedure's interface (never m_body or dead locals).
+        InterfaceRefCollector fic(x.m_symtab, false, x.m_symtab->parent);
+        fic.collect_function_interface(x);
+        for (const auto &d : fic.mod_deps) mod_deps.insert(d);
+        // Visit the kept interface symbols and signature in this collector so
+        // any symbols of the enclosing scope they reference are marked kept.
+        // That scope is the module for a module procedure and the procedure
+        // for the interface of its dummy, whose IMPORTed types live there.
+        for (const auto &kv : x.m_symtab->get_scope()) {
+            if (fic.kept.count(kv.second) || is_preserved_fn_local(kv.second)) {
+                this->visit_symbol(*kv.second);
+            }
+        }
         visit_ttype(*x.m_function_signature);
         for (size_t i = 0; i < x.n_args; i++) visit_expr(*x.m_args[i]);
         if (x.m_return_var) visit_expr(*x.m_return_var);
