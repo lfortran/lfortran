@@ -7247,3 +7247,30 @@ subroutine cc1_generic_proc_name_errors()
     call cc1_gpn_apply(cc1_gpn_third)  ! {Error} Symbol 'cc1_gpn_third' must be a variable or a procedure
     print *, cc1_gpn(1), cc1_gpn(1.0)
 end subroutine cc1_generic_proc_name_errors
+
+subroutine cc1_equivalence_inconsistent_sets()
+    integer :: a(10), b(3)
+    equivalence (a, b), (a(4), b)  ! {Error} inconsistent EQUIVALENCE: 'b' is already associated at another position
+end subroutine
+
+subroutine cc1_equivalence_inconsistent_chain()
+    integer :: a(4), b(4), c(2)
+    equivalence (a, b), (b(2), c)
+    equivalence (c, a(3))  ! {Error} inconsistent EQUIVALENCE: 'a' is already associated at another position
+end subroutine
+
+subroutine cc1_equivalence_same_array()
+    integer :: a(4)
+    equivalence (a(1), a(2))  ! {Error} inconsistent EQUIVALENCE: 'a' is already associated at another position
+end subroutine
+
+subroutine cc1_equivalence_subscript()
+    integer :: a(4), b(2)
+    equivalence (a(5), b)  ! {Error} Array index 5 is out of bounds (1 to 4) in dimension 1
+end subroutine
+
+subroutine cc1_equivalence_named_constant()
+    integer, parameter :: a(4) = 1
+    integer :: b(2)
+    equivalence (a, b)  ! {Error} named constant 'a' cannot be an equivalence object
+end subroutine

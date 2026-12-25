@@ -345,13 +345,15 @@ public:
         std::map<std::string, std::vector<int>> &entry_function_arguments_mapping,
         std::map<uint32_t, std::vector<ASR::stmt_t*>> &data_structure,
         std::set<ASR::symbol_t*> &getter_functions,
+        std::map<ASR::Variable_t*, EquivalenceAlias> &equivalence_aliases,
         LCompilers::LocationManager &lm
     ) : CommonVisitor(
             al, nullptr, diagnostics, compiler_options, implicit_mapping,
             external_procedures_mapping, procedure_references,
             explicit_intrinsic_procedures_mapping, instantiate_types,
             instantiate_symbols, entry_functions, entry_function_arguments_mapping,
-            data_structure, getter_functions, lm
+            data_structure, getter_functions,
+                equivalence_aliases, lm
         ), asr{unit}, from_block{false} {}
 
     void add_assignment_to_constant_variable_error(const Location& assignment_loc,
@@ -570,7 +572,8 @@ public:
                 external_procedures_mapping, procedure_references,
                 explicit_intrinsic_procedures_mapping, instantiate_types,
                 instantiate_symbols, entry_functions,
-                entry_function_arguments_mapping, data_structure, getter_functions, lm);
+                entry_function_arguments_mapping, data_structure, getter_functions,
+                equivalence_aliases, lm);
         }
         block_interfaces->visit_Interface(x);
     }
@@ -18052,13 +18055,15 @@ Result<ASR::TranslationUnit_t*> body_visitor(Allocator &al,
         std::map<std::string, std::vector<int>> &entry_function_arguments_mapping,
         std::map<uint32_t, std::vector<ASR::stmt_t*>> &data_structure,
         std::set<ASR::symbol_t*> &getter_functions,
+        std::map<ASR::Variable_t*, EquivalenceAlias> &equivalence_aliases,
         LCompilers::LocationManager &lm)
 {
     BodyVisitor b(al, unit, diagnostics, compiler_options, implicit_mapping,
         external_procedures_mapping, procedure_references,
         explicit_intrinsic_procedures_mapping,
         instantiate_types, instantiate_symbols, entry_functions,
-        entry_function_arguments_mapping, data_structure, getter_functions, lm
+        entry_function_arguments_mapping, data_structure, getter_functions,
+                equivalence_aliases, lm
     );
     try {
         b.is_body_visitor = true;
