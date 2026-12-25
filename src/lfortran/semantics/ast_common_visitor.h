@@ -3461,6 +3461,9 @@ public:
     std::map<std::pair<SymbolTable*, std::string>, ASR::symbol_t*>
         specific_intrinsic_wrappers;
     bool is_body_visitor = false;
+    // Whether the specification part of the main program is being visited, but
+    // not that of a procedure in it
+    bool in_program_specification = false;
     // True while an executable statement other than DATA is visited, outside
     // the specification part of a BLOCK construct in it. A reference there is
     // evaluated only when the statement is executed.
@@ -35384,6 +35387,13 @@ public:
         // reuses the variable of an enclosing one (not conforming, but
         // accepted), so that the enclosing loop still runs to its end.
         ASR::symbol_t* own_sym = inferred_sym;
+        // The initial value of a variable of the main program is assigned by a
+        // loop at the start of the program, like that of a statement.
+        if (!own_sym && in_array_constructor && in_program_specification
+                && !is_derived_type) {
+            own_sym = declare_implied_do_variable(idl_var_name_lower,
+                x.base.base.loc);
+        }
         if (!own_sym && is_body_visitor && (in_array_constructor
                 || std::find(implied_do_variables.begin(),
                     implied_do_variables.end(), idl_var_name_lower)

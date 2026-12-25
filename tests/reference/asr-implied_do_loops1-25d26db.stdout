@@ -11,12 +11,12 @@
                                 (Variable
                                     2
                                     a
-                                    [j]
+                                    [lfortran_implied_do_j]
                                     Local
                                     (ArrayConstructor
                                         [(ImpliedDoLoop
-                                            [(Var 2 j)]
-                                            (Var 2 j)
+                                            [(Var 2 lfortran_implied_do_j)]
+                                            (Var 2 lfortran_implied_do_j)
                                             (IntegerConstant 1 (Integer 4) Decimal)
                                             (IntegerConstant 10 (Integer 4) Decimal)
                                             ()
@@ -102,6 +102,32 @@
                                 (Variable
                                     2
                                     j
+                                    []
+                                    Local
+                                    ()
+                                    ()
+                                    Default
+                                    (Integer 4)
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
+                            lfortran_implied_do_j:
+                                (Variable
+                                    2
+                                    lfortran_implied_do_j
                                     []
                                     Local
                                     ()

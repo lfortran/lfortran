@@ -166,10 +166,12 @@ public:
         ScopingUnitScope(SymbolTableVisitor &v_, ScopingUnitKind kind) : v(v_) {
             enclosing = v.scoping_unit_kind;
             v.scoping_unit_kind = kind;
+            v.in_program_specification = kind == ScopingUnitKind::Program;
         }
 
         ~ScopingUnitScope() {
             v.scoping_unit_kind = enclosing;
+            v.in_program_specification = enclosing == ScopingUnitKind::Program;
         }
     };
     ScopingUnitKind scoping_unit_kind = ScopingUnitKind::Other;
