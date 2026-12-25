@@ -1294,10 +1294,10 @@ semantic error: Symbol 'cc1_plna_gen' must be a variable or a procedure
     --> tests/errors/continue_compilation_1.f90:2886:54
      |
 2886 |     procedure(cc1_plnm_f), pointer :: cc1_plnm_p4 => cc1_plna_gen  ! {Error} Symbol 'cc1_plna_gen' must be a variable or a procedure
-     |                                                      ^^^^^^^^^^^^ cannot use a 'GenericProcedure' as a variable
+     |                                                      ^^^^^^^^^^^^ cannot use a 'generic interface' as a variable
      |
    1 | ! If you need a function, put it into the module below and remove the same
-     |  ~ 'cc1_plna_gen' declared as a 'GenericProcedure' here
+     |  ~ 'cc1_plna_gen' declared as a 'generic interface' here
 
 semantic error: type mismatch in initialization: `integer` cannot be assigned to `FunctionType(return_type: integer) pointer`
     --> tests/errors/continue_compilation_1.f90:2884:54
@@ -1309,10 +1309,10 @@ semantic error: Symbol 'cc1_plnm_gen' must be a variable or a procedure
     --> tests/errors/continue_compilation_1.f90:2885:54
      |
 2885 |     procedure(cc1_plnm_f), pointer :: cc1_plnm_p3 => cc1_plnm_gen  ! {Error} Symbol 'cc1_plnm_gen' must be a variable or a procedure
-     |                                                      ^^^^^^^^^^^^ cannot use a 'GenericProcedure' as a variable
+     |                                                      ^^^^^^^^^^^^ cannot use a 'generic interface' as a variable
      |
    1 | ! If you need a function, put it into the module below and remove the same
-     |  ~ 'cc1_plnm_gen' declared as a 'GenericProcedure' here
+     |  ~ 'cc1_plnm_gen' declared as a 'generic interface' here
 
 semantic error: a procedure pointer component of a named constant cannot be an initial procedure target
     --> tests/errors/continue_compilation_1.f90:3030:66
@@ -8736,6 +8736,30 @@ semantic error: no ASSIGN statement assigns the label of a FORMAT statement to `
      |
 7197 |     write(*, f) 1  ! {Error} no ASSIGN statement assigns the label of a FORMAT statement to `f`
      |     ^^^^^^^^^^^^^ used as a format here
+
+semantic error: the name 'cc1_gpn' is ambiguous: more than one specific procedure of the generic interface 'cc1_gpn' has this name
+    --> tests/errors/continue_compilation_1.f90:7245:24
+     |
+7245 |     call cc1_gpn_apply(cc1_gpn)  ! {Error} the name 'cc1_gpn' is ambiguous: more than one specific procedure of the generic interface 'cc1_gpn' has this name
+     |                        ^^^^^^^ 
+
+semantic error: Symbol 'cc1_gpn_other' must be a variable or a procedure
+    --> tests/errors/continue_compilation_1.f90:7246:24
+     |
+7246 |     call cc1_gpn_apply(cc1_gpn_other)  ! {Error} Symbol 'cc1_gpn_other' must be a variable or a procedure
+     |                        ^^^^^^^^^^^^^ cannot use a 'generic interface' as a variable
+     |
+   1 | ! If you need a function, put it into the module below and remove the same
+     |  ~ 'cc1_gpn_other' declared as a 'generic interface' here
+
+semantic error: Symbol 'cc1_gpn_third' must be a variable or a procedure
+    --> tests/errors/continue_compilation_1.f90:7247:24
+     |
+7247 |     call cc1_gpn_apply(cc1_gpn_third)  ! {Error} Symbol 'cc1_gpn_third' must be a variable or a procedure
+     |                        ^^^^^^^^^^^^^ cannot use a 'generic interface' as a variable
+     |
+   1 | ! If you need a function, put it into the module below and remove the same
+     |  ~ 'cc1_gpn_third' declared as a 'generic interface' here
 
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
