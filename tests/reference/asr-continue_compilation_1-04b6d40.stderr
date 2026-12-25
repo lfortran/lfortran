@@ -9438,6 +9438,48 @@ semantic error: no specific procedure of the generic 'cc1_unmerged' matches the 
 7866 |     print *, cc1_unmerged(1)  ! {Error} no specific procedure of the generic 'cc1_unmerged' matches the arguments
      |              ^^^^^^^^^^^^^^^ 
 
+semantic error: `exit` statements cannot leave a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:7879:25
+     |
+7879 |             if (i == 2) exit st  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+     |                         ^^^^^^^ 
+
+semantic error: `exit` statements cannot leave a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:7884:25
+     |
+7884 |             if (i == 2) exit bl  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+     |                         ^^^^^^^ 
+
+semantic error: `exit` statements cannot leave a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:7889:25
+     |
+7889 |             if (i == 2) exit co  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+     |                         ^^^^^^^ 
+
+semantic error: `exit` statements cannot leave a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:7895:25
+     |
+7895 |             if (i == 2) exit ca  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+     |                         ^^^^^^^ 
+
+semantic error: `exit` statements cannot leave a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:7900:25
+     |
+7900 |             if (i == 2) exit lo  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+     |                         ^^^^^^^ 
+
+semantic error: `exit` statements cannot leave a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:7904:21
+     |
+7904 |         if (i == 2) exit dc  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+     |                     ^^^^^^^ 
+
+semantic error: `exit` statements cannot leave a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:7906:25
+     |
+7906 |             if (j == 2) exit dc  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+     |                         ^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
