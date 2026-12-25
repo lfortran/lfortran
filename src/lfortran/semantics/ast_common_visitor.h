@@ -3497,10 +3497,6 @@ public:
     // allocated exclusively by DATA statements in this visitor and safe to
     // update in place in O(1) per element.
     std::unordered_set<ASR::Variable_t*> data_owned_array_constants;
-    // Runtime initialization statements collected for large (> 1 MB) DATA
-    // arrays owned by the current Module/Submodule, wired into `m_global_init`
-    // in `visit_SubmoduleModuleCommon`.
-    std::vector<ASR::stmt_t*> module_data_runtime_stmts;
 
     struct DataStmtValueScope {
         CommonVisitor &v;
@@ -7172,7 +7168,9 @@ public:
     // rather than materialized into a huge static `.data` array. Only the body
     // of the main program is known to run once, in one thread, from its start.
     // A procedure can be entered by several threads at a time, through ENTRY,
-    // or branch past the DATA statement, so its arrays need static values.
+    // or branch past the DATA statement. A module can be used where no main
+    // program calls its startup initializer: by a procedure of another file, a
+    // C program or a library. So their arrays need static values.
     bool should_runtime_init_large_data_array(ASR::Variable_t* v) {
         if (!v || in_block_data || v->m_common_block != nullptr
                 || v->m_storage == ASR::storage_typeType::Parameter
@@ -7184,8 +7182,7 @@ public:
             return false;
         }
         ASR::symbol_t* owner = ASRUtils::get_asr_owner(&v->base);
-        if (!owner || !(ASR::is_a<ASR::Program_t>(*owner)
-                || ASR::is_a<ASR::Module_t>(*owner))) {
+        if (!owner || !ASR::is_a<ASR::Program_t>(*owner)) {
             return false;
         }
         if (v->m_value != nullptr) {
@@ -7202,24 +7199,14 @@ public:
         }
     }
 
-    // Appends runtime DATA initialization statements to `current_body`, or to
-    // `module_data_runtime_stmts` for a large module DATA array (which is
-    // lowered into the module's `m_global_init`). For a SAVE local of a
-    // procedure or BLOCK, wraps them in a one-time guard so initialization
-    // runs only on first entry.
+    // Appends runtime DATA initialization statements to `current_body`.
+    // For a SAVE local of a procedure or BLOCK, wraps them in a one-time
+    // guard so initialization runs only on first entry.
     void push_data_runtime_stmts(ASR::Variable_t* v,
             const std::vector<ASR::stmt_t*>& stmts, const Location& loc) {
         if (stmts.empty()) return;
         LCOMPILERS_ASSERT(current_body != nullptr);
         ASR::symbol_t* owner = v ? ASRUtils::get_asr_owner(&v->base) : nullptr;
-        if (owner && ASR::is_a<ASR::Module_t>(*owner)) {
-            if (should_runtime_init_large_data_array(v)) {
-                for (ASR::stmt_t* s : stmts) {
-                    module_data_runtime_stmts.push_back(s);
-                }
-            }
-            return;
-        }
         if (v && v->m_storage == ASR::storage_typeType::Save
                 && is_data_saved_local_owner(owner)) {
             ASR::ttype_t* log_type = ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4));
@@ -8068,7 +8055,6 @@ public:
     struct DataModuleArrayValues {
         std::vector<ASR::expr_t*> values;
         std::vector<int64_t> indices;
-        std::vector<ASR::expr_t*> targets;
     };
 
     struct DataModuleElements {
@@ -8286,7 +8272,6 @@ public:
                             }
                             arr_vals.values.push_back(expression_value);
                             arr_vals.indices.push_back(flat);
-                            arr_vals.targets.push_back(&array_item_expr->base);
                         }
                     } else {
                         ASR::Variable_t* arr_var = nullptr;
@@ -8353,21 +8338,7 @@ public:
                         elements.push_back({arr_vals.indices[k],
                             arr_vals.values[k]});
                     }
-                    if (!set_data_array_elements_value(v2, elements, data_stmt.base.base.loc)
-                            && should_runtime_init_large_data_array(v2)) {
-                        std::vector<ASR::stmt_t*> stmts;
-                        stmts.reserve(arr_vals.values.size());
-                        for (size_t k = 0; k < arr_vals.values.size(); k++) {
-                            ASR::expr_t* target = arr_vals.targets[k];
-                            ASR::expr_t* rhs = arr_vals.values[k];
-                            ASRUtils::make_ArrayBroadcast_t_util(al,
-                                data_stmt.base.base.loc, target, rhs);
-                            stmts.push_back(ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
-                                al, data_stmt.base.base.loc, target, rhs, nullptr,
-                                compiler_options.po.realloc_lhs_arrays, false)));
-                        }
-                        push_data_runtime_stmts(v2, stmts, data_stmt.base.base.loc);
-                    }
+                    set_data_array_elements_value(v2, elements, data_stmt.base.base.loc);
                 } else {
                     // Fallback: 1D ArrayConstructor sized to collected values.
                     // Used when we can't compute flat indices or array bounds

@@ -1,6 +1,5 @@
-! Large (> 1 MB) module DATA arrays stay in .bss and initialize at runtime
-! via the module's global_init, while small (<= 1 MB) module DATA arrays
-! remain statically initialized.
+! Large (> 1 MB) and small (<= 1 MB) module DATA arrays are statically
+! initialized.
 module data_module_array_01_mod
 implicit none
 integer, parameter :: m = 300000
