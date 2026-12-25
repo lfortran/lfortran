@@ -2327,6 +2327,432 @@ def test_dump_passes_with_mixed_fortran_and_c_link(lfortran, workdir):
     return failures
 
 
+def test_submodule_preserves_modfile_and_cmake_stamp(lfortran, workdir):
+    failures = []
+    suffix = ".exe" if os.name == "nt" else ""
+    m_src = (
+        "module m\n"
+        "  implicit none\n"
+        "  interface\n"
+        "    module subroutine f()\n"
+        "    end subroutine\n"
+        "  end interface\n"
+        "end module\n"
+    )
+    sub_src = (
+        "submodule (m) s\n"
+        "  implicit none\n"
+        "contains\n"
+        "  module procedure f\n"
+        "    print *, 'f'\n"
+        "  end procedure\n"
+        "end submodule\n"
+    )
+    s_mod_src = (
+        "module s\n"
+        "  implicit none\n"
+        "  integer :: sval = 7\n"
+        "end module\n"
+    )
+    p_src = (
+        "program p\n"
+        "  use m\n"
+        "  use s\n"
+        "  implicit none\n"
+        "  call f()\n"
+        "  if (sval /= 7) error stop 1\n"
+        "  print *, sval\n"
+        "end program\n"
+    )
+
+    for mode_label, extra_flags in [
+        ("default", []),
+        ("separate", ["--separate-compilation"]),
+    ]:
+        # 1. #16124 original order: s_mod.f90 -> m.f90 -> sub.f90 -> p.f90
+        with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+            for name, src in [
+                ("s_mod.f90", s_mod_src),
+                ("m.f90", m_src),
+                ("sub.f90", sub_src),
+                ("p.f90", p_src),
+            ]:
+                with open(os.path.join(cwd, name), "w") as f:
+                    f.write(src)
+
+            failures += expect_ok(
+                [lfortran, "--no-color", *extra_flags, "-c", "s_mod.f90"],
+                cwd,
+                f"#16124 original ({mode_label}) compile s_mod.f90",
+            )
+            s_mod_path = os.path.join(cwd, "s.mod")
+            if not os.path.isfile(s_mod_path):
+                failures.append(f"#16124 original ({mode_label}): missing s.mod")
+                continue
+            s_mod_size = os.path.getsize(s_mod_path)
+            if s_mod_size <= 0:
+                failures.append(
+                    f"#16124 original ({mode_label}): expected s.mod > 0 bytes, got {s_mod_size}"
+                )
+
+            failures += expect_ok(
+                [lfortran, "--no-color", *extra_flags, "-c", "m.f90"],
+                cwd,
+                f"#16124 original ({mode_label}) compile m.f90",
+            )
+            failures += expect_ok(
+                [lfortran, "--no-color", *extra_flags, "-c", "sub.f90"],
+                cwd,
+                f"#16124 original ({mode_label}) compile sub.f90",
+            )
+            smod_path = os.path.join(cwd, "m@s.smod")
+            if not os.path.isfile(smod_path) or os.path.getsize(smod_path) <= 0:
+                failures.append(
+                    f"#16124 original ({mode_label}): expected non-empty m@s.smod"
+                )
+            if os.path.getsize(s_mod_path) != s_mod_size:
+                failures.append(
+                    f"#16124 original ({mode_label}): sub.f90 altered s.mod size "
+                    f"({s_mod_size} -> {os.path.getsize(s_mod_path)})"
+                )
+
+            failures += expect_ok(
+                [lfortran, "--no-color", *extra_flags, "-c", "p.f90"],
+                cwd,
+                f"#16124 original ({mode_label}) compile p.f90",
+            )
+            exe = os.path.join(cwd, f"p{suffix}")
+            link_failures = expect_ok(
+                [
+                    lfortran,
+                    "--no-color",
+                    *extra_flags,
+                    "s_mod.o",
+                    "m.o",
+                    "sub.o",
+                    "p.o",
+                    "-o",
+                    exe,
+                ],
+                cwd,
+                f"#16124 original ({mode_label}) link",
+            )
+            failures += link_failures
+            if not link_failures:
+                r = run_cmd([exe], cwd)
+                if r.returncode != 0 or r.stdout.split() != ["f", "7"]:
+                    failures.append(
+                        f"#16124 original ({mode_label}) run failed: "
+                        f"rc={r.returncode} out={r.stdout!r}"
+                    )
+
+        # 2. #16124 reverse order: m.f90 -> sub.f90 (0-byte s.mod stamp) -> s_mod.f90 -> p.f90
+        with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+            for name, src in [
+                ("m.f90", m_src),
+                ("sub.f90", sub_src),
+                ("s_mod.f90", s_mod_src),
+                ("p.f90", p_src),
+            ]:
+                with open(os.path.join(cwd, name), "w") as f:
+                    f.write(src)
+
+            failures += expect_ok(
+                [lfortran, "--no-color", *extra_flags, "-c", "m.f90"],
+                cwd,
+                f"#16124 reverse ({mode_label}) compile m.f90",
+            )
+            failures += expect_ok(
+                [lfortran, "--no-color", *extra_flags, "-c", "sub.f90"],
+                cwd,
+                f"#16124 reverse ({mode_label}) compile sub.f90",
+            )
+            s_mod_path = os.path.join(cwd, "s.mod")
+            smod_path = os.path.join(cwd, "m@s.smod")
+            if not os.path.isfile(smod_path) or os.path.getsize(smod_path) <= 0:
+                failures.append(
+                    f"#16124 reverse ({mode_label}): expected non-empty m@s.smod"
+                )
+            if not os.path.isfile(s_mod_path) or os.path.getsize(s_mod_path) != 0:
+                failures.append(
+                    f"#16124 reverse ({mode_label}): expected 0-byte s.mod CMake stamp "
+                    f"after sub.f90, exists={os.path.isfile(s_mod_path)} "
+                    f"size={os.path.getsize(s_mod_path) if os.path.isfile(s_mod_path) else -1}"
+                )
+
+            failures += expect_ok(
+                [lfortran, "--no-color", *extra_flags, "-c", "s_mod.f90"],
+                cwd,
+                f"#16124 reverse ({mode_label}) compile s_mod.f90",
+            )
+            if not os.path.isfile(s_mod_path) or os.path.getsize(s_mod_path) <= 0:
+                failures.append(
+                    f"#16124 reverse ({mode_label}): expected s_mod.f90 to replace "
+                    f"0-byte s.mod with non-empty modfile"
+                )
+
+            failures += expect_ok(
+                [lfortran, "--no-color", *extra_flags, "-c", "p.f90"],
+                cwd,
+                f"#16124 reverse ({mode_label}) compile p.f90",
+            )
+            exe = os.path.join(cwd, f"p{suffix}")
+            link_failures = expect_ok(
+                [
+                    lfortran,
+                    "--no-color",
+                    *extra_flags,
+                    "m.o",
+                    "sub.o",
+                    "s_mod.o",
+                    "p.o",
+                    "-o",
+                    exe,
+                ],
+                cwd,
+                f"#16124 reverse ({mode_label}) link",
+            )
+            failures += link_failures
+            if not link_failures:
+                r = run_cmd([exe], cwd)
+                if r.returncode != 0 or r.stdout.split() != ["f", "7"]:
+                    failures.append(
+                        f"#16124 reverse ({mode_label}) run failed: "
+                        f"rc={r.returncode} out={r.stdout!r}"
+                    )
+
+    # 3. Same-file lexical-order edge cases ("z@s" > "s" and "a@s" < "s")
+    for parent_name in ("z", "a"):
+        with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+            with open(os.path.join(cwd, "combined.f90"), "w") as f:
+                f.write(
+                    "module s\n"
+                    "  implicit none\n"
+                    "  integer :: sval = 19\n"
+                    "end module\n"
+                    f"module {parent_name}\n"
+                    "  implicit none\n"
+                    "  interface\n"
+                    "    module subroutine f(v)\n"
+                    "      integer, intent(out) :: v\n"
+                    "    end subroutine\n"
+                    "  end interface\n"
+                    "end module\n"
+                    f"submodule ({parent_name}) s\n"
+                    "  implicit none\n"
+                    "contains\n"
+                    "  module procedure f\n"
+                    "    v = 23\n"
+                    "  end procedure\n"
+                    "end submodule\n"
+                )
+            with open(os.path.join(cwd, "use_both.f90"), "w") as f:
+                f.write(
+                    "program use_both\n"
+                    "  use s, only: sval\n"
+                    f"  use {parent_name}, only: f\n"
+                    "  implicit none\n"
+                    "  integer :: v\n"
+                    "  call f(v)\n"
+                    "  if (sval /= 19 .or. v /= 23) error stop 1\n"
+                    "  print *, sval + v\n"
+                    "end program\n"
+                )
+
+            failures += expect_ok(
+                [lfortran, "--no-color", "-c", "combined.f90"],
+                cwd,
+                f"#16124 same-file ({parent_name}) compile combined.f90",
+            )
+            s_mod_path = os.path.join(cwd, "s.mod")
+            smod_path = os.path.join(cwd, f"{parent_name}@s.smod")
+            if not os.path.isfile(s_mod_path) or os.path.getsize(s_mod_path) <= 0:
+                failures.append(
+                    f"#16124 same-file ({parent_name}): expected non-empty s.mod"
+                )
+            if not os.path.isfile(smod_path) or os.path.getsize(smod_path) <= 0:
+                failures.append(
+                    f"#16124 same-file ({parent_name}): expected non-empty {parent_name}@s.smod"
+                )
+
+            failures += expect_ok(
+                [lfortran, "--no-color", "-c", "use_both.f90"],
+                cwd,
+                f"#16124 same-file ({parent_name}) compile use_both.f90",
+            )
+            exe = os.path.join(cwd, f"use_both{suffix}")
+            link_failures = expect_ok(
+                [lfortran, "--no-color", "combined.o", "use_both.o", "-o", exe],
+                cwd,
+                f"#16124 same-file ({parent_name}) link",
+            )
+            failures += link_failures
+            if not link_failures:
+                r = run_cmd([exe], cwd)
+                if r.returncode != 0 or r.stdout.strip() != "42":
+                    failures.append(
+                        f"#16124 same-file ({parent_name}) run failed: "
+                        f"rc={r.returncode} out={r.stdout!r}"
+                    )
+
+    # 4. Invalid `use only_sub` when only_sub.mod is a 0-byte submodule stamp
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        with open(os.path.join(cwd, "m.f90"), "w") as f:
+            f.write(m_src)
+        with open(os.path.join(cwd, "only_sub.f90"), "w") as f:
+            f.write(
+                "submodule (m) only_sub\n"
+                "  implicit none\n"
+                "contains\n"
+                "  module procedure f\n"
+                "    print *, 'only_sub'\n"
+                "  end procedure\n"
+                "end submodule\n"
+            )
+        with open(os.path.join(cwd, "bad.f90"), "w") as f:
+            f.write(
+                "program bad\n"
+                "  use only_sub\n"
+                "  implicit none\n"
+                "end program\n"
+            )
+
+        failures += expect_ok(
+            [lfortran, "--no-color", "-c", "m.f90"],
+            cwd,
+            "#16124 invalid-use compile m.f90",
+        )
+        failures += expect_ok(
+            [lfortran, "--no-color", "-c", "only_sub.f90"],
+            cwd,
+            "#16124 invalid-use compile only_sub.f90",
+        )
+        stamp_path = os.path.join(cwd, "only_sub.mod")
+        if not os.path.isfile(stamp_path) or os.path.getsize(stamp_path) != 0:
+            failures.append(
+                "#16124 invalid-use: expected 0-byte only_sub.mod CMake stamp"
+            )
+        p_bad = run_cmd([lfortran, "--no-color", "-c", "bad.f90"], cwd)
+        if p_bad.returncode == 0:
+            failures.append(
+                "#16124 invalid-use: expected `use only_sub` to fail on 0-byte stamp"
+            )
+        elif "modfile was not found" not in p_bad.stdout:
+            failures.append(
+                f"#16124 invalid-use: expected 'modfile was not found', got:\n{p_bad.stdout}"
+            )
+
+    return failures
+
+
+def test_stock_cmake_unix_makefiles_submodules(lfortran, workdir):
+    if os.name == "nt":
+        return []
+    cmake = shutil.which("cmake")
+    make = shutil.which("make") or shutil.which("gmake")
+    if not cmake or not make:
+        return []
+
+    failures = []
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        src_dir = os.path.join(cwd, "src")
+        build_dir = os.path.join(cwd, "build")
+        os.makedirs(src_dir, exist_ok=True)
+
+        with open(os.path.join(src_dir, "CMakeLists.txt"), "w") as f:
+            f.write(
+                "cmake_minimum_required(VERSION 3.10)\n"
+                "project(stock_cmake_submod Fortran)\n"
+                "add_executable(app m.f90 sub.f90 sub2.f90 main.f90)\n"
+            )
+        with open(os.path.join(src_dir, "m.f90"), "w") as f:
+            f.write(
+                "module m\n"
+                "  implicit none\n"
+                "  interface\n"
+                "    module subroutine f1(x)\n"
+                "      integer, intent(out) :: x\n"
+                "    end subroutine\n"
+                "    module subroutine f2(y)\n"
+                "      integer, intent(out) :: y\n"
+                "    end subroutine\n"
+                "  end interface\n"
+                "end module\n"
+            )
+        with open(os.path.join(src_dir, "sub.f90"), "w") as f:
+            f.write(
+                "submodule (m) s\n"
+                "  implicit none\n"
+                "contains\n"
+                "  module procedure f1\n"
+                "    x = 11\n"
+                "  end procedure\n"
+                "end submodule\n"
+            )
+        with open(os.path.join(src_dir, "sub2.f90"), "w") as f:
+            f.write(
+                "submodule (m:s) s2\n"
+                "  implicit none\n"
+                "contains\n"
+                "  module procedure f2\n"
+                "    y = 22\n"
+                "  end procedure\n"
+                "end submodule\n"
+            )
+        with open(os.path.join(src_dir, "main.f90"), "w") as f:
+            f.write(
+                "program main\n"
+                "  use m, only: f1, f2\n"
+                "  implicit none\n"
+                "  integer :: x, y\n"
+                "  call f1(x)\n"
+                "  call f2(y)\n"
+                "  if (x /= 11 .or. y /= 22) error stop 1\n"
+                "  print *, x + y\n"
+                "end program\n"
+            )
+
+        env = os.environ.copy()
+        env["FC"] = os.path.abspath(lfortran)
+        cfg = subprocess.run(
+            [cmake, "-G", "Unix Makefiles", "-S", src_dir, "-B", build_dir],
+            cwd=cwd,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            universal_newlines=True,
+            errors="replace",
+        )
+        if cfg.returncode != 0:
+            failures.append(
+                f"stock CMake Unix Makefiles configure failed (rc={cfg.returncode}):\n{cfg.stdout}"
+            )
+            return failures
+
+        bld = subprocess.run(
+            [cmake, "--build", build_dir],
+            cwd=cwd,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            universal_newlines=True,
+            errors="replace",
+        )
+        if bld.returncode != 0:
+            failures.append(
+                f"stock CMake Unix Makefiles build failed (rc={bld.returncode}):\n{bld.stdout}"
+            )
+            return failures
+
+        exe = os.path.join(build_dir, "app")
+        r = run_cmd([exe], cwd)
+        if r.returncode != 0 or r.stdout.strip() != "33":
+            failures.append(
+                f"stock CMake Unix Makefiles app failed: rc={r.returncode} out={r.stdout!r}"
+            )
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--lfortran", required=True)
@@ -2380,6 +2806,12 @@ def main():
         args.lfortran, args.workdir
     )
     failures += test_monolithic_submodule_compiled_after_program_and_archive(
+        args.lfortran, args.workdir
+    )
+    failures += test_submodule_preserves_modfile_and_cmake_stamp(
+        args.lfortran, args.workdir
+    )
+    failures += test_stock_cmake_unix_makefiles_submodules(
         args.lfortran, args.workdir
     )
     failures += test_monolithic_external_proc_uses_module_unreferenced_by_main(
