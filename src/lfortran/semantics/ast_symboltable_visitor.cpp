@@ -4084,10 +4084,16 @@ public:
                 a_kind = compiler_options.po.default_real_kind;
             }
             int a_len = 1;
+            int char_kind = 1;
             ASR::expr_t* len_expr = nullptr;
 
             if (return_type->m_kind != nullptr) {
-                if (return_type->n_kind == 1) {
+                // `character(kind=4)` has one item too, but no length
+                bool only_character_kind = return_type->n_kind == 1
+                    && return_type->m_type == AST::decl_typeType::TypeCharacter
+                    && return_type->m_kind->m_id != nullptr
+                    && to_lower(return_type->m_kind->m_id) == "kind";
+                if (return_type->n_kind == 1 && !only_character_kind) {
                     if (return_type->m_kind->m_type == AST::kind_item_typeType::Star) {
                         // character(len=*) — assumed-length
                         if (return_type->m_type != AST::decl_typeType::TypeCharacter) {
@@ -4147,8 +4153,16 @@ public:
                         } else if (arg_name == "kind") {
                             visit_expr(*item.m_value);
                             ASR::expr_t* kind_expr = ASRUtils::EXPR(tmp);
-                            a_kind = ASRUtils::extract_kind<SemanticAbort>(
+                            char_kind = ASRUtils::extract_kind<SemanticAbort>(
                                 kind_expr, x.base.base.loc, diag);
+                            if (!ASRUtils::is_supported_character_kind(char_kind)) {
+                                diag.add(diag::Diagnostic(
+                                    "kind " + std::to_string(char_kind) +
+                                    " is not supported for character, only 1 and 4 are",
+                                    diag::Level::Error, diag::Stage::Semantic, {
+                                        diag::Label("", {return_type->m_kind[ki].loc})}));
+                                throw SemanticAbort();
+                            }
                         }
                     }
                 } else {
@@ -4225,7 +4239,7 @@ public:
                     } else if (a_len == -1 && len_expr == nullptr) {
                         len_kind = ASR::string_length_kindType::DeferredLength;
                     }
-                    type = ASRUtils::TYPE(ASR::make_String_t( al, x.base.base.loc, 1,
+                    type = ASRUtils::TYPE(ASR::make_String_t( al, x.base.base.loc, char_kind,
                         len_expr,
                         len_kind,
                         phys_type));

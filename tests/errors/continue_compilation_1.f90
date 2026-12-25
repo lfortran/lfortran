@@ -7757,3 +7757,11 @@ subroutine cc1_equivalence_substring_common()
     equivalence (s(2:9), a)  ! {Error} Substring end index exceeds the string length
     equivalence (s(:n), b)  ! {Error} the bounds of a substring in EQUIVALENCE must be constant
 end subroutine
+
+character(kind=*) function cc1_prefix_only_kind_star()  ! {Error} Expected initialization expression for kind
+    cc1_prefix_only_kind_star = "a"
+end function
+
+character(kind=3) function cc1_prefix_kind_3()  ! {Error} kind 3 is not supported for character, only 1 and 4 are
+    cc1_prefix_kind_3 = "a"
+end function
