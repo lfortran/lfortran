@@ -9408,3 +9408,8 @@ options = "--openmp"
 [[test]]
 filename = "../integration_tests/character_kind4_array_04.f90"
 asr = true
+
+[[test]]
+filename = "errors/format_l_width_f23_01.f90"
+semantics_only_cc = true
+options = "--std=f23"
