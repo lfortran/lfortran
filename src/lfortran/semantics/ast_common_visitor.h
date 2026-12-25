@@ -3497,6 +3497,10 @@ public:
     // allocated exclusively by DATA statements in this visitor and safe to
     // update in place in O(1) per element.
     std::unordered_set<ASR::Variable_t*> data_owned_array_constants;
+    // Runtime initialization statements collected for large (> 1 MB) DATA
+    // arrays owned by the current Module/Submodule, wired into `m_global_init`
+    // in `visit_SubmoduleModuleCommon`.
+    std::vector<ASR::stmt_t*> module_data_runtime_stmts;
 
     struct DataStmtValueScope {
         CommonVisitor &v;
@@ -6690,21 +6694,97 @@ public:
         }
     }
 
-    bool check_equal_value(AST::expr_t** values, size_t n_values,
+    struct DataValueRun {
+        AST::expr_t* expr;
+        int64_t count;
+    };
+
+    struct DataValueSlicedRun {
+        int64_t offset;
+        int64_t len;
+        AST::expr_t* expr;
+    };
+
+    // Run-length encoded DATA statement value list. Avoids O(N) AST pointer
+    // expansion for large repeat counts such as `data a /100000000*1/`.
+    struct DataValueList {
+        std::vector<DataValueRun> runs;
+        std::vector<size_t> prefix_ends;
+        size_t total_count = 0;
+
+        size_t size() const { return total_count; }
+
+        void append(AST::expr_t* expr, int64_t count) {
+            if (count <= 0) return;
+            if (!runs.empty() && runs.back().expr == expr) {
+                runs.back().count += count;
+                total_count += (size_t) count;
+                prefix_ends.back() = total_count;
+            } else {
+                runs.push_back({expr, count});
+                total_count += (size_t) count;
+                prefix_ends.push_back(total_count);
+            }
+        }
+
+        AST::expr_t* at(size_t idx) const {
+            LCOMPILERS_ASSERT(idx < total_count);
+            auto it = std::upper_bound(prefix_ends.begin(), prefix_ends.end(), idx);
+            LCOMPILERS_ASSERT(it != prefix_ends.end());
+            return runs[it - prefix_ends.begin()].expr;
+        }
+
+        // Extracts the runs overlapping `[start, end)` with offsets relative
+        // to `start`. Returns false if the slice contains more than `max_runs`
+        // runs (when `max_runs > 0`).
+        bool slice_runs(size_t start, size_t end,
+                std::vector<DataValueSlicedRun>& out,
+                size_t max_runs = 0) const {
+            out.clear();
+            if (start >= end || start >= total_count) return true;
+            if (end > total_count) end = total_count;
+            auto it = std::upper_bound(prefix_ends.begin(), prefix_ends.end(), start);
+            size_t run_idx = (size_t)(it - prefix_ends.begin());
+            size_t pos = start;
+            while (pos < end && run_idx < runs.size()) {
+                size_t run_end = std::min(prefix_ends[run_idx], end);
+                int64_t len = (int64_t)(run_end - pos);
+                if (len > 0) {
+                    if (max_runs > 0 && out.size() >= max_runs) {
+                        return false;
+                    }
+                    out.push_back({(int64_t)(pos - start), len, runs[run_idx].expr});
+                }
+                pos = run_end;
+                run_idx++;
+            }
+            return true;
+        }
+    };
+
+    bool check_equal_value(const DataValueList& values, size_t start, size_t end,
             ASR::ttype_t *object_type) {
-        if (n_values == 0) {
+        if (start >= end || end > values.size()) {
+            return false;
+        }
+        std::vector<DataValueSlicedRun> slice;
+        values.slice_runs(start, end, slice);
+        if (slice.empty()) {
             return false;
         }
 
-        this->visit_data_stmt_value(*values[0], object_type);
+        this->visit_data_stmt_value(*slice[0].expr, object_type);
         ASR::expr_t* value = ASRUtils::EXPR(tmp);
         ASR::expr_t* expression_value = ASRUtils::expr_value(value);
         if (!expression_value) {
             return false;
         }
+        if (slice.size() == 1) {
+            return true;
+        }
 
-        for (size_t i = 1; i < n_values; i++) {
-            this->visit_data_stmt_value(*values[i], object_type);
+        for (size_t i = 1; i < slice.size(); i++) {
+            this->visit_data_stmt_value(*slice[i].expr, object_type);
             ASR::expr_t* value_ = ASRUtils::EXPR(tmp);
             ASR::expr_t* expression_value_ = ASRUtils::expr_value(value_);
             if (!expression_value_) {
@@ -7090,6 +7170,7 @@ public:
         if (!v || in_block_data || v->m_common_block != nullptr
                 || v->m_storage == ASR::storage_typeType::Parameter
                 || v->m_storage == ASR::storage_typeType::Threadprivate
+                || v->m_abi == ASR::abiType::BindC
                 || ASR::is_a<ASR::Pointer_t>(*v->m_type)
                 || equivalence_aliases.count(v) > 0
                 || current_body == nullptr) {
@@ -7097,6 +7178,7 @@ public:
         }
         ASR::symbol_t* owner = ASRUtils::get_asr_owner(&v->base);
         if (!owner || !(ASR::is_a<ASR::Program_t>(*owner)
+                || ASR::is_a<ASR::Module_t>(*owner)
                 || ASR::is_a<ASR::Function_t>(*owner)
                 || ASR::is_a<ASR::Block_t>(*owner))) {
             return false;
@@ -7115,14 +7197,24 @@ public:
         }
     }
 
-    // Appends runtime DATA initialization statements to `current_body`.
-    // For a SAVE local of a procedure or BLOCK, wraps them in a one-time
-    // guard so initialization runs only on first entry.
+    // Appends runtime DATA initialization statements to `current_body`, or to
+    // `module_data_runtime_stmts` for a large module DATA array (which is
+    // lowered into the module's `m_global_init`). For a SAVE local of a
+    // procedure or BLOCK, wraps them in a one-time guard so initialization
+    // runs only on first entry.
     void push_data_runtime_stmts(ASR::Variable_t* v,
             const std::vector<ASR::stmt_t*>& stmts, const Location& loc) {
         if (stmts.empty()) return;
         LCOMPILERS_ASSERT(current_body != nullptr);
         ASR::symbol_t* owner = v ? ASRUtils::get_asr_owner(&v->base) : nullptr;
+        if (owner && ASR::is_a<ASR::Module_t>(*owner)) {
+            if (should_runtime_init_large_data_array(v)) {
+                for (ASR::stmt_t* s : stmts) {
+                    module_data_runtime_stmts.push_back(s);
+                }
+            }
+            return;
+        }
         if (v && v->m_storage == ASR::storage_typeType::Save
                 && is_data_saved_local_owner(owner)) {
             ASR::ttype_t* log_type = ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4));
@@ -7187,7 +7279,7 @@ public:
         }
     }
 
-    void handle_array_data_stmt(const AST::DataStmt_t &x, AST::DataStmtSet_t* a, ASR::ttype_t* obj_type, ASR::expr_t* object, size_t &curr_value) {
+    void handle_array_data_stmt(const AST::DataStmt_t &x, const DataValueList& values, ASR::ttype_t* obj_type, ASR::expr_t* object, size_t &curr_value) {
         ASR::ttype_t* array_ttype = ASRUtils::type_get_past_allocatable(
             ASRUtils::type_get_past_pointer(obj_type));
         ASR::Array_t* array_type = ASR::down_cast<ASR::Array_t>(array_ttype);
@@ -7199,8 +7291,16 @@ public:
         // An array section must go through the general path below, which
         // merges its values into the variable's full-size initializer;
         // the equal-value broadcast here would initialize the whole array.
-        if (!ASR::is_a<ASR::ArraySection_t>(*object) &&
-                check_equal_value(a->m_value, a->n_value, array_type->m_type)) {
+        int64_t whole_array_size = ASRUtils::get_fixed_size_of_array(
+            array_type->m_dims, array_type->n_dims);
+        size_t equal_value_len = whole_array_size > 0
+            ? (size_t) whole_array_size
+            : (values.size() > curr_value ? values.size() - curr_value : 0);
+        if (!ASR::is_a<ASR::ArraySection_t>(*object)
+                && !ASR::is_a<ASR::ArrayItem_t>(*object)
+                && equal_value_len > 0
+                && curr_value + equal_value_len <= values.size()
+                && check_equal_value(values, curr_value, curr_value + equal_value_len, array_type->m_type)) {
             /*
                 Case:
                 integer :: x(5)
@@ -7219,10 +7319,12 @@ public:
             // If object is Real, set current_variable_type to Real
             // This type flag is passed to Visit_BOZ, 
             // so that Real Values are correctly decoded from BOZ String
-            if ((is_real) &&(AST::is_a<AST::BOZ_t>(*a->m_value[curr_value]))) {
+            AST::expr_t* first_val = values.at(curr_value);
+            if ((is_real) && (AST::is_a<AST::BOZ_t>(*first_val))) {
                 current_variable_type_ = array_type->m_type;
             }
-            this->visit_data_stmt_value(*a->m_value[curr_value++], array_type->m_type);
+            this->visit_data_stmt_value(*first_val, array_type->m_type);
+            curr_value += equal_value_len;
             ASR::expr_t* value = ASRUtils::EXPR(tmp);
             current_variable_type_ = temp_current_variable_type_;
             ImplicitCastRules::set_converted_value(al, x.base.base.loc, &value,
@@ -7336,8 +7438,6 @@ public:
                 throw SemanticAbort();
             }
         } else {
-            Vec<ASR::expr_t*> body;
-            body.reserve(al, a->n_value);
             int64_t size_of_array = 0;
             // The section or vector-subscripted array that the values are for
             ASR::expr_t* subscripted = nullptr;
@@ -7354,7 +7454,7 @@ public:
                 subscripted = object;
                 section_resolved = resolve_data_section(object, section_bounds);
                 size_of_array = section_resolved ? (int64_t) section_bounds.size :
-                    (int64_t) (a->n_value - curr_value);
+                    (int64_t) (values.size() - curr_value);
                 object = ASR::down_cast<ASR::ArrayItem_t>(object)->m_v;
             } else {
                 size_of_array = ASRUtils::get_fixed_size_of_array(array_type->m_dims, array_type->n_dims);
@@ -7363,22 +7463,22 @@ public:
             if (size_of_array == -1) {
                 // For equivalenced arrays, the dimensions may not be available
                 // Use the number of DATA values as the array size
-                size_of_array = (int64_t) (a->n_value - curr_value);
+                size_of_array = (int64_t) (values.size() - curr_value);
             }
-            if (curr_value + (size_t) size_of_array > a->n_value) {
+            if (curr_value + (size_t) size_of_array > values.size()) {
                 // Only reached when visit_DataStmt cannot count the elements
                 // of every object of the statement, e.g. of an implied-DO
                 // with non-constant bounds.
                 diag.add(Diagnostic(
                     "DATA statement element count mismatch: more elements on "
-                    "left-hand side than " + std::to_string(a->n_value) +
+                    "left-hand side than " + std::to_string(values.size()) +
                     " values on right-hand side",
                     Level::Error, Stage::Semantic, {
                         Label("", {x.base.base.loc})
                     }));
                 throw SemanticAbort();
             }
-            int tmp_curr_value = (int) curr_value;
+            size_t tmp_curr_value = curr_value;
             curr_value += size_of_array;
             // For a large 1D whole array initialized with a modest number of
             // repeated runs (e.g. `data a /1000000*1, 1000000*2/`), emit
@@ -7392,21 +7492,10 @@ public:
                 bool lb_known = !array_type->m_dims[0].m_start
                     || extract_data_bound(array_type->m_dims[0].m_start, lb);
                 if (lb_known && should_runtime_init_large_data_array(run_var)) {
-                    struct DataRun { int64_t offset; int64_t len; AST::expr_t* expr; };
-                    std::vector<DataRun> runs;
+                    std::vector<DataValueSlicedRun> runs;
                     constexpr size_t MAX_RUNTIME_RUNS = 1024;
-                    bool too_many_runs = false;
-                    for (int j = tmp_curr_value; j < (int) curr_value; j++) {
-                        if (!runs.empty() && runs.back().expr == a->m_value[j]) {
-                            runs.back().len++;
-                        } else {
-                            if (runs.size() >= MAX_RUNTIME_RUNS) {
-                                too_many_runs = true;
-                                break;
-                            }
-                            runs.push_back({(int64_t)(j - tmp_curr_value), 1, a->m_value[j]});
-                        }
-                    }
+                    bool too_many_runs = !values.slice_runs(
+                        tmp_curr_value, curr_value, runs, MAX_RUNTIME_RUNS);
                     if (!too_many_runs) {
                         ensure_data_save_storage(run_var);
                         ASR::ttype_t* int_t = ASRUtils::TYPE(ASR::make_Integer_t(
@@ -7415,7 +7504,7 @@ public:
                             ASR::make_IntegerConstant_t(al, x.base.base.loc, 1, int_t));
                         std::vector<ASR::stmt_t*> run_stmts;
                         run_stmts.reserve(runs.size());
-                        for (const DataRun& run : runs) {
+                        for (const DataValueSlicedRun& run : runs) {
                             if (is_real && AST::is_a<AST::BOZ_t>(*run.expr)) {
                                 current_variable_type_ = array_type->m_type;
                             } else {
@@ -7497,20 +7586,22 @@ public:
                     }
                 }
             }
-            for (int j= tmp_curr_value; j < (int) curr_value; j++) {
+            Vec<ASR::expr_t*> body;
+            body.reserve(al, (size_t) size_of_array);
+            for (size_t j = tmp_curr_value; j < curr_value; j++) {
                 // Get the Type of Object
                 // If object is Real, set current_variable_type to Real
                 // This type flag is passed to Visit_BOZ, 
                 // so that Real Values are correctly decoded from BOZ String
                 // Else, set to default type, to cover Complex Values Cases
-                if ((is_real) && (j<((int) a->n_value)) &&
-                    (AST::is_a<AST::BOZ_t>(*a->m_value[j]))){
+                AST::expr_t* val_expr = values.at(j);
+                if ((is_real) && (AST::is_a<AST::BOZ_t>(*val_expr))){
                     current_variable_type_ = array_type->m_type;
                 }
                 else{
                     current_variable_type_ = temp_current_variable_type_;
                 }
-                this->visit_data_stmt_value(*a->m_value[j], array_type->m_type);
+                this->visit_data_stmt_value(*val_expr, array_type->m_type);
                 ASR::expr_t* value = ASRUtils::EXPR(tmp);
                 if (ASR::is_a<ASR::String_t>(*array_type->m_type)) {
                     ASR::String_t* target_str_type = ASR::down_cast<ASR::String_t>(array_type->m_type);
@@ -7972,6 +8063,7 @@ public:
     struct DataModuleArrayValues {
         std::vector<ASR::expr_t*> values;
         std::vector<int64_t> indices;
+        std::vector<ASR::expr_t*> targets;
     };
 
     struct DataModuleElements {
@@ -8043,7 +8135,7 @@ public:
     }
 
     void handle_implied_do_loop_data_stmt(const AST::DataStmt_t &data_stmt,
-                                          AST::DataStmtSet_t *data_stmt_set,
+                                          const DataValueList &values,
                                           ASR::expr_t* implied_do_loop_expr,
                                           size_t &value_index,
                                           DataModuleElements* module_elements = nullptr,
@@ -8090,7 +8182,7 @@ public:
             for (size_t value_index_in_loop = 0; value_index_in_loop < implied_do_loop->n_values; value_index_in_loop++) {
                 ASR::expr_t* loop_value = implied_do_loop->m_values[value_index_in_loop];
                 if (ASR::is_a<ASR::ImpliedDoLoop_t>(*loop_value)) {
-                    handle_implied_do_loop_data_stmt(data_stmt, data_stmt_set, loop_value, value_index, module_elements, local_elements, component_elements, iteration);
+                    handle_implied_do_loop_data_stmt(data_stmt, values, loop_value, value_index, module_elements, local_elements, component_elements, iteration);
                     continue;
                 }
                 ASR::expr_t* duplicatedExpr = exprDuplicator.duplicate_expr(loop_value);
@@ -8123,12 +8215,12 @@ public:
                         throw SemanticAbort();
                     }
                     ASR::ttype_t* temp_current_variable_type_ = current_variable_type_;
+                    AST::expr_t* val_expr = values.at(value_index++);
                     if ((ASR::is_a<ASR::Real_t>(*ASRUtils::expr_type(duplicatedExpr)))
-                        && (value_index<(data_stmt_set->n_value)) &&
-                        (AST::is_a<AST::BOZ_t>(*data_stmt_set->m_value[value_index]))) {
+                        && (AST::is_a<AST::BOZ_t>(*val_expr))) {
                         current_variable_type_ = ASRUtils::expr_type(duplicatedExpr);
                     }
-                    this->visit_data_stmt_value(*data_stmt_set->m_value[value_index++],
+                    this->visit_data_stmt_value(*val_expr,
                         ASRUtils::expr_type(duplicatedExpr));
                     ASR::expr_t* value = ASRUtils::EXPR(tmp);
                     current_variable_type_ = temp_current_variable_type_;
@@ -8189,6 +8281,7 @@ public:
                             }
                             arr_vals.values.push_back(expression_value);
                             arr_vals.indices.push_back(flat);
+                            arr_vals.targets.push_back(&array_item_expr->base);
                         }
                     } else {
                         ASR::Variable_t* arr_var = nullptr;
@@ -8255,7 +8348,21 @@ public:
                         elements.push_back({arr_vals.indices[k],
                             arr_vals.values[k]});
                     }
-                    set_data_array_elements_value(v2, elements, data_stmt.base.base.loc);
+                    if (!set_data_array_elements_value(v2, elements, data_stmt.base.base.loc)
+                            && should_runtime_init_large_data_array(v2)) {
+                        std::vector<ASR::stmt_t*> stmts;
+                        stmts.reserve(arr_vals.values.size());
+                        for (size_t k = 0; k < arr_vals.values.size(); k++) {
+                            ASR::expr_t* target = arr_vals.targets[k];
+                            ASR::expr_t* rhs = arr_vals.values[k];
+                            ASRUtils::make_ArrayBroadcast_t_util(al,
+                                data_stmt.base.base.loc, target, rhs);
+                            stmts.push_back(ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
+                                al, data_stmt.base.base.loc, target, rhs, nullptr,
+                                compiler_options.po.realloc_lhs_arrays, false)));
+                        }
+                        push_data_runtime_stmts(v2, stmts, data_stmt.base.base.loc);
+                    }
                 } else {
                     // Fallback: 1D ArrayConstructor sized to collected values.
                     // Used when we can't compute flat indices or array bounds
@@ -9167,7 +9274,7 @@ public:
         return true;
     }
 
-    void handle_scalar_data_stmt(const AST::DataStmt_t &x, AST::DataStmtSet_t *a, size_t i, size_t &j) {
+    void handle_scalar_data_stmt(const AST::DataStmt_t &x, AST::DataStmtSet_t *a, const DataValueList &values, size_t i, size_t &j) {
         this->visit_expr(*a->m_object[i]);
         ASR::expr_t* object = ASRUtils::EXPR(tmp);
         ASR::ttype_t* obj_type = ASRUtils::expr_type(object);
@@ -9181,7 +9288,7 @@ public:
         } else if (ASRUtils::is_pointer(obj_type)) {
             current_variable_type_ = obj_type;
         }
-        this->visit_data_stmt_value(*a->m_value[j++], obj_type);
+        this->visit_data_stmt_value(*values.at(j++), obj_type);
         current_variable_type_ = temp_current_variable_type_;
         ASR::expr_t* value = ASRUtils::EXPR(tmp);
         // The parser ensures object is a TK_NAME
@@ -9373,10 +9480,36 @@ public:
         return nullptr;
     }
 
-    // Expands the values of a DATA statement or of an old-style (slash)
-    // initializer, where `r*c` means `r` copies of `c`. The parser expands a
-    // repeat count given as an integer literal; a named constant count
-    // reaches here as a multiplication, as values cannot be expressions.
+    // Collects the values of a DATA statement as run-length encoded entries
+    // without allocating O(N) AST pointers for large repeat counts `r*c`.
+    DataValueList collect_data_value_runs(AST::expr_t** values,
+            size_t n_values) {
+        DataValueList list;
+        list.runs.reserve(n_values);
+        list.prefix_ends.reserve(n_values);
+        for (size_t j = 0; j < n_values; j++) {
+            AST::expr_t* value = values[j];
+            if (AST::is_a<AST::BinOp_t>(*value)) {
+                AST::BinOp_t* binop = AST::down_cast<AST::BinOp_t>(value);
+                if (binop->m_op == AST::operatorType::Mul) {
+                    this->visit_expr(*binop->m_left);
+                    ASR::expr_t* repeat_asr = ASRUtils::EXPR(tmp);
+                    ASR::expr_t* repeat_value = ASRUtils::expr_value(repeat_asr);
+
+                    int64_t n = 0;
+                    if (repeat_value && ASRUtils::extract_int64_from_constant(repeat_value, n)) {
+                        list.append(binop->m_right, n);
+                        continue;
+                    }
+                }
+            }
+            list.append(value, 1);
+        }
+        return list;
+    }
+
+    // Expands the values of an old-style (slash) initializer, where `r*c`
+    // means `r` copies of `c`.
     Vec<AST::expr_t*> expand_repeated_values(AST::expr_t** values,
             size_t n_values) {
         Vec<AST::expr_t*> expanded_values;
@@ -9551,10 +9684,8 @@ public:
         //   data x / 1.0, 2.0 /, a, b / 1.0, 2.0 /, c / 1.0 /
         for (size_t i=0; i < x.n_items; i++) {
             AST::DataStmtSet_t *a = AST::down_cast<AST::DataStmtSet_t>(x.m_items[i]);
-            Vec<AST::expr_t*> expanded_values = expand_repeated_values(
+            DataValueList values = collect_data_value_runs(
                 a->m_value, a->n_value);
-            a->m_value = expanded_values.data();
-            a->n_value = expanded_values.size();
             
             // A PARAMETER (named constant) is initialized by its declaration
             // and must not be (re-)initialized through a DATA statement, in
@@ -9584,7 +9715,7 @@ public:
             // Else, throw error
             size_t total_lhs_elements = 0;
             // Loops are counted up to this number of elements
-            int64_t loop_limit = std::max<int64_t>(a->n_value + 1, 1000000);
+            int64_t loop_limit = std::max<int64_t>(values.size() + 1, 1000000);
             bool loop_limit_reached = false;
             bool can_validate = true;
             for (size_t j = 0; j < a->n_object; j++) {
@@ -9626,18 +9757,18 @@ public:
                 }
             }
             // Perform validation if we can determine element counts
-            if (can_validate && total_lhs_elements != a->n_value) {
+            if (can_validate && total_lhs_elements != values.size()) {
                 diag.add(Diagnostic(
                     "DATA statement element count mismatch: "
                     + std::string(loop_limit_reached ? "at least " : "") + std::to_string(total_lhs_elements) +
-                    " elements on left-hand side, " + std::to_string(a->n_value) + " values on right-hand side",
+                    " elements on left-hand side, " + std::to_string(values.size()) + " values on right-hand side",
                     Level::Error, Stage::Semantic, {
                         Label("", {x.base.base.loc})
                     }));
                 throw SemanticAbort();
             }
 
-            if (a->n_object != a->n_value) {
+            if (a->n_object != values.size()) {
                 // This is the first case:
                 // data x / 1, 2, 3 /       ! x must be an array
                 if (a->n_object == 1) {
@@ -9646,14 +9777,14 @@ public:
                     ASR::ttype_t* obj_type = ASRUtils::expr_type(object);
                     size_t curr_value = 0;
                     if (ASRUtils::is_array(obj_type)) { // it is an array
-                        handle_array_data_stmt(x, a, obj_type, object, curr_value);
+                        handle_array_data_stmt(x, values, obj_type, object, curr_value);
                     } else if (ASR::is_a<ASR::ImpliedDoLoop_t>(*object)) {
                         /*
                             case: DATA (a(i),i=1,5) /1.0, 2.0, 3*0.0/
                             Here the implied do loop gets expanded to:
                             DATA a(1), a(2), a(3), a(4), a(5) /1.0, 2.0, 0.0, 0.0, 0.0/
                         */
-                        handle_implied_do_loop_data_stmt(x, a, object, curr_value);
+                        handle_implied_do_loop_data_stmt(x, values, object, curr_value);
                     } else {
                         diag.add(Diagnostic(
                             "There is one variable and multiple values, but the variable is not an array",
@@ -9672,11 +9803,11 @@ public:
                         ASR::expr_t* object = ASRUtils::EXPR(tmp);
                         ASR::ttype_t* obj_type = ASRUtils::expr_type(object);
                         if (ASRUtils::is_array(obj_type)) { // it is an array
-                            handle_array_data_stmt(x, a, obj_type, object, curr_value);
+                            handle_array_data_stmt(x, values, obj_type, object, curr_value);
                         } else if (ASR::is_a<ASR::ImpliedDoLoop_t>(*object)) {
-                            handle_implied_do_loop_data_stmt(x, a, object, curr_value);
+                            handle_implied_do_loop_data_stmt(x, values, object, curr_value);
                         } else {
-                            handle_scalar_data_stmt(x, a, j, curr_value);
+                            handle_scalar_data_stmt(x, a, values, j, curr_value);
                         }
                     }
                 }
@@ -9703,11 +9834,11 @@ public:
                     ASR::expr_t* object = ASRUtils::EXPR(tmp);
                     ASR::ttype_t* obj_type = ASRUtils::expr_type(object);
                     if (ASRUtils::is_array(obj_type)) {
-                        handle_array_data_stmt(x, a, obj_type, object, j);
+                        handle_array_data_stmt(x, values, obj_type, object, j);
                     } else if (ASR::is_a<ASR::ImpliedDoLoop_t>(*object)) {
-                        handle_implied_do_loop_data_stmt(x, a, object, j);
+                        handle_implied_do_loop_data_stmt(x, values, object, j);
                     } else {
-                        handle_scalar_data_stmt(x, a, i, j);
+                        handle_scalar_data_stmt(x, a, values, i, j);
                     }
                 }
             }
