@@ -5817,6 +5817,11 @@ inline ASR::asr_t* make_ArrayConstant_t_util(Allocator &al,
         al, loc, n_data, data, array_type, storage_format);
 }
 
+// Converts a string constant to the character kind `kind`; its length does not
+// change. Returns nullptr if the constant cannot be converted.
+ASR::expr_t* convert_string_constant_kind(Allocator& al, const Location& loc,
+    ASR::StringConstant_t* s, int kind);
+
 // pad (with ' ') or trim character string 'value'
 ASR::expr_t* adjust_character_length(ASR::expr_t* value, int64_t lhs_len, int64_t rhs_len, const Location& loc, Allocator& al);
 

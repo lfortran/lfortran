@@ -917,7 +917,10 @@ static inline ASR::expr_t* compare_helper(Allocator &al, ASR::expr_t* left_value
                                 right_value)->m_s;
         std::string left_str = ASRUtils::remove_trailing_white_spaces(std::string(left_val));
         std::string right_str = ASRUtils::remove_trailing_white_spaces(std::string(right_val));
-        int strcmp_result = left_str.compare(right_str);
+        int strcmp_result = ASRUtils::extract_kind_from_ttype_t(
+                ASRUtils::expr_type(left_value)) > 1
+            ? utf8_compare_blank_padded(left_str, right_str)
+            : left_str.compare(right_str);
         bool result = true;
         switch (asr_op) {
             case (ASR::cmpopType::Eq) : {
@@ -16326,6 +16329,21 @@ public:
                     }
                     init_expr = ASRUtils::EXPR(tmp);
                     value = ASRUtils::expr_value(init_expr);
+
+                    if (is_char_type && value && ASR::is_a<ASR::StringConstant_t>(*value)
+                            && !has_pdt_kind_placeholder(type)) {
+                        int kind = ASRUtils::extract_kind_from_ttype_t(type);
+                        if (ASRUtils::extract_kind_from_ttype_t(
+                                ASRUtils::expr_type(value)) != kind) {
+                            ASR::expr_t* converted = ASRUtils::convert_string_constant_kind(
+                                al, value->base.loc,
+                                ASR::down_cast<ASR::StringConstant_t>(value), kind);
+                            if (converted) {
+                                value = converted;
+                                init_expr = converted;
+                            }
+                        }
+                    }
 
                     if (is_null_intrinsic_reference(s.m_initializer)
                             && !is_pointer && !is_allocatable) {

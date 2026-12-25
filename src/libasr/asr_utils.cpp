@@ -15358,6 +15358,36 @@ int64_t get_ArrayConstant_data_size(size_t n_args, ASR::ttype_t* a_type) {
     return n_args * element_size;
 }
 
+ASR::expr_t* convert_string_constant_kind(Allocator& al, const Location& loc,
+        ASR::StringConstant_t* s, int kind) {
+    ASR::String_t* s_type = get_string_type(s->m_type);
+    int64_t len = 0;
+    if (!s_type->m_len || !extract_value(s_type->m_len, len) || len < 0) {
+        return nullptr;
+    }
+    std::string text;
+    if (s_type->m_kind == 1 && kind == 4) {
+        for (int64_t i = 0; i < len; i++) {
+            utf8_encode_constant_character(text,
+                static_cast<unsigned char>(s->m_s[i]));
+        }
+    } else if (s_type->m_kind == 4 && kind == 1) {
+        std::vector<uint32_t> code_points = utf8_decode(std::string(s->m_s));
+        if (static_cast<int64_t>(code_points.size()) != len) {
+            return nullptr;
+        }
+        for (uint32_t code_point : code_points) {
+            text += static_cast<char>(static_cast<uint8_t>(code_point & 0xFFu));
+        }
+    } else {
+        return nullptr;
+    }
+    ASR::ttype_t* type = TYPE(ASR::make_String_t(al, s_type->base.base.loc, kind,
+        s_type->m_len, ASR::string_length_kindType::ExpressionLength,
+        ASR::string_physical_typeType::DescriptorString));
+    return EXPR(ASR::make_StringConstant_t(al, loc, s2c(al, text), type));
+}
+
 ASR::expr_t* adjust_character_length(ASR::expr_t* value, int64_t lhs_len, int64_t rhs_len, const Location& loc, Allocator& al) {
     value = ASRUtils::expr_value(value);
     ASR::StringConstant_t* string_constant = ASR::down_cast<ASR::StringConstant_t>(value);
