@@ -20,6 +20,12 @@ namespace LCompilers::CommandLineInterface {
     namespace lsi = LCompilers::LLanguageServer::Interface;
 #endif
 
+    // Classify a file by the suffix of its name like GFortran, which does not
+    // know .f18 and .f23.
+    bool is_fortran_source_file(const std::string &path);
+    bool is_fixed_form_source_file(const std::string &path);
+    bool is_preprocessed_source_file(const std::string &path);
+
     struct LFortranCommandLineOpts {
         bool arg_S = false;
         bool arg_c = false;

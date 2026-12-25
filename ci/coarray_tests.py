@@ -103,8 +103,10 @@ def check_source_dependencies(head, test):
     # Ordinary continuation between tokens (e.g. after a comma) remains safe.
     if re.search(r"(?m)\w&|^[ \t]*&", code):
         raise ValueError("continued coarray tokens may hide dependencies")
+    # The WAIT of EVENT WAIT and NOTIFY WAIT is not the WAIT statement of
+    # asynchronous I/O.
     if re.search(r"(?im)^\s*#|\b(?:include|open|read|inquire|close|backspace|endfile|"
-                 r"rewind|flush|wait|bind|submodule|get_command_argument|"
+                 r"rewind|flush|(?<!event )(?<!notify )wait|bind|submodule|get_command_argument|"
                  r"get_environment_variable|execute_command_line)\b"
                  r"|\bwrite\b(?!\s*\(\s*\*\s*,)", code):
         raise ValueError("coarray file dependencies need conservative reference validation")

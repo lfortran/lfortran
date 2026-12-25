@@ -397,14 +397,14 @@ module lfortran_intrinsic_ieee_arithmetic
         r = abs(x) * sign(1.0_real64, y)
     end function
 
-    elemental function spieee_support_datatype(x) result(r)
+    pure function spieee_support_datatype(x) result(r)
         use iso_fortran_env, only: real32
-        real(real32), intent(in) :: x
+        real(real32), intent(in), optional :: x
         logical :: r
         r = .true.
     end function
 
-    elemental function dpieee_support_datatype(x) result(r)
+    pure function dpieee_support_datatype(x) result(r)
         use iso_fortran_env, only: real64
         real(real64), intent(in) :: x
         logical :: r
@@ -517,28 +517,28 @@ module lfortran_intrinsic_ieee_arithmetic
         r = c_fma(a, b, c)
     end function
 
-    elemental function spieee_support_inf(x) result(r)
+    pure function spieee_support_inf(x) result(r)
         use iso_fortran_env, only: real32
-        real(real32), intent(in) :: x
+        real(real32), intent(in), optional :: x
         logical :: r
         r = .true.
     end function
 
-    elemental function dpieee_support_inf(x) result(r)
+    pure function dpieee_support_inf(x) result(r)
         use iso_fortran_env, only: real64
         real(real64), intent(in) :: x
         logical :: r
         r = .true.
     end function
 
-    elemental function spieee_support_nan(x) result(r)
+    pure function spieee_support_nan(x) result(r)
         use iso_fortran_env, only: real32
-        real(real32), intent(in) :: x
+        real(real32), intent(in), optional :: x
         logical :: r
         r = .true.
     end function
 
-    elemental function dpieee_support_nan(x) result(r)
+    pure function dpieee_support_nan(x) result(r)
         use iso_fortran_env, only: real64
         real(real64), intent(in) :: x
         logical :: r
@@ -1074,19 +1074,19 @@ module lfortran_intrinsic_ieee_arithmetic
         call c_ieee_fma10(a, b, c, r)
     end function
 
-    elemental function xpieee_support_datatype(x) result(r)
+    pure function xpieee_support_datatype(x) result(r)
         real(10), intent(in) :: x
         logical :: r
         r = .true.
     end function
 
-    elemental function xpieee_support_inf(x) result(r)
+    pure function xpieee_support_inf(x) result(r)
         real(10), intent(in) :: x
         logical :: r
         r = .true.
     end function
 
-    elemental function xpieee_support_nan(x) result(r)
+    pure function xpieee_support_nan(x) result(r)
         real(10), intent(in) :: x
         logical :: r
         r = .true.
@@ -1257,21 +1257,21 @@ module lfortran_intrinsic_ieee_arithmetic
         call c_ieee_fmaq(a, b, c, r)
     end function
 
-    elemental function qpieee_support_datatype(x) result(r)
+    pure function qpieee_support_datatype(x) result(r)
         use iso_fortran_env, only: real128
         real(real128), intent(in) :: x
         logical :: r
         r = .true.
     end function
 
-    elemental function qpieee_support_inf(x) result(r)
+    pure function qpieee_support_inf(x) result(r)
         use iso_fortran_env, only: real128
         real(real128), intent(in) :: x
         logical :: r
         r = .true.
     end function
 
-    elemental function qpieee_support_nan(x) result(r)
+    pure function qpieee_support_nan(x) result(r)
         use iso_fortran_env, only: real128
         real(real128), intent(in) :: x
         logical :: r

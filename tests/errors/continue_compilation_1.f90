@@ -2226,7 +2226,7 @@ end subroutine common_object_allocatable_error
 
 subroutine common_object_coarray_error()
     implicit none
-    integer :: c[*]
+    integer, save :: c[*]
     common /cc1_coarray_blk/ c  ! {Error} coarray 'c' cannot be in a common block
 end subroutine common_object_coarray_error
 
@@ -7059,3 +7059,451 @@ contains
         cc1_gl_n = 1
     end subroutine getlog
 end subroutine cc1_getlog_shadow
+
+! The size of the shape is not constant if a loop has run-time bounds, also when
+! the type-spec converts the loop
+subroutine cc1_reshape_shape_size(cc1_rs_v, cc1_rs_s, cc1_rs_n)
+    integer, intent(in) :: cc1_rs_v(6), cc1_rs_s(3), cc1_rs_n
+    integer(8) :: cc1_rs_k(1)
+    integer :: cc1_rs_i
+    cc1_rs_k = 1
+    print *, reshape(cc1_rs_v, [integer(8) :: (cc1_rs_s(cc1_rs_i), cc1_rs_i=1,cc1_rs_n), cc1_rs_k(1:1)])  ! {Error} `shape` array in reshape intrinsic should be of constant size
+end subroutine cc1_reshape_shape_size
+
+! Without a USE statement, only the names of intrinsic procedures are accepted
+! in addition to the entities of the module.
+module cc1_access_stmt_no_use_m
+    implicit none
+    private :: aint, sqrt
+    private :: cc1_asn_missing  ! {Error} 'cc1_asn_missing' in a private statement is not declared in module 'cc1_access_stmt_no_use_m'
+    public :: ieee_value  ! {Error} 'ieee_value' in a public statement is not declared in module 'cc1_access_stmt_no_use_m'
+    private :: newunit  ! {Error} 'newunit' in a private statement is not declared in module 'cc1_access_stmt_no_use_m'
+end module
+
+! An array operand of a defined operation has the rank of the dummy argument.
+module cc1_op_rank_m
+    implicit none
+    type :: cc1_opr_t
+        integer :: i = 0
+    end type
+    interface operator(+)
+        module procedure cc1_opr_vector
+    end interface
+    interface operator(==)
+        module procedure cc1_opr_vector
+    end interface
+    interface operator(.and.)
+        module procedure cc1_opr_vector
+    end interface
+    interface operator(-)
+        module procedure cc1_opr_any
+    end interface
+contains
+    integer function cc1_opr_vector(i, a)
+        integer, intent(in) :: i
+        type(cc1_opr_t), intent(in) :: a(:)
+        cc1_opr_vector = i + sum(a%i)
+    end function
+    integer function cc1_opr_any(a, b)
+        type(cc1_opr_t), intent(in) :: a
+        class(*), intent(in) :: b(:)
+        cc1_opr_any = a%i + size(b)
+    end function
+    subroutine cc1_opr_use(s, a, k)
+        type(cc1_opr_t), intent(in) :: s, a(:, :)
+        integer, intent(in) :: k(:, :)
+        integer :: n
+        n = 4 + a  ! {Error} Operator `+` undefined for the types in the expression `integer(4) + cc1_opr_t[:, :]`
+        n = 4 == a  ! {Error} Operands of comparison operator '==' are not comparable: integer == cc1_opr_t[:, :]
+        n = 4 .and. a  ! {Error} Left operand must be LOGICAL or LOGICAL array
+        n = s - k  ! {Error} Operator `-` undefined for the types in the expression `cc1_opr_t - integer(4)[:, :]`
+        n = s - 5  ! {Error} Operator `-` undefined for the types in the expression `cc1_opr_t - integer(4)`
+    end subroutine
+end module
+
+! An elemental `operator(//)` with an array operand has an array result.
+module cc1_elemental_concat_m
+    implicit none
+    type :: cc1_str
+        integer :: n
+    end type
+    interface operator(//)
+        module procedure cat
+    end interface
+contains
+    elemental type(cc1_str) function cat(a, b)
+        type(cc1_str), intent(in) :: a, b
+        cat%n = 10*a%n + b%n
+    end function
+end module
+
+subroutine cc1_elemental_concat()
+    use cc1_elemental_concat_m
+    implicit none
+    type(cc1_str) :: a(2), s
+    s = a // s  ! {Error} an array cannot be assigned to a scalar
+    s = s // a  ! {Error} an array cannot be assigned to a scalar
+end subroutine
+
+! RECL= is for direct and sequential access only.
+subroutine cc1_open_recl()
+    integer :: cc1_or_u
+    open(newunit=cc1_or_u, file='cc1.dat', access='stream', recl=80)  ! {Error} `recl` is not permitted with access='stream'
+    open(newunit=cc1_or_u, file='cc1.dat', access='sequential', recl=80)
+end subroutine cc1_open_recl
+
+module cc1_image_control_specifiers_m
+    use iso_fortran_env, only: team_type
+contains
+    subroutine cc1_sync_all_stat_twice()
+        integer :: s, t
+        sync all (stat=s, stat=t)  ! {Error} `stat` specifier of `sync all` must not appear more than once
+    end subroutine
+    subroutine cc1_sync_memory_errmsg_twice()
+        character(len=20) :: m1, m2
+        sync memory (errmsg=m1, errmsg=m2)  ! {Error} `errmsg` specifier of `sync memory` must not appear more than once
+    end subroutine
+    subroutine cc1_sync_images_stat_twice()
+        integer :: s, t
+        character(len=20) :: m1
+        sync images (*, stat=s, errmsg=m1, stat=t)  ! {Error} `stat` specifier of `sync images` must not appear more than once
+    end subroutine
+    subroutine cc1_form_team_new_index_twice()
+        type(team_type) :: tm
+        form team (1, tm, new_index=1, new_index=2)  ! {Error} `new_index` specifier of `form team` must not appear more than once
+    end subroutine
+    subroutine cc1_sync_all_new_index()
+        sync all (new_index=1)  ! {Error} `new_index` is not a valid specifier of `sync all`
+    end subroutine
+end module
+
+! The array-spec of an entity in a POINTER or TARGET statement
+subroutine cc1_attr_stmt_shape(cc1_ats_r, cc1_ats_d)
+    implicit none
+    integer :: cc1_ats_p, cc1_ats_t(3), cc1_ats_r, cc1_ats_d(2), cc1_ats_l
+    pointer :: cc1_ats_p(4)  ! {Error} Pointer array 'cc1_ats_p' must have a deferred shape
+    target :: cc1_ats_t(3)  ! {Error} Duplicate DIMENSION attribute specified
+    pointer :: cc1_ats_r(..)  ! {Error} Pointer array 'cc1_ats_r' must have a deferred shape
+    target :: cc1_ats_d(..)  ! {Error} Duplicate DIMENSION attribute specified
+    target :: cc1_ats_l(..)  ! {Error} Assumed-rank variable 'cc1_ats_l' must be a dummy argument.
+end subroutine cc1_attr_stmt_shape
+
+subroutine cc1_assigned_format_not_format()
+    implicit none
+    integer :: f, g
+    assign 10 to f
+10  continue
+    print g  ! {Error} no ASSIGN statement assigns the label of a FORMAT statement to `g`
+    write(*, f) 1  ! {Error} no ASSIGN statement assigns the label of a FORMAT statement to `f`
+end subroutine
+
+! The name of a generic interface is the name of a procedure only if exactly
+! one specific procedure of the interface has that name.
+module cc1_generic_proc_name_a
+    interface cc1_gpn
+        module procedure cc1_gpn
+    end interface
+    interface cc1_gpn_other
+        module procedure cc1_gpn_specific
+    end interface
+    interface cc1_gpn_third  ! its specific procedure is the name of another generic interface
+        module procedure cc1_gpn
+    end interface
+contains
+    integer function cc1_gpn(x)
+        integer, intent(in) :: x
+        cc1_gpn = x
+    end function cc1_gpn
+    integer function cc1_gpn_specific(x)
+        integer, intent(in) :: x
+        cc1_gpn_specific = x
+    end function cc1_gpn_specific
+    subroutine cc1_gpn_apply(cc1_gpn_f)
+        interface
+            integer function cc1_gpn_f(x)
+                integer, intent(in) :: x
+            end function cc1_gpn_f
+        end interface
+        print *, cc1_gpn_f(1)
+    end subroutine cc1_gpn_apply
+end module cc1_generic_proc_name_a
+
+module cc1_generic_proc_name_b
+    interface cc1_gpn
+        module procedure cc1_gpn
+    end interface
+contains
+    integer function cc1_gpn(x)
+        real, intent(in) :: x
+        cc1_gpn = int(x)
+    end function cc1_gpn
+end module cc1_generic_proc_name_b
+
+subroutine cc1_generic_proc_name_errors()
+    use cc1_generic_proc_name_a
+    use cc1_generic_proc_name_b
+    call cc1_gpn_apply(cc1_gpn)  ! {Error} the name 'cc1_gpn' is ambiguous: more than one specific procedure of the generic interface 'cc1_gpn' has this name
+    call cc1_gpn_apply(cc1_gpn_other)  ! {Error} Symbol 'cc1_gpn_other' must be a variable or a procedure
+    call cc1_gpn_apply(cc1_gpn_third)  ! {Error} Symbol 'cc1_gpn_third' must be a variable or a procedure
+    print *, cc1_gpn(1), cc1_gpn(1.0)
+end subroutine cc1_generic_proc_name_errors
+
+subroutine cc1_equivalence_inconsistent_sets()
+    integer :: a(10), b(3)
+    equivalence (a, b), (a(4), b)  ! {Error} inconsistent EQUIVALENCE: 'b' is already associated at another position
+end subroutine
+
+subroutine cc1_equivalence_inconsistent_chain()
+    integer :: a(4), b(4), c(2)
+    equivalence (a, b), (b(2), c)
+    equivalence (c, a(3))  ! {Error} inconsistent EQUIVALENCE: 'a' is already associated at another position
+end subroutine
+
+subroutine cc1_equivalence_same_array()
+    integer :: a(4)
+    equivalence (a(1), a(2))  ! {Error} inconsistent EQUIVALENCE: 'a' is already associated at another position
+end subroutine
+
+subroutine cc1_equivalence_subscript()
+    integer :: a(4), b(2)
+    equivalence (a(5), b)  ! {Error} Array index 5 is out of bounds (1 to 4) in dimension 1
+end subroutine
+
+subroutine cc1_equivalence_named_constant()
+    integer, parameter :: a(4) = 1
+    integer :: b(2)
+    equivalence (a, b)  ! {Error} named constant 'a' cannot be an equivalence object
+end subroutine
+
+! DTIME (GNU extension) takes a real(4) array of size 2 or more.
+subroutine dtime_invalid_args(t, d, short, n, c)
+    implicit none
+    real(4), intent(out) :: t(2)
+    real(8), intent(out) :: d(2)
+    real(4), intent(out) :: short(1)
+    integer, intent(out) :: n
+    real(4), intent(in) :: c(2)
+    real(4) :: r
+    r = dtime(d)  ! {Error} dtime requires one rank-1 real(4) output array of size at least 2
+    r = dtime(short)  ! {Error} dtime requires one rank-1 real(4) output array of size at least 2
+    r = dtime(c)  ! {Error} dtime requires one rank-1 real(4) output array of size at least 2
+    call dtime(d, r)  ! {Error} dtime values argument must be a rank-1 real(4) output array of size at least 2
+    call dtime(t, n)  ! {Error} dtime time argument must be a scalar real(4) output variable
+    call dtime(t)  ! {Error} Incorrect number of arguments passed to the 'dtime' intrinsic
+end subroutine
+
+! Not supported yet: the entry point `cc1_entry_class_set` has a polymorphic dummy argument,
+! `cc1_entry_final_set` and `cc1_entry_final_component_set` a finalizable one, that the
+! procedure itself does not have.
+subroutine cc1_entry_class(n)  ! {Error} Argument type not supported yet
+    type :: t
+        integer :: i
+    end type
+    integer :: n
+    class(t) :: v
+    n = 1
+    return
+    entry cc1_entry_class_set(v)
+    v%i = 2
+end subroutine
+
+module cc1_entry_final_m
+    type :: t
+        integer :: i
+    contains
+        final :: finish
+    end type
+contains
+    subroutine finish(x)
+        type(t), intent(inout) :: x
+    end subroutine
+
+    subroutine cc1_entry_final(n)  ! {Error} Argument type not supported yet
+        integer :: n
+        type(t) :: v
+        n = 1
+        return
+        entry cc1_entry_final_set(v)
+        v%i = 2
+    end subroutine
+end module
+
+module cc1_entry_final_component_m
+    use cc1_entry_final_m, only: t
+    type :: holder
+        type(t) :: a
+    end type
+contains
+    subroutine cc1_entry_final_component(n)  ! {Error} Argument type not supported yet
+        integer :: n
+        type(holder) :: v
+        n = 1
+        return
+        entry cc1_entry_final_component_set(v)
+        v%a%i = 2
+    end subroutine
+end module
+
+! The bounds of `w` depend on `p`, which the procedure itself does not have.
+subroutine cc1_entry_bounds(k)  ! {Error} Argument type not supported yet
+    type :: t
+        integer :: n
+    end type
+    integer :: k
+    type(t) :: p
+    integer :: w(p%n)
+    k = 1
+    return
+    entry cc1_entry_bounds_set(p, w)
+    w = k
+end subroutine
+
+! An associate name for the selector of SELECT TYPE, or for a part of it, in a
+! type guard block is only definable when the selector is
+subroutine cc1_select_type_guard_associate(w)
+    type :: base_t
+        integer :: i = 0
+    end type
+    type, extends(base_t) :: child_t
+        real :: a(3) = 0
+    end type
+    class(base_t), intent(in) :: w
+    select type (w)
+    class is (child_t)
+        associate (a => w%a, q => w)
+            a = 1  ! {Error} an associate name with a nondefinable selector cannot appear in a variable definition context
+            q%i = 2  ! {Error} an associate name with a nondefinable selector cannot appear in a variable definition context
+        end associate
+    type is (child_t)
+        associate (a => w%a, q => w)
+            read *, a  ! {Error} an associate name with a nondefinable selector cannot appear in a variable definition context
+            q%a = 3  ! {Error} an associate name with a nondefinable selector cannot appear in a variable definition context
+        end associate
+    end select
+end subroutine
+
+! An operand of a user-defined operator has the rank of the dummy argument.
+module cc1_defop_rank_m
+    implicit none
+    type :: cc1_left_t
+        integer :: i = 0
+    contains
+        procedure :: cc1_left_int
+        generic :: operator(.bound.) => cc1_left_int
+    end type
+    type :: cc1_right_t
+        integer :: i = 0
+    contains
+        procedure, pass(y) :: cc1_right_left
+        generic :: operator(.bound.) => cc1_right_left
+    end type
+    interface operator(.scalararg.)
+        module procedure cc1_scalar, cc1_scalar_scalar
+    end interface
+    interface operator(.anyarg.)
+        module procedure cc1_any, cc1_any_any
+    end interface
+contains
+    integer function cc1_left_int(x, y)
+        class(cc1_left_t), intent(in) :: x
+        integer, intent(in) :: y
+        cc1_left_int = x%i + y
+    end function
+    integer function cc1_right_left(x, y)
+        class(cc1_left_t), intent(in) :: x
+        class(cc1_right_t), intent(in) :: y
+        cc1_right_left = x%i + y%i
+    end function
+    integer function cc1_scalar(x)
+        real, intent(in) :: x
+        cc1_scalar = int(x)
+    end function
+    integer function cc1_scalar_scalar(x, y)
+        real, intent(in) :: x, y
+        cc1_scalar_scalar = int(x + y)
+    end function
+    integer function cc1_any(x)
+        class(*), intent(in) :: x
+        cc1_any = 1
+    end function
+    integer function cc1_any_any(x, y)
+        class(*), intent(in) :: x, y(:)
+        cc1_any_any = size(y)
+    end function
+    subroutine cc1_defop_rank_use(a, p, g, l, r)
+        real, allocatable, intent(in) :: a(:)
+        real, pointer, intent(in) :: p(:, :)
+        real, intent(in) :: g(..)
+        type(cc1_left_t), intent(in) :: l(:)
+        type(cc1_right_t), intent(in) :: r
+        integer :: n
+        n = .scalararg. a(1)
+        n = .anyarg. a(1)
+        n = a(1) .anyarg. a
+        n = l(1) .bound. r
+        n = .scalararg. a  ! {Error} no matching procedure: rank 1 operand, scalar dummy
+        n = .scalararg. p  ! {Error} no matching procedure: rank 2 operand, scalar dummy
+        n = .scalararg. g  ! {Error} no matching procedure: assumed-rank operand, scalar dummy
+        n = a(1) .scalararg. g  ! {Error} no matching procedure: assumed-rank operand, scalar dummy
+        n = .anyarg. a  ! {Error} no matching procedure: rank 1 operand, scalar class(*) dummy
+        n = .anyarg. g  ! {Error} no matching procedure: assumed-rank operand, scalar class(*) dummy
+        n = a(1) .anyarg. p  ! {Error} no matching procedure: rank 2 operand, rank 1 class(*) dummy
+        n = a(1) .anyarg. g  ! {Error} no matching procedure: assumed-rank operand, rank 1 class(*) dummy
+        n = l .bound. r  ! {Error} no matching procedure: rank 1 operand, scalar dummy
+    end subroutine
+end module
+
+subroutine assign_real_variable_in_continue_compilation_1()
+    implicit none
+    real :: x
+    go to 10
+5   go to x, (20)  ! {Error} the variable `x` of an assign or assigned go to statement must be a scalar integer(4)
+10  assign 20 to x  ! {Error} the variable `x` of an assign or assigned go to statement must be a scalar integer(4)
+    go to 5
+20  continue
+end subroutine
+
+subroutine assign_kind_and_rank_in_continue_compilation_1(y)
+    implicit none
+    class(*) :: y
+    integer :: n(3)
+    integer(8) :: n8
+    integer(2) :: n2
+    assign 10 to n8  ! {Error} the variable `n8` of an assign or assigned go to statement must be a scalar integer(4)
+    assign 10 to n2  ! {Error} the variable `n2` of an assign or assigned go to statement must be a scalar integer(4)
+    assign 10 to n  ! {Error} the variable `n` of an assign or assigned go to statement must be a scalar integer(4)
+    assign 10 to y  ! {Error} the variable `y` of an assign or assigned go to statement must be a scalar integer(4)
+10  continue
+end subroutine
+
+subroutine goto_into_rank_default_in_continue_compilation_1(a)
+    integer, intent(in) :: a(..)
+    go to 10  ! {Error} branch to label 10 enters a BLOCK construct from outside it
+    select rank (a)
+    rank (1)
+        print *, "one"
+    rank default
+10      print *, "default"
+    end select
+end subroutine
+
+subroutine goto_into_type_is_in_continue_compilation_1(x)
+    class(*), intent(in) :: x
+    go to 10  ! {Error} branch to label 10 enters a BLOCK construct from outside it
+    select type (x)
+    type is (integer)
+10      print *, "integer"
+    end select
+end subroutine
+
+subroutine cc1_bessel_orders()
+    integer :: cc1_bo_n(2)
+    real :: cc1_bo_x, cc1_bo_v(2), cc1_bo_r(2)
+    cc1_bo_r = bessel_jn(1.0, 2, cc1_bo_x)  ! {Error} argument 1 of `bessel_jn` with three arguments must be an integer scalar
+    cc1_bo_r = bessel_jn(1, cc1_bo_n, cc1_bo_x)  ! {Error} argument 2 of `bessel_jn` with three arguments must be an integer scalar
+    cc1_bo_r = bessel_yn(1, 2, 3)  ! {Error} argument 3 of `bessel_yn` with three arguments must be a real scalar
+    cc1_bo_r = bessel_yn(1, 2, cc1_bo_v)  ! {Error} argument 3 of `bessel_yn` with three arguments must be a real scalar
+    cc1_bo_r = bessel_jn(-1, 0, cc1_bo_x)  ! {Error} argument 1 of `bessel_jn` with three arguments must not be negative
+    cc1_bo_r = bessel_jn(2147483648_8, 2147483649_8, cc1_bo_x)  ! {Error} argument 1 of `bessel_jn` with three arguments must not be greater than 2147483647
+    cc1_bo_r = bessel_yn(1, 4294967298_8, cc1_bo_x)  ! {Error} argument 2 of `bessel_yn` with three arguments must not be greater than 2147483647
+end subroutine cc1_bessel_orders

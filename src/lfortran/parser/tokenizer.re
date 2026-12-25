@@ -556,6 +556,17 @@ int Tokenizer::lex(Allocator &al, YYSTYPE &yylval, Location &loc, diag::Diagnost
             'backspace' { KW(BACKSPACE) }
             'bind' { KW(BIND) }
             'block' { KW(BLOCK) }
+            'blockdata' / (whitespace char | whitespace? [\n!;\x00]) {
+                // `blockdata` is not reserved: it is the statement only as
+                // the first word of a statement, followed by a name or by the
+                // end of the statement. Otherwise it is a name.
+                if (last_token == yytokentype::TK_NEWLINE
+                        || last_token == yytokentype::TK_SEMICOLON) {
+                    KW(BLOCKDATA)
+                }
+                token(yylval.string);
+                RET(TK_NAME)
+            }
             'byte' { KW(BYTE) }
             'call' { KW(CALL) }
             'case' { KW(CASE) }

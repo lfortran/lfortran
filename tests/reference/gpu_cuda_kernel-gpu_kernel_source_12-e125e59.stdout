@@ -37,7 +37,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_20gpu_
         }
         j__dc = (__ordinal + 3);
     }
-    a[((int)(i__dc) - (((-(2))))) + (7 * ((int)(j__dc) - (3)))] = (i__dc + (10 * j__dc));
+    a[((int)(i__dc) - (-2)) + (7 * ((int)(j__dc) - (3)))] = (i__dc + (10 * j__dc));
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_1_20gpu_kernel_source_12 {
@@ -78,8 +78,8 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_20gpu_
         }
         i__dc1 = (__ordinal + -2);
     }
-    a[((int)(i__dc1) - (((-(2))))) + (7 * ((int)(j__dc1) - (3)))] = (i__dc1 - j__dc1);
-    b[((int)(j__dc1) - (3)) + (5 * ((int)(i__dc1) - (((-(2))))))] = (i__dc1 + j__dc1);
+    a[((int)(i__dc1) - (-2)) + (7 * ((int)(j__dc1) - (3)))] = (i__dc1 - j__dc1);
+    b[((int)(j__dc1) - (3)) + (5 * ((int)(i__dc1) - (-2)))] = (i__dc1 + j__dc1);
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_2_20gpu_kernel_source_12 {
@@ -164,7 +164,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_3_20gpu_
         }
         j__dc3 = (__ordinal + 7);
     }
-    a[((int)(i__dc3) - (((-(2))))) + (7 * ((int)(j__dc3) - (3)))] = 0;
+    a[((int)(i__dc3) - (-2)) + (7 * ((int)(j__dc3) - (3)))] = 0;
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_4_20gpu_kernel_source_12 {
@@ -207,7 +207,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_4_20gpu_
     {
         int value;
         value = ((2 * i__dc4) - j__dc4);
-        a[((int)(i__dc4) - (((-(2))))) + (7 * ((int)(j__dc4) - (3)))] = value;
+        a[((int)(i__dc4) - (-2)) + (7 * ((int)(j__dc4) - (3)))] = value;
     }
 }
 
@@ -249,7 +249,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_5_20gpu_
         }
         i__dc5 = (__ordinal + -2);
     }
-    a[((int)(i__dc5) - (((-(2))))) + (7 * ((int)(j__dc5) - (3)))] = (i__dc5 + (2 * j__dc5));
-    b[((int)((10 - j__dc5)) - (3)) + (5 * ((int)(i__dc5) - (((-(2))))))] = (i__dc5 - j__dc5);
+    a[((int)(i__dc5) - (-2)) + (7 * ((int)(j__dc5) - (3)))] = (i__dc5 + (2 * j__dc5));
+    b[((int)((10 - j__dc5)) - (3)) + (5 * ((int)(i__dc5) - (-2)))] = (i__dc5 - j__dc5);
 }
 

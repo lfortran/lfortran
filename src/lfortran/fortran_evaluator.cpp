@@ -1929,6 +1929,7 @@ Result<Vec<uint8_t>> FortranEvaluator::get_wasm(const std::string &code,
 {
     // Src -> AST -> ASR -> WASM
     SymbolTable *old_symbol_table = symbol_table;
+    compiler_options.po.forall_single_loop = true;
     symbol_table = nullptr;
     Result<ASR::TranslationUnit_t*> asr = get_asr2(code, lm, diagnostics);
     symbol_table = old_symbol_table;
@@ -2207,7 +2208,9 @@ Result<std::string> FortranEvaluator::get_fortran2(ASR::TranslationUnit_t &asr,
     // A pass reports a hard error by adding it to the diagnostics, and
     // then there is no program to print.
     bool had_error_before_passes = diagnostics.has_error();
-    pass_manager.apply_passes(al, &asr, compiler_options.po, diagnostics);
+    PassOptions pass_options = compiler_options.po;
+    pass_options.forall_keep_constructors = true;
+    pass_manager.apply_passes(al, &asr, pass_options, diagnostics);
     if (promoted_warnings(diagnostics)
             || (!had_error_before_passes && diagnostics.has_error())) {
         return Error();

@@ -23,24 +23,30 @@ target datalayout = "..."
 @string_const.4 = private global %string_descriptor { i8* getelementptr inbounds ([92 x i8], [92 x i8]* @string_const_data.3, i32 0, i32 0), i64 92 }
 @10 = private unnamed_addr constant [5 x i8] c"%s%s\00", align 1
 @11 = private unnamed_addr constant [4 x i8] c"yes\00", align 1
+@string_const_data.5 = private constant [5 x i8] c"(I10)"
+@string_const.6 = private global %string_descriptor { i8* getelementptr inbounds ([5 x i8], [5 x i8]* @string_const_data.5, i32 0, i32 0), i64 5 }
 @12 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
-@string_const_data.5 = private constant [78 x i8] c"Empty read 2 completed successfully. Starting empty read 3 with unit=*, fmt=*."
-@string_const.6 = private global %string_descriptor { i8* getelementptr inbounds ([78 x i8], [78 x i8]* @string_const_data.5, i32 0, i32 0), i64 78 }
+@string_const_data.7 = private constant [78 x i8] c"Empty read 2 completed successfully. Starting empty read 3 with unit=*, fmt=*."
+@string_const.8 = private global %string_descriptor { i8* getelementptr inbounds ([78 x i8], [78 x i8]* @string_const_data.7, i32 0, i32 0), i64 78 }
 @13 = private unnamed_addr constant [5 x i8] c"%s%s\00", align 1
 @14 = private unnamed_addr constant [4 x i8] c"yes\00", align 1
 @15 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
-@string_const_data.7 = private constant [77 x i8] c"Empty read 3 completed successfully. Starting empty read 4 with format label."
-@string_const.8 = private global %string_descriptor { i8* getelementptr inbounds ([77 x i8], [77 x i8]* @string_const_data.7, i32 0, i32 0), i64 77 }
+@string_const_data.9 = private constant [77 x i8] c"Empty read 3 completed successfully. Starting empty read 4 with format label."
+@string_const.10 = private global %string_descriptor { i8* getelementptr inbounds ([77 x i8], [77 x i8]* @string_const_data.9, i32 0, i32 0), i64 77 }
 @16 = private unnamed_addr constant [5 x i8] c"%s%s\00", align 1
 @17 = private unnamed_addr constant [4 x i8] c"yes\00", align 1
+@string_const_data.11 = private constant [5 x i8] c"(I10)"
+@string_const.12 = private global %string_descriptor { i8* getelementptr inbounds ([5 x i8], [5 x i8]* @string_const_data.11, i32 0, i32 0), i64 5 }
 @18 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
-@string_const_data.9 = private constant [93 x i8] c"Empty read 4 completed successfully. Starting empty read 5 with unit passed through variable."
-@string_const.10 = private global %string_descriptor { i8* getelementptr inbounds ([93 x i8], [93 x i8]* @string_const_data.9, i32 0, i32 0), i64 93 }
+@string_const_data.13 = private constant [93 x i8] c"Empty read 4 completed successfully. Starting empty read 5 with unit passed through variable."
+@string_const.14 = private global %string_descriptor { i8* getelementptr inbounds ([93 x i8], [93 x i8]* @string_const_data.13, i32 0, i32 0), i64 93 }
 @19 = private unnamed_addr constant [5 x i8] c"%s%s\00", align 1
 @20 = private unnamed_addr constant [4 x i8] c"yes\00", align 1
+@string_const_data.15 = private constant [5 x i8] c"(I10)"
+@string_const.16 = private global %string_descriptor { i8* getelementptr inbounds ([5 x i8], [5 x i8]* @string_const_data.15, i32 0, i32 0), i64 5 }
 @21 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
-@string_const_data.11 = private constant [77 x i8] c"Empty read 5 completed successfully. All empty reads completed without error."
-@string_const.12 = private global %string_descriptor { i8* getelementptr inbounds ([77 x i8], [77 x i8]* @string_const_data.11, i32 0, i32 0), i64 77 }
+@string_const_data.17 = private constant [77 x i8] c"Empty read 5 completed successfully. All empty reads completed without error."
+@string_const.18 = private global %string_descriptor { i8* getelementptr inbounds ([77 x i8], [77 x i8]* @string_const_data.17, i32 0, i32 0), i64 77 }
 @22 = private unnamed_addr constant [5 x i8] c"%s%s\00", align 1
 
 define internal void @_lcompilers_get_command_argument_(i32* %number, i8* %value, i64 %__libasr_len_value) {
@@ -245,30 +251,31 @@ then:                                             ; preds = %.entry
   %26 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.4, i32 0, i32 0), align 8
   call void @_lfortran_printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @10, i32 0, i32 0), i8* %26, i32 92, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @9, i32 0, i32 0), i32 1)
   store i32 0, i32* %10, align 4
-  call void @_lfortran_connect_unit_for_read(i32 -2, i32 0, i32* null)
-  call void @_lfortran_empty_read(i32 -2, i32* %10, i32 1)
+  call void @_lfortran_connect_unit_for_read(i32 5, i32 0, i32* null)
   %27 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.6, i32 0, i32 0), align 8
-  call void @_lfortran_printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @13, i32 0, i32 0), i8* %27, i32 78, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @12, i32 0, i32 0), i32 1)
+  call void (i32, i32*, i32*, i8*, i64, i8*, i64, i32, i8*, i64, ...) @_lfortran_formatted_read(i32 5, i32* null, i32* %9, i8* getelementptr inbounds ([4 x i8], [4 x i8]* @11, i32 0, i32 0), i64 3, i8* %27, i64 5, i32 0, i8* null, i64 0)
+  %28 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.8, i32 0, i32 0), align 8
+  call void @_lfortran_printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @13, i32 0, i32 0), i8* %28, i32 78, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @12, i32 0, i32 0), i32 1)
   store i32 0, i32* %8, align 4
   call void @_lfortran_empty_read(i32 -2, i32* %8, i32 1)
-  %28 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.8, i32 0, i32 0), align 8
-  call void @_lfortran_printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @16, i32 0, i32 0), i8* %28, i32 77, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @15, i32 0, i32 0), i32 1)
+  %29 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.10, i32 0, i32 0), align 8
+  call void @_lfortran_printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @16, i32 0, i32 0), i8* %29, i32 77, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @15, i32 0, i32 0), i32 1)
   br label %goto_target
 
 goto_target:                                      ; preds = %then
   store i32 0, i32* %6, align 4
-  call void @_lfortran_empty_read(i32 -2, i32* %6, i32 1)
-  %29 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.10, i32 0, i32 0), align 8
-  call void @_lfortran_printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @19, i32 0, i32 0), i8* %29, i32 93, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @18, i32 0, i32 0), i32 1)
+  %30 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.12, i32 0, i32 0), align 8
+  call void (i32, i32*, i32*, i8*, i64, i8*, i64, i32, i8*, i64, ...) @_lfortran_formatted_read(i32 -1, i32* null, i32* %5, i8* getelementptr inbounds ([4 x i8], [4 x i8]* @17, i32 0, i32 0), i64 3, i8* %30, i64 5, i32 0, i8* null, i64 0)
+  %31 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.14, i32 0, i32 0), align 8
+  call void @_lfortran_printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @19, i32 0, i32 0), i8* %31, i32 93, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @18, i32 0, i32 0), i32 1)
   store i32 5, i32* %unit_num, align 4
-  %30 = load i32, i32* %unit_num, align 4
-  %31 = icmp eq i32 %30, 5
-  %32 = select i1 %31, i32 -2, i32 %30
+  %32 = load i32, i32* %unit_num, align 4
   store i32 0, i32* %4, align 4
   call void @_lfortran_connect_unit_for_read(i32 %32, i32 0, i32* null)
-  call void @_lfortran_empty_read(i32 %32, i32* %4, i32 1)
-  %33 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.12, i32 0, i32 0), align 8
-  call void @_lfortran_printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @22, i32 0, i32 0), i8* %33, i32 77, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @21, i32 0, i32 0), i32 1)
+  %33 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.16, i32 0, i32 0), align 8
+  call void (i32, i32*, i32*, i8*, i64, i8*, i64, i32, i8*, i64, ...) @_lfortran_formatted_read(i32 %32, i32* null, i32* %3, i8* getelementptr inbounds ([4 x i8], [4 x i8]* @20, i32 0, i32 0), i64 3, i8* %33, i64 5, i32 0, i8* null, i64 0)
+  %34 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.18, i32 0, i32 0), align 8
+  call void @_lfortran_printf(i8* getelementptr inbounds ([5 x i8], [5 x i8]* @22, i32 0, i32 0), i8* %34, i32 77, i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @21, i32 0, i32 0), i32 1)
   br label %ifcont
 
 else:                                             ; preds = %.entry
@@ -284,9 +291,9 @@ FINALIZE_SYMTABLE_read_83:                        ; preds = %return
   br label %Finalize_Variable_empty_read
 
 Finalize_Variable_empty_read:                     ; preds = %FINALIZE_SYMTABLE_read_83
-  %34 = getelementptr %string_descriptor, %string_descriptor* %empty_read, i32 0, i32 0
-  %35 = load i8*, i8** %34, align 8
-  call void @_lfortran_free_alloc(i8* %2, i8* %35)
+  %35 = getelementptr %string_descriptor, %string_descriptor* %empty_read, i32 0, i32 0
+  %36 = load i8*, i8** %35, align 8
+  call void @_lfortran_free_alloc(i8* %2, i8* %36)
   call void @_lfortran_internal_alloc_finalize()
   ret i32 0
 }
@@ -303,6 +310,8 @@ declare void @_lfortran_printf(i8*, i8*, i32, i32, i8*, i32)
 declare void @_lfortran_empty_read(i32, i32*, i32)
 
 declare void @_lfortran_connect_unit_for_read(i32, i32, i32*)
+
+declare void @_lfortran_formatted_read(i32, i32*, i32*, i8*, i64, i8*, i64, i32, i8*, i64, ...)
 
 declare void @_lfortran_internal_alloc_finalize()
 

@@ -15,7 +15,7 @@ kernel void __lfortran_gpu_kernel_0_20gpu_kernel_source_12(
     i__dc_gpu = ((__flat_idx_gpu - ((__flat_idx_gpu / ((4 - -2) + 1)) * ((4 - -2) + 1))) + -2);
     __flat_idx_gpu = (__flat_idx_gpu / ((4 - -2) + 1));
     j__dc_gpu = (__flat_idx_gpu + 3);
-    a_gpu[((int)(i__dc_gpu) - (((-(2))))) + (7 * ((int)(j__dc_gpu) - (3)))] = (i__dc_gpu + (10 * j__dc_gpu));
+    a_gpu[((int)(i__dc_gpu) - (-2)) + (7 * ((int)(j__dc_gpu) - (3)))] = (i__dc_gpu + (10 * j__dc_gpu));
 }
 
 kernel void __lfortran_gpu_kernel_1_20gpu_kernel_source_12(
@@ -33,8 +33,8 @@ kernel void __lfortran_gpu_kernel_1_20gpu_kernel_source_12(
     j__dc1_gpu = ((__flat_idx_gpu - ((__flat_idx_gpu / ((7 - 3) + 1)) * ((7 - 3) + 1))) + 3);
     __flat_idx_gpu = (__flat_idx_gpu / ((7 - 3) + 1));
     i__dc1_gpu = (__flat_idx_gpu + -2);
-    a_gpu[((int)(i__dc1_gpu) - (((-(2))))) + (7 * ((int)(j__dc1_gpu) - (3)))] = (i__dc1_gpu - j__dc1_gpu);
-    b_gpu[((int)(j__dc1_gpu) - (3)) + (5 * ((int)(i__dc1_gpu) - (((-(2))))))] = (i__dc1_gpu + j__dc1_gpu);
+    a_gpu[((int)(i__dc1_gpu) - (-2)) + (7 * ((int)(j__dc1_gpu) - (3)))] = (i__dc1_gpu - j__dc1_gpu);
+    b_gpu[((int)(j__dc1_gpu) - (3)) + (5 * ((int)(i__dc1_gpu) - (-2)))] = (i__dc1_gpu + j__dc1_gpu);
 }
 
 kernel void __lfortran_gpu_kernel_2_20gpu_kernel_source_12(
@@ -71,7 +71,7 @@ kernel void __lfortran_gpu_kernel_3_20gpu_kernel_source_12(
     i__dc3_gpu = ((__flat_idx_gpu - ((__flat_idx_gpu / ((4 - -2) + 1)) * ((4 - -2) + 1))) + -2);
     __flat_idx_gpu = (__flat_idx_gpu / ((4 - -2) + 1));
     j__dc3_gpu = (__flat_idx_gpu + 7);
-    a_gpu[((int)(i__dc3_gpu) - (((-(2))))) + (7 * ((int)(j__dc3_gpu) - (3)))] = 0;
+    a_gpu[((int)(i__dc3_gpu) - (-2)) + (7 * ((int)(j__dc3_gpu) - (3)))] = 0;
 }
 
 kernel void __lfortran_gpu_kernel_4_20gpu_kernel_source_12(
@@ -91,7 +91,7 @@ kernel void __lfortran_gpu_kernel_4_20gpu_kernel_source_12(
     {
         int value_gpu;
         value_gpu = ((2 * i__dc4_gpu) - j__dc4_gpu);
-        a_gpu[((int)(i__dc4_gpu) - (((-(2))))) + (7 * ((int)(j__dc4_gpu) - (3)))] = value_gpu;
+        a_gpu[((int)(i__dc4_gpu) - (-2)) + (7 * ((int)(j__dc4_gpu) - (3)))] = value_gpu;
     }
 }
 
@@ -110,7 +110,7 @@ kernel void __lfortran_gpu_kernel_5_20gpu_kernel_source_12(
     j__dc5_gpu = ((__flat_idx_gpu - ((__flat_idx_gpu / ((7 - 3) + 1)) * ((7 - 3) + 1))) + 3);
     __flat_idx_gpu = (__flat_idx_gpu / ((7 - 3) + 1));
     i__dc5_gpu = (__flat_idx_gpu + -2);
-    a_gpu[((int)(i__dc5_gpu) - (((-(2))))) + (7 * ((int)(j__dc5_gpu) - (3)))] = (i__dc5_gpu + (2 * j__dc5_gpu));
-    b_gpu[((int)((10 - j__dc5_gpu)) - (3)) + (5 * ((int)(i__dc5_gpu) - (((-(2))))))] = (i__dc5_gpu - j__dc5_gpu);
+    a_gpu[((int)(i__dc5_gpu) - (-2)) + (7 * ((int)(j__dc5_gpu) - (3)))] = (i__dc5_gpu + (2 * j__dc5_gpu));
+    b_gpu[((int)((10 - j__dc5_gpu)) - (3)) + (5 * ((int)(i__dc5_gpu) - (-2)))] = (i__dc5_gpu - j__dc5_gpu);
 }
 

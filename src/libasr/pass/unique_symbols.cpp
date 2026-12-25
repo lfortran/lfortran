@@ -59,6 +59,12 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
     // The symbols renamed to the global name of an external procedure,
     // with the name that they would get otherwise
     std::unordered_map<ASR::symbol_t*, std::string> global_symbols;
+    // The procedures that `--mangle=underscore-ext` renames
+    std::unordered_set<ASR::symbol_t*> underscore_external_symbols;
+    // The local symbols that make way for the external name of a procedure,
+    // with that procedure
+    std::unordered_map<ASR::symbol_t*, ASR::symbol_t*> displaced_locals;
+    std::vector<const ASR::Namelist_t*> namelists;
     SymbolTable* current_scope = nullptr;
 
     SymbolRenameVisitor(bool imm, bool mm, bool gm, bool im, bool am, bool bcm,
@@ -162,6 +168,88 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
         }
     }
 
+    // With `--mangle=underscore-ext`, the name by which other units define an
+    // external procedure can be the name of another symbol of the scope that
+    // declares its interface: in the function `f_` that references the
+    // external function `f`, both `f` and the result variable are `f_`. The
+    // external name is fixed, while a local symbol of a program, a procedure
+    // or a BLOCK is not visible to other units, so the local symbol gets
+    // another name.
+    void rename_locals_with_external_names(SymbolTable *symtab) {
+        if (!mangle_underscore_external) return;
+        std::unordered_map<std::string, ASR::symbol_t*> external_names;
+        std::unordered_set<std::string> names;
+        std::vector<ASR::symbol_t*> locals;
+        for (auto &a: symtab->get_scope()) {
+            auto it = sym_to_renamed.find(a.second);
+            const std::string &name =
+                it == sym_to_renamed.end() ? a.first : it->second;
+            names.insert(a.first);
+            names.insert(name);
+            if (underscore_external_symbols.count(a.second) > 0) {
+                external_names[name] = a.second;
+            } else {
+                locals.push_back(a.second);
+            }
+        }
+        for (ASR::symbol_t *sym: locals) {
+            auto it = sym_to_renamed.find(sym);
+            std::string name = it == sym_to_renamed.end()
+                ? ASRUtils::symbol_name(sym) : it->second;
+            auto external = external_names.find(name);
+            if (external == external_names.end()) continue;
+            displaced_locals[sym] = external->second;
+            do {
+                name += "_local";
+            } while (!names.insert(name).second);
+            if (ASR::is_a<ASR::Function_t>(*sym)) {
+                // The binding label of a BIND(C) interface is its old name
+                ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(sym);
+                ASR::FunctionType_t *f_type = ASRUtils::get_FunctionType(*f);
+                if (f_type->m_abi == ASR::abiType::BindC
+                        && f_type->m_bindc_name == nullptr) {
+                    f_type->m_bindc_name = f->m_name;
+                }
+            }
+            sym_to_renamed[sym] = name;
+        }
+    }
+
+    void visit_Namelist(const ASR::Namelist_t &x) {
+        namelists.push_back(&x);
+    }
+
+    // The names of a namelist group and of its objects are part of the input
+    // and the output, and are taken from the symbols, so these symbols cannot
+    // be renamed. Reports each one that would be, and returns whether there
+    // is any.
+    bool report_displaced_namelist_names(diag::Diagnostics *diagnostics) {
+        bool found = false;
+        auto check = [&](ASR::symbol_t *sym, const std::string &kind) {
+            auto it = displaced_locals.find(sym);
+            if (it == displaced_locals.end()) return;
+            found = true;
+            std::string name = ASRUtils::symbol_name(sym);
+            std::string msg = "the " + kind + " '" + name + "' has the same "
+                "name as the external procedure '"
+                + std::string(ASRUtils::symbol_name(it->second))
+                + "' with --mangle=underscore-ext";
+            if (diagnostics == nullptr) {
+                throw LCompilersException(msg);
+            }
+            diagnostics->message_label(msg, {sym->base.loc},
+                "its name is used in namelist input and output, so it cannot "
+                "be renamed", diag::Level::Error, diag::Stage::ASRPass);
+        };
+        for (const ASR::Namelist_t *group: namelists) {
+            check((ASR::symbol_t*)group, "namelist group");
+            for (size_t i = 0; i < group->n_var_list; i++) {
+                check(group->m_var_list[i], "namelist object");
+            }
+        }
+        return found;
+    }
+
     void visit_TranslationUnit(const ASR::TranslationUnit_t &x) {
         ASR::TranslationUnit_t& xx = const_cast<ASR::TranslationUnit_t&>(x);
         current_scope = xx.m_symtab;
@@ -179,6 +267,7 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
             visit_symbol(*a.second);
         }
         keep_names_of_other_symbols(x.m_symtab);
+        rename_locals_with_external_names(x.m_symtab);
         current_scope = current_scope_copy;
     }
 
@@ -188,11 +277,12 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
         ASR::symbol_t *sym = ASR::down_cast<ASR::symbol_t>((ASR::asr_t*)&x);
         bool should_mangle_copy = should_mangle;
         std::string mod_name_copy = module_name;
-        module_name = std::string(x.m_name) + "_";
+        std::string mangled_mod_name = ASRUtils::mangle_module_name(x.m_name);
+        module_name = mangled_mod_name + "_";
         if (all_symbols_mangling || module_name_mangling || should_mangle) {
-            sym_to_renamed[sym] = update_name(x.m_name);
+            sym_to_renamed[sym] = update_name(mangled_mod_name);
         } else if ( intrinsic_module_name_mangling && x.m_intrinsic ) {
-            sym_to_renamed[sym] = update_name(x.m_name, false, true);
+            sym_to_renamed[sym] = update_name(mangled_mod_name, false, true);
         }
         if ((global_symbols_mangling && startswith(x.m_name, "_global_symbols"))) {
             should_mangle = true;
@@ -237,7 +327,30 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
         if (bindc_mangling || f_type->m_abi != ASR::abiType::BindC) {
             ASR::symbol_t *sym = ASR::down_cast<ASR::symbol_t>((ASR::asr_t*)&x);
             if (all_symbols_mangling || should_mangle) {
+                std::string saved_module_name = module_name;
+                ASR::symbol_t *owner = ASRUtils::get_asr_owner(sym);
+                if (owner && ASR::is_a<ASR::Module_t>(*owner) &&
+                        f_type->m_module &&
+                        f_type->m_deftype == ASR::deftypeType::Implementation) {
+                    ASR::Module_t *mod = ASR::down_cast<ASR::Module_t>(owner);
+                    if (mod->m_parent_module) {
+                        ASR::Function_t *declared = declared_module_interface(
+                            mod->m_symtab->parent, mod->m_parent_module, x.m_name);
+                        if (declared != nullptr) {
+                            ASR::Module_t *declaring_mod =
+                                ASRUtils::get_sym_module(&declared->base);
+                            if (declaring_mod != nullptr) {
+                                // Name a separate module procedure implementation
+                                // after the ancestor module/submodule that declared
+                                // its interface so callers and definition agree.
+                                module_name = ASRUtils::mangle_module_name(
+                                    declaring_mod->m_name) + "_";
+                            }
+                        }
+                    }
+                }
                 sym_to_renamed[sym] = update_name(x.m_name);
+                module_name = saved_module_name;
             }
             if ( fortran_mangling ) {
                 if ( sym_to_renamed.find(sym) != sym_to_renamed.end()
@@ -309,6 +422,7 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
                 if (!has_reserved_prefix && !name.empty()) {
                     ASR::symbol_t *sym = ASR::down_cast<ASR::symbol_t>((ASR::asr_t*)&x);
                     sym_to_renamed[sym] = name + "_";
+                    underscore_external_symbols.insert(sym);
                 }
             }
         }
@@ -340,6 +454,7 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
             }
         }
         keep_names_of_other_symbols(x.m_symtab);
+        rename_locals_with_external_names(x.m_symtab);
         current_scope = current_scope_copy;
     }
 
@@ -461,6 +576,7 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
             this->visit_symbol(*a.second);
         }
         keep_names_of_other_symbols(x.m_symtab);
+        rename_locals_with_external_names(x.m_symtab);
         current_scope = current_scope_copy;
     }
 
@@ -628,6 +744,16 @@ class UniqueSymbolVisitor: public ASR::BaseWalkVisitor<UniqueSymbolVisitor> {
     }
 
     void visit_Module(const ASR::Module_t &x) {
+        ASR::Module_t &xx = const_cast<ASR::Module_t&>(x);
+        if (xx.m_parent_module != nullptr && current_scope != nullptr) {
+            auto it = current_scope->find(xx.m_parent_module);
+            if (it != current_scope->end()) {
+                auto rep = sym_to_new_name.find(it->second);
+                if (rep != sym_to_new_name.end()) {
+                    xx.m_parent_module = s2c(al, rep->second);
+                }
+            }
+        }
         update_symbols_1(x);
     }
 
@@ -942,6 +1068,9 @@ void pass_unique_symbols(Allocator &al, ASR::TranslationUnit_t &unit,
                 pass_options.c_module_variable_mangling,
                 pass_options.mangle_underscore_external);
         v.visit_TranslationUnit(unit);
+        if (v.report_displaced_namelist_names(pass_options.diagnostics)) {
+            return;
+        }
         UniqueSymbolVisitor u(al, v.sym_to_renamed);
         u.visit_TranslationUnit(unit);
     }

@@ -1947,8 +1947,8 @@ namespace StorageSize {
             int /*index_kind*/) {
         ASR::expr_t* arg = new_args[0].m_value;
         LCOMPILERS_ASSERT(is_character(*ASRUtils::extract_type(expr_type(arg))));
-        ASR::expr_t* len = EXPR(ASR::make_StringLen_t(al, loc, arg,
-            return_type, nullptr));
+        ASR::expr_t* len = EXPR(ASR::make_StringLen_t(al, loc,
+            get_string_length_source(arg), return_type, nullptr));
         ASR::expr_t* bits_per_char = ASRUtils::make_IntegerConstant_util(al, loc,
             8, return_type, ASR::integerbozType::Decimal);
         return EXPR(ASR::make_IntegerBinOp_t(al, loc, len, ASR::binopType::Mul,
@@ -4573,23 +4573,30 @@ namespace Anint {
         declare_basic_variables("_lcompilers_anint_" + type_to_str_python_expr(arg_types[0], new_args[0].m_value));
         fill_func_arg("a", arg_types[0]);
         auto result = declare(fn_name, return_type, ReturnVar);
+        // The type of the argument, so that a result of another kind is rounded only once
+        auto t = declare("t", arg_types[0], Local);
         /*
-        * if (x > 0) then
-        *     r = aint(x+0.5)
-        * else
-        *     r = aint(x-0.5)
+        * t = aint(a)
+        * if (abs(a - t) >= 0.5) then   ! a - t is exact, a + 0.5 is not
+        *     if (a > 0) then
+        *         t = t + 1
+        *     else
+        *         t = t - 1
+        *     end if
         * end if
+        * r = t
         */
-        // Make the calls one by one, so the helpers get the same names with every C++ compiler.
-        ASR::expr_t *aint_up = b.CallIntrinsic(scope, {arg_types[0]}, {b.Add(args[0], b.f_t(0.5, arg_types[0]))},
-                                    return_type, 0, Aint::instantiate_Aint);
-        ASR::expr_t *aint_down = b.CallIntrinsic(scope, {arg_types[0]}, {b.Sub(args[0], b.f_t(0.5, arg_types[0]))},
-                                    return_type, 0, Aint::instantiate_Aint);
-        body.push_back(al, b.If(b.Gt(args[0], b.f_t(0, arg_types[0])), {
-            b.Assignment(result, aint_up)
-        }, {
-            b.Assignment(result, aint_down)
-        }));
+        body.push_back(al, b.Assignment(t, b.CallIntrinsic(scope, {arg_types[0]}, {args[0]},
+            arg_types[0], 0, Aint::instantiate_Aint)));
+        body.push_back(al, b.If(b.GtE(b.CallIntrinsic(scope, {arg_types[0]}, {b.Sub(args[0], t)},
+                arg_types[0], 0, Abs::instantiate_Abs), b.f_t(0.5, arg_types[0])), {
+            b.If(b.Gt(args[0], b.f_t(0, arg_types[0])), {
+                b.Assignment(t, b.Add(t, b.f_t(1, arg_types[0])))
+            }, {
+                b.Assignment(t, b.Sub(t, b.f_t(1, arg_types[0])))
+            })
+        }, {}));
+        body.push_back(al, b.Assignment(result, b.r2r_t(t, return_type)));
 
         ASR::symbol_t *f_sym = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
             body, result, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
@@ -8772,19 +8779,22 @@ namespace StringConcat {
         // Only pass declared type lengths (m_len) from the call site (needed when
         // a fixed-length dummy like CHARACTER*1 receives a longer actual whose
         // descriptor carries the actual's length). When m_len is null (deferred or
-        // assumed length), compute len(s1)/len(s2) inside the helper so each
-        // operand expression is evaluated exactly once.
+        // assumed length) or references a function, as for `s(1:f())`, compute
+        // len(s1)/len(s2) inside the helper so each operand expression and
+        // each function in its length is evaluated exactly once.
         ASR::String_t* s1_type = ASR::down_cast<ASR::String_t>(ASRUtils::extract_type(arg_types[0]));
         ASR::String_t* s2_type = ASR::down_cast<ASR::String_t>(ASRUtils::extract_type(arg_types[1]));
+        bool use_s1_len = s1_type->m_len && !contains_function_reference(s1_type->m_len);
+        bool use_s2_len = s2_type->m_len && !contains_function_reference(s2_type->m_len);
         ASRUtils::ExprStmtDuplicator duplicator(al);
-        ASR::expr_t* s1_len_arg = s1_type->m_len
+        ASR::expr_t* s1_len_arg = use_s1_len
             ? b.i2i_t(duplicator.duplicate_expr(s1_type->m_len), int32)
             : b.i32(0);
-        ASR::expr_t* s2_len_arg = s2_type->m_len
+        ASR::expr_t* s2_len_arg = use_s2_len
             ? b.i2i_t(duplicator.duplicate_expr(s2_type->m_len), int32)
             : b.i32(0);
-        ASR::expr_t* use_s1_len_arg = s1_type->m_len ? b.logical_true() : b.logical_false();
-        ASR::expr_t* use_s2_len_arg = s2_type->m_len ? b.logical_true() : b.logical_false();
+        ASR::expr_t* use_s1_len_arg = use_s1_len ? b.logical_true() : b.logical_false();
+        ASR::expr_t* use_s2_len_arg = use_s2_len ? b.logical_true() : b.logical_false();
 
         // Build call_args with explicit lengths and flags
         Vec<ASR::call_arg_t> call_args;
@@ -11300,16 +11310,13 @@ namespace Conjg {
         }
         fill_func_arg("x", arg_type);
         auto result = declare(fn_name, arg_type, ReturnVar);
-        // * r = real(x) - aimag(x)*(0,1)
-
-        body.push_back(al, b.Assignment(result, b.Sub(
-            EXPR(ASR::make_Cast_t(al, loc, EXPR(ASR::make_ComplexRe_t(al, loc,
-            args[0], TYPE(ASR::make_Real_t(al, loc, extract_kind_from_ttype_t(arg_type))), nullptr)),
-            ASR::cast_kindType::RealToComplex, arg_type, nullptr, nullptr)),
-            b.Mul(EXPR(ASR::make_Cast_t(al, loc, EXPR(ASR::make_ComplexIm_t(al, loc,
-            args[0], TYPE(ASR::make_Real_t(al, loc, extract_kind_from_ttype_t(arg_type))), nullptr)),
-            ASR::cast_kindType::RealToComplex, arg_type, nullptr, nullptr)), EXPR(ASRUtils::make_ComplexConstant_util(al, loc,
-            0.0, 1.0, arg_type))))));
+        // * r = cmplx(real(x), -aimag(x)), which changes the sign of a zero
+        ASR::ttype_t* part_type = TYPE(ASR::make_Real_t(al, loc,
+            extract_kind_from_ttype_t(arg_type)));
+        ASR::expr_t* re = EXPR(ASR::make_ComplexRe_t(al, loc, args[0], part_type, nullptr));
+        ASR::expr_t* im = EXPR(ASR::make_ComplexIm_t(al, loc, args[0], part_type, nullptr));
+        body.push_back(al, b.Assignment(result, EXPR(ASR::make_ComplexConstructor_t(al, loc,
+            re, b.f_neg(im, part_type), arg_type, nullptr))));
 
         ASR::symbol_t *f_sym = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
             body, result, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);

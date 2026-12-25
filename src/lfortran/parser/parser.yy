@@ -212,6 +212,7 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 %token <string> KW_END_BLOCK
 %token <string> KW_ENDBLOCK
 
+%token <string> KW_BLOCKDATA
 %token <string> KW_END_BLOCK_DATA
 %token <string> KW_ENDBLOCKDATA
 
@@ -728,6 +729,10 @@ block_data
             $$ = BLOCKDATA(TRIVIA($3, $6, @$), $4, @$); }
     | KW_BLOCK KW_DATA id sep decl_statements end_blockdata sep {
             $$ = BLOCKDATA1($3, TRIVIA($4, $7, @$), $5, @$); }
+    | KW_BLOCKDATA sep decl_statements end_blockdata sep {
+            $$ = BLOCKDATA(TRIVIA($2, $5, @$), $3, @$); }
+    | KW_BLOCKDATA id sep decl_statements end_blockdata sep {
+            $$ = BLOCKDATA1($2, TRIVIA($3, $6, @$), $4, @$); }
     ;
 
 interface_decl
@@ -2400,14 +2405,17 @@ select_type_body_statement
 
 while_statement
     : KW_DO comma_opt KW_WHILE "(" expr ")" sep statements enddo {
-            $$ = WHILE($5, TRIVIA_AFTER($7, @$), $8, @$); }
+            $$ = WHILE($5, TRIVIA_AFTER($7, @$), $8, $9, @9, @$); }
     | KW_DOWHILE "(" expr ")" sep statements enddo {
-                $$ = WHILE($3, TRIVIA_AFTER($5, @$), $6, @$); }
+            $$ = WHILE($3, TRIVIA_AFTER($5, @$), $6, $7, @7, @$); }
     ;
 
 do_statement
     : KW_DO sep statements enddo {
             $$ = DO1(TRIVIA_AFTER($2, @$), $3, $4, @$); }
+    | KW_DO TK_INTEGER sep statements enddo {
+            $$ = labeled_endless_loop(p.m_a, p.diag, @$, INTEGER3($2),
+                TRIVIA_AFTER($3, @$), $4); }
     | KW_DO comma_opt id "=" expr "," expr sep statements enddo {
             $$ = DO2($3, $5, $7, TRIVIA_AFTER($8, @$), $9, $10, @$); }
     | KW_DO comma_opt id "=" expr "," expr "," expr sep statements enddo {
@@ -2422,6 +2430,9 @@ do_statement
             $$ = DO2_LABEL(INTEGER3($2), $4, $6, $8, TRIVIA_AFTER($9, @$), $10, $11, @$); }
     | KW_DO TK_INTEGER comma_opt id "=" expr "," expr "," expr sep statements enddo {
             $$ = DO3_LABEL(INTEGER3($2), $4, $6, $8, $10, TRIVIA_AFTER($11, @$), $12, $13, @$); }
+    | KW_DO TK_INTEGER comma_opt KW_WHILE "(" expr ")" sep statements enddo {
+            $$ = labeled_while_loop(p.m_a, p.diag, @$, INTEGER3($2), $6,
+                TRIVIA_AFTER($8, @$), $9, $10, @10); }
     | KW_DO comma_opt KW_CONCURRENT "(" concurrent_control_list ")"
         concurrent_locality_star sep statements enddo {
             $$ = DO_CONCURRENT1($5, $7, TRIVIA_AFTER($8, @$), $9, @$); }
@@ -2649,7 +2660,7 @@ sync_team
     ;
 
 event_wait_spec_list
-    : event_wait_spec_list "," sync_stat { $$ = $1; LIST_ADD($$, $3); }
+    : event_wait_spec_list "," event_wait_spec { $$ = $1; LIST_ADD($$, $3); }
     | event_wait_spec { LIST_NEW($$); LIST_ADD($$, $1); }
     | %empty { LIST_NEW($$); }
     ;
@@ -2659,7 +2670,8 @@ event_wait_spec
     ;
 
 event_post_stat_list
-    : sync_stat { LIST_NEW($$); LIST_ADD($$, $1); }
+    : event_post_stat_list "," sync_stat { $$ = $1; LIST_ADD($$, $3); }
+    | sync_stat { LIST_NEW($$); LIST_ADD($$, $1); }
     ;
 
 sync_stat_list

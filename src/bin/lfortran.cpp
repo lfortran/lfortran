@@ -125,6 +125,7 @@ using LCompilers::driver_link_args;
 using LCompilers::wasm_link_args;
 
 namespace lcli = LCompilers::CommandLineInterface;
+using LCompilers::CommandLineInterface::is_fortran_source_file;
 
 #ifdef WITH_LSP
 namespace lsi = LCompilers::LLanguageServer::Interface;
@@ -2298,13 +2299,6 @@ int compile_to_object_file_c(const std::string &infile,
 }
 
 namespace {
-
-bool is_fortran_source_file(const std::string &path) {
-    return LCompilers::endswith(path, ".f90")
-        || LCompilers::endswith(path, ".f")
-        || LCompilers::endswith(path, ".F90")
-        || LCompilers::endswith(path, ".F");
-}
 
 bool is_known_non_fortran_source_or_ir(const std::string &path) {
     return LCompilers::endswith(path, ".c")
@@ -6052,6 +6046,8 @@ int main_app(int argc, char *argv[]) {
         std::cerr << "The backend must be one of: llvm, c, cpp, x86, wasm, fortran, mlir, lean." << std::endl;
         return 1;
     }
+    compiler_options.po.forall_single_loop = backend == Backend::wasm
+        || backend == Backend::mlir || opts.show_mlir || opts.show_llvm_from_mlir;
 
 #ifdef WITH_LSP
     if (server) {

@@ -43,6 +43,16 @@ struct i32_3_1
 };
 
 
+struct b8_2_1
+{
+    Kokkos::View<bool*>* data;
+    dimension_descriptor dims[1];
+    bool is_allocated;
+
+    b8_2_1(Kokkos::View<bool*>* data_): data{data_} {};
+};
+
+
 struct f32_2_3_2
 {
     Kokkos::View<float*>* data;
@@ -63,6 +73,16 @@ struct i32_3_4_2
 };
 
 
+struct b8_5_2_2
+{
+    Kokkos::View<bool*>* data;
+    dimension_descriptor dims[2];
+    bool is_allocated;
+
+    b8_5_2_2(Kokkos::View<bool*>* data_): data{data_} {};
+};
+
+
 struct f32_2_3_4_3
 {
     Kokkos::View<float*>* data;
@@ -80,6 +100,16 @@ struct i32_3_4_3_3
     bool is_allocated;
 
     i32_3_4_3_3(Kokkos::View<int32_t*>* data_): data{data_} {};
+};
+
+
+struct b8_5_2_2_3
+{
+    Kokkos::View<bool*>* data;
+    dimension_descriptor dims[3];
+    bool is_allocated;
+
+    b8_5_2_2_3(Kokkos::View<bool*>* data_): data{data_} {};
 };
 
 // Forward declarations
@@ -105,7 +135,11 @@ void main2() {
     i32_3_1* c = &c_value;
     c->dims[0].lower_bound = 1;
     c->dims[0].length = 3;
-    Kokkos::View<bool[2]>& d;
+    Kokkos::View<bool*> d_data("d_data", 2);
+    b8_2_1 d_value(&d_data);
+    b8_2_1* d = &d_value;
+    d->dims[0].lower_bound = 1;
+    d->dims[0].length = 2;
     Kokkos::View<float*> e_data("e_data", 6);
     f32_2_3_2 e_value(&e_data);
     f32_2_3_2* e = &e_value;
@@ -120,7 +154,13 @@ void main2() {
     f->dims[0].length = 3;
     f->dims[1].lower_bound = 1;
     f->dims[1].length = 4;
-    Kokkos::View<bool[5][2]>& g;
+    Kokkos::View<bool*> g_data("g_data", 10);
+    b8_5_2_2 g_value(&g_data);
+    b8_5_2_2* g = &g_value;
+    g->dims[0].lower_bound = 1;
+    g->dims[0].length = 5;
+    g->dims[1].lower_bound = 1;
+    g->dims[1].length = 2;
     Kokkos::View<float*> h_data("h_data", 24);
     f32_2_3_4_3 h_value(&h_data);
     f32_2_3_4_3* h = &h_value;
@@ -139,7 +179,15 @@ void main2() {
     i->dims[1].length = 4;
     i->dims[2].lower_bound = 1;
     i->dims[2].length = 3;
-    Kokkos::View<bool[5][2][2]>& j;
+    Kokkos::View<bool*> j_data("j_data", 20);
+    b8_5_2_2_3 j_value(&j_data);
+    b8_5_2_2_3* j = &j_value;
+    j->dims[0].lower_bound = 1;
+    j->dims[0].length = 5;
+    j->dims[1].lower_bound = 1;
+    j->dims[1].length = 2;
+    j->dims[2].lower_bound = 1;
+    j->dims[2].length = 2;
 }
 
 }

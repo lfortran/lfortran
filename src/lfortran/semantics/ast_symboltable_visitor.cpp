@@ -1056,13 +1056,16 @@ public:
         std::map<std::string, std::map<std::string, std::vector<AST::decl_stmt_t*>>> &entry_functions,
         std::map<std::string, std::vector<int>> &entry_function_arguments_mapping,
         std::map<uint32_t, std::vector<ASR::stmt_t*>> &data_structure,
-        std::set<ASR::symbol_t*> &getter_functions, LCompilers::LocationManager &lm)
+        std::set<ASR::symbol_t*> &getter_functions,
+        std::map<ASR::Variable_t*, EquivalenceAlias> &equivalence_aliases,
+        LCompilers::LocationManager &lm)
       : CommonVisitor(
             al, symbol_table, diagnostics, compiler_options, implicit_mapping,
             external_procedures_mapping, procedure_references,
             explicit_intrinsic_procedures_mapping,
             instantiate_types, instantiate_symbols, entry_functions,
-            entry_function_arguments_mapping, data_structure, getter_functions, lm
+            entry_function_arguments_mapping, data_structure, getter_functions,
+            equivalence_aliases, lm
         ) {}
 
     void visit_TranslationUnit(const AST::TranslationUnit_t &x) {
@@ -1558,6 +1561,9 @@ public:
             populate_implicit_dictionary(a_loc, implicit_dictionary);
             process_implicit_statements(x, implicit_dictionary);
             implicit_stack.push_back(implicit_dictionary);
+            // The body visitor needs the rules of this module for its DATA
+            // statements.
+            implicit_mapping[get_hash(tmp0)] = implicit_dictionary;
         } else {
             for (size_t i=0; i<x.n_items; i++) {
                 if (!AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Implicit)) continue;
@@ -1782,14 +1788,14 @@ public:
             const std::string &module_name,
             const std::map<std::string, ASR::ttype_t*> &module_implicit_dictionary) {
         // Procedures with the INTRINSIC attribute have no symbol of their own
-        // in the module. An intrinsic procedure that a used module makes
-        // public has no symbol here either, so an intrinsic procedure name
-        // that a plain USE statement can bring in is accepted as well.
+        // in the module. An intrinsic procedure is also accessible without
+        // that attribute, so the name of one is accepted as well. A procedure
+        // of an intrinsic module such as ieee_arithmetic has no symbol here
+        // either, but only a USE statement makes it accessible.
         auto is_fortran_intrinsic = [&](const std::string &name) {
             return !is_non_fortran_registry_intrinsic(name) &&
                 (is_intrinsic_registry_function(name) ||
                  is_intrinsic_registry_subroutine(name) ||
-                 intrinsic_procedures.is_intrinsic(name) ||
                  name == "dble" || name == "float" || name == "dfloat" ||
                  name == "loc");
         };
@@ -1843,7 +1849,9 @@ public:
                 std::string name = to_lower(d->m_syms[j].m_name);
                 if (current_scope->get_symbol(name) != nullptr ||
                         intrinsic_names.count(name) > 0 ||
-                        (use_without_only && is_fortran_intrinsic(name))) {
+                        is_fortran_intrinsic(name) ||
+                        (use_without_only &&
+                            intrinsic_procedures.is_intrinsic(name))) {
                     continue;
                 }
                 auto implicit_type = module_implicit_dictionary.find(
@@ -1914,25 +1922,6 @@ public:
         pending_proc_placeholders.clear();
         deferred_procedure_component_values.clear();
         in_submodule = false;
-    }
-
-    void handle_save() {
-        if (default_storage_save) {
-            /*
-                Iterate over all variables in the symbol table
-                and set the storageType to Save
-            */
-            for (auto &it: current_scope->get_scope()) {
-                ASR::symbol_t* sym = it.second;
-                if (ASR::is_a<ASR::Variable_t>(*sym)) {
-                    ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(sym);
-                    // A named constant (PARAMETER) must stay a constant
-                    if (var->m_storage == ASR::storage_typeType::Parameter) continue;
-                    var->m_storage = ASR::storage_typeType::Save;
-                }
-            }
-            default_storage_save = false;
-        }
     }
 
     // C1610 (J3/26-007r1, 16.3): within a template or templated procedure, or a
@@ -2063,7 +2052,7 @@ public:
         
         simd_variables.clear();
         bool is_global_save_enabled_copy = is_global_save_enabled;
-        std::set<std::string> explicit_save_symbols_copy = explicit_save_symbols;
+        std::multiset<std::string> explicit_save_symbols_copy = explicit_save_symbols;
         check_if_global_save_is_enabled( x );
         in_program = true;
         for (size_t i=0; i<x.n_items; i++) {
@@ -2351,6 +2340,8 @@ public:
                 external_procedures.push_back(item.first);
             }
         }
+        // The copy of a generic interface names the copies of its procedures.
+        symbol_duplicator.fixup_local_declarations(current_scope, old_scope);
 
         if (is_master) {
             // Create integer variable "entry__lcompilers"
@@ -2460,7 +2451,12 @@ public:
                     rebind_dims.visit_expr(*var->m_value);
                 }
                 if (std::find(current_procedure_args.begin(), current_procedure_args.end(), item.first) != current_procedure_args.end()) {
-                    var->m_intent = ASR::intentType::Unspecified;
+                    // The master is also called for the entry points that do not
+                    // have this dummy argument. What INTENT(OUT) does on entry
+                    // is done by the entry point that has it.
+                    if (is_master || !ASRUtils::is_arg_dummy(var->m_intent)) {
+                        var->m_intent = ASR::intentType::Unspecified;
+                    }
                 } else {
                     var->m_ignore_tkr = nullptr;
                 }
@@ -2810,6 +2806,7 @@ public:
             implicit_stack.pop_back();
         }
 
+        handle_save();
         tmp = ASR::make_Function_t(al, x.base.base.loc, current_scope,
                                    proc_interface->m_name,
                                    new_func_signature,
@@ -3031,11 +3028,6 @@ public:
         // external function call in a program that also has a CONTAINS section)
         // would wrongly be seen as having no interface.
         std::vector<std::string> saved_external_procedures = external_procedures;
-        // Pending `optional` statements apply only to the scoping unit in
-        // which they appear: start empty and restore the host's entries once
-        // this procedure (possibly an interface body) has been processed.
-        std::map<std::string, ASR::presenceType> saved_assgnd_presence = assgnd_presence;
-        assgnd_presence.clear();
         std::set<std::string> deferred_ifaces = deferred_procedure_interfaces(
             x.m_items, x.n_items);
         if (x.n_temp_args > 0) {
@@ -3091,6 +3083,7 @@ public:
         record_procedure_references(current_scope, x.m_items, x.n_items);
         ContainedProcedureScope contained_procedures(*this, x.m_contains, x.n_contains);
         EntryArgsScope entry_args(*this, x.m_items, x.n_items);
+        DummyNamesScope dummy_names_scope_guard(*this, x);
         bool subroutine_has_alternate_returns = false;
         for (size_t i=0; i<x.n_args; i++) {
             char *arg=x.m_args[i].m_arg;
@@ -3116,7 +3109,7 @@ public:
 
         // iterate over declarations and check if global save is present
         bool is_global_save_enabled_copy = is_global_save_enabled;
-        std::set<std::string> explicit_save_symbols_copy = explicit_save_symbols;
+        std::multiset<std::string> explicit_save_symbols_copy = explicit_save_symbols;
         check_if_global_save_is_enabled( x );
         for (size_t i=0; i<x.n_items; i++) {
             if (!AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Use)) continue;
@@ -3429,7 +3422,11 @@ public:
                 throw SemanticAbort();
             }
         }
-        ASR::symbol_t* existing_sym_check = parent_scope->resolve_symbol(sym_name);
+        // An interface body declares its procedure in the scope of the interface
+        // block, where it hides a generic interface of the host.
+        ASR::symbol_t* existing_sym_check = is_interface
+            ? parent_scope->get_symbol(sym_name)
+            : parent_scope->resolve_symbol(sym_name);
         if (existing_sym_check) {
             existing_sym_check = ASRUtils::symbol_get_past_external(existing_sym_check);
         }
@@ -3529,7 +3526,6 @@ public:
         external_procedures = saved_external_procedures;
         explicit_intrinsic_procedures_mapping[hash] = explicit_intrinsic_procedures;
         explicit_intrinsic_procedures = saved_explicit_intrinsic_procedures;
-        assgnd_presence = saved_assgnd_presence;
         if (subroutine_contains_entry_function(sym_name, x.m_items, x.n_items)) {
             /*
                 This subroutine contains an entry function, create
@@ -3719,11 +3715,6 @@ public:
         // procedure (dropping its explicitly declared type). This mirrors the
         // handling in visit_Subroutine.
         std::vector<std::string> saved_external_procedures = external_procedures;
-        // Pending `optional` statements apply only to the scoping unit in
-        // which they appear: start empty and restore the host's entries once
-        // this procedure (possibly an interface body) has been processed.
-        std::map<std::string, ASR::presenceType> saved_assgnd_presence = assgnd_presence;
-        assgnd_presence.clear();
         OperatorProcedureScope operator_procedure_scope(*this, x.n_temp_args > 0);
         std::set<std::string> deferred_ifaces = deferred_procedure_interfaces(
             x.m_items, x.n_items);
@@ -3779,6 +3770,7 @@ public:
         record_procedure_references(current_scope, x.m_items, x.n_items);
         ContainedProcedureScope contained_procedures(*this, x.m_contains, x.n_contains);
         EntryArgsScope entry_args(*this, x.m_items, x.n_items);
+        DummyNamesScope dummy_names_scope_guard(*this, x);
         for (size_t i=0; i<x.n_args; i++) {
             char *arg=x.m_args[i].m_arg;
             current_procedure_args.push_back(to_lower(arg));
@@ -3805,7 +3797,7 @@ public:
 
         // iterate over declarations and check if global save is present
         bool is_global_save_enabled_copy = is_global_save_enabled;
-        std::set<std::string> explicit_save_symbols_copy = explicit_save_symbols;
+        std::multiset<std::string> explicit_save_symbols_copy = explicit_save_symbols;
         check_if_global_save_is_enabled( x );
         for (size_t i=0; i<x.n_items; i++) {
             if (!AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Use)) continue;
@@ -4411,7 +4403,11 @@ public:
             deftype = ASR::deftypeType::Interface;
         }
 
-        ASR::symbol_t* existing_sym_check = parent_scope->resolve_symbol(sym_name);
+        // An interface body declares its procedure in the scope of the interface
+        // block, where it hides a generic interface of the host.
+        ASR::symbol_t* existing_sym_check = is_interface
+            ? parent_scope->get_symbol(sym_name)
+            : parent_scope->resolve_symbol(sym_name);
         if (existing_sym_check) {
             existing_sym_check = ASRUtils::symbol_get_past_external(existing_sym_check);
         }
@@ -4587,7 +4583,6 @@ public:
         external_procedures = saved_external_procedures;
         explicit_intrinsic_procedures_mapping[hash] = explicit_intrinsic_procedures;
         explicit_intrinsic_procedures = saved_explicit_intrinsic_procedures;
-        assgnd_presence = saved_assgnd_presence;
         if (subroutine_contains_entry_function(sym_name, x.m_items, x.n_items)) {
             /*
                 This subroutine contains an entry function, create
@@ -4615,6 +4610,10 @@ public:
                         ASRUtils::duplicate_type(al, result->m_type), result->m_type_declaration,
                         ASR::abiType::Source, ASR::accessType::Public, ASR::presenceType::Required, false)));
                 }
+                // An entry result is a function result, which a SAVE statement
+                // without a list does not save.
+                ASR::down_cast<ASR::Variable_t>(current_scope->get_symbol(name))->m_storage
+                    = ASR::storage_typeType::Default;
             }
             for (auto &entry_function: entry_functions[sym_name]) {
                 create_template_entry_function(x.base.base.loc, entry_function.first, entry_function_args[entry_function.first],
@@ -5428,7 +5427,7 @@ public:
         SetChar saved_module_dependencies = current_module_dependencies;
         current_module_dependencies.clear(al);
         bool is_global_save_enabled_copy = is_global_save_enabled;
-        std::set<std::string> explicit_save_symbols_copy = explicit_save_symbols;
+        std::multiset<std::string> explicit_save_symbols_copy = explicit_save_symbols;
         check_if_global_save_is_enabled(x);
         // As in the other scoping units, a rejected statement does not stop
         // the visit of the others when compilation continues after errors,
@@ -6040,6 +6039,27 @@ public:
         return specifics;
     }
 
+    // The generic interface `name` with the specific procedures `specifics` is
+    // about to replace the symbol `name` of this scope. If that is a use
+    // associated procedure, one of `specifics`, rename it, as if it was
+    // declared here: other symbols may refer to it already.
+    void keep_replaced_specific(const std::string &name,
+            const Vec<ASR::symbol_t*> &specifics) {
+        ASR::symbol_t *sym = current_scope->get_symbol(name);
+        if (sym == nullptr || !ASR::is_a<ASR::ExternalSymbol_t>(*sym)
+                || std::find(specifics.p, specifics.p + specifics.size(), sym)
+                    == specifics.p + specifics.size()) {
+            return;
+        }
+        std::string new_name = name + ASRUtils::genericprocedure_suffix;
+        ASR::ExternalSymbol_t *procedure = ASR::down_cast<ASR::ExternalSymbol_t>(sym);
+        procedure->m_name = s2c(al, new_name);
+        // A module that uses this one imports it with the generic interface
+        procedure->m_access = ASR::accessType::Private;
+        current_scope->erase_symbol(name);
+        current_scope->add_symbol(new_name, sym);
+    }
+
     void add_generic_procedures() {
         // Interface blocks of the same name in different scopes declare
         // different generic interfaces: build one in each of those scopes.
@@ -6117,9 +6137,12 @@ public:
             if( current_scope->get_symbol(proc.first) != nullptr ) {
                 ASR::symbol_t* der_type_name = current_scope->get_symbol(proc.first);
                 // A use-associated derived type keeps its name as well: the
-                // generic interface extends its structure constructor.
+                // generic interface extends its structure constructor. The
+                // placeholder of a procedure interface does not: it stands
+                // for the specific procedure of that name.
                 if( der_type_name->type == ASR::symbolType::Struct ||
-                    der_type_name->type == ASR::symbolType::Function ||
+                    (der_type_name->type == ASR::symbolType::Function &&
+                        !is_pending_proc_placeholder(der_type_name)) ||
                     ASR::is_a<ASR::Struct_t>(
                         *ASRUtils::symbol_get_past_external(der_type_name)) ) {
                     sym_name_str = "~" + proc.first;
@@ -6147,6 +6170,7 @@ public:
             ASR::asr_t *v = ASR::make_GenericProcedure_t(al, loc,
                 current_scope, generic_name,
                 symbols.p, symbols.size(), ASR::Public);
+            keep_replaced_specific(sym_name_str, symbols);
             current_scope->add_or_overwrite_symbol(sym_name_str, ASR::down_cast<ASR::symbol_t>(v));
         }
         current_scope = current_scope_copy;
@@ -7090,7 +7114,13 @@ public:
     // placeholders hide it until they are replaced.
     ASR::symbol_t *proc_placeholder_target(const ProcPlaceholder &pending) {
         for (SymbolTable *s = pending.scope; s; s = s->parent) {
-            ASR::symbol_t *sym = s->get_symbol(pending.name);
+            // A procedure named like a generic interface of its scope
+            ASR::symbol_t *sym = s->get_symbol(
+                pending.name + ASRUtils::genericprocedure_suffix);
+            if (sym) {
+                return sym;
+            }
+            sym = s->get_symbol(pending.name);
             if (sym && !is_pending_proc_placeholder(sym)) {
                 if ((is_fortran_intrinsic_function(pending.name)
                         || is_intrinsic_registry_subroutine(pending.name))
@@ -7222,6 +7252,8 @@ public:
                     "'" + item.proc_name + "' is undeclared");
                 throw SemanticAbort();
             }
+            proc_sym = designated_procedure(item.loc, item.proc_name, proc_sym,
+                item.resolve_scope);
             ASR::symbol_t *proc_past = ASRUtils::symbol_get_past_external(proc_sym);
             if (!ASR::is_a<ASR::Function_t>(*proc_past)
                     && !ASR::is_a<ASR::Variable_t>(*proc_past)) {
@@ -9232,14 +9264,17 @@ Result<ASR::asr_t*> symbol_table_visitor(Allocator &al, AST::TranslationUnit_t &
         std::map<std::string, std::map<std::string, std::vector<AST::decl_stmt_t*>>> &entry_functions,
         std::map<std::string, std::vector<int>> &entry_function_arguments_mapping,
         std::map<uint32_t, std::vector<ASR::stmt_t*>> &data_structure,
-        std::set<ASR::symbol_t*> &getter_functions, LCompilers::LocationManager &lm,
+        std::set<ASR::symbol_t*> &getter_functions,
+        std::map<ASR::Variable_t*, EquivalenceAlias> &equivalence_aliases,
+        LCompilers::LocationManager &lm,
         const std::map<std::string, ASR::ttype_t*> *interactive_implicit_types)
 {
     SymbolTableVisitor v(al, symbol_table, diagnostics, compiler_options,
                          implicit_mapping, external_procedures_mapping, procedure_references,
                          explicit_intrinsic_procedures_mapping,
                          instantiate_types, instantiate_symbols, entry_functions,
-                         entry_function_arguments_mapping, data_structure, getter_functions, lm);
+                         entry_function_arguments_mapping, data_structure, getter_functions,
+            equivalence_aliases, lm);
     if (interactive_implicit_types) {
         v.implicit_dictionary = *interactive_implicit_types;
     }
@@ -9265,12 +9300,14 @@ BlockInterfaceVisitor::BlockInterfaceVisitor(Allocator &al, SymbolTable *block_s
         std::map<std::string, std::vector<int>> &entry_function_arguments_mapping,
         std::map<uint32_t, std::vector<ASR::stmt_t*>> &data_structure,
         std::set<ASR::symbol_t*> &getter_functions,
+        std::map<ASR::Variable_t*, EquivalenceAlias> &equivalence_aliases,
         LCompilers::LocationManager &lm)
     : v(std::make_unique<SymbolTableVisitor>(al, block_scope, diagnostics,
         compiler_options, implicit_mapping, external_procedures_mapping, procedure_references,
         explicit_intrinsic_procedures_mapping, instantiate_types,
         instantiate_symbols, entry_functions, entry_function_arguments_mapping,
-        data_structure, getter_functions, lm))
+        data_structure, getter_functions,
+            equivalence_aliases, lm))
 {
     v->global_scope = block_scope;
     while (v->global_scope->parent != nullptr) {

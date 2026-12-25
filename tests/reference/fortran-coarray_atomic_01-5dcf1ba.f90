@@ -17,6 +17,7 @@ integer(8), pointer, save :: a
 integer(4) :: s
 integer(8) :: v
 call __module_4_prif_prif_init()
+call __module_4_prif_prif_this_image_no_coarray(this_image=__lfortran_caf_initial_image_index)
 call __module_4_prif_prif_sync_all()
 call lcompilers_prif_atomic_define_int(__cac_a__coarray_handle, [int(1, kind=8)], int(0, kind=8), 5_8)
 call lcompilers_prif_atomic_define_int_stat(__cac_a__coarray_handle, [int(1, kind=8)], int(0, kind=8), int(6, kind=8),&

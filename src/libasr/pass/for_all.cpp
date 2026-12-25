@@ -5,6 +5,7 @@
 #include <libasr/asr_builder.h>
 #include <libasr/asr_verify.h>
 #include <libasr/pass/replace_for_all.h>
+#include <libasr/pass/replace_implied_do_loops.h>
 #include <libasr/pass/stmt_walk_visitor.h>
 
 #include <algorithm>
@@ -323,7 +324,11 @@ public:
 class ForAllVisitor : public ASR::StatementWalkVisitor<ForAllVisitor>
 {
 public:
-    ForAllVisitor(Allocator &al) : StatementWalkVisitor(al) {
+    const PassOptions &pass_options;
+    int constructor_counter = 0;
+
+    ForAllVisitor(Allocator &al, const PassOptions &pass_options) :
+        StatementWalkVisitor(al), pass_options(pass_options) {
     }
 
     // The variable whose elements an assignment target designates, and
@@ -623,11 +628,17 @@ public:
         ASRUtils::ASRBuilder b(al, loc);
         ASRUtils::ExprStmtDuplicator dup(al);
         ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, index_kind));
+        // The scope of the temporary arrays. Automatic arrays are declared in a
+        // BLOCK, which is entered when their extents are known.
+        bool automatic = pass_options.forall_automatic_arrays;
+        SymbolTable *array_scope = automatic
+            ? al.make_new<SymbolTable>(current_scope) : current_scope;
         auto new_variable = [&](const std::string &hint, ASR::ttype_t *type,
                 ASR::expr_t *type_source) -> ASR::symbol_t* {
-            std::string name = current_scope->get_unique_name("__libasr_forall_" + hint);
+            SymbolTable *scope = ASRUtils::is_array(type) ? array_scope : current_scope;
+            std::string name = scope->get_unique_name("libasr_forall_" + hint);
             ASR::expr_t *v = PassUtils::create_auxiliary_variable(loc, name, al,
-                current_scope, type, ASR::intentType::Local, nullptr, type_source);
+                scope, type, ASR::intentType::Local, nullptr, type_source);
             return ASR::down_cast<ASR::Var_t>(v)->m_v;
         };
         auto allocatable_array = [&](ASR::ttype_t *type, size_t n_dims) -> ASR::ttype_t* {
@@ -751,6 +762,7 @@ public:
             }
         }
         result.push_back(al, index_loops(count_body));
+        size_t n_count = result.size();
 
         auto allocate = [&](ASR::symbol_t *array, const std::vector<ASR::symbol_t*> &leading,
                 ASR::expr_t *len_expr) {
@@ -760,6 +772,23 @@ public:
                 dims.push_back(al, b.set_dim(b.i_t(1, int_type), b.Var(e)));
             }
             dims.push_back(al, b.set_dim(b.i_t(1, int_type), b.Var(count)));
+            if (automatic) {
+                ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(array);
+                ASR::ttype_t *type = ASRUtils::type_get_past_array(
+                    ASRUtils::type_get_past_allocatable(v->m_type));
+                if (len_expr) {
+                    type = ASRUtils::TYPE(ASR::make_String_t(al, loc, 1, len_expr,
+                        ASR::string_length_kindType::ExpressionLength,
+                        ASR::down_cast<ASR::String_t>(type)->m_physical_type));
+                }
+                v->m_type = ASRUtils::make_Array_t_util(al, loc, type, dims.p, dims.size());
+                SetChar dependencies;
+                dependencies.reserve(al, 1);
+                ASRUtils::collect_variable_dependencies(al, dependencies, v->m_type);
+                v->m_dependencies = dependencies.p;
+                v->n_dependencies = dependencies.size();
+                return;
+            }
             result.push_back(al, b.Allocate(b.Var(array), dims.p, dims.size(), len_expr));
             deallocate_args.push_back(al, b.Var(array));
         };
@@ -780,8 +809,9 @@ public:
         for (auto &level : levels) {
             if (!level.first) continue;
             ASR::expr_t *v = level.first->m_v;
-            ASR::symbol_t *idx = new_variable("index",
-                allocatable_array(ASRUtils::expr_type(v), 1), nullptr);
+            // A shared index of an OpenMP region is a pointer.
+            ASR::symbol_t *idx = new_variable("index", allocatable_array(
+                ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(v)), 1), nullptr);
             allocate(idx, {}, nullptr);
             evaluate_body.push_back(b.Assignment(element(idx, position), dup.duplicate_expr(v)));
             indices.push_back({v, idx});
@@ -798,7 +828,8 @@ public:
         for (size_t j = 0; j < target_subscripts.size(); j++) {
             if (!stored_subscripts[j]) continue;
             ASR::expr_t **slot = target_subscripts[j];
-            ASR::ttype_t *slot_type = ASRUtils::expr_type(*slot);
+            ASR::ttype_t *slot_type = ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(*slot));
             if (!subscript_extents[j]) {
                 ASR::symbol_t *sub = new_variable("subscript",
                     allocatable_array(slot_type, 1), nullptr);
@@ -875,13 +906,35 @@ public:
             asgn->base.base.loc, target, stored_value, call, asgn->m_realloc_lhs, false)));
         result.push_back(al, b.DoLoop(b.Var(position), b.i_t(1, int_type), b.Var(count),
             assign_body));
-        result.push_back(al, b.Deallocate(deallocate_args));
+        if (automatic) {
+            Vec<ASR::stmt_t*> body;
+            body.reserve(al, result.size());
+            for (size_t i = n_count; i < result.size(); i++) body.push_back(al, result[i]);
+            result.n = n_count;
+            std::string name = current_scope->get_unique_name("libasr_forall_block");
+            ASR::symbol_t *block = ASR::down_cast<ASR::symbol_t>(ASR::make_Block_t(al, loc,
+                array_scope, s2c(al, name), body.p, body.n));
+            current_scope->add_symbol(name, block);
+            result.push_back(al, ASRUtils::STMT(ASR::make_BlockCall_t(al, loc, -1, block)));
+        } else {
+            result.push_back(al, b.Deallocate(deallocate_args));
+        }
         pass_result = result;
         return true;
     }
 
     void visit_ForAllSingle(const ASR::ForAllSingle_t &x) {
-        if (lower_with_temporary(x)) return;
+        if (!lower_with_temporary(x)) {
+            lower_to_do_concurrent(x);
+        }
+        if (pass_options.forall_keep_constructors) return;
+        // The implied_do_loops pass skips an array constructor that depends
+        // on a FORALL index. Now it is in a loop, where the index is defined.
+        replace_implied_do_loops(al, current_scope, pass_result, "_forall",
+            constructor_counter, pass_options);
+    }
+
+    void lower_to_do_concurrent(const ASR::ForAllSingle_t &x) {
         Location loc = x.base.base.loc;
         Vec<ASR::do_loop_head_t> heads;
         heads.reserve(al, 4);
@@ -896,6 +949,8 @@ public:
         Vec<ASR::stmt_t*> body;
         body.reserve(al, 1);
         body.push_back(al, inner);
+        // A masked construct can contain another FORALL.
+        transform_stmts(body.p, body.n);
         ASR::stmt_t *stmt = ASRUtils::STMT(
             ASRUtils::make_DoConcurrentLoop_t_util(al, loc, heads.p, heads.n, nullptr, 0,
                 nullptr, 0, nullptr, 0, body.p, body.size())
@@ -908,8 +963,8 @@ public:
 };
 
 void pass_replace_for_all(Allocator &al, ASR::TranslationUnit_t &unit,
-                         const LCompilers::PassOptions& /*pass_options*/) {
-    ForAllVisitor v(al);
+                         const LCompilers::PassOptions& pass_options) {
+    ForAllVisitor v(al, pass_options);
     v.visit_TranslationUnit(unit);
 }
 

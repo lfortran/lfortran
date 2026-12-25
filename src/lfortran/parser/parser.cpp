@@ -1553,6 +1553,9 @@ bool process_include(std::string& out, const std::string& s,
     bool ok = prescan_into(include_out, include, lm_tmp, fixed_form,
         fixed_form_line_length, openmp, c_preprocessor, include_dirs,
         diagnostics);
+    // The end of the INCLUDE file ends its last line, with or without a
+    // final newline
+    if (!include_out.empty() && include_out.back() != '\n') include_out += '\n';
 
     // The included code is an interval of its own, which maps into the
     // INCLUDE file with the locations collected in `lm_tmp`. This is also
@@ -2102,6 +2105,7 @@ std::string token2text(const int token)
         T(KW_ENDBLOCK, "endblock")
         T(KW_END_BLOCK_DATA, "end block data")
         T(KW_ENDBLOCKDATA, "endblockdata")
+        T(KW_BLOCKDATA, "blockdata")
         T(KW_END_SUBROUTINE, "end subroutine")
         T(KW_ENDSUBROUTINE, "endsubroutine")
         T(KW_END_FUNCTION, "end function")

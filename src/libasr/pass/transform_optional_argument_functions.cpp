@@ -323,8 +323,9 @@ void associate_maybe_absent_target_with_pointer(Allocator& al,
 
 // An absent optional dummy of a bind(C) procedure is a null pointer, and
 // there is no storage behind it. A scalar dummy that the call reads by value
-// (a VALUE dummy, or an intent(in) type(c_ptr) dummy without TARGET) would
-// be read through that pointer before the call, so `call_arg`, which names
+// (a VALUE dummy, or an intent(in) type(c_ptr) dummy without TARGET of a
+// procedure that is not bind(C)) would be read through that pointer before
+// the call, so `call_arg`, which names
 // the optional dummy of the bind(C) procedure, is replaced by a temporary
 // pointer that is associated with it when it is present and with a local
 // placeholder otherwise:
@@ -345,7 +346,8 @@ void associate_maybe_absent_bindc_dummy_for_value(Allocator& al,
     ASR::ttype_t* dummy_type = dummy->m_type;
     bool is_read_by_value = dummy->m_value_attr ||
         (ASR::is_a<ASR::CPtr_t>(*dummy_type) &&
-         dummy->m_intent == ASR::intentType::In && !dummy->m_target_attr);
+         dummy->m_intent == ASR::intentType::In && !dummy->m_target_attr &&
+         dummy->m_abi != ASR::abiType::BindC);
     if( call_arg.m_value == nullptr || !is_read_by_value ||
             ASRUtils::is_array(dummy_type) || ASRUtils::is_pointer(dummy_type) ||
             ASRUtils::is_allocatable(dummy_type) ||
@@ -409,6 +411,12 @@ ASR::expr_t* forwarded_optional_base(ASR::expr_t* expr) {
             expr = ASR::down_cast<ASR::StringPhysicalCast_t>(expr)->m_arg;
             continue;
         }
+        // A dummy procedure that is passed on to a dummy with another
+        // interface
+        if (ASR::is_a<ASR::FunctionPointerCast_t>(*expr)) {
+            expr = ASR::down_cast<ASR::FunctionPointerCast_t>(expr)->m_arg;
+            continue;
+        }
         ASR::expr_t* past = ASRUtils::get_past_array_physical_cast(expr);
         if (past != expr) {
             expr = past;
@@ -447,6 +455,14 @@ ASR::expr_t* rewrap_forwarded_optional(Allocator& al, ASR::expr_t* original,
             ASR::is_a<ASR::Var_t>(*cast->m_arg)
                 ? ASR::array_physical_typeType::DescriptorArray : cast->m_old,
             cast->m_new, cast->m_type, nullptr));
+    }
+    if (ASR::is_a<ASR::FunctionPointerCast_t>(*original)) {
+        ASR::FunctionPointerCast_t* cast =
+            ASR::down_cast<ASR::FunctionPointerCast_t>(original);
+        return ASRUtils::EXPR(ASR::make_FunctionPointerCast_t(
+            al, original->base.loc,
+            rewrap_forwarded_optional(al, cast->m_arg, replacement),
+            cast->m_to, cast->m_type, nullptr));
     }
     if (ASRUtils::is_stringToArray_cast(original)) {
         ASR::Cast_t* cast = ASR::down_cast<ASR::Cast_t>(original);
@@ -788,6 +804,9 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                     if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*unwrapped_arg_i)) {
                         unwrapped_arg_i = ASR::down_cast<ASR::ArrayPhysicalCast_t>(unwrapped_arg_i)->m_arg;
                     }
+                    if (ASR::is_a<ASR::FunctionPointerCast_t>(*unwrapped_arg_i)) {
+                        unwrapped_arg_i = ASR::down_cast<ASR::FunctionPointerCast_t>(unwrapped_arg_i)->m_arg;
+                    }
                     bool is_dummy_pointer = ASRUtils::is_pointer(func_arg_j->m_type);
                     bool is_data_pointer = ASRUtils::is_pointer(ASRUtils::expr_type(unwrapped_arg_i));
                     bool is_proc_pointer = ASR::is_a<ASR::FunctionType_t>(
@@ -1018,12 +1037,15 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
 
                 std::vector<ASR::stmt_t*> if_body, else_body;
                 if_body.push_back(ASRUtils::STMT(ASR::make_Associate_t(al, dummy_variable_type->base.loc, pointer_variable, arg_expr, ASR::pointer_bounds_formType::NoPointerBounds)));
-                if (ASRUtils::is_array(dummy_variable_type) &&
-                        ASRUtils::is_class_type(ASRUtils::extract_type(dummy_variable_type))) {
+                bool is_elemental_actual = ASRUtils::is_array(arg_expr_type) &&
+                    !ASRUtils::is_array(func_arg_j->m_type);
+                if (is_elemental_actual || (ASRUtils::is_array(dummy_variable_type) &&
+                        ASRUtils::is_class_type(ASRUtils::extract_type(dummy_variable_type)))) {
                     // A local non-allocatable polymorphic array has no dynamic
-                    // type, so there is no dummy to point to. The argument is
-                    // passed as absent and never accessed, so pass a
-                    // disassociated pointer instead.
+                    // type, so there is no dummy to point to. Neither is there
+                    // one for an array passed to a scalar dummy of an elemental
+                    // procedure. The argument is passed as absent and never
+                    // accessed, so pass a disassociated pointer instead.
                     Vec<ASR::expr_t*> nullify_vars;
                     nullify_vars.reserve(al, 1);
                     nullify_vars.push_back(al, pointer_variable);

@@ -214,13 +214,33 @@ namespace LCompilers {
                 builder.CreateSExt(arg_size, llvm::Type::getInt64Ty(context))
             });
         }
+        bool is_inline_descriptor_array(const ASR::ttype_t& asr_type) {
+            ASR::ttype_t* t2 = nullptr;
+            if (ASR::is_a<ASR::Pointer_t>(asr_type)) {
+                t2 = ASR::down_cast<ASR::Pointer_t>(&asr_type)->m_type;
+            } else if (ASR::is_a<ASR::Allocatable_t>(asr_type)) {
+                t2 = ASR::down_cast<ASR::Allocatable_t>(&asr_type)->m_type;
+            } else {
+                return false;
+            }
+            if (!ASR::is_a<ASR::Array_t>(*t2)) {
+                return false;
+            }
+            ASR::array_physical_typeType phys =
+                ASR::down_cast<ASR::Array_t>(t2)->m_physical_type;
+            return phys == ASR::array_physical_typeType::DescriptorArray ||
+                   phys == ASR::array_physical_typeType::AssumedRankArray;
+        }
+
         bool is_llvm_pointer(const ASR::ttype_t& asr_type) {
             /*
-                True : When Pointer or Allocatable, if and only if it's not a standalond string type.
+                True : When Pointer or Allocatable, if and only if it's not a standalone string type
+                       and not an inline DescriptorArray.
             */
             return (ASR::is_a<ASR::Pointer_t>(asr_type) ||
                     ASR::is_a<ASR::Allocatable_t>(asr_type)) &&
-                    !ASRUtils::is_string_only(const_cast<ASR::ttype_t*>(&asr_type));
+                    !ASRUtils::is_string_only(const_cast<ASR::ttype_t*>(&asr_type)) &&
+                    !is_inline_descriptor_array(asr_type);
         }
 
         std::string get_type_as_string(llvm::Type* type) {
@@ -631,12 +651,18 @@ namespace LCompilers {
             }
             case ASR::ttypeType::Allocatable: {
                 ASR::Allocatable_t* ptr_type = ASR::down_cast<ASR::Allocatable_t>(mem_type);
-                llvm_mem_type = getMemberType(ptr_type->m_type, member, module)->getPointerTo();
+                llvm_mem_type = getMemberType(ptr_type->m_type, member, module);
+                if (!LLVM::is_inline_descriptor_array(*mem_type)) {
+                    llvm_mem_type = llvm_mem_type->getPointerTo();
+                }
                 break;
             }
             case ASR::ttypeType::Pointer: {
                 ASR::Pointer_t* ptr_type = ASR::down_cast<ASR::Pointer_t>(mem_type);
-                llvm_mem_type = getMemberType(ptr_type->m_type, member, module)->getPointerTo();
+                llvm_mem_type = getMemberType(ptr_type->m_type, member, module);
+                if (!LLVM::is_inline_descriptor_array(*mem_type)) {
+                    llvm_mem_type = llvm_mem_type->getPointerTo();
+                }
                 break;
             }
             case ASR::ttypeType::Complex: {
@@ -1076,7 +1102,10 @@ namespace LCompilers {
         llvm::Type* type = nullptr;
 
         #define handle_llvm_pointers2() bool is_pointer_ = ASRUtils::is_class_type(t2) || \
-            (ASR::is_a<ASR::String_t>(*t2) && arg_m_abi != ASR::abiType::BindC); \
+            (ASR::is_a<ASR::String_t>(*t2) && arg_m_abi != ASR::abiType::BindC) || \
+            (ASR::is_a<ASR::Array_t>(*t2) && \
+             (ASR::down_cast<ASR::Array_t>(t2)->m_physical_type == ASR::array_physical_typeType::DescriptorArray || \
+              ASR::down_cast<ASR::Array_t>(t2)->m_physical_type == ASR::array_physical_typeType::AssumedRankArray)); \
             type = get_arg_type_from_ttype_t(arg_expr, t2, type_declaration, m_abi, arg_m_abi, \
                         m_storage, arg_m_value_attr, n_dims, a_kind, \
                         is_array_type, arg_intent, module, get_pointer); \
@@ -1084,11 +1113,18 @@ namespace LCompilers {
                 type = type->getPointerTo(); \
             } \
 
-        #define handle_llvm_pointers_new_classes() bool is_pointer_ = (ASR::is_a<ASR::String_t>(*t2) && arg_m_abi != ASR::abiType::BindC); \
+        #define handle_llvm_pointers_new_classes() bool is_pointer_ = (ASR::is_a<ASR::String_t>(*t2) && arg_m_abi != ASR::abiType::BindC) || \
+            (ASR::is_a<ASR::Array_t>(*t2) && \
+             (ASR::down_cast<ASR::Array_t>(t2)->m_physical_type == ASR::array_physical_typeType::DescriptorArray || \
+              ASR::down_cast<ASR::Array_t>(t2)->m_physical_type == ASR::array_physical_typeType::AssumedRankArray)); \
             type = get_arg_type_from_ttype_t(arg_expr, t2, type_declaration, m_abi, arg_m_abi, \
                         m_storage, arg_m_value_attr, n_dims, a_kind, \
                         is_array_type, arg_intent, module, get_pointer); \
             if( !is_pointer_ ) { \
+                type = type->getPointerTo(); \
+            } \
+            /* A CPtr by itself is passed as the void*, not as a reference */ \
+            if( ASR::is_a<ASR::CPtr_t>(*t2) ) { \
                 type = type->getPointerTo(); \
             } \
 
@@ -2387,7 +2423,12 @@ namespace LCompilers {
                     // Pointer(FunctionType) returns the same LLVM type as FunctionType
                     is_pointer_ = true;
                 } else {
-                    is_pointer_ = (ASR::is_a<ASR::String_t>(*t2) && m_abi != ASR::abiType::BindC);
+                    is_pointer_ = (ASR::is_a<ASR::String_t>(*t2) && m_abi != ASR::abiType::BindC) ||
+                        (ASR::is_a<ASR::Array_t>(*t2) &&
+                         (ASR::down_cast<ASR::Array_t>(t2)->m_physical_type ==
+                              ASR::array_physical_typeType::DescriptorArray ||
+                          ASR::down_cast<ASR::Array_t>(t2)->m_physical_type ==
+                              ASR::array_physical_typeType::AssumedRankArray));
                 }
                 is_malloc_array_type = ASRUtils::is_array(t2);
                 handle_llvm_pointers1()
@@ -2395,7 +2436,12 @@ namespace LCompilers {
             }
             case (ASR::ttypeType::Allocatable) : {
                 ASR::ttype_t *t2 = ASR::down_cast<ASR::Allocatable_t>(asr_type)->m_type;
-                bool is_pointer_ = (ASR::is_a<ASR::String_t>(*t2) && m_abi != ASR::abiType::BindC);
+                bool is_pointer_ = (ASR::is_a<ASR::String_t>(*t2) && m_abi != ASR::abiType::BindC) ||
+                    (ASR::is_a<ASR::Array_t>(*t2) &&
+                     (ASR::down_cast<ASR::Array_t>(t2)->m_physical_type ==
+                          ASR::array_physical_typeType::DescriptorArray ||
+                      ASR::down_cast<ASR::Array_t>(t2)->m_physical_type ==
+                          ASR::array_physical_typeType::AssumedRankArray));
                 is_malloc_array_type = ASRUtils::is_array(t2);
                 handle_llvm_pointers1()
                 break;
@@ -2770,6 +2816,16 @@ namespace LCompilers {
 
 
     llvm::Value *LLVMUtils::CreateLoad2([[maybe_unused]] llvm::Type *t, llvm::Value *x, bool is_volatile) {
+#if defined(WITH_LFORTRAN_ASSERT) && LLVM_VERSION_MAJOR < 15
+        if (t->isPointerTy() && x->getType()->isPointerTy() &&
+                t->getPointerElementType()->isStructTy() &&
+                x->getType()->getPointerElementType() == t->getPointerElementType() &&
+                llvm::cast<llvm::StructType>(t->getPointerElementType())->getName().startswith("array.")) {
+            LCOMPILERS_ASSERT_MSG(false,
+                "CreateLoad2 loading array descriptor* from array descriptor* (expected **): " +
+                LLVM::get_type_as_string(t));
+        }
+#endif
 #if LLVM_VERSION_MAJOR >= 8
         if (llvm::MaybeAlign alignment = LLVM::known_underalignment(t, x,
                 module->getDataLayout())) {
@@ -2826,14 +2882,12 @@ namespace LCompilers {
 #else
         if (auto *alloca_inst = llvm::dyn_cast<llvm::AllocaInst>(desc)) {
             llvm::Type* allocated_type = alloca_inst->getAllocatedType();
-            if (allocated_type->isPointerTy() ||
-                (is_character_array && allocated_type == arr_type)) {
+            if (allocated_type->isPointerTy()) {
                 desc = CreateLoad2(arr_type->getPointerTo(), desc);
             }
         } else if (auto *global_var = llvm::dyn_cast<llvm::GlobalVariable>(desc)) {
             llvm::Type* value_type = global_var->getValueType();
-            if (value_type->isPointerTy() ||
-                (is_character_array && value_type == arr_type)) {
+            if (value_type->isPointerTy()) {
                 desc = CreateLoad2(arr_type->getPointerTo(), desc);
             }
         }
@@ -3293,11 +3347,14 @@ namespace LCompilers {
 
         llvm::Value* string_len = get_string_length(str_type, data);
         llvm::Value* string_data = get_string_data(str_type, data);
-        llvm::Value* actual_idx = builder->CreateMul(convert_kind(arr_idx, llvm::Type::getInt64Ty(context)), string_len);
+        // The offset does not overflow. Without `nsw`, LLVM may fold the offset
+        // zero into a GEP whose index wraps around, and LLVM 11 then takes
+        // that address for one outside of a numeric object.
+        llvm::Value* actual_idx = builder->CreateNSWMul(convert_kind(arr_idx, llvm::Type::getInt64Ty(context)), string_len);
         int kind = checked_integer_cast<int>(str_type->m_kind);
         if (kind > 1) {
             llvm::Value* kind_val = llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), kind);
-            actual_idx = builder->CreateMul(actual_idx, kind_val);
+            actual_idx = builder->CreateNSWMul(actual_idx, kind_val);
         }
         llvm::Value* desired_element =  builder->CreateGEP(llvm::Type::getInt8Ty(context), string_data, actual_idx);
         return desired_element;
@@ -4481,7 +4538,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
 
         llvm::Value* desc_arr = builder->CreateBitCast(
             data_mem, string_descriptor->getPointerTo());
-        llvm::Value* idx = CreateAlloca(*builder, i64_ty);
+        llvm::Value* idx = CreateAlloca(i64_ty);
         builder->CreateStore(llvm::ConstantInt::get(i64_ty, 0), idx);
         create_loop("str_desc_init", [&]() {
             return builder->CreateICmpSLT(
@@ -4703,21 +4760,21 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
     llvm::Value* LLVMUtils::get_class_element_from_array(ASR::Struct_t* const class_symbol,[[maybe_unused]] ASR::StructType_t* const struct_type, 
                                 llvm::Value* const array_data_ptr, llvm::Value* const idx){
         LCOMPILERS_ASSERT(class_symbol && struct_type && array_data_ptr && idx)
-        LCOMPILERS_ASSERT_MSG(!struct_type->m_is_unlimited_polymorphic, "Can't get elements for array of polymorphic type");
         LCOMPILERS_ASSERT_MSG(ASRUtils::is_class_type(&struct_type->base), "Operate on class type only")
         validate_llvm_SSA(getClassType(class_symbol, true), array_data_ptr);
 
         /*Class            => {Vtable*, struct_t*} */
         /*Array of classes => {Vtable*, struct_t*}* -- single Vtable + consecutive structs */
+        /*class(*)         => i8* in place of struct_t* */
+        llvm::Type* const data_ptr_type = getClassType(class_symbol)->getStructElementType(1);
         
-        llvm::Value* const consecutive_struct_ptr = CreateLoad2(getStructType(class_symbol, module, true), 
+        llvm::Value* const consecutive_struct_ptr = CreateLoad2(data_ptr_type,
                                                                 CreateGEP2(getClassType(class_symbol), array_data_ptr, 1));
 
         llvm::Value* vptr_ptr = CreateGEP2(getClassType(class_symbol), array_data_ptr, 0);
         llvm::Value* vptr = CreateLoad2(vptr_type, vptr_ptr);
         llvm::Value* element_ptr_i8 = get_polymorphic_array_data_ptr(consecutive_struct_ptr, idx, vptr);
-        llvm::Type* declared_struct_type = getStructType(class_symbol, module);
-        llvm::Value* struct_element = builder->CreateBitCast(element_ptr_i8, declared_struct_type->getPointerTo());
+        llvm::Value* struct_element = builder->CreateBitCast(element_ptr_i8, data_ptr_type);
         
         return struct_api->create_class_view(class_symbol, struct_element, vptr);
     }
@@ -4822,9 +4879,13 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                 ASR::Allocatable_t* alloc_type = ASR::down_cast<ASR::Allocatable_t>(asr_src_type);
                 llvm::Type* llvm_type = get_type_from_ttype_t_util(src_expr, alloc_type->m_type, module);
                 if( ASRUtils::is_array(alloc_type->m_type) ) {// non-primitive type
-                    src = CreateLoad2(llvm_type->getPointerTo(), src);
+                    if (LLVM::is_llvm_pointer(*asr_src_type)) {
+                        src = CreateLoad2(llvm_type->getPointerTo(), src);
+                    }
                     if (ASRUtils::is_character(*alloc_type->m_type)) {
-                        dest = ensure_array_descriptor_on_heap(src_expr, alloc_type->m_type, llvm_type, dest);
+                        if (LLVM::is_llvm_pointer(*asr_dest_type)) {
+                            dest = ensure_array_descriptor_on_heap(src_expr, alloc_type->m_type, llvm_type, dest);
+                        }
                         llvm::Type* llvm_array_type = get_type_from_ttype_t_util(src_expr,
                             ASRUtils::type_get_past_allocatable_pointer(alloc_type->m_type), module);
                         llvm::Type* llvm_str_desc_type = get_type_from_ttype_t_util(
@@ -4859,7 +4920,9 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                         arr_api->fill_array_details(src_expr, nullptr, src, dest,
                             alloc_type->m_type, alloc_type->m_type, module, true);
                     } else {
-                        dest = ensure_array_descriptor_on_heap(src_expr, alloc_type->m_type, llvm_type, dest);
+                        if (LLVM::is_llvm_pointer(*asr_dest_type)) {
+                            dest = ensure_array_descriptor_on_heap(src_expr, alloc_type->m_type, llvm_type, dest);
+                        }
                         deepcopy(src_expr, src, dest,
                                 ASRUtils::type_get_past_allocatable(asr_dest_type), alloc_type->m_type,
                                 module, use_defined_assignment, finalize_dest);
@@ -4981,17 +5044,12 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                     LLVM::CreateStore(*builder, src, dest);
                 } else if (ASR::is_a<ASR::Array_t>(*pointer_type->m_type) &&
                            ASRUtils::is_array_physically_descriptor(pointer_type->m_type)) {
-                    // For pointer descriptor-array components inside structs,
-                    // the descriptor is heap-allocated. Copy the descriptor
-                    // contents (memcpy) rather than the pointer itself so that
-                    // each struct instance keeps its own descriptor and
-                    // finalization does not double-free.
+                    // DescriptorArray is stored inline in structs/variables, so
+                    // src and dest are already %array* descriptor pointers.
                     llvm::Type* descr_type = get_type_from_ttype_t_util(
                         src_expr, pointer_type->m_type, module);
-                    llvm::Value* src_descr = CreateLoad2(
-                        descr_type->getPointerTo(), src);
-                    llvm::Value* dest_descr = CreateLoad2(
-                        descr_type->getPointerTo(), dest);
+                    llvm::Value* src_descr = src;
+                    llvm::Value* dest_descr = dest;
                     // The data of a polymorphic pointer array descriptor is a
                     // {vptr, data*} wrapper owned by the pointer, so the
                     // destination keeps (or gets) a wrapper of its own.
@@ -10775,7 +10833,6 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
     }
     void LLVMStruct::store_class_struct(ASR::Struct_t* const class_sym, llvm::Value* const class_ptr, llvm::Value* const struct_ptr){
         LCOMPILERS_ASSERT(class_sym && class_ptr && struct_ptr)
-        LCOMPILERS_ASSERT_MSG(!ASRUtils::is_unlimited_polymorphic_type(&class_sym->base), "This function doesn't handle unlimited polymorphic types")
         llvm::Value* const struct_gep_out_of_class = llvm_utils->CreateGEP2(llvm_utils->getClassType(class_sym), class_ptr, 1);
         builder->CreateStore(struct_ptr, struct_gep_out_of_class);
     }
@@ -11452,14 +11509,36 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
             std::pair(ASRUtils::symbol_get_past_external(struct_sym), type_info_var));
     }
 
-    // The per-type `_copy_<owner>_<type>` and `_allocate_struct_<owner>_<type>`
-    // functions have internal linkage. Every translation unit that uses a type
-    // defines them itself and nothing refers to them by name, so they never
-    // have to be shared. Their names are not unique program-wide: the owner
-    // may be local to a translation unit (a procedure, a BLOCK or a
-    // submodule), and joining owner and type with `_` is ambiguous (module
-    // `a` with type `b_t` and module `a_b` with type `t`), so merging them
-    // across translation units could call another type's function.
+    // Creates a function that every translation unit that uses the type
+    // `struct_sym` defines, such as the one that copies an object of it. These
+    // can take most of the code of a program, so for a type of a module the
+    // linker keeps one of the identical definitions, which a name that is
+    // unique program-wide allows. The owner of any other type may be local to
+    // a translation unit (a procedure, a BLOCK or a submodule), and so is its
+    // function. A later interactive cell may define the module again.
+    llvm::Function* LLVMStruct::create_function_of_type(const std::string& prefix,
+            ASR::symbol_t* struct_sym, llvm::FunctionType* type, llvm::Module* module)
+    {
+        const std::string name = prefix + qualified_struct_name(struct_sym);
+        ASR::symbol_t* owner = ASRUtils::get_asr_owner(
+            ASRUtils::symbol_get_past_external(struct_sym));
+        if (llvm_utils->compiler_options.interactive || !owner ||
+                !ASR::is_a<ASR::Module_t>(*owner) ||
+                ASR::down_cast<ASR::Module_t>(owner)->m_parent_module != nullptr ||
+                module->getFunction(name) != nullptr) {
+            return llvm::Function::Create(type, llvm::Function::InternalLinkage,
+                name, module);
+        }
+        llvm::Function* func = llvm::Function::Create(type,
+            llvm::Function::LinkOnceODRLinkage, name, module);
+        func->setVisibility(llvm::GlobalValue::HiddenVisibility);
+        // The target triple of `module` is set only after code generation
+        if (llvm_utils->odr_definitions_use_comdat) {
+            func->setComdat(module->getOrInsertComdat(name));
+        }
+        return func;
+    }
+
     llvm::Function* LLVMStruct::define_allocate_struct_function(ASR::symbol_t* struct_sym, llvm::Module* module) 
     {
         llvm::FunctionType *funcType = llvm::FunctionType::get(
@@ -11468,23 +11547,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
             false
         );
 
-        // Create the function in the module
-        std::string func_name = "_allocate_struct_";
-        ASR::symbol_t *owner = ASRUtils::get_asr_owner(struct_sym);
-        if (owner) {
-            std::string owner_name = ASR::is_a<ASR::Module_t>(*owner)
-                ? ASRUtils::mangle_module_name(ASRUtils::symbol_name(owner))
-                : std::string(ASRUtils::symbol_name(owner));
-            func_name += owner_name + "_";
-        }
-        func_name += ASRUtils::symbol_name(struct_sym);
-        llvm::Function *func = llvm::Function::Create(
-            funcType,
-            llvm::Function::InternalLinkage,
-            func_name,
-            module
-        );
-        return func;
+        return create_function_of_type("_allocate_struct_", struct_sym, funcType, module);
     }
 
     void LLVMStruct::fill_allocate_struct_body(
@@ -11552,23 +11615,8 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
             ? llvm_utils->struct_value_copy_functype
             : llvm_utils->struct_copy_functype;
 
-        // Create the function in the module
-        std::string func_name = value_copy ? "_value_copy_" : "_copy_";
-        ASR::symbol_t *owner = ASRUtils::get_asr_owner(struct_sym);
-        if (owner) {
-            std::string owner_name = ASR::is_a<ASR::Module_t>(*owner)
-                ? ASRUtils::mangle_module_name(ASRUtils::symbol_name(owner))
-                : std::string(ASRUtils::symbol_name(owner));
-            func_name += owner_name + "_";
-        }
-        func_name += ASRUtils::symbol_name(struct_sym);
-        llvm::Function *func = llvm::Function::Create(
-            funcType,
-            llvm::Function::InternalLinkage,
-            func_name,
-            module
-        );
-        return func;
+        return create_function_of_type(value_copy ? "_value_copy_" : "_copy_",
+            struct_sym, funcType, module);
     }
 
     void LLVMStruct::fill_struct_copy_body(ASR::symbol_t* struct_sym, llvm::Function* func,
@@ -12031,7 +12079,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                     llvm_utils->create_gep2(llvm_data_type, dest_wrapper, 1));
 
                 // Loop: copy each data element using byte offsets
-                llvm::Value* ui = llvm_utils->CreateAlloca(*builder, i64_ty);
+                llvm::Value* ui = llvm_utils->CreateAlloca(i64_ty);
                 builder->CreateStore(llvm::ConstantInt::get(i64_ty, 0), ui);
                 llvm_utils->create_loop("upoly_deepcopy", [&]() {
                     return builder->CreateICmpSLT(
@@ -12100,7 +12148,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                     llvm_utils->create_gep2(llvm_data_type, dest_wrapper, 1));
 
                 // Loop: copy each element using byte offsets
-                llvm::Value* ui = llvm_utils->CreateAlloca(*builder, i64_ty);
+                llvm::Value* ui = llvm_utils->CreateAlloca(i64_ty);
                 builder->CreateStore(llvm::ConstantInt::get(i64_ty, 0), ui);
                 llvm_utils->create_loop("class_deepcopy", [&]() {
                     return builder->CreateICmpSLT(
@@ -12244,7 +12292,12 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                     ASRUtils::struct_needs_finalization(&struct_sym->base)) {
                 llvm::Type* value_type = llvm_utils->getStructType(struct_sym, module);
                 value_snapshot = llvm_utils->CreateAlloca(value_type);
-                builder->CreateStore(llvm::Constant::getNullValue(value_type), value_snapshot);
+                // Not a store of a zero constant: LLVM splits it into one store per
+                // array element, which takes very long for a large component.
+                builder->CreateMemSet(value_snapshot,
+                    llvm::ConstantInt::get(context, llvm::APInt(8, 0)),
+                    module->getDataLayout().getTypeAllocSize(value_type),
+                    llvm::MaybeAlign());
                 allocate_struct_members(struct_sym, value_snapshot, struct_sym->m_struct_signature);
                 struct_deepcopy(src_expr, src, src_ty, src_ty,
                     builder->CreateBitCast(value_snapshot, src->getType()), module, false,
@@ -12357,12 +12410,13 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                         src->getType()->isPointerTy()) {
                         src_member = llvm_utils->CreateLoad2(mem_type, src_member);
                     }
-                    if( ASRUtils::is_pointer(member_type) &&
+                    if( (ASRUtils::is_pointer(member_type) ||
+                         LLVM::is_inline_descriptor_array(*member_type)) &&
                         !src->getType()->isPointerTy() ) {
                         // When src is a struct value (not a pointer),
-                        // extractvalue yields the pointer value itself.
-                        // deepcopy(Pointer) expects a pointer-to-pointer,
-                        // so store into a temporary alloca.
+                        // extractvalue yields the member value itself.
+                        // deepcopy expects a pointer to it, so store into a
+                        // temporary alloca.
                         llvm::Value* tmp = llvm_utils->CreateAlloca(src_member->getType());
                         builder->CreateStore(src_member, tmp);
                         src_member = tmp;
@@ -12375,7 +12429,8 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                     if (ASRUtils::is_allocatable(member_type)) {
                         if (ASRUtils::is_array(member_type)) {
                             llvm::Value* src_descr = src_member;
-                            if (src_descr->getType()->isPointerTy()) {
+                            if (src_descr->getType()->isPointerTy() &&
+                                LLVM::is_llvm_pointer(*member_type)) {
                                 src_descr = llvm_utils->CreateLoad2(mem_type, src_descr);
                             }
                             is_allocated = llvm_utils->arr_api->get_is_allocated_flag(src_descr, ASRUtils::EXPR(ASR::make_Var_t(al, mem_sym->base.loc, mem_sym)));
@@ -12641,7 +12696,8 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                                 // If source allocatable array is not allocated, then
                                 // deallocate the destination allocatable array and reset its descriptor
                                 llvm::Value* dest_descr = dest_member;
-                                if (dest_descr->getType()->isPointerTy()) {
+                                if (dest_descr->getType()->isPointerTy() &&
+                                        LLVM::is_llvm_pointer(*member_type)) {
                                     dest_descr = llvm_utils->CreateLoad2(mem_type, dest_descr);
                                 }
                                 llvm::Value* desc_not_null = builder->CreateICmpNE(

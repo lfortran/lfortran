@@ -156,6 +156,10 @@ bool is_iso_c_null_symbol(SymbolTable* scope, ASR::symbol_t* sym);
 bool is_iso_c_ptr_type_symbol(SymbolTable* scope, ASR::symbol_t* sym);
 bool is_iso_c_funptr_type_symbol(SymbolTable* scope, ASR::symbol_t* sym);
 bool is_iso_fortran_env_team_type_symbol(SymbolTable* scope, ASR::symbol_t* sym);
+bool is_iso_fortran_env_event_type_symbol(SymbolTable* scope, ASR::symbol_t* sym);
+// Whether `sym` is the type `type_name` of the intrinsic iso_fortran_env
+bool is_iso_fortran_env_type_symbol(SymbolTable* scope, ASR::symbol_t* sym,
+    const std::string &type_name);
 ASR::cptr_kindType cptr_kind_from_type_declaration(SymbolTable* scope,
         ASR::symbol_t* type_decl);
 ASR::ttype_t* make_cptr_type(Allocator& al, const Location& loc,
@@ -678,6 +682,17 @@ static inline ASR::expr_t* get_past_array_physical_cast(ASR::expr_t* x) {
         return x;
     }
     return get_past_array_physical_cast(ASR::down_cast<ASR::ArrayPhysicalCast_t>(x)->m_arg);
+}
+
+// The array whose elements have the length of the elements of `x`: `reshape`
+// does not change the length, so it is the source of a (nested) `reshape`.
+static inline ASR::expr_t* get_string_length_source(ASR::expr_t* x) {
+    ASR::expr_t* array = get_past_array_physical_cast(x);
+    if( !ASR::is_a<ASR::ArrayReshape_t>(*array) ) {
+        return x;
+    }
+    return get_string_length_source(
+        ASR::down_cast<ASR::ArrayReshape_t>(array)->m_array);
 }
 
 // `x` past any ArrayPhysicalCast and StringPhysicalCast, which change only
@@ -2684,6 +2699,12 @@ ASR::asr_t* getStructInstanceMember_t(Allocator& al, const Location& loc,
 ASR::symbol_t* host_generic(ASR::symbol_t* generic, const std::string &name,
     bool is_function);
 
+// Whether the rank of an operand of a defined operation agrees with the dummy
+// argument: the ranks are equal, unless the function is elemental or the dummy
+// is assumed-rank. The extents of explicit-shape dummies are not compared.
+bool operand_rank_matches_dummy(ASR::ttype_t* operand_type,
+    ASR::ttype_t* dummy_type, bool is_elemental);
+
 // The intrinsic operator `intrinsic_op_name` is looked up in `curr_scope`,
 // or is `generic` if given.
 bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
@@ -2951,9 +2972,17 @@ std::pair<int64_t, int64_t> compute_type_size_align(ASR::ttype_t* type);
 // points at; every other component contributes its own layout.
 static inline std::pair<int64_t, int64_t> compute_struct_member_size_align(
         ASR::ttype_t* member_type) {
-    if ((ASR::is_a<ASR::Pointer_t>(*member_type) ||
-         ASR::is_a<ASR::Allocatable_t>(*member_type)) &&
-        !ASR::is_a<ASR::Array_t>(*member_type)) {
+    if (ASR::is_a<ASR::Pointer_t>(*member_type) ||
+        ASR::is_a<ASR::Allocatable_t>(*member_type)) {
+        ASR::ttype_t* inner = type_get_past_allocatable_pointer(member_type);
+        if (ASR::is_a<ASR::Array_t>(*inner)) {
+            ASR::Array_t* arr = ASR::down_cast<ASR::Array_t>(inner);
+            if (arr->m_physical_type == ASR::array_physical_typeType::DescriptorArray) {
+                int64_t n_dims = arr->n_dims > 0 ? static_cast<int64_t>(arr->n_dims) : 15;
+                // Inline CFI-compatible descriptor: 40-byte header + 24 bytes per dimension.
+                return {40 + 24 * n_dims, 8};
+            }
+        }
         return {8, 8};
     }
     return compute_type_size_align(member_type);
@@ -5915,6 +5944,14 @@ inline bool is_stringToArray_cast_needed(ASR::ttype_t* const argument_ty, ASR::t
 
 ASR::Cast_t* cast_string_to_array(Allocator &al, ASR::expr_t* const string_expr, ASR::ttype_t* const array_type);
 
+// The declared length of an array dummy of default character kind that is passed
+// as a pointer to its data. The actual argument is associated with such a dummy
+// by the sequence of its characters, so its elements can have another length
+// (F2023 15.5.2.12). A null pointer if the length is assumed, or if the
+// arguments are not such character arrays.
+ASR::expr_t* get_sequence_dummy_string_length(ASR::ttype_t* arg_type,
+    ASR::ttype_t* dummy_type, ASR::array_physical_typeType cast_physical_type);
+
 void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
     ASR::call_arg_t* a_args, size_t n_args, ASR::expr_t* a_dt, ASR::stmt_t** cast_stmt,
     bool implicit_argument_casting, SymbolTable* current_scope = nullptr, std::optional<std::reference_wrapper<SetChar>> current_function_dependencies = std::nullopt);
@@ -5958,6 +5995,14 @@ ASR::expr_t* find_first_array_arg_if_elemental(
     const ASR::Function_t* f,
     const Vec<ASR::call_arg_t>& args
 );
+
+// The type of a defined binary operation by the elemental function `f` with an
+// array operand: `type`, that of the function result, with the shape of the
+// first array operand. nullptr if `f` is not elemental or both operands are
+// scalars. The passed object of a type-bound operator is not in the argument
+// list of the call, so the shape has to come from the operands.
+ASR::ttype_t* elemental_operation_type(Allocator& al, const ASR::Function_t* f,
+    ASR::ttype_t* type, ASR::expr_t* left, ASR::expr_t* right);
 
 static inline void promote_ints_to_kind_8(ASR::expr_t** m_args, size_t n_args,
     Allocator& al, const Location& loc) {

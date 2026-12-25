@@ -5,7 +5,7 @@ struct point_t {
 };
 
 struct tensor_t {
-    long values_;
+    long values_[8];
 };
 
 __device__ inline void values_gpu_42(tensor_t self, float* __data_self_values_, int __size_self_values_, int __lb_self_values__dim1, float* r) {

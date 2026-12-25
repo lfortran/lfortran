@@ -6035,6 +6035,9 @@ public:
     }
 
     void visit_Flush(const Flush_t &x) {
+        require(!x.m_ignore_unconnected
+                || (!x.m_err && !x.m_iomsg && !x.m_iostat),
+            "Flush::m_ignore_unconnected excludes m_err, m_iomsg and m_iostat");
         verify_association_definable(x.m_iostat);
         verify_association_definable(x.m_iomsg);
         BaseWalkVisitor<VerifyVisitor>::visit_Flush(x);
@@ -6885,6 +6888,9 @@ public:
                     ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(x.m_arg)),
                 "StringSection must have the rank of its string")
         }
+        require(x.m_value == nullptr || ASRUtils::is_array(x.m_type) ||
+                !ASRUtils::is_array(ASRUtils::expr_type(x.m_value)),
+            "a scalar StringSection must not have an array as its value")
         require(ASRUtils::get_string_type(x.m_type)->m_len, "StringSection's string-return node must have length expression (NOT nullptr)")
         BaseWalkVisitor<VerifyVisitor>::visit_StringSection(x);
     }
@@ -7071,6 +7077,42 @@ public:
     void visit_SyncTeam(const SyncTeam_t &x) {
         verify_sync_stat_list("SyncTeam", x.base.base.loc, x.m_stat, x.m_errmsg);
         BaseWalkVisitor<VerifyVisitor>::visit_SyncTeam(x);
+    }
+
+    void verify_event_variable(const std::string &node, const Location &loc,
+            ASR::expr_t *event_var) {
+        // Like stat and errmsg, the event variable may reference an
+        // ExternalSymbol that is not resolved yet.
+        if (!check_external) return;
+        ASR::ttype_t *event_type = ASRUtils::expr_type(event_var);
+        require_with_loc(!ASRUtils::is_array(event_type),
+            node + "::m_event_var must be a scalar", loc);
+        require_with_loc(ASR::is_a<ASR::StructType_t>(*event_type),
+            node + "::m_event_var must be of a derived type", loc);
+        require_with_loc(ASRUtils::is_iso_fortran_env_event_type_symbol(current_symtab,
+                ASRUtils::get_struct_sym_from_struct_expr(event_var)),
+            node + "::m_event_var must be of type event_type from iso_fortran_env", loc);
+    }
+
+    void visit_EventPost(const EventPost_t &x) {
+        verify_event_variable("EventPost", x.base.base.loc, x.m_event_var);
+        verify_sync_stat_list("EventPost", x.base.base.loc, x.m_stat, x.m_errmsg);
+        BaseWalkVisitor<VerifyVisitor>::visit_EventPost(x);
+    }
+
+    void visit_EventWait(const EventWait_t &x) {
+        verify_event_variable("EventWait", x.base.base.loc, x.m_event_var);
+        require(!ASR::is_a<ASR::CoarrayRef_t>(*x.m_event_var),
+            "EventWait::m_event_var must not be coindexed");
+        if (x.m_until_count) {
+            ASR::ttype_t *until_count_type = ASRUtils::expr_type(x.m_until_count);
+            require(!ASRUtils::is_array(until_count_type),
+                "EventWait::m_until_count must be a scalar");
+            require(ASRUtils::is_integer(*until_count_type),
+                "EventWait::m_until_count must be of integer type");
+        }
+        verify_sync_stat_list("EventWait", x.base.base.loc, x.m_stat, x.m_errmsg);
+        BaseWalkVisitor<VerifyVisitor>::visit_EventWait(x);
     }
 
     void visit_ChangeTeam(const ChangeTeam_t &x) {

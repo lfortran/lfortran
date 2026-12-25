@@ -11,6 +11,7 @@
 
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/ADT/STLExtras.h>
+#include <llvm/Analysis/ScalarEvolution.h>
 #include <llvm/Analysis/Passes.h>
 #include <llvm/Analysis/TargetTransformInfo.h>
 #include <llvm/Analysis/TargetLibraryInfo.h>
@@ -112,6 +113,7 @@
 #include <libasr/codegen/KaleidoscopeJIT.h>
 #include <libasr/codegen/evaluator.h>
 #include <libasr/codegen/asr_to_llvm.h>
+#include <libasr/codegen/llvm_execution_scopes.h>
 #include <libasr/codegen/llvm_reductions.h>
 #include <libasr/codegen/llvm_rsqrt.h>
 #include <libasr/codegen/asr_to_cpp.h>
@@ -1750,6 +1752,34 @@ static void add_glibc_libmvec(llvm::TargetLibraryInfoImpl &tlii,
 }
 #endif
 
+#if LLVM_VERSION_MAJOR >= 17
+struct NarrowComparisonsPass : public llvm::PassInfoMixin<NarrowComparisonsPass> {
+    llvm::PreservedAnalyses run(llvm::Function &f, llvm::FunctionAnalysisManager &am) {
+        return narrow_widened_comparisons(f, am.getResult<llvm::LoopAnalysis>(f),
+            am.getResult<llvm::ScalarEvolutionAnalysis>(f))
+            ? llvm::PreservedAnalyses::none() : llvm::PreservedAnalyses::all();
+    }
+};
+#endif
+
+#if LLVM_VERSION_MAJOR >= 17
+struct ShortVectorLoadsPass : public llvm::PassInfoMixin<ShortVectorLoadsPass> {
+    llvm::PreservedAnalyses run(llvm::Function &f, llvm::FunctionAnalysisManager &am) {
+        return protect_short_vector_loads(f, am.getResult<llvm::LoopAnalysis>(f))
+            ? llvm::PreservedAnalyses::none() : llvm::PreservedAnalyses::all();
+    }
+};
+#endif
+
+#if LLVM_VERSION_MAJOR >= 21
+struct ExtremumIntrinsicsPass : public llvm::PassInfoMixin<ExtremumIntrinsicsPass> {
+    llvm::PreservedAnalyses run(llvm::Function &f, llvm::FunctionAnalysisManager &am) {
+        return use_extremum_intrinsics(am.getResult<llvm::LoopAnalysis>(f))
+            ? llvm::PreservedAnalyses::none() : llvm::PreservedAnalyses::all();
+    }
+};
+#endif
+
 void LLVMEvaluator::opt(llvm::Module &m) {
     configure_module(m);
     // Direct callers of opt() on a default evaluator (O0) request full O3
@@ -1859,6 +1889,20 @@ void LLVMEvaluator::opt(llvm::Module &m) {
             break;
         case OptLevel::O0: llvm_opt_level = llvm::OptimizationLevel::O3; break;
     }
+    PB.registerVectorizerStartEPCallback([](llvm::FunctionPassManager &FPM,
+            llvm::OptimizationLevel) {
+        FPM.addPass(NarrowComparisonsPass());
+#if LLVM_VERSION_MAJOR >= 21
+        FPM.addPass(ExtremumIntrinsicsPass());
+#endif
+    });
+    if (TM->getTargetTriple().isX86()) {
+        PB.registerVectorizerStartEPCallback([](llvm::FunctionPassManager &FPM,
+                llvm::OptimizationLevel) {
+            FPM.addPass(ShortVectorLoadsPass());
+        });
+    }
+    register_execution_scope_passes(PB);
     llvm::ModulePassManager MPM = PB.buildPerModuleDefaultPipeline(llvm_opt_level);
     if (level == OptLevel::O3) {
         // Late simplifications expose invariant conditions guarding descriptor loads.
@@ -2021,6 +2065,9 @@ void LLVMEvaluator::opt(llvm::Module &m) {
     // refinement. So the expansion runs after every IR optimization.
     for (llvm::Function &f : m) {
         expand_reciprocal_sqrt(f, TM->getTargetTriple());
+        split_descriptor_loads(f);
+        unprotect_short_vector_loads(f);
+        expand_extremum_intrinsics(f);
     }
 }
 

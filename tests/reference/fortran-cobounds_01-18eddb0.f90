@@ -1,3 +1,10 @@
+type :: __module_4_prif_prif_dummy_team_descriptor
+end type __module_4_prif_prif_dummy_team_descriptor
+
+type :: __module_4_prif_prif_team_type
+    type(__module_4_prif_prif_dummy_team_descriptor), pointer :: info
+end type __module_4_prif_prif_team_type
+
 type, bind(c) :: prif_coarray_handle
     type(c_ptr) :: info
 end type prif_coarray_handle
@@ -10,6 +17,7 @@ integer(4), dimension(1) :: lc
 integer(4), dimension(1) :: uc
 integer(4), dimension(:), pointer :: x
 call __module_4_prif_prif_init()
+call __module_4_prif_prif_this_image_no_coarray(this_image=__lfortran_caf_initial_image_index)
 call __module_4_prif_prif_sync_all()
 a = lcompilers_prif_lcobound_with_dim_k4(__cac_x__coarray_handle, 1)
 b = lcompilers_prif_ucobound_with_dim_k4(__cac_x__coarray_handle, 1)
@@ -73,6 +81,13 @@ interface
         character(len=:, kind=1), allocatable, intent(inout), optional :: errmsg_alloc
         integer(4), intent(out), optional :: stat
     end subroutine __module_4_prif_prif_sync_all
+end interface
+
+interface
+    subroutine __module_4_prif_prif_this_image_no_coarray(team, this_image)
+        type(__module_4_prif_prif_team_type), intent(in), optional :: team
+        integer(4), intent(out) :: this_image
+    end subroutine __module_4_prif_prif_this_image_no_coarray
 end interface
 
 interface

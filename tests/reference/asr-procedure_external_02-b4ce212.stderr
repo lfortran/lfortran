@@ -1,0 +1,77 @@
+semantic error: the result of procedure pointer 'f' needs an explicit interface
+ --> tests/errors/procedure_external_02.f90:6:20
+  |
+6 |     procedure() :: f
+  |                    ^ 
+
+semantic error: the result of procedure pointer 'f' needs an explicit interface
+  --> tests/errors/procedure_external_02.f90:11:30
+   |
+11 |     character(:), pointer :: f
+   |                              ^ 
+
+semantic error: Symbol is already declared in the same scope
+  --> tests/errors/procedure_external_02.f90:16:20
+   |
+16 |     procedure() :: f
+   |                    ^ redeclaration
+   |
+15 |     real, pointer :: f(:)
+   |                      ~~~~ original declaration
+
+semantic error: Symbol is already declared in the same scope
+  --> tests/errors/procedure_external_02.f90:21:22
+   |
+21 |     real, pointer :: f
+   |                      ^ redeclaration
+   |
+20 |     procedure(), pointer :: f
+   |                             ~ original declaration
+
+semantic error: Symbol is already declared in the same scope
+  --> tests/errors/procedure_external_02.f90:27:16
+   |
+27 |     integer :: f
+   |                ^ redeclaration
+   |
+25 |     real, pointer :: f
+   |                      ~ original declaration
+
+warning: Assuming implicit save attribute for variable declaration [--warnings=implicit-save]
+  --> tests/errors/procedure_external_02.f90:32:22
+   |
+32 |     real, pointer :: f => x
+   |                      ^^^^^^ help: add explicit save attribute or parameter attribute or initialize in a separate statement
+
+semantic error: Symbol is already declared in the same scope
+  --> tests/errors/procedure_external_02.f90:33:20
+   |
+33 |     procedure() :: f
+   |                    ^ redeclaration
+   |
+32 |     real, pointer :: f => x
+   |                      ~~~~~~ original declaration
+
+semantic error: procedure 'f' is not a pointer and must not have the SAVE attribute
+  --> tests/errors/procedure_external_02.f90:38:13
+   |
+38 |     save :: f
+   |             ^ 
+
+semantic error: Symbol is already declared in the same scope
+  --> tests/errors/procedure_external_02.f90:43:26
+   |
+43 |     procedure(), save :: f
+   |                          ^ redeclaration
+   |
+42 |     real, pointer, save :: f
+   |                            ~ original declaration
+
+semantic error: Symbol is already declared in the same scope
+  --> tests/errors/procedure_external_02.f90:48:23
+   |
+48 |     real, optional :: f
+   |                       ^ redeclaration
+   |
+47 |     procedure(), pointer, optional :: f
+   |                                       ~ original declaration
