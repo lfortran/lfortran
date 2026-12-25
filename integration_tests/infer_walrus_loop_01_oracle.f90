@@ -59,6 +59,15 @@ program infer_walrus_loop_01_oracle
     ptr_arr = [(n, n = p, 3)]
     if (any(ptr_arr /= [1, 2, 3])) error stop 14
     if (any(items%x /= [1, 2, 3])) error stop 15
+
+    ptr_arr = 0
+    do concurrent (integer :: c = 1:3)
+        inner: do n = 1, 5
+            if (n > c) exit inner
+            ptr_arr(c) = ptr_arr(c) + n
+        end do inner
+    end do
+    if (any(ptr_arr /= [1, 3, 6])) error stop 16
 contains
     function first(count) result(start)
         integer, intent(inout) :: count

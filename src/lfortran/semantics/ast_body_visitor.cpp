@@ -16276,6 +16276,9 @@ public:
         void visit_DoLoop(const AST::DoLoop_t &x) {
             enter(x.m_stmt_name, true); Base::visit_DoLoop(x); leave();
         }
+        void visit_InferDoLoop(const AST::InferDoLoop_t &x) {
+            enter(x.m_stmt_name, true); Base::visit_InferDoLoop(x); leave();
+        }
         void visit_DoConcurrentLoop(const AST::DoConcurrentLoop_t &x) {
             enter(x.m_stmt_name, true); Base::visit_DoConcurrentLoop(x); leave();
         }
