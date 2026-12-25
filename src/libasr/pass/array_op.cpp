@@ -901,6 +901,29 @@ class BitCastArrayReplacer: public ASR::BaseExprReplacer<BitCastArrayReplacer> {
         bc_stmts.n = 0;
     }
 
+    // An extent of a declared temporary is evaluated at the start of the
+    // scoping unit, where a variable in it, such as the SIZE of the TRANSFER,
+    // need not be defined yet.
+    static bool has_runtime_extents(ASR::ttype_t* type) {
+        return ASRUtils::is_array(type) && !ASRUtils::is_fixed_size_array(type) &&
+            (!ASRUtils::is_character(*type) ||
+             ASRUtils::is_value_constant(ASRUtils::get_string_type(type)->m_len));
+    }
+
+    // Allocates `tmp` with the extents of `type`, again in each execution
+    void allocate_temporary(ASR::expr_t* tmp, ASR::ttype_t* type, const Location& loc) {
+        Vec<ASR::expr_t*> tmps;
+        tmps.reserve(al, 1);
+        tmps.push_back(al, tmp);
+        bc_stmts.push_back(al, ASRUtils::STMT(ASR::make_ImplicitDeallocate_t(
+            al, loc, tmps.p, tmps.size())));
+        ASR::dimension_t* dims = nullptr;
+        size_t rank = ASRUtils::extract_dimensions_from_ttype(type, dims);
+        ASRUtils::ASRBuilder b(al, loc);
+        bc_stmts.push_back(al, b.Allocate(tmp, dims, rank, ASRUtils::is_character(*type) ?
+            ASRUtils::get_string_type(type)->m_len : nullptr));
+    }
+
     void replace_BitCast(ASR::BitCast_t* x) {
         ASR::BaseExprReplacer<BitCastArrayReplacer>::replace_BitCast(x);
         if( !ASRUtils::is_array(x->m_type) &&
@@ -910,8 +933,13 @@ class BitCastArrayReplacer: public ASR::BaseExprReplacer<BitCastArrayReplacer> {
         // Create a temporary variable with the BitCast's result type
         const Location& loc = x->base.base.loc;
         ASR::ttype_t* tmp_type = x->m_type;
+        bool allocate_with_extents = has_runtime_extents(tmp_type);
         if( !ASRUtils::is_array(tmp_type) ) {
             tmp_type = normalize_string_temporary_type(al, loc, tmp_type, true);
+        } else if( allocate_with_extents ) {
+            tmp_type = ASRUtils::TYPE(ASRUtils::make_Allocatable_t_util(al, loc,
+                ASRUtils::create_array_type_with_empty_dims(al,
+                    ASRUtils::extract_n_dims_from_ttype(tmp_type), tmp_type)));
         }
         std::string tmp_name = current_scope->get_unique_name(
             "__libasr_bitcast_tmp_");
@@ -925,12 +953,16 @@ class BitCastArrayReplacer: public ASR::BaseExprReplacer<BitCastArrayReplacer> {
         current_scope->add_symbol(tmp_name, tmp_sym);
         ASR::expr_t* tmp_var = ASRUtils::EXPR(ASR::make_Var_t(al, loc, tmp_sym));
 
+        if( allocate_with_extents ) {
+            allocate_temporary(tmp_var, x->m_type, loc);
+        }
+
         // Create assignment: tmp = BitCast(...)
         ASR::expr_t* bitcast_expr = ASRUtils::EXPR((ASR::asr_t*)x);
         bc_stmts.push_back(al, ASRUtils::STMT(
             ASRUtils::make_Assignment_t_util(
                 al, loc, tmp_var, bitcast_expr, nullptr,
-                ASRUtils::is_allocatable(tmp_type), false)));
+                ASRUtils::is_allocatable(tmp_type) && !allocate_with_extents, false)));
 
         // Replace the BitCast in the expression with the temporary
         *current_expr = tmp_var;

@@ -1,0 +1,65 @@
+! TRANSFER with a SIZE that is not a constant: of a named constant, and in an
+! expression, whose temporary takes the SIZE when the statement is executed
+module transfer_runtime_size_01_mod
+    implicit none
+    integer, parameter :: c(2, 2) = reshape([1, 2, 3, 4], [2, 2])
+contains
+    subroutine check_named_constant()
+        integer :: n, r(4), m(1)
+        integer, allocatable :: a(:)
+        real(8), parameter :: x(3) = [1, 2, 3]
+        integer :: bits(6)
+        n = 4
+        r = transfer(c, m, n)
+        if (any(r /= [1, 2, 3, 4])) error stop 1
+        r(4:1:-1) = transfer(c, m, n)
+        if (any(r /= [4, 3, 2, 1])) error stop 2
+        allocate(a, source=transfer(c, m, n - 1))
+        if (size(a) /= 3) error stop 3
+        if (any(a /= [1, 2, 3])) error stop 4
+        n = 6
+        bits = transfer(x, m, n)
+        if (any(transfer(bits, [0d0]) /= x)) error stop 5
+        n = 3
+        r(1:3) = 2*transfer(c, m, n) + 1
+        if (any(r(1:3) /= [3, 5, 7])) error stop 6
+    end subroutine
+
+    subroutine check_expression(y, k)
+        integer, intent(in) :: y(:, :), k
+        integer :: i, j, n, r(12)
+        character(4) :: text(3)
+        real :: m(1)
+        do i = 1, 3
+            n = i*k
+            r = -1
+            r(1:n) = transfer(y, r, n) + 1
+            if (any(r(1:n) /= [(j + 1, j=1, n)])) error stop 7
+            if (any(r(n+1:) /= -1)) error stop 8
+            if (sum(transfer(y, r, n)*2) /= n*(n + 1)) error stop 9
+            if (any(transfer(real(y), m, n)/2 /= [(0.5*j, j=1, n)])) error stop 10
+        end do
+        n = 4
+        where (transfer(y, r, n) > 2) r(1:n) = 0
+        if (any(r(1:6) /= [2, 3, 0, 0, 6, 7])) error stop 11
+        n = 3
+        text = transfer("abcdefghi", ["abc"], n) // "."
+        if (any(text /= ["abc.", "def.", "ghi."])) error stop 12
+        if (any(twice(y, 5) /= [2, 4, 6, 8, 10])) error stop 13
+    end subroutine
+
+    pure function twice(y, k) result(r)
+        integer, intent(in) :: y(:, :), k
+        integer :: r(k), n
+        n = k
+        r = 2*transfer(y, r, n)
+    end function
+end module
+
+program transfer_runtime_size_01
+    use transfer_runtime_size_01_mod
+    implicit none
+    call check_named_constant()
+    call check_expression(reshape([1, 2, 3, 4, 5, 6], [2, 3]), 2)
+    print *, "ok"
+end program

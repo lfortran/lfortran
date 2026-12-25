@@ -20523,10 +20523,6 @@ public:
                                 builder->CreateSExtOrTrunc(
                                     get_string_length(bc->m_source), i64_type)));
                     }
-                } else if (source_ptype == ASR::array_physical_typeType::FixedSizeArray) {
-                    llvm::Type* src_llvm = llvm_utils->get_type_from_ttype_t_util(
-                        bc->m_source, source_type_, module.get());
-                    src_data = llvm_utils->create_gep2(src_llvm, source_ptr, 0);
                 } else if (source_ptype ==
                         ASR::array_physical_typeType::DescriptorArray) {
                     llvm::Type* src_desc = llvm_utils->get_type_from_ttype_t_util(
@@ -20548,6 +20544,8 @@ public:
                     src_data = llvm_utils->create_ptr_gep2(
                         src_el, src_data, offset);
                 } else {
+                    // A pointer to a fixed-size array or, for a named
+                    // constant, to its first element: the same address
                     src_data = source_ptr;
                 }
                 src_data = builder->CreateBitCast(
