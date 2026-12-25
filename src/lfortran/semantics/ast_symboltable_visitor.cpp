@@ -2324,6 +2324,10 @@ public:
         current_function_dependencies.clear(al);
 
         ASR::accessType s_access = dflt_access;
+        // An ENTRY name may be in a PUBLIC or PRIVATE statement of the module
+        if (assgnd_access.count(function_name)) {
+            s_access = assgnd_access[function_name];
+        }
         ASR::deftypeType deftype = ASR::deftypeType::Implementation;
 
         SymbolTable *old_scope = current_scope;
