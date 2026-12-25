@@ -35666,11 +35666,14 @@ public:
                                     llvm::Type* arg_llvm_type = llvm_utils->get_type_from_ttype_t_util(arg_type, arg->m_type_declaration, module.get());
                                     if (ASR::is_a<ASR::Complex_t>(*arg_type)) {
                                         tmp = load_bindc_complex_value_arg(tmp, arg_type, arg_llvm_type);
-                                    } else if (is_a<ASR::CPtr_t>(*arg_type)) {
-                                        // A CPtr variable is a void**, so we
-                                        // have to load it
-                                        llvm::Type* cptr_type = llvm::Type::getVoidTy(context)->getPointerTo();
-                                        tmp = llvm_utils->CreateLoad2(cptr_type, tmp);
+                                    } else if (is_a<ASR::CPtr_t>(
+                                            *ASRUtils::type_get_past_allocatable_pointer(arg_type))) {
+                                        // A pointer (e.g. an ASSOCIATE name) or
+                                        // an allocatable holds the address of
+                                        // the CPtr, a void**. Any other CPtr
+                                        // actual is handled above.
+                                        tmp = convert_cptr_call_arg(llvm_utils->CreateLoad2(
+                                            arg_llvm_type, tmp), true, *orig_arg);
                                     } else {
                                         if ((!arg->m_value_attr ||
                                                 LLVM::is_scalar_value_dummy_held_in_local(*arg))
