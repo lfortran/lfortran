@@ -4048,15 +4048,29 @@ public:
                     }
                 } else if (return_type->m_type == AST::decl_typeType::TypeCharacter) {
                     for (size_t ki = 0; ki < return_type->n_kind; ki++) {
-                        std::string arg_name = return_type->m_kind[ki].m_id
-                            ? to_lower(return_type->m_kind[ki].m_id) : "";
-                        if (arg_name == "len") {
-                            visit_expr(*return_type->m_kind[ki].m_value);
+                        const AST::kind_item_t &item = return_type->m_kind[ki];
+                        // Without keywords, the length is first
+                        std::string arg_name = item.m_id
+                            ? to_lower(item.m_id) : (ki == 0 ? "len" : "kind");
+                        if (item.m_type != AST::kind_item_typeType::Value
+                                && arg_name != "len") {
+                            diag.add(diag::Diagnostic(
+                                "Expected initialization expression for kind",
+                                diag::Level::Error, diag::Stage::Semantic, {
+                                    diag::Label("", {item.loc})}));
+                            throw SemanticAbort();
+                        }
+                        if (item.m_type == AST::kind_item_typeType::Star) {
+                            a_len = -3; // sentinel for AssumedLength
+                        } else if (item.m_type == AST::kind_item_typeType::Colon) {
+                            a_len = -1; // sentinel for DeferredLength
+                        } else if (arg_name == "len") {
+                            visit_expr(*item.m_value);
                             len_expr = ASRUtils::EXPR(tmp);
                             a_len = ASRUtils::extract_len<SemanticAbort>(
                                 len_expr, x.base.base.loc, diag);
                         } else if (arg_name == "kind") {
-                            visit_expr(*return_type->m_kind[ki].m_value);
+                            visit_expr(*item.m_value);
                             ASR::expr_t* kind_expr = ASRUtils::EXPR(tmp);
                             a_kind = ASRUtils::extract_kind<SemanticAbort>(
                                 kind_expr, x.base.base.loc, diag);
@@ -4069,6 +4083,10 @@ public:
                             diag::Label("", {x.base.base.loc})}));
                     throw SemanticAbort();
                 }
+            } else if (return_type->m_type == AST::decl_typeType::TypeCharacter
+                    && return_type->m_sym == AST::symbolType::DoubleAsterisk) {
+                // character*(*)
+                a_len = -3; // sentinel for AssumedLength
             }
             if (a_len != -3 && a_len != -1) {
                 // Not AssumedLength or DeferredLength: create a constant len expression

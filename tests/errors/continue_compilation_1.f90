@@ -7516,3 +7516,15 @@ subroutine cc1_data_implied_do_control()
     data (cc1_dl_c(i), i=3,1,-1) /1, 2/  ! {Error} DATA statement element count mismatch: 3 elements on left-hand side, 2 values on right-hand side
     data (cc1_dl_d(i+n), i=1,2) /1, 2/  ! {Error} a subscript in a data implied do loop must be a scalar integer constant expression
 end subroutine cc1_data_implied_do_control
+
+character(len=5, kind=*) function cc1_star_kind_1()  ! {Error} Expected initialization expression for kind
+    cc1_star_kind_1 = "ab"
+end function cc1_star_kind_1
+
+character(5, *) function cc1_star_kind_2()  ! {Error} Expected initialization expression for kind
+    cc1_star_kind_2 = "ab"
+end function cc1_star_kind_2
+
+character(kind=:, len=5) function cc1_colon_kind()  ! {Error} Expected initialization expression for kind
+    cc1_colon_kind = "ab"
+end function cc1_colon_kind
