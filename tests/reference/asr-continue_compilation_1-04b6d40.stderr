@@ -8867,6 +8867,30 @@ semantic error: Argument type not supported yet
 7359 |    end subroutine
      | ...^^^^^^^^^^^^^^ 
 
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:7374:13
+     |
+7374 |             a = 1  ! {Error} an associate name with a nondefinable selector cannot appear in a variable definition context
+     |             ^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:7375:13
+     |
+7375 |             q%i = 2  ! {Error} an associate name with a nondefinable selector cannot appear in a variable definition context
+     |             ^^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:7379:21
+     |
+7379 |             read *, a  ! {Error} an associate name with a nondefinable selector cannot appear in a variable definition context
+     |                     ^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:7380:13
+     |
+7380 |             q%a = 3  ! {Error} an associate name with a nondefinable selector cannot appear in a variable definition context
+     |             ^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

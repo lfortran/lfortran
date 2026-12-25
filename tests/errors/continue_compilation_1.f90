@@ -7357,3 +7357,27 @@ subroutine cc1_entry_bounds(k)  ! {Error} Argument type not supported yet
     entry cc1_entry_bounds_set(p, w)
     w = k
 end subroutine
+
+! An associate name for the selector of SELECT TYPE, or for a part of it, in a
+! type guard block is only definable when the selector is
+subroutine cc1_select_type_guard_associate(w)
+    type :: base_t
+        integer :: i = 0
+    end type
+    type, extends(base_t) :: child_t
+        real :: a(3) = 0
+    end type
+    class(base_t), intent(in) :: w
+    select type (w)
+    class is (child_t)
+        associate (a => w%a, q => w)
+            a = 1  ! {Error} an associate name with a nondefinable selector cannot appear in a variable definition context
+            q%i = 2  ! {Error} an associate name with a nondefinable selector cannot appear in a variable definition context
+        end associate
+    type is (child_t)
+        associate (a => w%a, q => w)
+            read *, a  ! {Error} an associate name with a nondefinable selector cannot appear in a variable definition context
+            q%a = 3  ! {Error} an associate name with a nondefinable selector cannot appear in a variable definition context
+        end associate
+    end select
+end subroutine

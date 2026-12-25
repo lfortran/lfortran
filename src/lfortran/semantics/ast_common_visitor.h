@@ -32596,6 +32596,13 @@ public:
             }
             case ASR::exprType::ArrayPhysicalCast:
                 return is_expr_definable(ASR::down_cast<ASR::ArrayPhysicalCast_t>(expr)->m_arg);
+            case ASR::exprType::Cast: {
+                // Inside a type guard block of SELECT TYPE, the selector is
+                // represented as a cast of itself to the type of the guard.
+                // It is as definable as the selector (F2018 11.1.11.2).
+                auto *cast = ASR::down_cast<ASR::Cast_t>(expr);
+                return is_select_type_cast(*cast) && is_expr_definable(cast->m_arg);
+            }
             case ASR::exprType::ComplexRe:
                 return is_expr_definable(ASR::down_cast<ASR::ComplexRe_t>(expr)->m_arg);
             case ASR::exprType::ComplexIm:
