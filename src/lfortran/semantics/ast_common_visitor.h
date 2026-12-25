@@ -4376,23 +4376,30 @@ public:
         return scope;
     }
 
+    // Whether `--implicit-typing` is enabled and `implicit none` does not
+    // disable implicit typing for the leading letter of `name` in the current
+    // scope.
+    bool is_implicitly_typed(const std::string &name) {
+        if (!compiler_options.implicit_typing || name.empty()) {
+            return false;
+        }
+        if (is_body_visitor) {
+            refresh_implicit_dictionary();
+        }
+        auto it = implicit_dictionary.find(std::string(1, name[0]));
+        return it == implicit_dictionary.end() || it->second != nullptr;
+    }
+
     // Declare `var_name` using the active implicit typing rules for the
     // current scope when `--implicit-typing` is enabled and `implicit none`
     // does not disable implicit typing for its leading letter. Returns
     // nullptr when implicit typing does not apply.
     ASR::symbol_t* try_declare_implicit_variable(const Location &loc,
             const std::string &var_name) {
-        if (!compiler_options.implicit_typing || var_name.empty()) {
+        if (!is_implicitly_typed(var_name)) {
             return nullptr;
         }
-        if (is_body_visitor) {
-            refresh_implicit_dictionary();
-        }
-        std::string first_letter = std::string(1, var_name[0]);
-        auto it = implicit_dictionary.find(first_letter);
-        if (it != implicit_dictionary.end() && it->second == nullptr) {
-            return nullptr;
-        }
+        auto it = implicit_dictionary.find(std::string(1, var_name[0]));
         // If inside a statement function body, declare implicit
         // variables in the parent (enclosing) scope so they are
         // shared with the host scope, matching Fortran semantics.
@@ -11120,10 +11127,56 @@ public:
         return false;
     }
 
+    // Whether `x` is an item that can precede a statement function definition
+    // in a scoping unit.
+    static bool can_precede_statement_function(const AST::decl_stmt_t &x) {
+        switch (x.type) {
+            case AST::decl_stmtType::Use:
+            case AST::decl_stmtType::Declaration:
+            case AST::decl_stmtType::DeclarationPragma:
+            case AST::decl_stmtType::Interface:
+            case AST::decl_stmtType::DerivedType:
+            case AST::decl_stmtType::Enum:
+            case AST::decl_stmtType::Union:
+            case AST::decl_stmtType::Import:
+            case AST::decl_stmtType::ImplicitNone:
+            case AST::decl_stmtType::Implicit:
+            case AST::decl_stmtType::Entry:
+            case AST::decl_stmtType::Format:
+            case AST::decl_stmtType::DataStmt:
+            case AST::decl_stmtType::Include:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // The name that `x` defines if it has the form of a statement function
+    // definition, `name(a, b) = expr`, otherwise an empty string.
+    static std::string statement_function_name(const AST::decl_stmt_t &x) {
+        if (!AST::is_a<AST::Assignment_t>(x)) return "";
+        AST::expr_t *target = AST::down_cast<AST::Assignment_t>(&x)->m_target;
+        if (!AST::is_a<AST::FuncCallOrArray_t>(*target)) return "";
+        AST::FuncCallOrArray_t *f = AST::down_cast<AST::FuncCallOrArray_t>(target);
+        if (f->n_member > 0 || f->n_subargs > 0 || f->n_keywords > 0
+                || is_section_designator(*f)) {
+            return "";
+        }
+        for (size_t i = 0; i < f->n_args; i++) {
+            AST::expr_t *arg = f->m_args[i].m_end;
+            if (arg == nullptr || !AST::is_a<AST::Name_t>(*arg)
+                    || AST::down_cast<AST::Name_t>(arg)->n_member > 0) {
+                return "";
+            }
+        }
+        return to_lower(f->m_func);
+    }
+
     // Record the names that the scoping unit with the symbol table `scope`
     // and the items `items` (its specification and executable parts)
     // references as a procedure: in a CALL statement, a function reference
-    // or as the target of a pointer assignment. A use of such a name as a
+    // or as the target of a pointer assignment. A statement function is a
+    // local entity, so its name is not recorded. A use of such a name as a
     // variable may precede the reference, so each visitor records a scoping
     // unit before it visits the unit's items. The procedures that the unit
     // contains are separate scoping units.
@@ -11174,6 +11227,14 @@ public:
         ProcedureReferenceFinder finder(names, subroutine_calls);
         for (size_t i = 0; i < n_items; i++) {
             finder.visit_decl_stmt(*items[i]);
+        }
+        for (size_t i = 0; i < n_items; i++) {
+            std::string name = statement_function_name(*items[i]);
+            if (!name.empty()) {
+                names.erase(name);
+            } else if (!can_precede_statement_function(*items[i])) {
+                break;
+            }
         }
         // Keep the names that the symbol table visitor recorded as accessed
         // for a declaration it left out, see `access_cell_procedure()`.
@@ -11258,11 +11319,16 @@ public:
     }
 
     // The symbol `name` as seen from the current scope, or nullptr if the name
-    // only belongs to a module or main program that does not enclose it, so
-    // that it is free to be used for a local entity.
+    // only belongs to a module or main program that does not enclose it, or to
+    // an external procedure that is not accessible here, so that it is free to
+    // be used for a local entity.
     ASR::symbol_t* resolve_symbol_in_enclosing_scopes(const std::string &name) {
         ASR::symbol_t* sym = current_scope->resolve_symbol(name);
-        return is_non_enclosing_module_or_program(sym) ? nullptr : sym;
+        if (sym && (is_non_enclosing_module_or_program(sym)
+                || is_inaccessible_external_procedure(sym, name))) {
+            return nullptr;
+        }
+        return sym;
     }
 
     // Whether `sym` is a top-level external procedure defined in the same

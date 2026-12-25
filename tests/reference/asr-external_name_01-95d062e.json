@@ -1,0 +1,13 @@
+{
+    "basename": "asr-external_name_01-95d062e",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/external_name_01.f90",
+    "infile_hash": "cc1742f45ddbb9c69c1b60a8349d73198d116bb11b97506e292cb203",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-external_name_01-95d062e.stderr",
+    "stderr_hash": "67a5eb38171961feec67ec7efaf40e40acda67d96a870c1339155fec",
+    "returncode": 1
+}
