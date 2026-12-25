@@ -2672,6 +2672,30 @@ class ParallelRegionVisitor :
             return false;
         }
 
+        // Lowering a region adds symbols to the translation unit, among them
+        // copies of internal procedures, whose bodies can hold constructs too.
+        // The symbol table is ordered by name, so a walk over it reaches only
+        // the new symbols that happen to sort after the current one. Visit in
+        // rounds until none is new, each symbol once.
+        void visit_TranslationUnit(const ASR::TranslationUnit_t &x) {
+            SymbolTable* current_scope_copy = current_scope;
+            current_scope = x.m_symtab;
+            std::set<ASR::symbol_t*> visited;
+            std::vector<ASR::symbol_t*> pending;
+            do {
+                pending.clear();
+                for (auto &item : x.m_symtab->get_scope()) {
+                    if (visited.insert(item.second).second) {
+                        pending.push_back(item.second);
+                    }
+                }
+                for (ASR::symbol_t* sym : pending) {
+                    visit_symbol(*sym);
+                }
+            } while (!pending.empty() && !failed());
+            current_scope = current_scope_copy;
+        }
+
         void visit_Function(const ASR::Function_t &x) {
             if (failed()) return;
             // The body of a procedure defined elsewhere is lowered where it
@@ -2807,19 +2831,26 @@ class ParallelRegionVisitor :
                     }
                     if (failed()) return;
                 }
-                std::vector<ASR::stmt_t*> body_copy = nested_lowered_body;
-                nested_lowered_body = {};
-                this->visit_stmt(*body[j]);
-                if (failed()) return;
-                if(nested_lowered_body.size()>0) {
-                    for (size_t k = 0; k < nested_lowered_body.size(); k++) {
-                        dest_body.push_back(al, nested_lowered_body[k]);
-                    }
-                } else {
-                    dest_body.push_back(al, body[j]);
+                for (ASR::stmt_t* stmt : lower_nested_stmt(body[j])) {
+                    dest_body.push_back(al, stmt);
                 }
-                nested_lowered_body = body_copy;
+                if (failed()) return;
             }
+        }
+
+        // The statements that replace `stmt`, a statement inside a region,
+        // once the constructs anywhere in it are lowered. A statement that is
+        // not a construct itself is lowered in place and replaces itself.
+        std::vector<ASR::stmt_t*> lower_nested_stmt(ASR::stmt_t* stmt) {
+            std::vector<ASR::stmt_t*> saved_body = std::move(nested_lowered_body);
+            nested_lowered_body = {};
+            this->visit_stmt(*stmt);
+            std::vector<ASR::stmt_t*> lowered = std::move(nested_lowered_body);
+            nested_lowered_body = std::move(saved_body);
+            if (lowered.empty()) {
+                lowered.push_back(stmt);
+            }
+            return lowered;
         }
 
         void visit_OMPBody(const ASR::OMPRegion_t* omp_region, Vec<ASR::stmt_t*>& dest_body) {
@@ -6048,20 +6079,10 @@ class ParallelRegionVisitor :
                 
                 // Add the innermost loop's body
                 for (size_t i = 0; i < innermost_loop->n_body; i++) {
-                    if (!ASR::is_a<ASR::OMPRegion_t>(*innermost_loop->m_body[i]) && 
-                        !ASR::is_a<ASR::DoLoop_t>(*innermost_loop->m_body[i]) && 
-                        !ASR::is_a<ASR::If_t>(*innermost_loop->m_body[i])) {
-                        iteration_body.push_back(innermost_loop->m_body[i]);
-                        continue;
+                    for (ASR::stmt_t* stmt : lower_nested_stmt(innermost_loop->m_body[i])) {
+                        iteration_body.push_back(stmt);
                     }
-                    
-                    std::vector<ASR::stmt_t*> body_copy = nested_lowered_body;
-                    this->visit_stmt(*innermost_loop->m_body[i]);
                     if (failed()) return;
-                    for (size_t j = 0; j < nested_lowered_body.size(); j++) {
-                        iteration_body.push_back(nested_lowered_body[j]);
-                    }
-                    nested_lowered_body = body_copy;
                 }
                 
                 // Create the inner loop that processes the assigned chunk
@@ -6256,17 +6277,10 @@ class ParallelRegionVisitor :
 
             // Add the innermost loop's body
             for (size_t i = 0; i < innermost_loop->n_body; i++) {
-                if(!ASR::is_a<ASR::OMPRegion_t>(*innermost_loop->m_body[i]) && !ASR::is_a<ASR::DoLoop_t>(*innermost_loop->m_body[i]) && !ASR::is_a<ASR::If_t>(*innermost_loop->m_body[i])) {
-                    loop_body.push_back(innermost_loop->m_body[i]);
-                    continue;
+                for (ASR::stmt_t* stmt : lower_nested_stmt(innermost_loop->m_body[i])) {
+                    loop_body.push_back(stmt);
                 }
-                std::vector<ASR::stmt_t*> body_copy = nested_lowered_body;
-                this->visit_stmt(*innermost_loop->m_body[i]);
                 if (failed()) return;
-                for (size_t j = 0; j < nested_lowered_body.size(); j++) {
-                    loop_body.push_back(nested_lowered_body[j]);
-                }
-                nested_lowered_body = body_copy;
             }
 
             // Create the DoLoop statement (start to end - 1)
@@ -8267,20 +8281,14 @@ class ParallelRegionVisitor :
 
             // Add innermost loop's body
             for (size_t i = 0; i < innermost_loop->n_body; i++) {
-                if(!lower_body ||
-                (!ASR::is_a<ASR::OMPRegion_t>(*innermost_loop->m_body[i]) &&
-                !ASR::is_a<ASR::DoLoop_t>(*innermost_loop->m_body[i]) &&
-                !ASR::is_a<ASR::If_t>(*innermost_loop->m_body[i]))) {
+                if (!lower_body) {
                     loop_body.push_back(innermost_loop->m_body[i]);
                     continue;
                 }
-                std::vector<ASR::stmt_t*> body_copy = nested_lowered_body;
-                this->visit_stmt(*innermost_loop->m_body[i]);
-                if (failed()) return nullptr;
-                for (size_t j = 0; j < nested_lowered_body.size(); j++) {
-                    loop_body.push_back(nested_lowered_body[j]);
+                for (ASR::stmt_t* stmt : lower_nested_stmt(innermost_loop->m_body[i])) {
+                    loop_body.push_back(stmt);
                 }
-                nested_lowered_body = body_copy;
+                if (failed()) return nullptr;
             }
             
             // Create the distributed DoLoop
