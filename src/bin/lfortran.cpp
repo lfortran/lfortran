@@ -2779,7 +2779,8 @@ bool module_defined_in_foreign_symbols(
                     && ft->m_deftype == LCompilers::ASR::deftypeType::Implementation) {
                 std::string cname = (ft->m_bindc_name && ft->m_bindc_name[0] != '\0')
                     ? std::string(ft->m_bindc_name)
-                    : LCompilers::to_lower(f->m_name);
+                    : LCompilers::to_lower(
+                        LCompilers::ASRUtils::strip_genericprocedure_suffix(f->m_name));
                 if (foreign_defined_symbols.count(cname)) return true;
             }
         } else if (LCompilers::ASR::is_a<LCompilers::ASR::Variable_t>(*kv.second)) {
@@ -4001,6 +4002,9 @@ int merge_monolithic_asr_units(
             return std::string(ft->m_bindc_name);
         }
         std::string link_name = LCompilers::to_lower(f->m_name);
+        if (has_bindc_binding_label(ft)) {
+            link_name = LCompilers::ASRUtils::strip_genericprocedure_suffix(link_name);
+        }
         if (compiler_options.po.mangle_underscore_external
                 && !has_bindc_binding_label(ft)) {
             // The `unique_symbols` pass appends an underscore to the name of

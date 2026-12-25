@@ -443,7 +443,8 @@ ASRObjectManifest build_asr_object_manifest(const ASR::TranslationUnit_t &tu) {
 
     auto define_binding_label = [&](const char *bindc_name, const char *name) {
         bool has_name = bindc_name != nullptr && bindc_name[0] != '\0';
-        std::string label = has_name ? std::string(bindc_name) : to_lower(name);
+        std::string label = has_name ? std::string(bindc_name)
+            : to_lower(ASRUtils::strip_genericprocedure_suffix(name));
         defined_globals.insert(label);
         defined_globals.insert("symbol:" + label);
         // `--mangle=bindc` can change the symbol of a label without NAME=
