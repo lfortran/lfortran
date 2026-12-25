@@ -53,6 +53,8 @@ if (LFORTRAN_BACKEND AND NOT LFORTRAN_BACKEND STREQUAL "flang")
     # LFortran
     set(ISO_FORTRAN_BINDING_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/../src/libasr/runtime")
     set(CMAKE_Fortran_MODDIR_FLAG "-J")
+    set(CMAKE_Fortran_SUBMODULE_SEP "@")
+    set(CMAKE_Fortran_SUBMODULE_EXT ".smod")
 elseif (NOT LFORTRAN_BACKEND AND APPLE)
     # GFortran on macOS
     find_file(ISO_FORTRAN_BINDING_H ISO_Fortran_binding.h
@@ -2114,6 +2116,7 @@ RUN(NAME submodule_71a LABELS gfortran llvm_submodule EXTRAFILES submodule_71b.f
 RUN(NAME submodule_72 LABELS gfortran llvm) # injective submodule mangling avoids module/submodule and underscore collisions (#16554)
 RUN(NAME submodule_73 LABELS gfortran llvm c) # separate module procedure interfaces and submodule implementations under C backend (#21303)
 RUN(NAME submodule_74 LABELS gfortran llvm c EXTRAFILES submodule_74_mod.f90) # multi-file separate module procedure interface and submodule implementation under C backend (#21303)
+RUN(NAME submodule_75 LABELS gfortran llvm llvm_submodule EXTRAFILES submodule_75_m.f90 submodule_75_sub.f90 submodule_75_s.f90) # module and submodule sharing the same unqualified name (#16124)
 RUN(NAME procedure_pointer_12 LABELS gfortran llvm)
 RUN(NAME procedure_pointer_13 LABELS gfortran llvm)
 RUN(NAME procedure_pointer_14 LABELS gfortran llvm)

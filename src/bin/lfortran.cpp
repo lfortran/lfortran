@@ -1,7 +1,9 @@
 #include "libasr/utils.h"
 #include <libasr/temp_dir.h>
+#include <atomic>
 #include <cctype>
 #include <chrono>
+#include <cstdio>
 #include <iostream>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1241,32 +1243,87 @@ int save_mod_files(const LCompilers::ASR::TranslationUnit_t &u,
             std::filesystem::path filename { modfile_name };
             std::filesystem::path fullpath = compiler_options.po.mod_files_dir / filename;
             {
+                static std::atomic<uint64_t> mod_tmp_counter{0};
+                uint64_t seq = mod_tmp_counter.fetch_add(1, std::memory_order_relaxed);
                 std::filesystem::path tmppath = fullpath;
-                tmppath += ".tmp." + LCOMPILERS_UNIQUE_ID;
+                tmppath += ".tmp." + LCOMPILERS_UNIQUE_ID + "." + std::to_string(seq);
+                bool wrote_tmp = false;
                 {
                     std::ofstream out(tmppath, std::ofstream::out | std::ofstream::binary);
-                    out << modfile_binary;
+                    out.write(modfile_binary.data(),
+                        static_cast<std::streamsize>(modfile_binary.size()));
+                    out.flush();
+                    wrote_tmp = out.good();
+                }
+                if (!wrote_tmp) {
+                    std::error_code rm_ec;
+                    std::filesystem::remove(tmppath, rm_ec);
+                    std::cerr << "Error writing temporary modfile '"
+                              << tmppath.string() << "'" << std::endl;
+                    return 1;
                 }
                 std::error_code ec;
                 std::filesystem::rename(tmppath, fullpath, ec);
+#ifdef _WIN32
+                if (ec && MoveFileExW(tmppath.c_str(), fullpath.c_str(),
+                        MOVEFILE_REPLACE_EXISTING)) {
+                    ec.clear();
+                }
+#endif
                 if (ec) {
-                    std::filesystem::remove(tmppath, ec);
-                    std::ofstream out(fullpath, std::ofstream::out | std::ofstream::binary);
-                    out << modfile_binary;
+                    std::error_code rm_ec;
+                    std::filesystem::remove(fullpath, rm_ec);
+                    ec.clear();
+                    std::filesystem::rename(tmppath, fullpath, ec);
+                }
+                if (ec) {
+                    std::error_code rm_ec;
+                    std::filesystem::remove(tmppath, rm_ec);
+                    std::cerr << "Error writing modfile '" << fullpath.string()
+                              << "': " << ec.message() << std::endl;
+                    return 1;
                 }
             }
 
-            // Create an empty modfile for submodules using submodule name to satisfy CMAKE condition.
+            // Keep creating a 0-byte `<submod_name>.mod` stamp for submodules
+            // so stock CMake builds work out-of-the-box: upstream CMake's
+            // LFortran-Fortran.cmake omits CMAKE_Fortran_SUBMODULE_SEP and
+            // CMAKE_Fortran_SUBMODULE_EXT, so CMake's Makefile/Ninja rules run
+            // `cmake -E cmake_copy_f90_mod <sub>.mod ...` after compiling a
+            // submodule. Skip the stamp if this TranslationUnit also defines a
+            // top-level module with the same name (written by this loop), and
+            // use atomic exclusive creation ("wbx", O_CREAT | O_EXCL) so we
+            // never clobber an existing real `<sub>.mod` from an unrelated
+            // `module <sub>` (#16124) or trigger a parallel-build TOCTOU
+            // truncation race.
             if (m->m_parent_module) {
                 std::string submod_name = m->m_name;
                 auto at_pos = submod_name.rfind('@');
                 if (at_pos != std::string::npos) {
                     submod_name = submod_name.substr(at_pos + 1);
                 }
-                std::filesystem::path emptyfile_filename { submod_name + ".mod" };
-                std::filesystem::path emptyfile_fullpath = compiler_options.po.mod_files_dir / emptyfile_filename;
-                if (!std::filesystem::exists(emptyfile_fullpath)) {
-                    std::ofstream emptyfile_out(emptyfile_fullpath);
+                bool has_same_name_module = false;
+                if (LCompilers::ASR::symbol_t *same_mod_sym =
+                        u.m_symtab->get_symbol(submod_name)) {
+                    if (LCompilers::ASR::is_a<LCompilers::ASR::Module_t>(*same_mod_sym)) {
+                        LCompilers::ASR::Module_t *same_mod =
+                            LCompilers::ASR::down_cast<LCompilers::ASR::Module_t>(same_mod_sym);
+                        has_same_name_module =
+                            !same_mod->m_parent_module && !same_mod->m_loaded_from_mod;
+                    }
+                }
+                if (!has_same_name_module) {
+                    std::filesystem::path emptyfile_filename { submod_name + ".mod" };
+                    std::filesystem::path emptyfile_fullpath =
+                        compiler_options.po.mod_files_dir / emptyfile_filename;
+#ifdef _WIN32
+                    FILE *emptyfile_out = _wfopen(emptyfile_fullpath.c_str(), L"wbx");
+#else
+                    FILE *emptyfile_out = std::fopen(emptyfile_fullpath.c_str(), "wbx");
+#endif
+                    if (emptyfile_out) {
+                        std::fclose(emptyfile_out);
+                    }
                 }
             }
         }
