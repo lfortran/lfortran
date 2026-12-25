@@ -434,6 +434,11 @@ semantics_only_cc = true
 options = "--implicit-interface"
 
 [[test]]
+filename = "errors/implicit_argument_casting_storage_02.f90"
+semantics_only_cc = true
+options = "--implicit-interface --implicit-arg-casting"
+
+[[test]]
 filename = "errors/array_size_04.f90"
 asr = true
 
@@ -504,6 +509,11 @@ filename = "errors/type_mismatch2.f90"
 asr = true
 
 [[test]]
+filename = "errors/implicit_argument_casting_logical_01.f90"
+semantics_only_cc = true
+options = "--implicit-interface --implicit-arg-casting"
+
+[[test]]
 filename = "errors/implicit_call_02.f90"
 asr_implicit_interface = true
 
@@ -523,6 +533,11 @@ asr_implicit_interface = true
 [[test]]
 filename = "errors/generic_function_no_match_01.f90"
 asr_implicit_interface = true
+
+[[test]]
+filename = "errors/implicit_argument_casting_function_01.f90"
+semantics_only_cc = true
+options = "--implicit-interface --implicit-typing --implicit-arg-casting"
 
 [[test]]
 filename = "errors/implicit_interface_external_definition_01.f90"

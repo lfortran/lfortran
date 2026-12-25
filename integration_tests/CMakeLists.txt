@@ -7029,6 +7029,8 @@ RUN(NAME implicit_argument_casting_01 LABELS gfortran llvm llvm_wasm llvm_wasm_e
     EXTRA_ARGS --implicit-arg-casting --legacy-array-sections
     GFORTRAN_ARGS -fallow-argument-mismatch)
 
+RUN(NAME implicit_argument_casting_storage_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface --implicit-arg-casting --no-bounds-check GFORTRAN_ARGS -fallow-argument-mismatch) # derived type and numeric storage
+RUN(NAME implicit_argument_casting_storage_03 LABELS llvm EXTRA_ARGS --implicit-interface --implicit-arg-casting --no-bounds-check) # TARGET, VOLATILE and ASYNCHRONOUS dummies; gfortran requires an explicit interface
 RUN(NAME implicit_argument_casting_06 LABELS gfortran llvm
     EXTRA_ARGS --implicit-interface --implicit-arg-casting --legacy-array-sections
     GFORTRAN_ARGS -fallow-argument-mismatch)
@@ -7037,8 +7039,14 @@ RUN(NAME implicit_argument_casting_02 LABELS gfortran llvm llvm_wasm llvm_wasm_e
     EXTRA_ARGS --implicit-arg-casting --legacy-array-sections
     GFORTRAN_ARGS -fallow-argument-mismatch)
 
+RUN(NAME implicit_argument_casting_07 LABELS gfortran llvm
+    EXTRA_ARGS --implicit-interface --implicit-arg-casting --legacy-array-sections
+    GFORTRAN_ARGS -fallow-argument-mismatch)
 RUN(NAME implicit_argument_casting_03 LABELS gfortran llvm
     EXTRA_ARGS --implicit-interface --implicit-arg-casting
+    GFORTRAN_ARGS -fallow-argument-mismatch)
+RUN(NAME implicit_argument_casting_08 LABELS gfortran llvm
+    EXTRA_ARGS --implicit-typing --implicit-interface --implicit-arg-casting --legacy-array-sections
     GFORTRAN_ARGS -fallow-argument-mismatch)
 RUN(NAME implicit_argument_casting_04 LABELS gfortran llvm
     EXTRA_ARGS --implicit-arg-casting)

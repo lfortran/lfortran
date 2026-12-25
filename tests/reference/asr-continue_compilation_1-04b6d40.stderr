@@ -9209,17 +9209,23 @@ semantic error: integer constant '9223372036854775808' is out of range for integ
 7627 |     k = 5 - 9223372036854775808_8  ! {Error} integer constant '9223372036854775808' is out of range for integer(8)
      |             ^^^^^^^^^^^^^^^^^^^^^ 
 
-semantic error: Symbol 'cc1_block_data' must be a variable or a procedure
-    --> tests/errors/continue_compilation_1.f90:7635:5
+semantic error: Type mismatch in argument `k`: expected `integer(4)[:]` but got `cc1_smm_t`
+    --> tests/errors/continue_compilation_1.f90:7644:35
      |
-7635 |     cc1_block_data = 1  ! {Error} Symbol 'cc1_block_data' must be a variable or a procedure
+7644 |     call cc1_storage_mismatch_int(x)  ! {Error} Type mismatch in argument `k`: expected `integer(4)[:]` but got `cc1_smm_t`
+     |                                   ^ 
+
+semantic error: Symbol 'cc1_block_data' must be a variable or a procedure
+    --> tests/errors/continue_compilation_1.f90:7650:5
+     |
+7650 |     cc1_block_data = 1  ! {Error} Symbol 'cc1_block_data' must be a variable or a procedure
      |     ^^^^^^^^^^^^^^ cannot use a 'BlockData' as a variable
      |
-7638 |    block data cc1_block_data
+7653 |    block data cc1_block_data
      |    ~~~~~~~~~~~~~~~~~~~~~~~~~...
 ...
      |
-7642 |    end block data
+7657 |    end block data
      | ...~~~~~~~~~~~~~~~ 'cc1_block_data' declared as a 'BlockData' here
 
 semantic error: branch to label 20 enters a DO loop from outside it

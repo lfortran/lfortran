@@ -7629,6 +7629,21 @@ subroutine cc1_integer8_out_of_range()
     print *, k
 end subroutine cc1_integer8_out_of_range
 
+! Storage of another type is passed only with --implicit-arg-casting
+subroutine cc1_storage_mismatch_int(k)
+    integer :: k(2)
+    k = 0
+end subroutine cc1_storage_mismatch_int
+
+subroutine cc1_storage_mismatch_user()
+    type :: cc1_smm_t
+        sequence
+        integer :: n(2)
+    end type
+    type(cc1_smm_t) :: x
+    call cc1_storage_mismatch_int(x)  ! {Error} Type mismatch in argument `k`: expected `integer(4)[:]` but got `cc1_smm_t`
+end subroutine cc1_storage_mismatch_user
+
 ! A BLOCK DATA unit that is declared EXTERNAL is not a variable
 subroutine cc1_external_block_data()
     external :: cc1_block_data
