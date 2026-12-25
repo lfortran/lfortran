@@ -5453,6 +5453,7 @@ RUN(NAME abs_03 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc wasm c fortra
 RUN(NAME abs_04 LABELS gfortran llvm)
 RUN(NAME abs_05 LABELS gfortran llvm)
 RUN(NAME abs_06 LABELS gfortran llvm NO_FAST_MATH)
+RUN(NAME abs_07 LABELS gfortran llvm NO_FAST_MATH) # abs(f(x)) of a negative zero is a positive zero
 RUN(NAME sqrt_01 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME sqrt_02 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME sin_01 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
