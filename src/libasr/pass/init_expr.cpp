@@ -133,6 +133,55 @@ class ReplaceInitExpr: public ASR::BaseExprReplacer<ReplaceInitExpr> {
 
 };
 
+// Whether an expression contains an implied do loop
+class ImpliedDoLoopFinder: public ASR::BaseWalkVisitor<ImpliedDoLoopFinder> {
+
+    public:
+
+    bool found = false;
+
+    void visit_ImpliedDoLoop(const ASR::ImpliedDoLoop_t& /*x*/) {
+        found = true;
+    }
+
+};
+
+// An initializer with an implied do loop whose value is known is replaced by
+// its value, in every scope, including those of BLOCK constructs and derived
+// types. The passes below would lower the items of the loop, e.g.
+// `repeat("a", i)`, into statements outside of the loop, where its variable is
+// not defined. This runs after InitExprVisitor, which moves initializers into
+// the body as assignments: there a loop is lowered as a loop, while an array
+// constant would need one assignment per element.
+class ImpliedDoLoopInitializerVisitor:
+    public ASR::BaseWalkVisitor<ImpliedDoLoopInitializerVisitor> {
+
+    public:
+
+    Allocator& al;
+
+    ImpliedDoLoopInitializerVisitor(Allocator& al_) : al(al_) {}
+
+    void visit_Variable(const ASR::Variable_t& x) {
+        if (x.m_symbolic_value == nullptr) {
+            return;
+        }
+        ASR::expr_t* value = x.m_value ? x.m_value
+            : ASRUtils::expr_value(x.m_symbolic_value);
+        if (!ASRUtils::is_value_constant(value)) {
+            return;
+        }
+        ImpliedDoLoopFinder loops;
+        loops.visit_expr(*x.m_symbolic_value);
+        if (loops.found) {
+            ASRUtils::ExprStmtDuplicator duplicator(al);
+            const_cast<ASR::Variable_t&>(x).m_symbolic_value =
+                duplicator.duplicate_expr(value);
+        }
+    }
+
+};
+
 class InitExprVisitor : public ASR::CallReplacerOnExpressionsVisitor<InitExprVisitor>
 {
     private:
@@ -345,6 +394,8 @@ void pass_replace_init_expr(Allocator &al,
     const LCompilers::PassOptions& pass_options) {
     InitExprVisitor v(al, pass_options.coarray, pass_options.static_saved_arrays);
     v.visit_TranslationUnit(unit);
+    ImpliedDoLoopInitializerVisitor loop_initializers(al);
+    loop_initializers.visit_TranslationUnit(unit);
     PassUtils::UpdateDependenciesVisitor w(al);
     w.visit_TranslationUnit(unit);
 }

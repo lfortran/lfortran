@@ -5898,6 +5898,7 @@ RUN(NAME implied_do_item_size_02 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-a
 RUN(NAME implied_do_loops62 LABELS gfortran llvm)
 RUN(NAME implied_do_loops63 LABELS gfortran llvm)
 RUN(NAME implied_do_constructor_01 LABELS gfortran llvm) # nested array constructors whose size depends on the iteration
+RUN(NAME implied_do_constant_initializer_01 LABELS gfortran llvm) # the value of an initializer is used, its items are not evaluated at run time
 RUN(NAME implied_do_constant_loops_01 LABELS gfortran llvm) # constant loops beside each other with different variables
 RUN(NAME implied_do_loops64 LABELS gfortran llvm)
 RUN(NAME implied_do_loops65 LABELS gfortran llvm)
