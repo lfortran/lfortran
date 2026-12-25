@@ -3552,6 +3552,9 @@ public:
     std::map<uint64_t, std::vector<std::string>> &explicit_intrinsic_procedures_mapping;
     std::map<std::string, std::vector<AST::decl_stmt_t*>> entry_point_mapping;
     std::vector<std::string> external_procedures;
+    // Dummy procedures of the scope being built that only an EXTERNAL statement
+    // without a type declares so far. An interface body may still follow.
+    std::set<ASR::symbol_t*> untyped_external_dummies;
     // Names of named BLOCK DATA program units in the current translation unit,
     // collected up front so `EXTERNAL bd` recognizes a BLOCK DATA unit even
     // when the BLOCK DATA unit appears later in the file.
@@ -11285,9 +11288,15 @@ public:
                 nullptr, false, false, false, false, false, nullptr, 0,
                 false, false, false);
             current_scope = parent_scope;
+            bool is_untyped_dummy = is_dummy_arg && !determined_type
+                && (!local_sym || (ASR::is_a<ASR::Variable_t>(*local_sym)
+                    && !ASR::down_cast<ASR::Variable_t>(local_sym)->m_type));
             if (is_optional_dummy) {
                 make_optional_procedure_dummy(sym,
                     ASR::down_cast2<ASR::Function_t>(tmp), loc);
+                if (is_untyped_dummy) {
+                    untyped_external_dummies.insert(current_scope->get_symbol(sym));
+                }
                 return;
             }
             // The type that EXTERNAL or an earlier type declaration statement
@@ -11303,6 +11312,9 @@ public:
                 }
             }
             parent_scope->add_or_overwrite_symbol(sym, ASR::down_cast<ASR::symbol_t>(tmp));
+            if (is_untyped_dummy) {
+                untyped_external_dummies.insert(ASR::down_cast<ASR::symbol_t>(tmp));
+            }
         } else {
             diag.add(Diagnostic(
                 "function interface must be specified explicitly; you can enable implicit interfaces with `--implicit-interface`",

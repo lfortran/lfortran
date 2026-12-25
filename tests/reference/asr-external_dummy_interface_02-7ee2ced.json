@@ -1,0 +1,13 @@
+{
+    "basename": "asr-external_dummy_interface_02-7ee2ced",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/external_dummy_interface_02.f90",
+    "infile_hash": "ce101001fbea7720cf427e72646548733a45356211cf23c2be2c78d5",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-external_dummy_interface_02-7ee2ced.stderr",
+    "stderr_hash": "7ff03b74ef143c59c9c682a5c520a9b0eddf686c4d22cc0a873193c8",
+    "returncode": 1
+}

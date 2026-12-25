@@ -3418,6 +3418,10 @@ public:
             is_pure = true;
         }
 
+        if (is_interface) {
+            replace_untyped_external_dummy(parent_scope, sym_name,
+                saved_external_procedures);
+        }
         bool update_gp = false;
         int gp_index_to_be_updated = -1;
         ASR::symbol_t* f1_ = nullptr;
@@ -4569,6 +4573,10 @@ public:
         ElementalChecks::check_procedure(*func, to_lower(x.m_name), diag,
             compiler_options);
 
+        if (is_interface) {
+            replace_untyped_external_dummy(parent_scope, sym_name,
+                saved_external_procedures);
+        }
         if (parent_scope->get_symbol(sym_name) != nullptr
                 && !is_forward_instantiation_procedure(parent_scope->get_symbol(sym_name))) {
             ASR::symbol_t *f1 = parent_scope->get_symbol(sym_name);
@@ -5063,6 +5071,27 @@ public:
 
         current_scope = parent_scope;
         is_derived_type = false;
+    }
+
+    // An interface body may declare a dummy procedure that an EXTERNAL
+    // statement of the same scope already names: the body then replaces what the
+    // statement declared. `externals` are the external procedures of `scope`.
+    void replace_untyped_external_dummy(SymbolTable* scope,
+            const std::string &name, std::vector<std::string> &externals) {
+        ASR::symbol_t* sym = scope->get_symbol(name);
+        if (sym == nullptr || untyped_external_dummies.erase(sym) == 0) {
+            return;
+        }
+        if (ASR::is_a<ASR::Variable_t>(*sym)) {
+            // An optional dummy: remove its implicit interface as well
+            ASR::symbol_t* iface = ASR::down_cast<ASR::Variable_t>(sym)->m_type_declaration;
+            LCOMPILERS_ASSERT(iface != nullptr);
+            ASRUtils::symbol_parent_symtab(iface)->erase_symbol(
+                ASRUtils::symbol_name(iface));
+        }
+        scope->erase_symbol(name);
+        externals.erase(std::remove(externals.begin(), externals.end(), name),
+            externals.end());
     }
 
     void visit_InterfaceProc(const AST::InterfaceProc_t &x) {
