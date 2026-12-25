@@ -45,6 +45,15 @@ end associate
 if (any(a%c /= ["123456", "s2    ", "r2    ", "456789"])) error stop 4
 if (any(a%k /= 1)) error stop 5
 
+! Records of an internal file that are not written keep their values
+a%c = "abcdef"
+associate (q => a%c)
+    write (q, "(i3)") 5, 6
+end associate
+if (any(a%c /= ["  5   ", "  6   ", "abcdef", "abcdef"])) error stop 9
+write (a(2:4)%c, "(i3)") 7
+if (any(a%c /= ["  5   ", "  7   ", "abcdef", "abcdef"])) error stop 10
+
 call polymorphic(e)
 if (any(e%c /= ["abcdef", "q2    ", "abcdef"])) error stop 7
 if (any(e%k /= 1) .or. any(e%n /= 3)) error stop 8

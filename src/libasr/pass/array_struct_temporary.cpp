@@ -7572,8 +7572,23 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         CallReplacerOnExpressionsVisitor::visit_Print(x);
     }
 
+    // An internal file or a format that is a character component of an array of
+    // derived type is accessed through a contiguous copy: the strings of the
+    // component are stored apart from each other. With `copy_out` the copy is
+    // assigned to the component after the statement.
+    void copy_component_for_io(ASR::expr_t*& x, bool copy_out,
+            const std::string& name_hint) {
+        if( x && ASRUtils::is_character(*ASRUtils::expr_type(x)) &&
+                is_strided_struct_designator(x) ) {
+            LCOMPILERS_ASSERT(body_after_curr_stmt != nullptr && !inside_where);
+            x = ASRUtils::get_past_array_physical_cast(
+                copy_in_copy_out_expr(x, copy_out, name_hint));
+        }
+    }
+
     void visit_FileWrite(const ASR::FileWrite_t& x) {
         ASR::FileWrite_t& xx = const_cast<ASR::FileWrite_t&>(x);
+        copy_component_for_io(xx.m_unit, true, "_file_write_unit_");
         if( xx.m_unit && ASR::is_a<ASR::ArraySection_t>(*xx.m_unit) &&
                 xx.m_nml == nullptr ) {
             // An internal file that is an array section is written through a contiguous copy.
@@ -7594,6 +7609,9 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
     }
 
     void visit_FileRead(const ASR::FileRead_t& x) {
+        ASR::FileRead_t& xx = const_cast<ASR::FileRead_t&>(x);
+        copy_component_for_io(xx.m_unit, false, "_file_read_unit_");
+        copy_component_for_io(xx.m_fmt, false, "_format_");
         // For FileRead, skip ImpliedDoLoop (handled directly in codegen)
         // Process only non-ImpliedDoLoop values through visit_IO. An array
         // real or imaginary part is read in place, as it is assigned.
@@ -7649,6 +7667,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
 
     void visit_StringFormat(const ASR::StringFormat_t& x) {
         ASR::StringFormat_t& xx = const_cast<ASR::StringFormat_t&>(x);
+        copy_component_for_io(xx.m_fmt, false, "_format_");
         visit_IO(xx.m_args, xx.n_args, "string_format");
         CallReplacerOnExpressionsVisitor::visit_StringFormat(x);
     }
