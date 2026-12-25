@@ -13129,6 +13129,64 @@ attributes #0 = { "target-features"="+avx" }
 // routines alone. "LLVM horizontal reductions in the lane layouts of newer
 // SLP" covers the layouts of newer versions.
 #ifdef HAVE_TARGET_X86
+#if LLVM_VERSION_MAJOR >= 15
+TEST_CASE("LLVM keeps accumulated products apart from their sums on x86") {
+    const std::string ir = R"""(
+define double @dot(ptr %a, ptr %b, double %z, i64 %n) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %s = phi double [ 0.0, %entry ], [ %s.next, %loop ]
+  %pa = getelementptr double, ptr %a, i64 %i
+  %pb = getelementptr double, ptr %b, i64 %i
+  %x = load double, ptr %pa
+  %y = load double, ptr %pb
+  %p = fmul contract double %x, %y
+  %s.next = fadd contract double %p, %s
+  %i.next = add i64 %i, 1
+  %done = icmp eq i64 %i.next, %n
+  br i1 %done, label %exit, label %loop
+exit:
+  %q = fmul contract double %z, %z
+  %r = fadd contract double %q, %s.next
+  ret double %r
+}
+)""";
+    std::unique_ptr<llvm::TargetMachine> x86
+        = reductions_target_machine("x86_64-unknown-linux-gnu", "x86-64-v3");
+    if (!x86) {
+        return;
+    }
+    for (bool fast: {false, true}) {
+        x86->Options.AllowFPOpFusion = fast ? llvm::FPOpFusion::Fast
+            : llvm::FPOpFusion::Standard;
+        LCompilers::LLVMEvaluator e;
+        std::unique_ptr<llvm::Module> m = e.parse_module(ir, "");
+        llvm::Function &f = *m->getFunction("dot");
+        LCompilers::separate_accumulated_products(f, *x86);
+        std::string err;
+        llvm::raw_string_ostream os(err);
+        CHECK(!llvm::verifyFunction(f, &os));
+        // Only the product that the loop accumulates is kept apart, and only
+        // if the target machine would fuse it
+        size_t fences = 0;
+        for (llvm::BasicBlock &block: f) {
+            for (llvm::Instruction &i: block) {
+                auto *call = llvm::dyn_cast<llvm::CallInst>(&i);
+                if (call && call->getCalledFunction() &&
+                        call->getCalledFunction()->getName().contains(
+                            "arithmetic.fence")) {
+                    CHECK(block.getName() == "loop");
+                    fences++;
+                }
+            }
+        }
+        CHECK(fences == (fast ? 1u : 0u));
+    }
+}
+#endif
+
 #if LLVM_VERSION_MAJOR >= 21
 TEST_CASE("--fast --no-fast-math vectorizes MAXVAL and MINVAL") {
     const std::string source = R"(module extremum_m

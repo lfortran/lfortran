@@ -987,6 +987,83 @@ void unprotect_short_vector_loads(llvm::Function &f) {
 }
 
 /*
+Accumulated products.
+
+Each iteration of `s = s + a(k)*b(k)` waits for the sum of the previous one,
+so the loop advances by the latency of the operation that takes `s`: an
+addition takes 2 or 3 cycles on current x86 processors, a fused multiply-add
+4. Fusing them makes such a scalar loop up to 1.3 times slower (GCC avoids it
+with -mtune-ctrl=avoid_fma_chains). The product is computed ahead of the sum
+in either case.
+
+The additions of a chain lead from the value of a phi node back to it. With
+fast math the target machine fuses every product, and llvm.arithmetic.fence
+keeps these apart. Nothing is fused without fast math.
+*/
+void separate_accumulated_products(llvm::Function &f,
+        const llvm::TargetMachine &tm) {
+#if LLVM_VERSION_MAJOR >= 13
+    if (f.isDeclaration() || !tm.getTargetTriple().isX86()
+            || tm.Options.AllowFPOpFusion != llvm::FPOpFusion::Fast) {
+        return;
+    }
+    const unsigned max_chain_length = 32;
+    llvm::SmallVector<llvm::BinaryOperator *, 8> additions;
+    auto as_addition = [](llvm::Value *v) -> llvm::BinaryOperator * {
+        auto *op = llvm::dyn_cast<llvm::BinaryOperator>(v);
+        return op && (op->getOpcode() == llvm::Instruction::FAdd
+            || op->getOpcode() == llvm::Instruction::FSub) ? op : nullptr;
+    };
+    auto is_product = [](llvm::Value *v) {
+        auto *op = llvm::dyn_cast<llvm::BinaryOperator>(v);
+        return op && op->getOpcode() == llvm::Instruction::FMul && op->hasOneUse();
+    };
+    for (llvm::BasicBlock &block : f) {
+        for (llvm::PHINode &phi : block.phis()) {
+            if (!phi.getType()->isFloatTy() && !phi.getType()->isDoubleTy()) {
+                continue;
+            }
+            for (llvm::Value *incoming : phi.incoming_values()) {
+                llvm::SmallVector<llvm::BinaryOperator *, 8> chain;
+                llvm::Value *v = incoming;
+                while (v != &phi && chain.size() < max_chain_length) {
+                    llvm::BinaryOperator *addition = as_addition(v);
+                    if (!addition) {
+                        break;
+                    }
+                    chain.push_back(addition);
+                    // The accumulator is the operand that is not a product;
+                    // `x - s` does not accumulate in `s`
+                    v = addition->getOperand(0);
+                    if (addition->getOpcode() == llvm::Instruction::FAdd
+                            && v != &phi && (is_product(v)
+                                || addition->getOperand(1) == &phi)) {
+                        v = addition->getOperand(1);
+                    }
+                }
+                if (v == &phi) {
+                    additions.append(chain.begin(), chain.end());
+                }
+            }
+        }
+    }
+    for (llvm::BinaryOperator *addition : additions) {
+        for (llvm::Use &operand : addition->operands()) {
+            if (is_product(operand.get())) {
+                llvm::IRBuilder<> builder(addition);
+                builder.setFastMathFlags(addition->getFastMathFlags());
+                operand.set(builder.CreateArithmeticFence(operand.get(),
+                    addition->getType()));
+            }
+        }
+    }
+#else
+    (void)f;
+    (void)tm;
+#endif
+}
+
+/*
 MAXVAL of a real array is a loop that updates the accumulator `r` with
 
     %c = fcmp nsz ogt double %x, %r
