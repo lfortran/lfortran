@@ -2790,6 +2790,18 @@ semantic error: automatic array 'a' cannot be an equivalence object
 7619 |     equivalence (a(1), b)  ! {Error} automatic array 'a' cannot be an equivalence object
      |                  ^^^^ not allowed in EQUIVALENCE
 
+semantic error: dummy argument 'n' cannot be in a common block
+    --> tests/errors/continue_compilation_1.f90:7653:23
+     |
+7653 |     common /cc1_dims/ n
+     |                       ^ 
+
+semantic error: dummy argument 'n' cannot be in a common block
+    --> tests/errors/continue_compilation_1.f90:7662:29
+     |
+7662 |     common /cc1_dims_entry/ n
+     |                             ^ 
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |
@@ -9216,34 +9228,34 @@ semantic error: Type mismatch in argument `k`: expected `integer(4)[:]` but got 
      |                                   ^ 
 
 semantic error: Symbol 'cc1_block_data' must be a variable or a procedure
-    --> tests/errors/continue_compilation_1.f90:7650:5
+    --> tests/errors/continue_compilation_1.f90:7672:5
      |
-7650 |     cc1_block_data = 1  ! {Error} Symbol 'cc1_block_data' must be a variable or a procedure
+7672 |     cc1_block_data = 1  ! {Error} Symbol 'cc1_block_data' must be a variable or a procedure
      |     ^^^^^^^^^^^^^^ cannot use a 'BlockData' as a variable
      |
-7653 |    block data cc1_block_data
+7675 |    block data cc1_block_data
      |    ~~~~~~~~~~~~~~~~~~~~~~~~~...
 ...
      |
-7661 |    ! array component of an item cannot be written.
+7683 |    ! array component of an item cannot be written.
      | ...~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 'cc1_block_data' declared as a 'BlockData' here
 
 semantic error: output of an implied-do loop with run-time bounds or step and values of different types, including derived types, is not supported yet
-    --> tests/errors/continue_compilation_1.f90:7670:14
+    --> tests/errors/continue_compilation_1.f90:7692:14
      |
-7670 |     print *, (k, x(i), i=1,n)  ! {Error} run-time bounds or step is not supported yet
+7692 |     print *, (k, x(i), i=1,n)  ! {Error} run-time bounds or step is not supported yet
      |              ^^^^^^^^^^^^^^^^ 
      |
-7670 |     print *, (k, x(i), i=1,n)  ! {Error} run-time bounds or step is not supported yet
+7692 |     print *, (k, x(i), i=1,n)  ! {Error} run-time bounds or step is not supported yet
      |                            ~ not a constant expression
 
 semantic error: output of an implied-do loop with run-time bounds or step and values of different types, including derived types, is not supported yet
-    --> tests/errors/continue_compilation_1.f90:7671:14
+    --> tests/errors/continue_compilation_1.f90:7693:14
      |
-7671 |     print *, (i, x, i=1,n)  ! {Error} run-time bounds or step is not supported yet
+7693 |     print *, (i, x, i=1,n)  ! {Error} run-time bounds or step is not supported yet
      |              ^^^^^^^^^^^^^ 
      |
-7671 |     print *, (i, x, i=1,n)  ! {Error} run-time bounds or step is not supported yet
+7693 |     print *, (i, x, i=1,n)  ! {Error} run-time bounds or step is not supported yet
      |                         ~ not a constant expression
 
 semantic error: branch to label 20 enters a DO loop from outside it

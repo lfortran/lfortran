@@ -7644,6 +7644,28 @@ subroutine cc1_storage_mismatch_user()
     call cc1_storage_mismatch_int(x)  ! {Error} Type mismatch in argument `k`: expected `integer(4)[:]` but got `cc1_smm_t`
 end subroutine cc1_storage_mismatch_user
 
+! A dummy argument that is an array bound before its declaration cannot be in a
+! common block either.
+subroutine cc1_forward_bound_common(a, n)
+    implicit none
+    real :: a(n)
+    integer :: n
+    common /cc1_dims/ n
+    a = 0
+end subroutine
+
+subroutine cc1_forward_bound_common_entry(k)
+    implicit none
+    integer :: k
+    real :: a(n)
+    integer :: n
+    common /cc1_dims_entry/ n
+    k = 1
+    return
+    entry cc1_forward_bound_common_set(a, n)
+    a = 0
+end subroutine
+
 ! A BLOCK DATA unit that is declared EXTERNAL is not a variable
 subroutine cc1_external_block_data()
     external :: cc1_block_data
