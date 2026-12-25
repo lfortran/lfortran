@@ -27995,12 +27995,12 @@ public:
                         }
                     }
                 } else if( ASR::is_a<ASR::String_t>(*src_type) ) {
-                    // For scalar strings: use string length as mold size
+                    // A scalar string takes kind * len(source) bytes
                     ASR::String_t* str_type = ASR::down_cast<ASR::String_t>(src_type);
                     if( str_type->m_len ) {
                         if( ASRUtils::expr_value(str_type->m_len) &&
                             ASRUtils::extract_int64_from_constant(ASRUtils::expr_value(str_type->m_len), src_bytes) ) {
-                            // extracted constant length
+                            src_bytes *= str_type->m_kind;
                         } else {
                             // Runtime-sized string
                             src_len_expr = str_type->m_len;
@@ -28012,6 +28012,11 @@ public:
                         src_len_expr = ASRUtils::EXPR(ASR::make_StringLen_t(
                             al, x.base.base.loc, source, int_type, nullptr));
                         src_bytes = -1;
+                    }
+                    if( src_len_expr && str_type->m_kind != 1 ) {
+                        ASRUtils::ASRBuilder builder(al, x.base.base.loc);
+                        src_len_expr = builder.Mul(src_len_expr, builder.i_t(
+                            str_type->m_kind, ASRUtils::expr_type(src_len_expr)));
                     }
                 }
                 int64_t result_size = 64; // Fallback for runtime-sized sources
