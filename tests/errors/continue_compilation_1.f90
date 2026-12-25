@@ -7706,3 +7706,9 @@ subroutine cc1_implied_do_control()
     print *, (a(i), i = 1, 4, "a")  ! {Error} The increment expression of the implied do loop must be a scalar integer, not string
     a = [(i, i = 1, r)]  ! {Error} The end expression of the implied do loop must be a scalar integer, not real(4)
 end subroutine cc1_implied_do_control
+
+module cc1_implied_do_lengths_m
+    implicit none
+    integer :: i
+    character(3), parameter :: lengths(3) = [(repeat("a", i), i=1, 3)]  ! {Error} Different `character` lengths 1 and 2 in array constructor
+end module

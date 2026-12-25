@@ -176,6 +176,23 @@ struct IntrinsicSignature {
 // the implied do loop is then not evaluated at compile time.
 struct ImpliedDoLoopNotEvaluated {};
 
+// The character type `type` with the constant length `len`
+static inline ASR::ttype_t* character_type_with_length(Allocator& al,
+        ASR::ttype_t* type, int64_t len, const Location& loc) {
+    ASR::String_t* string_type = ASRUtils::get_string_type(type);
+    int64_t type_len = -1;
+    if (string_type->m_len != nullptr
+            && ASRUtils::extract_value(string_type->m_len, type_len)
+            && type_len == len) {
+        return type;
+    }
+    ASR::expr_t* len_expr = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc,
+        len, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4))));
+    return ASRUtils::TYPE(ASR::make_String_t(al, loc, string_type->m_kind,
+        len_expr, ASR::string_length_kindType::ExpressionLength,
+        string_type->m_physical_type));
+}
+
 class ImpliedDoLoopValuesVisitor : public ASR::BaseWalkVisitor<ImpliedDoLoopValuesVisitor> {
     public:
     Allocator &al;
@@ -3796,6 +3813,8 @@ public:
     bool idl_not_evaluated = false;
     // Whether the implied do loops being visited are in an array constructor
     bool in_array_constructor = false;
+    // Whether that array constructor has a type-spec
+    bool array_constructor_has_type_spec = false;
     // The target of the assignment statement being visited
     const AST::expr_t* assignment_target = nullptr;
     // The variables of the implied do loops whose values are being visited
@@ -3806,12 +3825,16 @@ public:
     struct ArrayConstructorScope {
         CommonVisitor &v;
         bool previous;
-        ArrayConstructorScope(CommonVisitor &v_)
-                : v{v_}, previous{v_.in_array_constructor} {
+        bool previous_has_type_spec;
+        ArrayConstructorScope(CommonVisitor &v_, bool has_type_spec)
+                : v{v_}, previous{v_.in_array_constructor},
+                previous_has_type_spec{v_.array_constructor_has_type_spec} {
             v.in_array_constructor = true;
+            v.array_constructor_has_type_spec = has_type_spec;
         }
         ~ArrayConstructorScope() {
             v.in_array_constructor = previous;
+            v.array_constructor_has_type_spec = previous_has_type_spec;
         }
         ArrayConstructorScope(const ArrayConstructorScope &) = delete;
         ArrayConstructorScope &operator=(const ArrayConstructorScope &) = delete;
@@ -24626,7 +24649,8 @@ public:
                 }
             }
             if (expr == nullptr) {
-                ArrayConstructorScope array_constructor_scope(*this);
+                ArrayConstructorScope array_constructor_scope(*this,
+                    !is_type_spec_ommitted);
                 this->visit_expr(*x.m_args[i]);
                 expr = cast_assumed_rank_selector(ASRUtils::EXPR(tmp));
             }
@@ -24808,7 +24832,16 @@ public:
         }
 
         if (is_type_spec_ommitted && body.size() > 0) {
-            type = get_element_type_with_length(type, body[0]);
+            size_t first = 0;
+            while (first < body.size() && is_empty_implied_do_without_length(body[first])) {
+                first++;
+            }
+            if (first > 0 && first < body.size()) {
+                type = ASRUtils::extract_type(ASRUtils::expr_type(body[first]));
+            } else {
+                first = 0;
+            }
+            type = get_element_type_with_length(type, body[first]);
         }
 
         ASR::dimension_t dim;
@@ -24847,6 +24880,9 @@ public:
                 Array_constant &&
                 ASRUtils::is_array_of_strings(type)) {
                 for(size_t i = 0; i < body.size(); i++){
+                    if (is_empty_implied_do_without_length(body[i])) {
+                        continue;
+                    }
                     int64_t l1, l2;
                     if (ASRUtils::extract_value(ASRUtils::get_string_type(type)->m_len, l1) &&
                         ASRUtils::extract_value(ASRUtils::get_string_type(body[i])->m_len, l2)) {
@@ -34650,6 +34686,12 @@ public:
             if constexpr (std::is_same_v<T, ASR::expr_t*>) {
                 ASR::ttype_t* element_type = ASRUtils::extract_type(ASRUtils::expr_type(expr));
                 int element_kind = ASRUtils::extract_kind_from_ttype_t(element_type);
+                if (ASRUtils::is_character(*element_type)) {
+                    // The constant has the length of this value, which may
+                    // depend on the loop variables, e.g. `repeat("a", k)`
+                    return &visitor.evaluate_constant_of<ASR::StringConstant_t>(
+                        *expr)->base;
+                }
                 if ((ASRUtils::is_real(*element_type) && element_kind == 10) ||
                         ASRUtils::is_integer(*element_type) ||
                         ((ASRUtils::is_real(*element_type) || ASRUtils::is_complex(*element_type)) &&
@@ -34696,9 +34738,6 @@ public:
             ASR::ComplexConstant_t* cc = ASR::down_cast<ASR::ComplexConstant_t>(v);
             using V = typename T::value_type;
             res = T(static_cast<V>(ASRUtils::complex_constant_re(cc)), static_cast<V>(ASRUtils::complex_constant_im(cc)));
-        } else if constexpr (std::is_same_v<T,char*>) {
-            if (v == nullptr || !ASR::is_a<ASR::StringConstant_t>(*v)) return not_evaluated();
-            res = ASR::down_cast<ASR::StringConstant_t>(v)->m_s;
         }
         return res;
     }
@@ -34719,6 +34758,76 @@ public:
         }
         return ASRUtils::set_ArrayConstant_data(array.p, itr,
             ASRUtils::extract_type(type));
+    }
+
+    // The constant length of the character item `item` of an implied do loop,
+    // or of an item of a loop nested in it. Returns false if it is not known
+    // without evaluating the loop, as for `repeat("a", i)`.
+    static bool get_implied_do_item_length(ASR::expr_t* item, int64_t& len) {
+        if (ASR::is_a<ASR::ImpliedDoLoop_t>(*item)) {
+            ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(item);
+            for (size_t i = 0; i < idl->n_values; i++) {
+                if (get_implied_do_item_length(idl->m_values[i], len)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (ASR::expr_t* value = ASRUtils::expr_value(item)) {
+            item = value;
+        }
+        ASR::ttype_t* type = ASRUtils::extract_type(ASRUtils::expr_type(item));
+        return ASR::is_a<ASR::String_t>(*type)
+            && ASR::down_cast<ASR::String_t>(type)->m_len != nullptr
+            && ASRUtils::extract_value(ASR::down_cast<ASR::String_t>(type)->m_len, len);
+    }
+
+    // Whether `item` of an array constructor is a character implied do loop
+    // that was evaluated to no elements and whose length is not known, e.g.
+    // `(repeat("a", i), i=1, 0)`. The other items then give the length.
+    static bool is_empty_implied_do_without_length(ASR::expr_t* item) {
+        if (!ASR::is_a<ASR::ImpliedDoLoop_t>(*item)) {
+            return false;
+        }
+        ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(item);
+        int64_t len = 0;
+        return idl->m_value != nullptr
+            && ASRUtils::is_character(*idl->m_type)
+            && ASRUtils::get_fixed_size_of_array(
+                ASRUtils::expr_type(idl->m_value)) == 0
+            && !get_implied_do_item_length(item, len);
+    }
+
+    // The type of the elements of the character implied do loop `idl` with the
+    // values `elements`, whose length may be known only from the values. With a
+    // type-spec the values may differ in length: the type then has the length
+    // of the longest one, and the array constructor converts the elements to
+    // the length of the type-spec. A loop without iterations has the length of
+    // its items, or 0 if that is not known.
+    ASR::ttype_t* implied_do_character_type(ASR::ImpliedDoLoop_t* idl,
+            Vec<ASR::expr_t*>& elements, ASR::ttype_t* type, const Location& loc) {
+        int64_t len = 0;
+        if (elements.size() == 0 && !get_implied_do_item_length(&idl->base, len)) {
+            len = 0;
+        }
+        for (size_t i = 0; i < elements.size(); i++) {
+            ASR::StringConstant_t* element =
+                ASR::down_cast<ASR::StringConstant_t>(elements[i]);
+            int64_t element_len = ASRUtils::string_value_characters(element).size();
+            if (i > 0 && element_len != len && in_array_constructor
+                    && !array_constructor_has_type_spec) {
+                diag.add(Diagnostic("Different `character` lengths " + std::to_string(len)
+                    + " and " + std::to_string(element_len) + " in array constructor",
+                    Level::Error, Stage::Semantic, {Label("", {loc})}));
+                throw SemanticAbort();
+            }
+            len = std::max(len, element_len);
+            // The value may still have a length that is not a constant
+            element->m_type = character_type_with_length(al,
+                element->m_type, element_len, loc);
+        }
+        return character_type_with_length(al,
+            ASRUtils::extract_type(type), len, loc);
     }
 
     template<typename T>
@@ -34806,6 +34915,16 @@ public:
         curr_nesting_level--;
     }
 
+    // Restores `idl_nesting_level` even when the visit of an implied do loop
+    // throws SemanticAbort
+    struct IdlNestingGuard {
+        int& nesting;
+        int previous_nesting;
+        ~IdlNestingGuard() {
+            nesting = previous_nesting;
+        }
+    };
+
     void visit_InferImpliedDoLoop(const AST::InferImpliedDoLoop_t& x) {
         warn_inferred_declaration(x.base.base.loc);
         std::string name = to_lower(x.m_var);
@@ -34827,17 +34946,12 @@ public:
             al, x.base.base.loc, s2c(al, unique_name), nullptr, 0));
         infer_type_and_declare(ast_name, x.m_start, start);
         ASR::symbol_t* index = current_scope->get_symbol(unique_name);
-        struct IdlNestingGuard {
-            int& nesting;
-            int previous_nesting;
-            ~IdlNestingGuard() {
-                nesting = previous_nesting;
-            }
-        } nesting_guard{idl_nesting_level, idl_nesting_level};
+        IdlNestingGuard nesting_guard{idl_nesting_level, idl_nesting_level};
         visit_implied_do_loop(x, start, index);
     }
 
     void visit_ImpliedDoLoop(const AST::ImpliedDoLoop_t& x) {
+        IdlNestingGuard nesting_guard{idl_nesting_level, idl_nesting_level};
         visit_implied_do_loop(x);
     }
 
@@ -35111,16 +35225,12 @@ public:
             }
             // Add Support for Character Type in Implied Do Loop
             else if (ASRUtils::is_character(*type)){
-                Vec<char*> array; array.reserve(al, 1);
+                Vec<ASR::expr_t*> array; array.reserve(al, 1);
                 populate_compiletime_array_for_idl(idl, array, loop_vars, loop_indices, curr_nesting_level, itr);
                 if (!idl_not_evaluated) {
-                    ASR::ttype_t* element_type = ASRUtils::extract_type(type);
-                    Vec<ASR::expr_t*> values; values.reserve(al, itr);
-                    for (int i = 0; i < itr; i++) {
-                        values.push_back(al, ASRUtils::EXPR(ASR::make_StringConstant_t(
-                            al, x.base.base.loc, array.p[i], element_type)));
-                    }
-                    data = ASRUtils::set_ArrayConstant_data(values.p, values.size(), element_type);
+                    type = implied_do_character_type(idl, array, type,
+                        x.base.base.loc);
+                    data = ASRUtils::set_ArrayConstant_data(array.p, itr, type);
                 }
             } else if (ASR::is_a<ASR::StructType_t>(*type)
                     && implied_do_loop_has_scalar_values(idl)) {
