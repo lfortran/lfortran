@@ -9396,5 +9396,5 @@ options = "--openmp"
 
 # The data of constant arrays of character(kind=4)
 [[test]]
-filename = "../integration_tests/character_kind4_array_02.f90"
+filename = "../integration_tests/character_kind4_array_04.f90"
 asr = true
