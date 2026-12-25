@@ -5894,6 +5894,7 @@ RUN(NAME implied_do_loops67 LABELS gfortran llvm)
 RUN(NAME implied_do_loops68 LABELS gfortran llvm)
 RUN(NAME implied_do_mixed_items_01 LABELS gfortran llvm)
 RUN(NAME implied_do_mixed_items_02 LABELS gfortran llvm)
+RUN(NAME implied_do_mixed_items_03 LABELS gfortran llvm)
 RUN(NAME internal_write_trim_idl_01 LABELS gfortran llvm)
 
 RUN(NAME minpack_01 LABELS gfortran llvm_rtlib EXTRAFILES

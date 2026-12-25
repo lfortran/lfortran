@@ -1886,11 +1886,16 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
         }
 
         // Whether the values of `idl` cannot be the values of one array
-        // constructor: values of different types or character values of
-        // different lengths.
+        // constructor: values of different types, character values of
+        // different lengths, values of rank 2 or more, or array results of
+        // functions, which would also be called to size the array.
         bool needs_separate_values(ASR::ImpliedDoLoop_t* idl) {
             return ASR::is_a<ASR::Tuple_t>(*idl->m_type) ||
-                implied_do_loop_has_varying_string_length(idl);
+                implied_do_loop_has_varying_string_length(idl) ||
+                any_value(idl, [](ASR::expr_t* value) {
+                    int rank = ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(value));
+                    return rank > 1 || (rank == 1 && has_function_call(value));
+                });
         }
 
         // The items of an implied do loop of an output list that one array
