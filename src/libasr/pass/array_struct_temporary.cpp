@@ -8443,8 +8443,44 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         }
     }
 
+    // Evaluates the SIZE of a TRANSFER into a scalar variable before the
+    // statement, unless it may be evaluated again. It is used for the shape of
+    // the result and of its temporaries, whose loops and bounds would
+    // otherwise reference a function in it again, e.g. for each element.
+    // Not in the body of a WHERE, which has no place for a scalar assignment.
+    void evaluate_transfer_size_once(ASR::BitCast_t& x) {
+        if (current_body == nullptr || x.m_size == nullptr ||
+                !ASRUtils::is_array(x.m_type) ||
+                (inside_where && current_body != parent_body_for_where) ||
+                ASRUtils::is_value_constant(ASRUtils::expr_value(x.m_size)) ||
+                PassUtils::is_reevaluable_integer_expr(x.m_size, true, true)) {
+            return;
+        }
+        ASR::expr_t* size = x.m_size;
+        const Location& loc = size->base.loc;
+        ASR::expr_t* variable = create_temporary_variable_for_scalar(
+            al, size, current_scope, "_transfer_size_", false);
+        visit_expr(*size);
+        exprs_with_target[size] = std::make_pair(variable, targetType::GeneratedTarget);
+        current_body->push_back(al, ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
+            al, loc, variable, size, nullptr, false, false)));
+        x.m_size = variable;
+        ASR::dimension_t* dims = nullptr;
+        size_t rank = ASRUtils::extract_dimensions_from_ttype(x.m_type, dims);
+        LCOMPILERS_ASSERT(rank == 1);
+        Vec<ASR::dimension_t> size_dims;
+        size_dims.reserve(al, rank);
+        ASR::dimension_t dim = dims[0];
+        dim.m_length = dim.m_length ? CastingUtil::perform_casting(variable,
+            ASRUtils::expr_type(dim.m_length), al, loc) : variable;
+        size_dims.push_back(al, dim);
+        x.m_type = ASRUtils::duplicate_type(al, x.m_type, &size_dims,
+            ASRUtils::extract_physical_type(x.m_type), true);
+    }
+
     void visit_BitCast(const ASR::BitCast_t& x) {
         ASR::BitCast_t& xx = const_cast<ASR::BitCast_t&>(x);
+        evaluate_transfer_size_once(xx);
         if (current_body != nullptr && ASRUtils::is_array(ASRUtils::expr_type(x.m_source))) {
             bool needs_temp_for_type = ASRUtils::is_array(x.m_type) &&
                 !ASRUtils::is_fixed_size_array(x.m_type) &&
@@ -8492,6 +8528,9 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         for (size_t i = 0; i < x.n_args; i++) {
             ASR::alloc_arg_t& object = x.m_args[i];
             for (size_t j = 0; j < object.n_dims && j < source_rank; j++) {
+                // The bounds of an object without its own are those in the
+                // type of the source: the same expression, not a copy of it.
+                // Equal bounds that the user wrote are other expressions.
                 ASR::expr_t*& length = object.m_dims[j].m_length;
                 if (length != nullptr && length == source_dims[j].m_length &&
                         !ASRUtils::is_value_constant(ASRUtils::expr_value(length))) {
