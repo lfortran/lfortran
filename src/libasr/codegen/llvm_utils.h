@@ -858,7 +858,12 @@ class ASRToLLVMVisitor;
                 std::string data_name = "",
                 bool is_allocatable_or_pointer = false,
                 bool is_external_data = false);
-            
+
+            // A global descriptor of the string, or array of strings, of type
+            // `str` whose characters are at the constant address `data`
+            llvm::Constant* declare_global_string_view(ASR::String_t* str,
+                llvm::Constant* data, const std::string &name);
+
             /*
                 * Sets up the global array of strings that's not allocatable.
                 * Depends on the fact that PoitnerToDataArray physicalType for strings

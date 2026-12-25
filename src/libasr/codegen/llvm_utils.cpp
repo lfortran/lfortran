@@ -3911,6 +3911,18 @@ namespace LCompilers {
             throw LCompilersException("Unhandled case");
         }
     }
+    llvm::Constant* LLVMUtils::declare_global_string_view(ASR::String_t* str,
+            llvm::Constant* data, const std::string &name) {
+        int64_t len = 0;
+        ASRUtils::extract_value(str->m_len, len);
+        llvm::Constant* descriptor = llvm::ConstantStruct::get(
+            llvm::cast<llvm::StructType>(string_descriptor),
+            {llvm::ConstantExpr::getBitCast(data, character_type),
+                llvm::ConstantInt::get(context, llvm::APInt(64, len))});
+        return new llvm::GlobalVariable(*module, string_descriptor, false,
+            llvm::GlobalValue::PrivateLinkage, descriptor, name);
+    }
+
     llvm::Value* LLVMUtils::declare_global_string(
         ASR::String_t* str, std::string initial_data, bool is_const, std::string name,
         llvm::GlobalValue::LinkageTypes linkage,
