@@ -1265,7 +1265,6 @@ public:
     std::map<llvm::Constant*, llvm::GlobalVariable*> named_array_constant_globals;
     int64_t global_struct_count = 0;
     int64_t null_array_descriptor_count;
-    int64_t global_deep_count;
 
     CompilerOptions &compiler_options;
     LocationManager &location_manager;
@@ -2176,7 +2175,6 @@ public:
     is_assignment_target(false),
     global_array_count(0),
     null_array_descriptor_count(0),
-    global_deep_count(0),
     compiler_options(compiler_options_),
     location_manager{lm},
     current_sret_arg(nullptr),
@@ -13424,13 +13422,10 @@ public:
                             uint64_t m_length_variable_h = get_hash((ASR::asr_t*)m_length_variable);
                             llvm::Type* deep_type = llvm_utils->get_type_from_ttype_t_util(m_dims[i].m_length,
                                 ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(m_dims[i].m_length)), module.get());
-                            llvm::Value* deep = new llvm::GlobalVariable(
-                                    *module,
-                                    deep_type,
-                                    false,
-                                    llvm::GlobalValue::InternalLinkage,
-                                    llvm::Constant::getNullValue(deep_type),
-                                    "deep_" + std::to_string(global_deep_count++));
+                            // Every call of the procedure, also a recursive
+                            // one, has its own extent.
+                            llvm::Value* deep = llvm_utils->CreateAlloca(
+                                deep_type, nullptr, "array_extent");
                             builder->CreateStore(tmp, deep, v->m_is_volatile);
                             llvm::Type* m_dims_length_llvm_type = llvm_utils->get_type_from_ttype_t_util(m_dims[i].m_length,
                                 ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(m_dims[i].m_length)), module.get());
