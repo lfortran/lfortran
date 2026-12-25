@@ -1930,6 +1930,7 @@ Result<Vec<uint8_t>> FortranEvaluator::get_wasm(const std::string &code,
     // Src -> AST -> ASR -> WASM
     SymbolTable *old_symbol_table = symbol_table;
     compiler_options.po.forall_single_loop = true;
+    compiler_options.po.supports_stored_io_items = false;
     symbol_table = nullptr;
     Result<ASR::TranslationUnit_t*> asr = get_asr2(code, lm, diagnostics);
     symbol_table = old_symbol_table;
@@ -2033,14 +2034,17 @@ Result<std::string> FortranEvaluator::get_c3(ASR::TranslationUnit_t &asr,
     // Keep this target capability local: the evaluator can also emit LLVM.
     PassOptions pass_options = compiler_options.po;
     pass_options.supports_descriptor_entry_wrappers = false;
+    pass_options.supports_stored_io_items = false;
     pass_options.c_module_variable_mangling = true;
     pass_manager.apply_passes(al, &asr, pass_options, diagnostics);
+    pass_options.supports_stored_io_items =
+        compiler_options.po.supports_stored_io_items;
     pass_options.supports_descriptor_entry_wrappers =
         compiler_options.po.supports_descriptor_entry_wrappers;
     pass_options.c_module_variable_mangling =
         compiler_options.po.c_module_variable_mangling;
     compiler_options.po = std::move(pass_options);
-    if (promoted_warnings(diagnostics)) {
+    if (promoted_warnings(diagnostics) || diagnostics.has_error()) {
         return Error();
     }
     // ASR pass -> C
@@ -2160,7 +2164,7 @@ Result<std::unique_ptr<MLIRModule>> FortranEvaluator::get_mlir(
         pass_manager.use_default_passes();
         pass_manager.apply_passes(al, (ASR::TranslationUnit_t *)&asr,
             compiler_options.po, diagnostics);
-        if (promoted_warnings(diagnostics)) {
+        if (promoted_warnings(diagnostics) || diagnostics.has_error()) {
             return Error();
         }
     }

@@ -1924,26 +1924,44 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
         // Whether the values of `idl` cannot be the values of one array
         // constructor: values of different types, character values of
         // different lengths, values of rank 2 or more, or array results of
-        // functions, which would also be called to size the array.
+        // functions, which would also be called to size the array. The latter
+        // stay in the constructor if the backend cannot write stored items.
         bool needs_separate_values(ASR::ImpliedDoLoop_t* idl) {
             return ASR::is_a<ASR::Tuple_t>(*idl->m_type) ||
                 implied_do_loop_has_varying_string_length(idl) ||
                 any_value(idl, [&](ASR::expr_t* value) {
                     int rank = ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(value));
                     return rank > 1 || (rank == 1 && has_array_function_call(value) &&
-                        !has_loop_with_function_call(value));
+                        !has_loop_with_function_call(value) &&
+                        pass_options.supports_stored_io_items);
                 });
+        }
+
+        // Reports the output loop `idl`, which is neither expanded nor stored.
+        ASR::expr_t* report_unsupported_io_items(ASR::expr_t* idl) {
+            std::string msg = "output of this implied-do loop is not supported "
+                "by this backend yet";
+            if (pass_options.diagnostics == nullptr) {
+                throw LCompilersException(msg);
+            }
+            pass_options.diagnostics->message_label(msg, {idl->base.loc},
+                "its items have different types, shapes or character lengths, "
+                "and it is not expanded at compile time",
+                diag::Level::Error, diag::Stage::ASRPass);
+            return idl;
         }
 
         // How many values an output loop may have to be expanded into them.
         // The compile time grows faster than linearly with their number.
-        // A loop that cannot be stored, or that calls functions, which would
-        // run before those of the items in front of it, has no limit.
+        // A loop that cannot be stored, or not be written by the backend when
+        // it is, or that calls functions, which would run before those of the
+        // items in front of it, has no limit.
         uint64_t max_expanded_values(ASR::ImpliedDoLoop_t* idl) {
             if (!ASR::is_a<ASR::Tuple_t>(*idl->m_type)) {
                 return ASRUtils::implied_do_loop_folded_bounds_expansion_limit;
             }
-            return ASRUtils::can_store_io_items(idl) && !any_value(idl, has_function_call)
+            return pass_options.supports_stored_io_items &&
+                    ASRUtils::can_store_io_items(idl) && !any_value(idl, has_function_call)
                 ? ASRUtils::implied_do_loop_expansion_limit
                 : std::numeric_limits<uint64_t>::max();
         }
@@ -2474,7 +2492,9 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                                 !expand_implied_do_loop_flat(implied_do_loop, values,
                                     max_expanded_values(implied_do_loop))) {
                             values.n = 0;
-                            values.push_back(al, stored_io_items(implied_do_loop));
+                            values.push_back(al, pass_options.supports_stored_io_items ?
+                                stored_io_items(implied_do_loop) :
+                                report_unsupported_io_items(value));
                         }
                         Vec<ASR::expr_t*> new_args;
                         new_args.reserve(al, x.n_args + values.size());
