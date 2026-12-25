@@ -637,7 +637,18 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                       sym2optionalargidx[func_sym].end(), j)
             != sym2optionalargidx[func_sym].end() ) {
             ASR::Variable_t* func_arg_j = ASRUtils::EXPR2VAR(func->m_args[j]);
-            if( i >= (int)x.n_args || x.m_args[i].m_value == nullptr ) {
+            if( (i >= (int)x.n_args || x.m_args[i].m_value == nullptr) &&
+                    ASR::is_a<ASR::FunctionType_t>(*func_arg_j->m_type) ) {
+                // An absent procedure is never called, so it is a null of the
+                // opaque procedure type. Its interface can name symbols that
+                // are local to `func`.
+                ASR::call_arg_t null_arg;
+                null_arg.loc = x.m_args[i].loc;
+                null_arg.m_value = ASRUtils::EXPR(ASR::make_PointerNullConstant_t(
+                    al, null_arg.loc, ASRUtils::make_opaque_procedure_type(
+                        al, null_arg.loc, nullptr), nullptr));
+                new_args.push_back(al, null_arg);
+            } else if( i >= (int)x.n_args || x.m_args[i].m_value == nullptr ) {
                 std::string m_arg_i_name = scope->get_unique_name("__libasr_created_variable_");
                 ASR::ttype_t* arg_type = ASRUtils::duplicate_type(al, func_arg_j->m_type);
                 if(ASR::is_a<ASR::String_t>(*ASRUtils::extract_type(arg_type))){// Create String type with dummy len info.
