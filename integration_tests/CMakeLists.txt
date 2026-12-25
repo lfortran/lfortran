@@ -1702,6 +1702,7 @@ RUN(NAME reductions_hadd_01 LABELS gfortran llvm)
 RUN(NAME reductions_hadd_02 LABELS gfortran llvm)
 RUN(NAME reductions_hadd_03 LABELS gfortran llvm)
 RUN(NAME reductions_hadd_04 LABELS gfortran llvm)
+RUN(NAME conditional_last_value_01 LABELS gfortran llvm) # a loop that keeps the last value is not a sum
 RUN(NAME gpu_scalar_reduction_actual_01 LABELS gfortran llvm metal cuda NO_FAST_MATH)
 RUN(NAME gpu_elemental_reduction_01 LABELS gfortran llvm metal cuda NO_FAST_MATH)
 RUN(NAME gpu_private_reduction_01 LABELS gfortran llvm metal cuda NO_FAST_MATH)
