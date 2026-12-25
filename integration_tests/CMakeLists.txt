@@ -1707,6 +1707,8 @@ RUN(NAME gpu_private_map_forwarding_01 LABELS gfortran llvm metal cuda NO_FAST_M
 RUN(NAME gpu_residue_unroll_01 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_residue_unroll_02 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_residue_unroll_03 FAIL LABELS gfortran llvm metal cuda)
+RUN(NAME gpu_erfc_scaled_01 LABELS gfortran llvm metal cuda)
+RUN(NAME gpu_erfc_scaled_02 LABELS gfortran llvm cuda) # real(8)
 RUN(NAME gpu_integer_powers_01 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_integer_powers_02 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_guard_fold_01 LABELS gfortran llvm metal cuda)
@@ -2445,6 +2447,7 @@ RUN(NAME intrinsics_236 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran) #
 RUN(NAME intrinsics_237 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran) # sngl
 RUN(NAME intrinsics_238 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc) # maskl, idl
 RUN(NAME intrinsics_239 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc) # erfc_scaled
+RUN(NAME intrinsics_erfc_scaled_01 LABELS gfortran llvm) # erfc_scaled of large, negative and special arguments (#19906)
 RUN(NAME intrinsics_240 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc) # dshiftr
 RUN(NAME intrinsics_241 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc) # logical
 RUN(NAME intrinsics_242 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc) # nint

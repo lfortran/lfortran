@@ -584,6 +584,7 @@ static int input_scan(FILE *file, const char *format, ...)
 /* ---- integer(16) / int128 support ---- */
 #include "lfortran_int128.h"
 #include "lfortran_int128.c"
+#include "lfortran_erfc_scaled.h"
 #include "lfortran_trig.h"
 #include "lfortran_complex128.h"
 /* ----------------------------------------------------- */
@@ -9009,6 +9010,38 @@ LFORTRAN_API float _lfortran_serfc(float x)
 LFORTRAN_API double _lfortran_derfc(double x)
 {
     return erfc(x);
+}
+
+// erfc_scaled -----------------------------------------------------------------
+
+// exp(x**2)*erfc(x), without the overflow of exp(x**2) for large x
+LFORTRAN_API double _lfortran_derfc_scaled(double x)
+{
+    if (x >= 10.0) {
+        // The asymptotic series of erfc, with s = 1/(2*x**2):
+        //   1/(x*sqrt(pi)) * (1 - s + 1*3*s**2 - 1*3*5*s**3 + ...)
+        // The error is below the first omitted term, which is 1e-17 at x = 10.
+        const double one_over_sqrt_pi = 0.56418958354775628695;
+        double s = 0.5/(x*x);
+        double sum = 1.0;
+        for (int k = 23; k >= 1; k -= 2) {
+            sum = 1.0 - k*s*sum;
+        }
+        return one_over_sqrt_pi/x*sum;
+    }
+    // The result overflows below -26.63. The product x*x must not, because
+    // its rounding error is computed from it.
+    if (x < -27.0) return INFINITY;
+    // exp(x**2) = exp(x2 + e) = exp(x2)*(1 + e): the rounding error e of x*x
+    // would otherwise be a relative error of the result
+    double x2 = x*x;
+    double e = fma(x, x, -x2);
+    return exp(x2)*(1.0 + e)*erfc(x);
+}
+
+LFORTRAN_API float _lfortran_serfc_scaled(float x)
+{
+    return (float)_lfortran_derfc_scaled(x);
 }
 
 // log10 -----------------------------------------------------------------------

@@ -3,6 +3,7 @@
 
 #include <libasr/asr_builder.h>
 #include <libasr/casting_utils.h>
+#include <libasr/runtime/lfortran_erfc_scaled.h>
 #include <libasr/runtime/lfortran_trig.h>
 #include <math.h>
 #include <algorithm>
@@ -10092,8 +10093,8 @@ namespace ErfcScaled {
             return ASRUtils::make_RealConstant_r10(al, loc, result, t);
         }
         double val = ASR::down_cast<ASR::RealConstant_t>(args[0])->m_r;
-        double result = std::exp(std::pow(val, 2)) * std::erfc(val);
-        return ASRUtils::make_RealConstant_util(al, loc, result, t);
+        return ASRUtils::make_RealConstant_util(al, loc,
+            _lfortran_derfc_scaled(val), t);
     }
 
     static inline ASR::expr_t* instantiate_ErfcScaled(Allocator &al, const Location &loc,
@@ -10105,12 +10106,14 @@ namespace ErfcScaled {
         /*
         * r = erfc_scaled(x)
         * r = exp(x**2) * erfc(x)
-        * For real(16) the runtime computes it directly, since exp(x**2)
-        * overflows and erfc(x) underflows long before the product does.
+        * The runtime computes it directly, since exp(x**2) overflows and
+        * erfc(x) underflows long before the product does.
         */
 
-        if (ASRUtils::extract_kind_from_ttype_t(arg_types[0]) == 16) {
-            std::string c_func_name = "_lfortran_erfc_scaledq";
+        int kind = ASRUtils::extract_kind_from_ttype_t(arg_types[0]);
+        if (kind == 4 || kind == 8 || kind == 16) {
+            std::string c_func_name = kind == 4 ? "_lfortran_serfc_scaled"
+                : kind == 8 ? "_lfortran_derfc_scaled" : "_lfortran_erfc_scaledq";
             ASR::symbol_t *s = b.create_c_func(c_func_name, fn_symtab, return_type, 1, arg_types);
             fn_symtab->add_symbol(c_func_name, s);
             dep.push_back(al, s2c(al, c_func_name));
