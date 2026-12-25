@@ -7581,3 +7581,37 @@ subroutine cc1_wait_intent_in(cc1_wti_i)
     integer, intent(in) :: cc1_wti_i
     wait(10, iostat=cc1_wti_i)  ! {Error} Cannot assign to an intent(in) variable `cc1_wti_i`
 end subroutine cc1_wait_intent_in
+
+! An assignment in the executable part is not a statement function definition
+subroutine cc1_late_statement_function(n)
+    implicit none
+    integer, intent(inout) :: n
+    integer :: k(3)
+    real :: w
+    k(n) = 2
+    w(n) = 3.0  ! {Error} 'w' is not an array; a statement function definition must precede the executable statements
+    if (n > 1) then
+        w(n) = 4.0  ! {Error} 'w' is not an array; a statement function definition must precede the executable statements
+    end if
+end subroutine
+
+subroutine cc1_late_statement_function_entry(n)
+    implicit none
+    integer, intent(inout) :: n
+    real :: w
+    entry cc1_late_entry(n)
+    n = n + 1
+    w(n) = 3.0  ! {Error} 'w' is not an array; a statement function definition must precede the executable statements
+end subroutine
+
+! A BLOCK DATA unit that is declared EXTERNAL is not a variable
+subroutine cc1_external_block_data()
+    external :: cc1_block_data
+    cc1_block_data = 1  ! {Error} Symbol 'cc1_block_data' must be a variable or a procedure
+end subroutine
+
+block data cc1_block_data
+    real :: cc1_block_x
+    common /cc1_block_common/ cc1_block_x
+    data cc1_block_x /1.0/
+end block data

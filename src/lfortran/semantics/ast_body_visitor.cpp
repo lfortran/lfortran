@@ -10453,8 +10453,12 @@ public:
         entry_function->n_dependencies = entry_function_dependencies.size();
     }
 
+    // `statement_functions` collects the statement function definitions visited
+    // so far. The copies of the body share the symbol table of the master
+    // function, so only the first copy that has a definition visits it.
     void visit_stmts_helper(std::vector<AST::decl_stmt_t*> ast_stmt_vector, std::vector<ASR::stmt_t*> &stmt_vector,
-                            std::vector<ASR::stmt_t*> &after_return_stmt_entry_function, bool is_last = false, bool is_main_function = false) {
+                            std::vector<ASR::stmt_t*> &after_return_stmt_entry_function,
+                            std::set<const AST::decl_stmt_t*> &statement_functions, bool is_last = false, bool is_main_function = false) {
         bool return_encountered = false;
         bool entry_encountered = false;
         for (auto &ast_stmt: ast_stmt_vector) {
@@ -10494,11 +10498,16 @@ public:
             // assignments, the association of a host dummy procedure) go to
             // `current_body`, the prologue before the dispatch, so that they
             // run for every entry point.
-            bool is_specification_stmt =
-                ast_stmt->type == AST::decl_stmtType::DataStmt
-                || (ast_stmt->type == AST::decl_stmtType::Assignment
-                    && is_statement_function(
-                        *AST::down_cast<AST::Assignment_t>(ast_stmt)));
+            if (statement_functions.count(ast_stmt) > 0) continue;
+            bool is_statement_function_stmt =
+                ast_stmt->type == AST::decl_stmtType::Assignment
+                && is_statement_function(
+                    *AST::down_cast<AST::Assignment_t>(ast_stmt));
+            if (is_statement_function_stmt) {
+                statement_functions.insert(ast_stmt);
+            }
+            bool is_specification_stmt = is_statement_function_stmt
+                || ast_stmt->type == AST::decl_stmtType::DataStmt;
             Vec<ASR::stmt_t*> hoisted; hoisted.reserve(al, 1);
             {
                 CurrentBodyScope body_scope(*this,
@@ -10826,7 +10835,9 @@ public:
         };
         size_t stmt_start = stmt_vector.size();
         size_t trailing_start = after_return_stmt_entry_function.size();
-        visit_stmts_helper(subroutine_stmt_vector, stmt_vector, after_return_stmt_entry_function, false, true);
+        std::set<const AST::decl_stmt_t*> statement_functions;
+        visit_stmts_helper(subroutine_stmt_vector, stmt_vector, after_return_stmt_entry_function,
+            statement_functions, false, true);
         copies.push_back({{stmt_start, stmt_vector.size()},
             {trailing_start, after_return_stmt_entry_function.size()}});
         end_copy();
@@ -10840,7 +10851,8 @@ public:
             bool is_last = it.first == entry_functions[original_function_name].rbegin()->first;
             stmt_start = stmt_vector.size();
             trailing_start = after_return_stmt_entry_function.size();
-            visit_stmts_helper(it.second, stmt_vector, after_return_stmt_entry_function, is_last);
+            visit_stmts_helper(it.second, stmt_vector, after_return_stmt_entry_function,
+                statement_functions, is_last);
             copies.push_back({{stmt_start, stmt_vector.size()},
                 {trailing_start, after_return_stmt_entry_function.size()}});
             end_copy();
@@ -11281,8 +11293,33 @@ public:
     Examples of non statement functions:
     integer :: A(3, 5)
     A(i,j) = i*j
+    // after an executable statement, such as an assignment to an array
+    A(i,j) = i*j
     */
-    bool is_statement_function( const AST::Assignment_t &x ) {
+    bool is_statement_function(const AST::Assignment_t &x) {
+        if (ASRUtils::is_tu_scope(current_scope)) {
+            // Interactive statements have no specification part.
+            return defines_statement_function(x);
+        }
+        if (statement_function_candidates.count(&x) == 0
+                || executable_part_scopes.count(current_scope->counter) > 0) {
+            return false;
+        }
+        if (defines_statement_function(x)) {
+            return true;
+        }
+        executable_part_scopes.insert(current_scope->counter);
+        return false;
+    }
+
+    // The scoping units, by the `counter` of the symbol table, that have an
+    // assignment of the form of a statement function definition before the
+    // current statement. Their specification part has ended there.
+    std::set<uint32_t> executable_part_scopes;
+
+    // Whether the target of `x` is a name that `x` can define as a statement
+    // function, regardless of the position of `x`.
+    bool defines_statement_function(const AST::Assignment_t &x) {
         if (AST::is_a<AST::FuncCallOrArray_t>(*x.m_target)) {
             // Look for the type of *x.m_target in symbol table, if it is an
             // intrinsic scalar type or nullptr then it is a statement function
@@ -11686,6 +11723,20 @@ public:
             create_statement_function(x);
             tmp = nullptr;
             return;
+        }
+        if (defines_statement_function(x)) {
+            // The name could only be a statement function, but the definition
+            // of one cannot be here.
+            std::string name = to_lower(AST::down_cast<AST::FuncCallOrArray_t>(
+                x.m_target)->m_func);
+            std::string message = "'" + name + "' is not an array";
+            if (!statement_function_name(x.base).empty()) {
+                message += "; a statement function definition must precede "
+                    "the executable statements";
+            }
+            diag.add(Diagnostic(message, Level::Error, Stage::Semantic, {
+                Label("", {x.m_target->base.loc})}));
+            throw SemanticAbort();
         }
         if (AST::is_a<AST::ImpliedDoLoop_t>(*x.m_value) ||
                 AST::is_a<AST::InferImpliedDoLoop_t>(*x.m_value)) {

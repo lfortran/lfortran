@@ -3563,6 +3563,9 @@ public:
     // The names that each scoping unit references in a CALL statement, keyed
     // by the `counter` of its symbol table, see `record_procedure_references()`.
     std::map<uint32_t, std::set<std::string>> subroutine_call_references;
+    // The assignments that have the form of a statement function definition
+    // and a position where one can be, see `record_procedure_references()`.
+    std::set<const AST::Assignment_t*> statement_function_candidates;
 
     // Attributes defined before declaration
     std::map<std::string, ASR::symbol_t*> symbols_having_only_attributes_without_type;
@@ -10848,6 +10851,7 @@ public:
         if (!determined_type && !local_sym && !is_dummy_arg
                 && assgnd_pointer.count(sym) == 0
                 && (sym_is_block_data || tu_block_data_names.count(sym) > 0)) {
+            procedure_references[current_scope->counter].insert(sym);
             return;
         }
         if (!is_dummy_arg && assgnd_pointer.count(sym) == 0) {
@@ -11146,6 +11150,7 @@ public:
             case AST::decl_stmtType::Format:
             case AST::decl_stmtType::DataStmt:
             case AST::decl_stmtType::Include:
+            case AST::decl_stmtType::Pragma:
                 return true;
             default:
                 return false;
@@ -11171,6 +11176,36 @@ public:
             }
         }
         return to_lower(f->m_func);
+    }
+
+    // Remove the names that `x` declares with array bounds, in a DIMENSION,
+    // COMMON or type declaration statement, from `names`.
+    static void erase_declared_arrays(const AST::decl_stmt_t &x,
+            std::set<std::string> &names) {
+        if (!AST::is_a<AST::Declaration_t>(x)) return;
+        const AST::Declaration_t *d = AST::down_cast<AST::Declaration_t>(&x);
+        auto erase_arrays = [&](const AST::var_sym_t *syms, size_t n_syms,
+                bool all) {
+            for (size_t i = 0; i < n_syms; i++) {
+                if (syms[i].m_name && (all || syms[i].n_dim > 0)) {
+                    names.erase(to_lower(syms[i].m_name));
+                }
+            }
+        };
+        bool has_dimension = false;
+        for (size_t i = 0; i < d->n_attributes; i++) {
+            if (AST::is_a<AST::AttrDimension_t>(*d->m_attributes[i])) {
+                has_dimension = true;
+            } else if (AST::is_a<AST::AttrCommon_t>(*d->m_attributes[i])) {
+                const AST::AttrCommon_t *common =
+                    AST::down_cast<AST::AttrCommon_t>(d->m_attributes[i]);
+                for (size_t j = 0; j < common->n_blks; j++) {
+                    erase_arrays(common->m_blks[j].m_objects,
+                        common->m_blks[j].n_objects, false);
+                }
+            }
+        }
+        erase_arrays(d->m_syms, d->n_syms, has_dimension);
     }
 
     // Record the names that the scoping unit with the symbol table `scope`
@@ -11233,9 +11268,17 @@ public:
             std::string name = statement_function_name(*items[i]);
             if (!name.empty()) {
                 names.erase(name);
+                statement_function_candidates.insert(
+                    AST::down_cast<AST::Assignment_t>(items[i]));
             } else if (!can_precede_statement_function(*items[i])) {
                 break;
             }
+        }
+        // A name that the unit declares with array bounds is a local array, so
+        // `name(i)` is an element of it, also if the declaration follows the
+        // first use of the name.
+        for (size_t i = 0; i < n_items; i++) {
+            erase_declared_arrays(*items[i], names);
         }
         // Keep the names that the symbol table visitor recorded as accessed
         // for a declaration it left out, see `access_cell_procedure()`.
@@ -11249,7 +11292,8 @@ public:
     }
 
     // Whether `sym`, what the name `name` resolves to, is an external
-    // procedure that is not accessible in the scoping unit being visited.
+    // procedure or a BLOCK DATA unit that is not accessible in the scoping
+    // unit being visited.
     // An external procedure is a global entity, which host association does
     // not make accessible. A scoping unit accesses it only if it declares
     // the name (EXTERNAL, an interface body), references it as a procedure
@@ -11259,9 +11303,12 @@ public:
     // external procedure itself, and the procedures it contains, do access
     // their own name; so does the master function of a procedure with ENTRY
     // statements, see `populate_master_function()`.
+    // The name of a BLOCK DATA unit is accessible in the unit itself and in a
+    // scoping unit that declares it EXTERNAL.
     bool is_inaccessible_external_procedure(ASR::symbol_t* sym,
             const std::string &name) {
-        if (!ASR::is_a<ASR::Function_t>(*sym)) {
+        if (!ASR::is_a<ASR::Function_t>(*sym)
+                && !ASR::is_a<ASR::BlockData_t>(*sym)) {
             return false;
         }
         SymbolTable* sym_scope = ASRUtils::symbol_parent_symtab(sym);
@@ -13909,7 +13956,10 @@ public:
                                 // specification part.
                                 bool is_deferred_dummy = is_current_procedure_arg(sym) &&
                                     sa->m_attr != AST::simple_attributeType::AttrParameter;
-                                ASR::symbol_t* sym_ = current_scope->resolve_symbol(sym);
+                                ASR::symbol_t* sym_ = sa->m_attr
+                                        == AST::simple_attributeType::AttrParameter
+                                    ? resolve_symbol_in_enclosing_scopes(sym)
+                                    : current_scope->resolve_symbol(sym);
                                 if (!sym_ && compiler_options.implicit_typing &&
                                     !is_deferred_dummy &&
                                     sa->m_attr != AST::simple_attributeType::AttrExternal &&
