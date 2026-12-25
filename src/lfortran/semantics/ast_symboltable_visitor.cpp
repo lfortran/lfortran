@@ -2049,7 +2049,7 @@ public:
         
         simd_variables.clear();
         bool is_global_save_enabled_copy = is_global_save_enabled;
-        std::set<std::string> explicit_save_symbols_copy = explicit_save_symbols;
+        std::multiset<std::string> explicit_save_symbols_copy = explicit_save_symbols;
         check_if_global_save_is_enabled( x );
         in_program = true;
         for (size_t i=0; i<x.n_items; i++) {
@@ -3101,7 +3101,7 @@ public:
 
         // iterate over declarations and check if global save is present
         bool is_global_save_enabled_copy = is_global_save_enabled;
-        std::set<std::string> explicit_save_symbols_copy = explicit_save_symbols;
+        std::multiset<std::string> explicit_save_symbols_copy = explicit_save_symbols;
         check_if_global_save_is_enabled( x );
         for (size_t i=0; i<x.n_items; i++) {
             if (!AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Use)) continue;
@@ -3789,7 +3789,7 @@ public:
 
         // iterate over declarations and check if global save is present
         bool is_global_save_enabled_copy = is_global_save_enabled;
-        std::set<std::string> explicit_save_symbols_copy = explicit_save_symbols;
+        std::multiset<std::string> explicit_save_symbols_copy = explicit_save_symbols;
         check_if_global_save_is_enabled( x );
         for (size_t i=0; i<x.n_items; i++) {
             if (!AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Use)) continue;
@@ -5419,7 +5419,7 @@ public:
         SetChar saved_module_dependencies = current_module_dependencies;
         current_module_dependencies.clear(al);
         bool is_global_save_enabled_copy = is_global_save_enabled;
-        std::set<std::string> explicit_save_symbols_copy = explicit_save_symbols;
+        std::multiset<std::string> explicit_save_symbols_copy = explicit_save_symbols;
         check_if_global_save_is_enabled(x);
         // As in the other scoping units, a rejected statement does not stop
         // the visit of the others when compilation continues after errors,

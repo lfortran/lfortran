@@ -424,6 +424,11 @@ semantics_only_cc = true
 options = "--implicit-interface"
 
 [[test]]
+filename = "errors/procedure_external_02.f90"
+semantics_only_cc = true
+options = "--implicit-interface"
+
+[[test]]
 filename = "errors/array_size_04.f90"
 asr = true
 
