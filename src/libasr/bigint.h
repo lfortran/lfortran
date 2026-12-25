@@ -116,10 +116,7 @@ inline static bool is_int64(std::string str_repr) {
         return true;
     }
 
-    size_t i;
-    for( i = 0; i < str_repr.size() - 1 && str_repr[i] == str_int64[i]; i++  ) {
-    }
-    return i == str_repr.size() - 1 || str_repr[i] < str_int64[i];
+    return str_repr <= str_int64;
 }
 
 /* BigInt is a thin wrapper over the functionality exposed in the functions

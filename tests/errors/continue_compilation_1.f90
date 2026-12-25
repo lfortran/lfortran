@@ -6733,7 +6733,7 @@ module cc1_slash_init_hint_2_m
     type(cc1_hint_tk(8)) cc1_hint_pdt /cc1_hint_tk(8)(5)/
     ! The diagnostics of a value are reported once, by the initializer
     real cc1_hint_ovf(2) /1e999, 1.0/
-    integer(8) cc1_hint_big(3) /99999999999999999999_8, 1_8, 2_8/  ! {Error} Integer constants larger than 2^64-1 are not implemented yet
+    integer(8) cc1_hint_big(3) /99999999999999999999_8, 1_8, 2_8/  ! {Error} integer constant '99999999999999999999' is out of range for integer(8)
 end module
 
 module cc1_coindexed_array_m
@@ -7619,6 +7619,15 @@ subroutine cc1_equivalence_automatic_array(n)
     equivalence (a(1), b)  ! {Error} automatic array 'a' cannot be an equivalence object
     b = 1
 end subroutine
+
+subroutine cc1_integer8_out_of_range()
+    integer(8) :: k
+    k = 9223372036854775808_8  ! {Error} integer constant '9223372036854775808' is out of range for integer(8)
+    k = -9223372036854775809_8  ! {Error} integer constant '9223372036854775809' is out of range for integer(8)
+    k = 5 - 9223372036854775808_8  ! {Error} integer constant '9223372036854775808' is out of range for integer(8)
+    k = -9223372036854775808_8
+    print *, k
+end subroutine cc1_integer8_out_of_range
 
 ! A BLOCK DATA unit that is declared EXTERNAL is not a variable
 subroutine cc1_external_block_data()
