@@ -23,9 +23,11 @@ do k = 1, 3
 end do
 do k = 1, 2
     call check(grid(k, 1), [iachar('a') + 4*k - 4, iachar('b') + 4*k - 4])
-    call check(padded(k), merge([iachar('g'), 32, 32], [8364, iachar('h'), iachar('i')], k == 1))
-    call check(back(k), merge([97, 98], [945, 100], k == 1))
 end do
+call check(padded(1), [iachar('g'), 32, 32])
+call check(padded(2), [8364, iachar('h'), iachar('i')])
+call check(back(1), [97, 98])
+call check(back(2), [945, 100])
 call check(grid(1, 2), [iachar('c'), iachar('d')])
 call check(grid(2, 2), [iachar('u'), iachar('v')])
 contains
