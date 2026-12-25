@@ -813,6 +813,7 @@ RUN(NAME conditional_arg_03 LABELS llvm)
 RUN(NAME conditional_arg_04 LABELS llvm) # conditional expression subscript of a local array named like a host derived type that also has a generic interface (#20106)
 
 RUN(NAME complex_cloc_01 LABELS gfortran llvm)
+RUN(NAME complex_nan_compare_01 LABELS gfortran llvm NO_FAST_MATH) # /= and == of complex values with NaN parts
 RUN(NAME complex_solutions LABELS gfortran llvm)
 
 RUN(NAME expr_01 FAIL LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc cpp x86 wasm c fortran)

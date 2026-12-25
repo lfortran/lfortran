@@ -24384,8 +24384,9 @@ public:
                 break;
             }
             case (ASR::cmpopType::NotEq) : {
-                real_res = builder->CreateFCmpONE(real_left, real_right);
-                img_res = builder->CreateFCmpONE(img_left, img_right);
+                // unordered, as for real numbers: a NaN differs from every value
+                real_res = builder->CreateFCmpUNE(real_left, real_right);
+                img_res = builder->CreateFCmpUNE(img_left, img_right);
                 tmp = builder->CreateOr(real_res, img_res);
                 break;
             }
