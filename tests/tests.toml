@@ -3673,6 +3673,10 @@ filename = "flush2.f90"
 asr = true
 
 [[test]]
+filename = "../integration_tests/wait_statement_01.f90"
+ast_f90 = true
+
+[[test]]
 filename = "../integration_tests/class_01.f90"
 asr = true
 llvm = true
@@ -6944,6 +6948,10 @@ asr = true
 
 [[test]]
 filename = "errors/flush_invalid_kwarg1.f90"
+asr = true
+
+[[test]]
+filename = "errors/io_statement_star_01.f90"
 asr = true
 
 [[test]]

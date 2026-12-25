@@ -1653,59 +1653,65 @@ ast_t* READ1(Allocator &al,
         EXPRS(args), args.size(), nullptr);
 }
 
-void extract_args1(Allocator &al,
+void extract_args1(Allocator &al, LCompilers::diag::Diagnostics &diagnostics,
         Vec<expr_t*> &v,
         Vec<keyword_t> &v2,
-        const Vec<ArgStarKw> &args0) {
+        const Vec<ArgStarKw> &args0, const Location &loc) {
     v.reserve(al, args0.size());
     v2.reserve(al, args0.size());
     for (auto &item : args0) {
+        // The list is shared with READ and WRITE, where `*` is a unit or format
+        if ((item.keyword ? item.kw.m_value : item.arg.m_value) == nullptr) {
+            diagnostics.add(LCompilers::diag::Diagnostic(
+                "`*` is not allowed as an argument of this statement",
+                LCompilers::diag::Level::Error, LCompilers::diag::Stage::Parser,
+                {LCompilers::diag::Label("", {loc})}));
+            throw LCompilers::LFortran::parser_local::ParserAbort();
+        }
         if (item.keyword) {
             keyword_t kw;
-            LCOMPILERS_ASSERT(item.kw.m_value != nullptr);
             kw.loc = item.kw.loc;
             kw.m_value = item.kw.m_value;
             kw.m_arg = item.kw.m_arg;
             v2.push_back(al, kw);
         } else {
-            LCOMPILERS_ASSERT(item.arg.m_value != nullptr);
             v.push_back(al, item.arg.m_value);
         }
     }
 }
 
 template <typename ASTConstructor>
-ast_t* builtin1(Allocator &al,
+ast_t* builtin1(Allocator &al, LCompilers::diag::Diagnostics &diagnostics,
         const Vec<ArgStarKw> &args0,
         Location &l, ASTConstructor cons) {
     Vec<expr_t*> v;
     Vec<keyword_t> v2;
-    extract_args1(al, v, v2, args0);
+    extract_args1(al, diagnostics, v, v2, args0, l);
     return cons(al, l, 0,
         v.p, v.size(),
         v2.p, v2.size(), nullptr);
 }
 
 template <typename ASTConstructor>
-ast_t* builtin2(Allocator &al,
+ast_t* builtin2(Allocator &al, LCompilers::diag::Diagnostics &diagnostics,
         const Vec<ArgStarKw> &args0,
         const Vec<ast_t*> &ex_list,
         Location &l, ASTConstructor cons) {
     Vec<expr_t*> v;
     Vec<keyword_t> v2;
-    extract_args1(al, v, v2, args0);
+    extract_args1(al, diagnostics, v, v2, args0, l);
     return cons(al, l, 0,
         v.p, v.size(),
         v2.p, v2.size(), EXPRS(ex_list), ex_list.size(), nullptr);
 }
 
 template <typename ASTConstructor>
-ast_t* builtin3(Allocator &al,
+ast_t* builtin3(Allocator &al, LCompilers::diag::Diagnostics &diagnostics,
         const Vec<ArgStarKw> &args0,
         Location &l, ASTConstructor cons) {
     Vec<expr_t*> v;
     Vec<keyword_t> v2;
-    extract_args1(al, v, v2, args0);
+    extract_args1(al, diagnostics, v, v2, args0, l);
     return cons(al, l,
         v.p, v.size(),
         v2.p, v2.size());
@@ -1748,18 +1754,19 @@ ast_t* builtin3(Allocator &al,
 #define READ6(l) make_Read_t(p.m_a, l, 0, \
         nullptr, nullptr, 0, nullptr, 0, nullptr, 0, nullptr)
 
-#define OPEN(args0, l) builtin1(p.m_a, args0, l, make_Open_t)
-#define CLOSE(args0, l) builtin1(p.m_a, args0, l, make_Close_t)
-#define REWIND(args0, l) builtin1(p.m_a, args0, l, make_Rewind_t)
-#define NULLIFY(args0, l) builtin1(p.m_a, args0, l, make_Nullify_t)
-#define BACKSPACE(args0, l) builtin1(p.m_a, args0, l, make_Backspace_t)
-#define FLUSH(args0, l) builtin1(p.m_a, args0, l, make_Flush_t)
-#define ENDFILE(args0, l) builtin1(p.m_a, args0, l, make_Endfile_t)
+#define OPEN(args0, l) builtin1(p.m_a, p.diag, args0, l, make_Open_t)
+#define CLOSE(args0, l) builtin1(p.m_a, p.diag, args0, l, make_Close_t)
+#define REWIND(args0, l) builtin1(p.m_a, p.diag, args0, l, make_Rewind_t)
+#define NULLIFY(args0, l) builtin1(p.m_a, p.diag, args0, l, make_Nullify_t)
+#define BACKSPACE(args0, l) builtin1(p.m_a, p.diag, args0, l, make_Backspace_t)
+#define FLUSH(args0, l) builtin1(p.m_a, p.diag, args0, l, make_Flush_t)
+#define WAIT(args0, l) builtin1(p.m_a, p.diag, args0, l, make_Wait_t)
+#define ENDFILE(args0, l) builtin1(p.m_a, p.diag, args0, l, make_Endfile_t)
 
 #define INCLUDE(arg, l) make_Include_t(p.m_a, l, 0, arg.str_s.c_str(p.m_a), nullptr)
-#define INQUIRE0(args0, l) builtin2(p.m_a, args0, empty_vecast(), l, \
+#define INQUIRE0(args0, l) builtin2(p.m_a, p.diag, args0, empty_vecast(), l, \
             make_Inquire_t)
-#define INQUIRE(args0, args, l) builtin2(p.m_a, args0, args, l, make_Inquire_t)
+#define INQUIRE(args0, args, l) builtin2(p.m_a, p.diag, args0, args, l, make_Inquire_t)
 #define REWIND2(arg, l) make_Rewind_t(p.m_a, l, 0, \
         EXPRS(A2LIST(p.m_a, arg)), 1, nullptr, 0, nullptr)
 #define BACKSPACE2(arg, l) make_Backspace_t(p.m_a, l, 0, \
@@ -1768,7 +1775,7 @@ ast_t* builtin3(Allocator &al,
         EXPRS(A2LIST(p.m_a, arg)), 1, nullptr, 0, nullptr)
 #define ENDFILE2(arg, l) make_Endfile_t(p.m_a, l, 0, \
         EXPRS(A2LIST(p.m_a, arg)), 1, nullptr, 0, nullptr)
-#define BIND2(args0, l) builtin3(p.m_a, args0, l, make_Bind_t)
+#define BIND2(args0, l) builtin3(p.m_a, p.diag, args0, l, make_Bind_t)
 
 
 void CONVERT_FNARRAYARG_FNARG(Allocator &al,
@@ -3511,6 +3518,7 @@ void set_m_trivia(decl_stmt_t *s, trivia_t *trivia) {
         TRIVIA_SET(EventWait)
         TRIVIA_SET(Exit)
         TRIVIA_SET(Flush)
+        TRIVIA_SET(Wait)
         TRIVIA_SET(ForAllSingle)
         TRIVIA_SET(Format)
         TRIVIA_SET(DataStmt)

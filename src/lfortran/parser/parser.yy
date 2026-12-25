@@ -14,7 +14,7 @@ see the documentation in that script for details and motivation.
 %param {LCompilers::LFortran::Parser &p}
 %locations
 %glr-parser
-%expect    181 // shift/reduce conflicts
+%expect    182 // shift/reduce conflicts
 %expect-rr 215 // reduce/reduce conflicts
 
 // Uncomment this to get verbose error messages
@@ -505,6 +505,7 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 %type <ast> format
 %type <ast> open_statement
 %type <ast> flush_statement
+%type <ast> wait_statement
 %type <ast> close_statement
 %type <ast> write_statement
 %type <ast> read_statement
@@ -694,6 +695,7 @@ script_unit
     | backspace_statement sep %dprec 9
     | endfile_statement sep %dprec 9
     | flush_statement sep %dprec 9
+    | wait_statement sep %dprec 9
     | inquire_statement sep %dprec 9
     | read_statement sep %dprec 9
     | write_statement sep %dprec 9
@@ -1933,6 +1935,7 @@ single_line_statement
     | backspace_statement
     | endfile_statement
     | flush_statement
+    | wait_statement
     | inquire_statement
     | read_statement
     | write_statement
@@ -2166,6 +2169,10 @@ backspace_statement
 flush_statement
     : KW_FLUSH "(" write_arg_list ")" { $$ = FLUSH($3, @$); }
     | KW_FLUSH file_unit_expr { $$ = FLUSH2($2, @$); }
+    ;
+
+wait_statement
+    : KW_WAIT "(" write_arg_list ")" { $$ = WAIT($3, @$); }
     ;
 
 endfile_statement
