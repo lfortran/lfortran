@@ -4237,6 +4237,11 @@ options = "--coarray=true --continue-compilation"
 asr = true
 
 [[test]]
+filename = "errors/continue_compilation_coarrays_notify.f90"
+options = "--coarray=true --continue-compilation"
+asr = true
+
+[[test]]
 filename = "errors/continue_compilation_ff_1.f"
 fixed_form_cc_asr = true
 

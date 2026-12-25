@@ -16212,7 +16212,9 @@ public:
     // is a scalar of type event_type from iso_fortran_env that is a coarray,
     // an element of one, or, only if `allow_coindexed`, coindexed.
     ASR::expr_t* resolve_event_variable(AST::expr_t *ast_event_var,
-            const Location &loc, const std::string &stmt_name, bool allow_coindexed) {
+            const Location &loc, const std::string &stmt_name, bool allow_coindexed,
+            const std::string &type_name = "event_type") {
+        const std::string var_kind = (type_name == "notify_type") ? "notify" : "event";
         if (!compiler_options.po.coarray) {
             diag.add(Diagnostic(
                 "`" + stmt_name + "` is only supported with --coarray=true",
@@ -16223,10 +16225,10 @@ public:
         ASR::expr_t *event_var = ASRUtils::EXPR(tmp);
         ASR::ttype_t *event_type = ASRUtils::expr_type(event_var);
         if (ASRUtils::is_array(event_type)
-                || !is_intrinsic_iso_fortran_env_type(event_var, "event_type")) {
+                || !is_intrinsic_iso_fortran_env_type(event_var, type_name)) {
             diag.add(Diagnostic(
-                "event variable of `" + stmt_name + "` must be a scalar of type "
-                "`event_type` from `iso_fortran_env`, found "
+                var_kind + " variable of `" + stmt_name + "` must be a scalar of type "
+                "`" + type_name + "` from `iso_fortran_env`, found "
                 + ASRUtils::type_to_str_fortran_expr(event_type, event_var),
                 Level::Error, Stage::Semantic,
                 {Label("", {ast_event_var->base.loc})}));
@@ -16236,7 +16238,7 @@ public:
         if (ASR::is_a<ASR::CoarrayRef_t>(*base)) {
             if (!allow_coindexed) {
                 diag.add(Diagnostic(
-                    "event variable of `" + stmt_name + "` must not be coindexed",
+                    var_kind + " variable of `" + stmt_name + "` must not be coindexed",
                     Level::Error, Stage::Semantic,
                     {Label("", {ast_event_var->base.loc})}));
                 throw SemanticAbort();
@@ -16255,7 +16257,7 @@ public:
         }
         if (!is_coarray) {
             diag.add(Diagnostic(
-                "event variable of `" + stmt_name + "` that is not a coarray "
+                var_kind + " variable of `" + stmt_name + "` that is not a coarray "
                 "or an element of one is not supported yet",
                 Level::Error, Stage::Semantic,
                 {Label("", {ast_event_var->base.loc})}));
@@ -16335,6 +16337,16 @@ public:
         ASR::expr_t *errmsg = nullptr;
         resolve_event_specifiers(x.m_spec, x.n_spec, "event wait", stat, errmsg, &until_count);
         tmp = ASR::make_EventWait_t(al, x.base.base.loc, event_var, until_count, stat, errmsg);
+    }
+
+    void visit_NotifyWait(const AST::NotifyWait_t &x) {
+        ASR::expr_t *notify_var = resolve_event_variable(x.m_variable,
+            x.base.base.loc, "notify wait", false, "notify_type");
+        ASR::expr_t *until_count = nullptr;
+        ASR::expr_t *stat = nullptr;
+        ASR::expr_t *errmsg = nullptr;
+        resolve_event_specifiers(x.m_spec, x.n_spec, "notify wait", stat, errmsg, &until_count);
+        tmp = ASR::make_NotifyWait_t(al, x.base.base.loc, notify_var, until_count, stat, errmsg);
     }
 
     void visit_Nullify(const AST::Nullify_t &x) {

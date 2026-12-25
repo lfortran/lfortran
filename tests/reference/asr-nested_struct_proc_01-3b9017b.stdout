@@ -11,7 +11,7 @@
                                 (ExternalSymbol
                                     2
                                     1_integer32complex32orderedmap_map
-                                    12 map
+                                    13 map
                                     gftl2_integer32complex32orderedmap
                                     [integer32complex32orderedmap]
                                     map
@@ -21,7 +21,7 @@
                                 (ExternalSymbol
                                     2
                                     1_omap_map_stored_value
-                                    11 stored_value
+                                    12 stored_value
                                     gftl2_integer32complex32orderedmap
                                     [omap_map]
                                     stored_value
@@ -226,18 +226,18 @@
                             integer32complex32orderedmap:
                                 (Struct
                                     (SymbolTable
-                                        12
+                                        13
                                         {
                                             insert:
                                                 (GenericProcedure
-                                                    12
+                                                    13
                                                     insert
-                                                    [12 insert_key_value]
+                                                    [13 insert_key_value]
                                                     Public
                                                 ),
                                             insert_key_value:
                                                 (StructMethodDeclaration
-                                                    12
+                                                    13
                                                     insert_key_value
                                                     ()
                                                     omap_insert_key_value
@@ -249,7 +249,7 @@
                                                 ),
                                             map:
                                                 (Variable
-                                                    12
+                                                    13
                                                     map
                                                     []
                                                     Local
@@ -407,6 +407,16 @@
                                     logical_kinds
                                     Public
                                 ),
+                            notify_type:
+                                (ExternalSymbol
+                                    2
+                                    notify_type
+                                    4 notify_type
+                                    lfortran_intrinsic_iso_fortran_env
+                                    []
+                                    notify_type
+                                    Public
+                                ),
                             numeric_storage_size:
                                 (ExternalSymbol
                                     2
@@ -420,11 +430,11 @@
                             omap_i_at_rc:
                                 (Function
                                     (SymbolTable
-                                        13
+                                        14
                                         {
                                             key:
                                                 (Variable
-                                                    13
+                                                    14
                                                     key
                                                     []
                                                     In
@@ -450,7 +460,7 @@
                                                 ),
                                             rc:
                                                 (Variable
-                                                    13
+                                                    14
                                                     rc
                                                     []
                                                     Out
@@ -476,7 +486,7 @@
                                                 ),
                                             res:
                                                 (Variable
-                                                    13
+                                                    14
                                                     res
                                                     []
                                                     ReturnVar
@@ -504,7 +514,7 @@
                                                 ),
                                             this:
                                                 (Variable
-                                                    13
+                                                    14
                                                     this
                                                     []
                                                     In
@@ -572,13 +582,13 @@
                                         Host
                                     )
                                     []
-                                    [(Var 13 this)
-                                    (Var 13 key)
-                                    (Var 13 rc)]
+                                    [(Var 14 this)
+                                    (Var 14 key)
+                                    (Var 14 rc)]
                                     [(Associate
-                                        (Var 13 res)
+                                        (Var 14 res)
                                         (StructInstanceMember
-                                            (Var 13 this)
+                                            (Var 14 this)
                                             2 1_omap_map_stored_value
                                             (Complex 4)
                                             ()
@@ -586,7 +596,7 @@
                                         NoPointerBounds
                                     )
                                     (Assignment
-                                        (Var 13 rc)
+                                        (Var 14 rc)
                                         (IntegerConstant 0 (Integer 4) Decimal)
                                         ()
                                         .false.
@@ -594,7 +604,7 @@
                                         .false.
                                         .false.
                                     )]
-                                    (Var 13 res)
+                                    (Var 14 res)
                                     Public
                                     .true.
                                     .true.
@@ -603,7 +613,7 @@
                             omap_i_set:
                                 (Struct
                                     (SymbolTable
-                                        10
+                                        11
                                         {
                                             
                                         })
@@ -631,13 +641,13 @@
                             omap_insert_key_value:
                                 (Function
                                     (SymbolTable
-                                        14
+                                        15
                                         {
                                             1_omap_map_at_rc:
                                                 (ExternalSymbol
-                                                    14
+                                                    15
                                                     1_omap_map_at_rc
-                                                    11 at_rc
+                                                    12 at_rc
                                                     gftl2_integer32complex32orderedmap
                                                     [omap_map]
                                                     at_rc
@@ -645,7 +655,7 @@
                                                 ),
                                             key:
                                                 (Variable
-                                                    14
+                                                    15
                                                     key
                                                     []
                                                     In
@@ -671,7 +681,7 @@
                                                 ),
                                             status:
                                                 (Variable
-                                                    14
+                                                    15
                                                     status
                                                     []
                                                     Local
@@ -697,7 +707,7 @@
                                                 ),
                                             this:
                                                 (Variable
-                                                    14
+                                                    15
                                                     this
                                                     []
                                                     InOut
@@ -739,7 +749,7 @@
                                                 ),
                                             tmp:
                                                 (Variable
-                                                    14
+                                                    15
                                                     tmp
                                                     []
                                                     Local
@@ -767,7 +777,7 @@
                                                 ),
                                             tol:
                                                 (Variable
-                                                    14
+                                                    15
                                                     tol
                                                     []
                                                     Local
@@ -799,7 +809,7 @@
                                                 ),
                                             value:
                                                 (Variable
-                                                    14
+                                                    15
                                                     value
                                                     []
                                                     In
@@ -859,13 +869,13 @@
                                         Host
                                     )
                                     []
-                                    [(Var 14 this)
-                                    (Var 14 key)
-                                    (Var 14 value)]
+                                    [(Var 15 this)
+                                    (Var 15 key)
+                                    (Var 15 value)]
                                     [(Assignment
                                         (StructInstanceMember
                                             (StructInstanceMember
-                                                (Var 14 this)
+                                                (Var 15 this)
                                                 2 1_integer32complex32orderedmap_map
                                                 (StructType
                                                     [(StructType
@@ -885,7 +895,7 @@
                                             (Complex 4)
                                             ()
                                         )
-                                        (Var 14 value)
+                                        (Var 15 value)
                                         ()
                                         .false.
                                         .false.
@@ -893,12 +903,12 @@
                                         .false.
                                     )
                                     (Associate
-                                        (Var 14 tmp)
+                                        (Var 15 tmp)
                                         (FunctionCall
-                                            14 1_omap_map_at_rc
+                                            15 1_omap_map_at_rc
                                             ()
                                             [((StructInstanceMember
-                                                (Var 14 this)
+                                                (Var 15 this)
                                                 2 1_integer32complex32orderedmap_map
                                                 (StructType
                                                     [(StructType
@@ -914,14 +924,14 @@
                                                 )
                                                 ()
                                             ))
-                                            ((Var 14 key))
-                                            ((Var 14 status))]
+                                            ((Var 15 key))
+                                            ((Var 15 status))]
                                             (Pointer
                                                 (Complex 4)
                                             )
                                             ()
                                             (StructInstanceMember
-                                                (Var 14 this)
+                                                (Var 15 this)
                                                 2 1_integer32complex32orderedmap_map
                                                 (StructType
                                                     [(StructType
@@ -949,7 +959,7 @@
                                                     [(RealBinOp
                                                         (IntrinsicElementalFunction
                                                             Real
-                                                            [(Var 14 tmp)]
+                                                            [(Var 15 tmp)]
                                                             0
                                                             (Real 4)
                                                             ()
@@ -957,7 +967,7 @@
                                                         Sub
                                                         (IntrinsicElementalFunction
                                                             Real
-                                                            [(Var 14 value)]
+                                                            [(Var 15 value)]
                                                             0
                                                             (Real 4)
                                                             ()
@@ -970,7 +980,7 @@
                                                     ()
                                                 )
                                                 Gt
-                                                (Var 14 tol)
+                                                (Var 15 tol)
                                                 (Logical 4)
                                                 ()
                                             )
@@ -981,7 +991,7 @@
                                                     [(RealBinOp
                                                         (IntrinsicElementalFunction
                                                             Aimag
-                                                            [(Var 14 tmp)]
+                                                            [(Var 15 tmp)]
                                                             0
                                                             (Real 4)
                                                             ()
@@ -989,7 +999,7 @@
                                                         Sub
                                                         (IntrinsicElementalFunction
                                                             Aimag
-                                                            [(Var 14 value)]
+                                                            [(Var 15 value)]
                                                             0
                                                             (Real 4)
                                                             ()
@@ -1002,7 +1012,7 @@
                                                     ()
                                                 )
                                                 Gt
-                                                (Var 14 tol)
+                                                (Var 15 tol)
                                                 (Logical 4)
                                                 ()
                                             )
@@ -1029,18 +1039,18 @@
                             omap_map:
                                 (Struct
                                     (SymbolTable
-                                        11
+                                        12
                                         {
                                             at:
                                                 (GenericProcedure
-                                                    11
+                                                    12
                                                     at
-                                                    [11 at_rc]
+                                                    [12 at_rc]
                                                     Public
                                                 ),
                                             at_rc:
                                                 (StructMethodDeclaration
-                                                    11
+                                                    12
                                                     at_rc
                                                     ()
                                                     omap_i_at_rc
@@ -1052,7 +1062,7 @@
                                                 ),
                                             stored_value:
                                                 (Variable
-                                                    11
+                                                    12
                                                     stored_value
                                                     []
                                                     Local
@@ -1078,7 +1088,7 @@
                                                 ),
                                             tree:
                                                 (Variable
-                                                    11
+                                                    12
                                                     tree
                                                     []
                                                     Local
@@ -1318,13 +1328,13 @@
             nested_struct_proc_01:
                 (Program
                     (SymbolTable
-                        15
+                        16
                         {
                             1_insert:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     1_insert
-                                    12 insert
+                                    13 insert
                                     gftl2_integer32complex32orderedmap
                                     [integer32complex32orderedmap]
                                     insert
@@ -1332,9 +1342,9 @@
                                 ),
                             1_integer32complex32orderedmap_insert_key_value:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     1_integer32complex32orderedmap_insert_key_value
-                                    12 insert_key_value
+                                    13 insert_key_value
                                     gftl2_integer32complex32orderedmap
                                     [integer32complex32orderedmap]
                                     insert_key_value
@@ -1342,7 +1352,7 @@
                                 ),
                             __module_prif_prif_dummy_team_descriptor:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     __module_prif_prif_dummy_team_descriptor
                                     4 __module_prif_prif_dummy_team_descriptor
                                     lfortran_intrinsic_iso_fortran_env
@@ -1352,7 +1362,7 @@
                                 ),
                             atomic_int_kind:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     atomic_int_kind
                                     4 atomic_int_kind
                                     lfortran_intrinsic_iso_fortran_env
@@ -1362,7 +1372,7 @@
                                 ),
                             atomic_logical_kind:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     atomic_logical_kind
                                     4 atomic_logical_kind
                                     lfortran_intrinsic_iso_fortran_env
@@ -1372,7 +1382,7 @@
                                 ),
                             character_kinds:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     character_kinds
                                     4 character_kinds
                                     lfortran_intrinsic_iso_fortran_env
@@ -1382,7 +1392,7 @@
                                 ),
                             character_storage_size:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     character_storage_size
                                     4 character_storage_size
                                     lfortran_intrinsic_iso_fortran_env
@@ -1392,7 +1402,7 @@
                                 ),
                             compiler_options:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     compiler_options
                                     4 compiler_options
                                     lfortran_intrinsic_iso_fortran_env
@@ -1402,7 +1412,7 @@
                                 ),
                             compiler_version:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     compiler_version
                                     4 compiler_version
                                     lfortran_intrinsic_iso_fortran_env
@@ -1412,7 +1422,7 @@
                                 ),
                             current_team:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     current_team
                                     4 current_team
                                     lfortran_intrinsic_iso_fortran_env
@@ -1422,7 +1432,7 @@
                                 ),
                             error_unit:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     error_unit
                                     4 error_unit
                                     lfortran_intrinsic_iso_fortran_env
@@ -1432,7 +1442,7 @@
                                 ),
                             event_type:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     event_type
                                     4 event_type
                                     lfortran_intrinsic_iso_fortran_env
@@ -1442,7 +1452,7 @@
                                 ),
                             file_storage_size:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     file_storage_size
                                     4 file_storage_size
                                     lfortran_intrinsic_iso_fortran_env
@@ -1452,7 +1462,7 @@
                                 ),
                             i32:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     i32
                                     2 i32
                                     gftl2_integer32complex32orderedmap
@@ -1462,7 +1472,7 @@
                                 ),
                             initial_team:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     initial_team
                                     4 initial_team
                                     lfortran_intrinsic_iso_fortran_env
@@ -1472,7 +1482,7 @@
                                 ),
                             input_unit:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     input_unit
                                     4 input_unit
                                     lfortran_intrinsic_iso_fortran_env
@@ -1482,7 +1492,7 @@
                                 ),
                             int16:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     int16
                                     4 int16
                                     lfortran_intrinsic_iso_fortran_env
@@ -1492,7 +1502,7 @@
                                 ),
                             int32:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     int32
                                     4 int32
                                     lfortran_intrinsic_iso_fortran_env
@@ -1502,7 +1512,7 @@
                                 ),
                             int64:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     int64
                                     4 int64
                                     lfortran_intrinsic_iso_fortran_env
@@ -1512,7 +1522,7 @@
                                 ),
                             int8:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     int8
                                     4 int8
                                     lfortran_intrinsic_iso_fortran_env
@@ -1522,7 +1532,7 @@
                                 ),
                             integer32complex32orderedmap:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     integer32complex32orderedmap
                                     2 integer32complex32orderedmap
                                     gftl2_integer32complex32orderedmap
@@ -1532,7 +1542,7 @@
                                 ),
                             integer_kinds:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     integer_kinds
                                     4 integer_kinds
                                     lfortran_intrinsic_iso_fortran_env
@@ -1542,7 +1552,7 @@
                                 ),
                             iostat_end:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     iostat_end
                                     4 iostat_end
                                     lfortran_intrinsic_iso_fortran_env
@@ -1552,7 +1562,7 @@
                                 ),
                             iostat_eor:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     iostat_eor
                                     4 iostat_eor
                                     lfortran_intrinsic_iso_fortran_env
@@ -1562,7 +1572,7 @@
                                 ),
                             iostat_inquire_internal_unit:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     iostat_inquire_internal_unit
                                     4 iostat_inquire_internal_unit
                                     lfortran_intrinsic_iso_fortran_env
@@ -1572,7 +1582,7 @@
                                 ),
                             key:
                                 (Variable
-                                    15
+                                    16
                                     key
                                     []
                                     Local
@@ -1598,7 +1608,7 @@
                                 ),
                             logical16:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     logical16
                                     4 logical16
                                     lfortran_intrinsic_iso_fortran_env
@@ -1608,7 +1618,7 @@
                                 ),
                             logical32:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     logical32
                                     4 logical32
                                     lfortran_intrinsic_iso_fortran_env
@@ -1618,7 +1628,7 @@
                                 ),
                             logical64:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     logical64
                                     4 logical64
                                     lfortran_intrinsic_iso_fortran_env
@@ -1628,7 +1638,7 @@
                                 ),
                             logical8:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     logical8
                                     4 logical8
                                     lfortran_intrinsic_iso_fortran_env
@@ -1638,7 +1648,7 @@
                                 ),
                             logical_kinds:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     logical_kinds
                                     4 logical_kinds
                                     lfortran_intrinsic_iso_fortran_env
@@ -1648,7 +1658,7 @@
                                 ),
                             my_map:
                                 (Variable
-                                    15
+                                    16
                                     my_map
                                     []
                                     Local
@@ -1672,7 +1682,7 @@
                                         .true.
                                         .false.
                                     )
-                                    15 integer32complex32orderedmap
+                                    16 integer32complex32orderedmap
                                     Source
                                     Public
                                     Required
@@ -1688,9 +1698,19 @@
                                     []
                                     ()
                                 ),
+                            notify_type:
+                                (ExternalSymbol
+                                    16
+                                    notify_type
+                                    4 notify_type
+                                    lfortran_intrinsic_iso_fortran_env
+                                    []
+                                    notify_type
+                                    Public
+                                ),
                             numeric_storage_size:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     numeric_storage_size
                                     4 numeric_storage_size
                                     lfortran_intrinsic_iso_fortran_env
@@ -1700,7 +1720,7 @@
                                 ),
                             omap_i_at_rc:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     omap_i_at_rc
                                     2 omap_i_at_rc
                                     gftl2_integer32complex32orderedmap
@@ -1710,7 +1730,7 @@
                                 ),
                             omap_i_set:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     omap_i_set
                                     2 omap_i_set
                                     gftl2_integer32complex32orderedmap
@@ -1720,7 +1740,7 @@
                                 ),
                             omap_insert_key_value:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     omap_insert_key_value
                                     2 omap_insert_key_value
                                     gftl2_integer32complex32orderedmap
@@ -1730,7 +1750,7 @@
                                 ),
                             omap_map:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     omap_map
                                     2 omap_map
                                     gftl2_integer32complex32orderedmap
@@ -1740,7 +1760,7 @@
                                 ),
                             output_unit:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     output_unit
                                     4 output_unit
                                     lfortran_intrinsic_iso_fortran_env
@@ -1750,7 +1770,7 @@
                                 ),
                             parent_team:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     parent_team
                                     4 parent_team
                                     lfortran_intrinsic_iso_fortran_env
@@ -1760,7 +1780,7 @@
                                 ),
                             r32:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     r32
                                     2 r32
                                     gftl2_integer32complex32orderedmap
@@ -1770,7 +1790,7 @@
                                 ),
                             real128:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     real128
                                     4 real128
                                     lfortran_intrinsic_iso_fortran_env
@@ -1780,7 +1800,7 @@
                                 ),
                             real16:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     real16
                                     4 real16
                                     lfortran_intrinsic_iso_fortran_env
@@ -1790,7 +1810,7 @@
                                 ),
                             real32:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     real32
                                     4 real32
                                     lfortran_intrinsic_iso_fortran_env
@@ -1800,7 +1820,7 @@
                                 ),
                             real64:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     real64
                                     4 real64
                                     lfortran_intrinsic_iso_fortran_env
@@ -1810,7 +1830,7 @@
                                 ),
                             real_kinds:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     real_kinds
                                     4 real_kinds
                                     lfortran_intrinsic_iso_fortran_env
@@ -1820,7 +1840,7 @@
                                 ),
                             stat_failed_image:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     stat_failed_image
                                     4 stat_failed_image
                                     lfortran_intrinsic_iso_fortran_env
@@ -1830,7 +1850,7 @@
                                 ),
                             stat_locked:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     stat_locked
                                     4 stat_locked
                                     lfortran_intrinsic_iso_fortran_env
@@ -1840,7 +1860,7 @@
                                 ),
                             stat_locked_other_image:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     stat_locked_other_image
                                     4 stat_locked_other_image
                                     lfortran_intrinsic_iso_fortran_env
@@ -1850,7 +1870,7 @@
                                 ),
                             stat_stopped_image:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     stat_stopped_image
                                     4 stat_stopped_image
                                     lfortran_intrinsic_iso_fortran_env
@@ -1860,7 +1880,7 @@
                                 ),
                             stat_unlocked:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     stat_unlocked
                                     4 stat_unlocked
                                     lfortran_intrinsic_iso_fortran_env
@@ -1870,7 +1890,7 @@
                                 ),
                             stat_unlocked_failed_image:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     stat_unlocked_failed_image
                                     4 stat_unlocked_failed_image
                                     lfortran_intrinsic_iso_fortran_env
@@ -1880,7 +1900,7 @@
                                 ),
                             team_type:
                                 (ExternalSymbol
-                                    15
+                                    16
                                     team_type
                                     4 team_type
                                     lfortran_intrinsic_iso_fortran_env
@@ -1890,7 +1910,7 @@
                                 ),
                             value:
                                 (Variable
-                                    15
+                                    16
                                     value
                                     []
                                     Local
@@ -1918,7 +1938,7 @@
                     nested_struct_proc_01
                     [gftl2_integer32complex32orderedmap]
                     [(Assignment
-                        (Var 15 key)
+                        (Var 16 key)
                         (IntegerConstant 10 (Integer 4) Decimal)
                         ()
                         .false.
@@ -1927,7 +1947,7 @@
                         .false.
                     )
                     (Assignment
-                        (Var 15 value)
+                        (Var 16 value)
                         (ComplexConstructor
                             (RealConstant
                                 2.000000
@@ -1951,12 +1971,12 @@
                         .false.
                     )
                     (SubroutineCall
-                        15 1_integer32complex32orderedmap_insert_key_value
-                        15 1_insert
-                        [((Var 15 my_map))
-                        ((Var 15 key))
-                        ((Var 15 value))]
-                        (Var 15 my_map)
+                        16 1_integer32complex32orderedmap_insert_key_value
+                        16 1_insert
+                        [((Var 16 my_map))
+                        ((Var 16 key))
+                        ((Var 16 value))]
+                        (Var 16 my_map)
                         .false.
                     )
                     (Print
