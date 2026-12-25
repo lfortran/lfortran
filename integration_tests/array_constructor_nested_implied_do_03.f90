@@ -7,6 +7,8 @@ program array_constructor_nested_implied_do_03
     character(2) :: s(5) = ["a ", "bb", "c ", "dd", "e "]
     character(60) :: line
 
+    print *, (v(i), i=1, sum([1, m]))
+    print *, (v(i), i=maxval([1, m]), sum([(l, l=1, m)]))
     write (line, '(*(g0,1x))') (v(i), i=1, sum([1, m]))
     if (line /= "10 20 30") error stop 1
     write (line, '(5i4)') (v(i), i=1, size([(l, l=1, n)]))

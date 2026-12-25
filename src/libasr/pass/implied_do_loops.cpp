@@ -856,6 +856,15 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         return first_len;
     }
 
+    // With --openmp this pass runs twice. The second run must not take the
+    // temporaries of the first one, which can still be in use.
+    void skip_used_result_names(const std::string& suffix) {
+        while (current_scope->get_symbol("__libasr__created__var__" +
+                std::to_string(result_counter) + "_" + suffix)) {
+            result_counter++;
+        }
+    }
+
     bool should_defer_array_constructor_arg(ASR::expr_t* arg) {
         if( arg == nullptr ) return false;
         if( ASR::is_a<ASR::ArrayConstructor_t>(*arg) ) {
@@ -1057,6 +1066,7 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         } else if (x->n_args > 0 && x->m_args[0]) {
             struct_var = x->m_args[0];
         }
+        skip_used_result_names(name_prefix + "_array_constructor_");
         result_var = PassUtils::create_var(result_counter, name_prefix + "_array_constructor_",
                         loc, result_type_, al, current_scope, struct_var);
         result_counter += 1;
@@ -1236,6 +1246,7 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         if (is_named_constant) {
             result_var = PassUtils::create_named_array_constant(al, x, current_scope);
         } else {
+            skip_used_result_names(name_prefix + "_array_constant_");
             result_var = PassUtils::create_var(result_counter, name_prefix + "_array_constant_",
                             loc, result_type_, al, current_scope, struct_expr);
         }
