@@ -7587,6 +7587,11 @@ public:
                 // so that Real Values are correctly decoded from BOZ String
                 // Else, set to default type, to cover Complex Values Cases
                 AST::expr_t* val_expr = values.at(j);
+                if (j > tmp_curr_value && val_expr == values.at(j - 1)) {
+                    // The copies of a repeated value share its expression
+                    body.push_back(al, body[body.size() - 1]);
+                    continue;
+                }
                 if ((is_real) && (AST::is_a<AST::BOZ_t>(*val_expr))){
                     current_variable_type_ = array_type->m_type;
                 }
