@@ -6971,13 +6971,23 @@ public:
                     ASR::StructInstanceMember_t* sim = ASR::down_cast<ASR::StructInstanceMember_t>(tmp_expr);
                     if (!selector_is_constant && !ASRUtils::is_value_constant(sim->m_value)) {
                         component_array = array_of_character_component(tmp_expr);
-                        // The strings of a component of an array are not an
-                        // array that a descriptor can describe. If that holds
-                        // for the array too, the associate name holds a copy,
-                        // copied back at the end of the construct, as below.
-                        copy_back = component_array == nullptr &&
-                            ASRUtils::is_character(*sim->m_type) &&
-                            ASRUtils::is_array(ASRUtils::expr_type(sim->m_v));
+                        if (component_array == nullptr &&
+                                ASRUtils::is_character(*sim->m_type) &&
+                                ASRUtils::is_array(ASRUtils::expr_type(sim->m_v))) {
+                            if (ASRUtils::get_vector_subscripted_struct_base(tmp_expr) == nullptr) {
+                                diag.add(Diagnostic(
+                                    "a character component of an element of an array component of "
+                                    "an array is not supported yet as a selector in ASSOCIATE",
+                                    Level::Error, Stage::Semantic, {
+                                        Label("", {tmp_expr->base.loc})
+                                    }));
+                                throw SemanticAbort();
+                            }
+                            // The associate name holds a copy of the strings
+                            // that a vector subscript selects. It cannot be
+                            // defined, so nothing is copied back.
+                            copy_back = true;
+                        }
                         create_associate_stmt = !copy_back;
                         tmp_type = sim->m_type;
                     }
