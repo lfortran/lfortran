@@ -3546,6 +3546,7 @@ RUN(NAME implicit_typing_32 LABELS gfortran llvm EXTRA_ARGS --implicit-typing) #
 RUN(NAME implicit_typing_28 LABELS gfortran llvm EXTRA_ARGS --implicit-typing) # interface block keeps the host's implicit typing rules (#20855)
 RUN(NAME implicit_typing_31 LABELS gfortran llvm EXTRA_ARGS --implicit-typing --implicit-interface) # SAVE without a list and implicitly typed variables
 RUN(NAME implicit_typing_29 LABELS gfortran llvm EXTRA_ARGS --implicit-typing) # IMPLICIT letter range whose ends differ in case
+RUN(NAME implicit_typing_parameter_01 LABELS gfortran llvm EXTRA_ARGS --implicit-typing) # a named constant has the implicit type of its name
 RUN(NAME implicit_typing_33 LABELS gfortran llvm EXTRA_ARGS --implicit-typing) # DATA of a module uses the implicit typing rules of the module
 RUN(NAME implicit_typing_30 LABELS llvm EXTRA_ARGS --implicit-typing) # variables typed implicitly inside constructs belong to the program unit (gfortran makes them local to the arm)
 
