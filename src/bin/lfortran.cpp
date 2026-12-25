@@ -3596,7 +3596,6 @@ bool has_ambiguous_archive_definition(
 // Reports two different bodies of a separate module procedure. If a member of a
 // repeated archive is selected, a linker can use another one than the merge.
 bool has_competing_bodies(
-        const MonolithicLinkScanResult &scan,
         const std::vector<const MonolithicASRUnit *> &selected) {
     std::unordered_map<std::string, const MonolithicASRUnit *> bodies;
     for (const MonolithicASRUnit *u : selected) {
@@ -3809,7 +3808,7 @@ bool select_monolithic_units(
             return scan.repeated_archive_ends.count(
                 scan.archive_ends[static_cast<size_t>(u - scan.archive_units.data())]) != 0;
         });
-    if (uses_repeated_archive && has_competing_bodies(scan, selected)) return false;
+    if (uses_repeated_archive && has_competing_bodies(selected)) return false;
     // These links used to stop with a duplicate definition. Accept them only if
     // no other definition is a guess.
     return !(is_replaced || uses_repeated_archive)
