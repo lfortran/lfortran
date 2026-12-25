@@ -9128,6 +9128,11 @@ class PrivatizeLoopScalarAtomicAdds {
             } else if (ASR::is_a<ASR::Select_t>(*s)) {
                 auto *sel = ASR::down_cast<ASR::Select_t>(s);
                 for (size_t j = 0; j < sel->n_body; j++) {
+                    if (ASR::is_a<ASR::CaseStmt_Range_t>(*sel->m_body[j])) {
+                        auto *range = ASR::down_cast<ASR::CaseStmt_Range_t>(sel->m_body[j]);
+                        rewrite_stmts_in_loop(range->m_body, range->n_body, acc_vars);
+                        continue;
+                    }
                     auto *cb = ASR::down_cast<ASR::CaseStmt_t>(sel->m_body[j]);
                     rewrite_stmts_in_loop(cb->m_body, cb->n_body, acc_vars);
                 }
