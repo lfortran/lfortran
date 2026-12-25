@@ -1390,6 +1390,11 @@ public:
                             type = ASRUtils::TYPE(ASR::make_Complex_t(al, x.base.base.loc, a_kind));
                             break;
                         }
+                        case (AST::decl_typeType::TypeDoubleComplex) : {
+                            type = ASRUtils::TYPE(ASR::make_Complex_t(al, x.base.base.loc,
+                                compiler_options.po.default_double_kind));
+                            break;
+                        }
                         case (AST::decl_typeType::TypeLogical) : {
                             type = ASRUtils::TYPE(ASR::make_Logical_t(al, x.base.base.loc, a_kind));
                             break;
