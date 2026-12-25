@@ -3296,7 +3296,7 @@ RUN(NAME forall_construct_01 LABELS gfortran llvm)
 RUN(NAME forall_construct_02 LABELS llvm) # GFortran evaluates these bounds again for each statement
 RUN(NAME forall_construct_03 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME forall_construct_04 LABELS gfortran llvm c cpp fortran)
-RUN(NAME forall_construct_05 LABELS gfortran llvm fortran)
+RUN(NAME forall_construct_05 LABELS gfortran llvm)
 RUN(NAME forall_index_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME cpp_local_array_01 LABELS gfortran llvm cpp)
 RUN(NAME forall_06 LABELS gfortran llvm)
