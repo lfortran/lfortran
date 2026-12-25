@@ -11,6 +11,17 @@ contains
         r = 10*calls + k
     end function
 
+    integer function next(k)
+        integer, intent(in) :: k
+        calls = calls + 1
+        next = 10*calls + k
+    end function
+
+    pure integer function twice(k)
+        integer, intent(in) :: k
+        twice = 2*k
+    end function
+
     function table(k) result(r)
         integer, intent(in) :: k
         integer :: r(2, k)
@@ -25,7 +36,7 @@ end module
 program implied_do_mixed_items_03
     use implied_do_mixed_items_03_m
     implicit none
-    integer :: b(2, 2), c(2, 1, 2), i, j, n
+    integer :: b(2, 2), c(2, 1, 2), i, j, k, n
     real(8) :: x(2, 3)
     character(2) :: s(2, 2)
     character(100) :: line
@@ -62,6 +73,18 @@ program implied_do_mixed_items_03
     write (line, '(*(i0,1x))') (table(i), i=1, n)
     if (line /= '31 -1 41 -1 42 -2') error stop 10
     if (calls /= 4) error stop 11
+
+    ! Array constructors with an implied DO loop that calls a function
+    calls = 0
+    write (line, '(*(i0,1x))') ([(next(j), j=1, 2)], i=1, 3)
+    if (line /= '11 22 31 42 51 62') error stop 12
+    if (calls /= 6) error stop 13
+    write (line, '(*(i0,1x))') (i, [(twice(j), j=1, i)], i=1, 3)
+    if (line /= '1 2 2 2 4 3 2 4 6') error stop 14
+    write (line, '(*(i0,1x))') (([b(1:k, 1), (twice(j), j=1, i)], k=1, 2), i=1, 2)
+    if (line /= '1 2 1 2 2 1 2 4 1 2 2 4') error stop 15
+    write (line, '(*(g0,1x))') (0.5, 2*[(twice(j), j=1, i)], i=1, 2)
+    if (line /= '0.500000000 4 0.500000000 4 8') error stop 16
 
     print *, (b + i, i=1, n)
 end program

@@ -1874,9 +1874,45 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             }
         }
 
-        // Whether `value` is an array constructor with an implied do loop of
-        // character values, such as the substrings `c(:)(1:i)`.
-        static bool is_character_array_loop(ASR::expr_t* value) {
+        // Whether `value` has an array constructor with an implied do loop that
+        // calls a function, as in `[(f(l), l=1, i)]`.
+        static bool has_loop_with_function_call(ASR::expr_t* value) {
+            class HasLoop : public ASR::BaseWalkVisitor<HasLoop> {
+                public:
+                bool found = false;
+                void visit_ImpliedDoLoop(const ASR::ImpliedDoLoop_t &x) {
+                    found = found || has_function_call(const_cast<ASR::expr_t*>(&x.base));
+                }
+            };
+            HasLoop has_loop;
+            has_loop.visit_expr(*value);
+            return has_loop.found;
+        }
+
+        // Whether `value` calls a function with an array result.
+        static bool has_array_function_call(ASR::expr_t* value) {
+            class HasArrayCall : public ASR::BaseWalkVisitor<HasArrayCall> {
+                public:
+                bool found = false;
+                void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+                    found = found || ASRUtils::is_array(x.m_type);
+                    ASR::BaseWalkVisitor<HasArrayCall>::visit_FunctionCall(x);
+                }
+            };
+            HasArrayCall has_call;
+            has_call.visit_expr(*value);
+            return has_call.found;
+        }
+
+        // Whether `value` cannot be evaluated in the output statement: it has
+        // an array constructor with an implied do loop that calls a function,
+        // or it is one of character values, such as the substrings
+        // `c(:)(1:i)`, whose type has their number and length, in which an
+        // expansion does not replace the loop variable.
+        static bool has_to_be_stored(ASR::expr_t* value) {
+            if (has_loop_with_function_call(value)) {
+                return true;
+            }
             if (!ASR::is_a<ASR::ArrayConstructor_t>(*value) ||
                     !ASRUtils::is_character(*ASRUtils::expr_type(value))) {
                 return false;
@@ -1892,9 +1928,10 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
         bool needs_separate_values(ASR::ImpliedDoLoop_t* idl) {
             return ASR::is_a<ASR::Tuple_t>(*idl->m_type) ||
                 implied_do_loop_has_varying_string_length(idl) ||
-                any_value(idl, [](ASR::expr_t* value) {
+                any_value(idl, [&](ASR::expr_t* value) {
                     int rank = ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(value));
-                    return rank > 1 || (rank == 1 && has_function_call(value));
+                    return rank > 1 || (rank == 1 && has_array_function_call(value) &&
+                        !has_loop_with_function_call(value));
                 });
         }
 
@@ -2430,14 +2467,10 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                     // Expand a loop whose values one temporary array cannot
                     // hold into its values, unless it is long or has bounds
                     // that are not known, and otherwise store the values.
-                    // The substrings of the elements of an array, `c(:)(1:i)`,
-                    // which are an array constructor with a loop, cannot be
-                    // expanded: their type has their number and length, in
-                    // which the loop variable is not replaced.
                     if (needs_separate_values(implied_do_loop)) {
                         Vec<ASR::expr_t*> values;
                         values.reserve(al, 16);
-                        if (any_value(implied_do_loop, is_character_array_loop) ||
+                        if (any_value(implied_do_loop, has_to_be_stored) ||
                                 !expand_implied_do_loop_flat(implied_do_loop, values,
                                     max_expanded_values(implied_do_loop))) {
                             values.n = 0;
