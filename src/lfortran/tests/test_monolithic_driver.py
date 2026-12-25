@@ -1468,6 +1468,72 @@ def test_monolithic_first_archive_definition(lfortran, workdir):
     return failures
 
 
+def test_monolithic_common_block_in_native_code(lfortran, workdir):
+    # Native code that uses a common block without initial values does not define
+    # them. A block data of an archive is needed for them.
+    failures = []
+    ar = None if os.name == "nt" else shutil.which("ar")
+    if ar is None:
+        return failures
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        block_data = "block data b\n    common /cc/ q\n    data q /{}/\nend block data\n"
+        sources = {
+            "main.f90": "integer, external :: d\nprint *, d()\nend\n",
+            "main_e.f90": "common /ee/ r\ninteger :: r\ninteger, external :: d\n"
+                "print *, r, d()\nend\n",
+            "main_c.f90": "common /cc/ q\ninteger :: q\ninteger, external :: d\n"
+                "print *, q, d()\nend\n",
+            "d.f90": "integer function d()\n    common /cc/ q\n    integer :: q\n"
+                "    d = q\nend function\n",
+            "b3.f90": block_data.format(3).replace("    data", "    integer :: q\n    data"),
+            "b4.f90": block_data.format(4).replace("    data", "    integer :: q\n    data"),
+            # Declares /ee/ and initializes /cc/
+            "e5.f90": "block data e\n    common /cc/ q\n    common /ee/ r\n"
+                "    integer :: q, r\n    data q /5/\nend block data\n",
+        }
+        for name, text in sources.items():
+            with open(os.path.join(cwd, name), "w") as f:
+                f.write(text)
+            mode = ["--separate-compilation"] if name == "d.f90" else []
+            failures += expect_ok(
+                [lfortran, "--no-color", "--implicit-interface", "--implicit-typing",
+                 *mode, "-c", name], cwd, f"compile {name}",
+            )
+        for name in ["d", "b3", "b4", "e5"]:
+            failures += expect_ok([ar, "rcs", f"lib{name}.a", f"{name}.o"], cwd, f"archive {name}")
+        if failures:
+            return failures
+        for inputs, expected in [
+            (["main.o", "d.o", "b3.o"], ["3"]),
+            (["main.o", "d.o", "libb3.a"], ["3"]),
+            (["main.o", "libd.a", "libb3.a"], ["3"]),
+            (["main_c.o", "d.o", "libb3.a"], ["3", "3"]),
+            (["main.o", "d.o", "b3.o", "libb4.a"], ["3"]),
+            (["main_e.o", "d.o", "libe5.a"], ["0", "5"]),
+            # Without initial values
+            (["main.o", "d.o"], ["0"]),
+            (["main_c.o", "libd.a"], ["0", "0"]),
+        ]:
+            exe = os.path.join(cwd, "app")
+            link_failures = expect_ok(
+                [lfortran, "--no-color"] + inputs + ["-o", exe], cwd, "link"
+            )
+            failures += link_failures
+            if not link_failures:
+                p = run_cmd([exe], cwd)
+                if p.returncode != 0 or p.stdout.split() != expected:
+                    failures.append(
+                        f"{' '.join(inputs)}: expected {expected}, "
+                        f"got rc={p.returncode} out={p.stdout!r}"
+                    )
+        # The order in which the native code needs the values is not known
+        inputs = ["main.o", "d.o", "libb3.a", "libb4.a"]
+        p = run_cmd([lfortran, "--no-color"] + inputs + ["-o", "bad"], cwd)
+        if p.returncode == 0 or "more than one definition of 'cc" not in p.stdout:
+            failures.append(f"{' '.join(inputs)}: got rc={p.returncode}:\n{p.stdout}")
+    return failures
+
+
 def test_monolithic_repeated_archive(lfortran, workdir):
     # An archive that is given again counts once, at its first mention, also if
     # two archives define the same procedure.
@@ -2807,6 +2873,9 @@ def main():
         args.lfortran, args.workdir
     )
     failures += test_monolithic_first_archive_definition(
+        args.lfortran, args.workdir
+    )
+    failures += test_monolithic_common_block_in_native_code(
         args.lfortran, args.workdir
     )
     failures += test_monolithic_repeated_archive(

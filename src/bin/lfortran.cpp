@@ -3140,7 +3140,9 @@ void collect_symbols_from_object(
             raw = raw.drop_front();
         }
         if (raw.empty()) return;
-        if (*flags & llvm::object::SymbolRef::SF_Undefined) {
+        // A common block without initial values uses the definition of another file
+        if (*flags & (llvm::object::SymbolRef::SF_Undefined
+                | llvm::object::SymbolRef::SF_Common)) {
             undefined_symbols.insert(raw.str());
         } else if (*flags & (llvm::object::SymbolRef::SF_Global
                 | llvm::object::SymbolRef::SF_Exported)) {
@@ -3520,7 +3522,8 @@ bool has_ambiguous_archive_definition(
         const std::vector<std::string> &defined = definer.manifest.defined_globals;
         // A linker does not report a common block without its initial values. If it
         // skips the member that needs them, it silently uses another definition.
-        const bool is_common = LCompilers::startswith(name, "common:");
+        const bool is_common = LCompilers::startswith(name, "common:")
+                || LCompilers::startswith(name, "symbol:");
         bool is_needed_in_time = false;
         for (size_t i = 0; i < selected.size() && !is_needed_in_time; i++) {
             const MonolithicASRUnit *u = selected[i];
@@ -3632,6 +3635,7 @@ bool select_monolithic_units(
     auto add_needed_foreign_symbol = [&](const std::string &sym) {
         if (sym.empty()) return;
         needed_globals.insert(sym);
+        needed_globals.insert("symbol:" + sym);
         std::string lower = LCompilers::to_lower(sym);
         needed_globals.insert(lower);
         if (lower.size() > 1 && lower.back() == '_') {
@@ -3699,7 +3703,8 @@ bool select_monolithic_units(
     for (size_t i = 0; i < scan.archive_units.size(); i++) {
         for (const std::string &dg : scan.archive_units[i].manifest.defined_globals) {
             if (LCompilers::startswith(dg, "external:")
-                    || LCompilers::startswith(dg, "common:")) {
+                    || LCompilers::startswith(dg, "common:")
+                    || LCompilers::startswith(dg, "symbol:")) {
                 first_definitions.emplace(dg, i);
             }
         }
@@ -3713,6 +3718,7 @@ bool select_monolithic_units(
     std::map<std::string, size_t> contested;
     auto is_defined_before = [&](size_t i, const std::string &name) {
         const std::string external = LCompilers::startswith(name, "common:")
+                || LCompilers::startswith(name, "symbol:")
             ? name : "external:" + name;
         const std::vector<std::string> &defined =
             scan.archive_units[i].manifest.defined_globals;
