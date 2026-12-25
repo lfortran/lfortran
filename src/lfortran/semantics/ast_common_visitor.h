@@ -10772,8 +10772,8 @@ public:
 
     // Turn the dummy procedure `sym`, declared by an interface body as
     // `func`, into an optional procedure variable. The interface body `func`
-    // is moved to the parent scope under a unique name and becomes the
-    // variable's type declaration, keeping its arguments and symbol table.
+    // is kept in its scope under a unique name and becomes the variable's
+    // type declaration, keeping its arguments and symbol table.
     void make_optional_procedure_dummy(const std::string &sym,
             ASR::Function_t* func, const Location &attr_loc) {
         ASR::ttype_t* proc_type = func->m_function_signature;
@@ -10781,21 +10781,11 @@ public:
         variable_dependencies_vec.reserve(al, 1);
         ASRUtils::collect_variable_dependencies(
             al, variable_dependencies_vec, proc_type);
-        SymbolTable* parent_scope = current_scope->parent;
-        LCOMPILERS_ASSERT(parent_scope != nullptr);
         std::string iface_name = "~proc_" + sym + "_" +
             current_scope->get_counter();
         func->m_name = s2c(al, iface_name);
-        func->m_symtab->parent = parent_scope;
-        if (func->m_return_var != nullptr) {
-            // The type of the result, e.g. a derived type accessible only in
-            // the procedure, has to be named from the interface's new scope.
-            ASR::Variable_t* result = ASRUtils::EXPR2VAR(func->m_return_var);
-            result->m_type_declaration = ASRUtils::import_type_declaration(al,
-                result->m_type_declaration, func->m_symtab);
-        }
         ASR::symbol_t* iface = &func->base;
-        parent_scope->add_symbol(iface_name, iface);
+        current_scope->add_symbol(iface_name, iface);
         ASR::asr_t* proc_var = ASRUtils::make_Variable_t_util(
             al, attr_loc, current_scope,
             s2c(al, sym),
