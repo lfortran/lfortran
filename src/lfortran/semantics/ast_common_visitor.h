@@ -37316,6 +37316,15 @@ public:
                     return;
                 }
             }
+            if (ikind == 8 && BigInt::is_int_ptr(num.m_n)
+                    && std::string(BigInt::largeint_to_string(num.m_n))
+                        == "9223372036854775808") {
+                // Exact -2^63, whose operand is not an integer(8) value
+                ASR::ttype_t *type = ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, 8));
+                tmp = ASR::make_IntegerConstant_t(al, x.base.base.loc,
+                    std::numeric_limits<int64_t>::min(), type);
+                return;
+            }
         }
         this->visit_expr(*x.m_operand);
         ASR::expr_t *operand = cast_assumed_rank_selector(ASRUtils::EXPR(tmp));
@@ -38523,7 +38532,9 @@ public:
         } else if (BigInt::is_int_ptr(x.m_n)) {
             std::string str_repr = BigInt::largeint_to_string(x.m_n);
             if( !BigInt::is_int64(str_repr) ) {
-                diag.add(Diagnostic("Integer constants larger than 2^64-1 are not implemented yet",
+                diag.add(Diagnostic("integer constant '" + str_repr
+                                    + "' is out of range for integer("
+                                    + std::to_string(ikind) + ")",
                                     Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
                 throw SemanticAbort();
             }

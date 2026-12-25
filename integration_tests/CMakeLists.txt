@@ -10188,6 +10188,7 @@ RUN(NAME pointer_component_value_01 LABELS gfortran llvm)
 RUN(NAME pointer_component_value_02 LABELS gfortran llvm)
 RUN(NAME pointer_component_value_03 LABELS gfortran llvm)
 
+RUN(NAME integer8_smallest_01 LABELS gfortran llvm GFORTRAN_ARGS -fno-range-check) # -2**63 and the constants next to the integer(8) limits
 RUN(NAME integer_kind_16_01 LABELS gfortran llvm)
 RUN(NAME integer_kind_16_02 LABELS gfortran llvm)
 RUN(NAME integer_kind_16_03 LABELS llvm)

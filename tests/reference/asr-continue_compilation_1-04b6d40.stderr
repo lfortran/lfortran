@@ -2621,13 +2621,13 @@ warning: Real constant overflows its kind (4)
 warning: non-standard Fortran 77-style initialization (extension)
     --> tests/errors/continue_compilation_1.f90:6736:16
      |
-6736 |     integer(8) cc1_hint_big(3) /99999999999999999999_8, 1_8, 2_8/  ! {Error} Integer constants larger than 2^64-1 are not implemented yet
+6736 |     integer(8) cc1_hint_big(3) /99999999999999999999_8, 1_8, 2_8/  ! {Error} integer constant '99999999999999999999' is out of range for integer(8)
      |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
 
-semantic error: Integer constants larger than 2^64-1 are not implemented yet
+semantic error: integer constant '99999999999999999999' is out of range for integer(8)
     --> tests/errors/continue_compilation_1.f90:6736:33
      |
-6736 |     integer(8) cc1_hint_big(3) /99999999999999999999_8, 1_8, 2_8/  ! {Error} Integer constants larger than 2^64-1 are not implemented yet
+6736 |     integer(8) cc1_hint_big(3) /99999999999999999999_8, 1_8, 2_8/  ! {Error} integer constant '99999999999999999999' is out of range for integer(8)
      |                                 ^^^^^^^^^^^^^^^^^^^^^^ 
 
 semantic error: `dimension` attribute requires an array specification
@@ -9191,17 +9191,35 @@ semantic error: 'w' is not an array; a statement function definition must preced
 7604 |     w(n) = 3.0  ! {Error} 'w' is not an array; a statement function definition must precede the executable statements
      |     ^^^^ 
 
-semantic error: Symbol 'cc1_block_data' must be a variable or a procedure
-    --> tests/errors/continue_compilation_1.f90:7626:5
+semantic error: integer constant '9223372036854775808' is out of range for integer(8)
+    --> tests/errors/continue_compilation_1.f90:7625:9
      |
-7626 |     cc1_block_data = 1  ! {Error} Symbol 'cc1_block_data' must be a variable or a procedure
+7625 |     k = 9223372036854775808_8  ! {Error} integer constant '9223372036854775808' is out of range for integer(8)
+     |         ^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: integer constant '9223372036854775809' is out of range for integer(8)
+    --> tests/errors/continue_compilation_1.f90:7626:10
+     |
+7626 |     k = -9223372036854775809_8  ! {Error} integer constant '9223372036854775809' is out of range for integer(8)
+     |          ^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: integer constant '9223372036854775808' is out of range for integer(8)
+    --> tests/errors/continue_compilation_1.f90:7627:13
+     |
+7627 |     k = 5 - 9223372036854775808_8  ! {Error} integer constant '9223372036854775808' is out of range for integer(8)
+     |             ^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Symbol 'cc1_block_data' must be a variable or a procedure
+    --> tests/errors/continue_compilation_1.f90:7635:5
+     |
+7635 |     cc1_block_data = 1  ! {Error} Symbol 'cc1_block_data' must be a variable or a procedure
      |     ^^^^^^^^^^^^^^ cannot use a 'BlockData' as a variable
      |
-7629 |    block data cc1_block_data
+7638 |    block data cc1_block_data
      |    ~~~~~~~~~~~~~~~~~~~~~~~~~...
 ...
      |
-7633 |    end block data
+7642 |    end block data
      | ...~~~~~~~~~~~~~~~ 'cc1_block_data' declared as a 'BlockData' here
 
 semantic error: branch to label 20 enters a DO loop from outside it
