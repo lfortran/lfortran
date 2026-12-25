@@ -13939,6 +13939,39 @@ end module
         });
 }
 
+TEST_CASE("Pointer components are read in place if the target cannot overlap them") {
+    const std::string source = R"(
+module read_component_m
+    implicit none
+    type :: t
+        real(8), pointer :: old(:), new(:)
+    end type
+contains
+    subroutine blend(this, a, x, s)
+        class(t), intent(in) :: this
+        real(8), intent(in) :: a, x(6)
+        real(8), intent(out) :: s(6)
+        real(8) :: total(6)
+        total = a*this%new + (1 - a)*this%old
+        s = total - x - this%old
+    end subroutine
+end module
+)";
+    inspect_definitions(source, true, {{"blend", "_blend"}},
+        [](const std::string &procedure, llvm::Function &fn) {
+            CAPTURE(procedure);
+            for (llvm::BasicBlock &block: fn) {
+                for (llvm::Instruction &i: block) {
+                    auto *call = llvm::dyn_cast<llvm::CallInst>(&i);
+                    if (!call || !call->getCalledFunction()) continue;
+                    const std::string name = call->getCalledFunction()->getName().str();
+                    CAPTURE(name);
+                    CHECK(name.find("alloc") == std::string::npos);
+                }
+            }
+        });
+}
+
 TEST_CASE("In-place elementwise assignment to pointer array component avoids temporary allocation") {
     std::string source = R"(
 module ptr_inplace_mod
