@@ -12027,8 +12027,11 @@ public:
     }
 
     // The reason a reference to the procedure `f` requires an explicit
-    // interface (F2018 15.4.2.2), or an empty string.
-    static std::string explicit_interface_reason(ASR::Function_t* f) {
+    // interface (F2018 15.4.2.2), or an empty string. With `ignore_attributes`,
+    // the attributes TARGET, VOLATILE and ASYNCHRONOUS of a dummy, which do not
+    // change how an argument is passed, are no reason.
+    static std::string explicit_interface_reason(ASR::Function_t* f,
+            bool ignore_attributes=false) {
         if (ASRUtils::get_FunctionType(f)->m_abi == ASR::abiType::BindC) {
             return "the target has the bind attribute";
         }
@@ -12048,16 +12051,16 @@ public:
             if (ASRUtils::is_pointer(v->m_type)) {
                 return dummy + "is a pointer";
             }
-            if (v->m_target_attr) {
+            if (v->m_target_attr && !ignore_attributes) {
                 return dummy + "has the target attribute";
             }
             if (v->m_value_attr) {
                 return dummy + "has the value attribute";
             }
-            if (v->m_is_asynchronous) {
+            if (v->m_is_asynchronous && !ignore_attributes) {
                 return dummy + "is asynchronous";
             }
-            if (v->m_is_volatile) {
+            if (v->m_is_volatile && !ignore_attributes) {
                 return dummy + "is volatile";
             }
             if (v->n_codims > 0) {
@@ -33066,8 +33069,11 @@ public:
         // compatible type families (e.g., numeric↔numeric, string↔string)
         // but reject fundamentally incompatible types (e.g., string→integer)
         // that would cause an ICE in Call_t_body.
-        // Also reject arrays of integers with different kinds, which
-        // Call_t_body cannot handle.
+        // Also reject numeric mismatches that Call_t_body cannot cast. It casts
+        // the kind of a scalar integer, and passes the storage of a scalar to
+        // an explicit-shape or assumed-size dummy. It passes a whole array
+        // only to a dummy of the same physical type, and no array of integers
+        // to integers of another kind.
         if (compiler_options.implicit_argument_casting && !skip_check) {
             ASR::ttype_t* passed_elem = ASRUtils::type_get_past_array(passed_type);
             ASR::ttype_t* param_elem = ASRUtils::type_get_past_array(param_type);
@@ -33089,13 +33095,22 @@ public:
                 && !ASR::is_a<ASR::Pointer_t>(*passed_elem)
                 && !ASR::is_a<ASR::FunctionType_t>(*passed_elem)
                 && !ASRUtils::is_class_type(passed_elem);
-            bool compatible_types = both_numeric || same_type_class;
-            bool both_are_arrays = ASRUtils::is_array(passed_type) && ASRUtils::is_array(param_type);
+            bool same_numeric_type = passed_elem->type == param_elem->type
+                && ASRUtils::extract_kind_from_ttype_t(passed_elem)
+                    == ASRUtils::extract_kind_from_ttype_t(param_elem);
             bool both_are_integers = ASR::is_a<ASR::Integer_t>(*passed_elem) &&
                                      ASR::is_a<ASR::Integer_t>(*param_elem);
-            bool different_kinds = ASRUtils::extract_kind_from_ttype_t(passed_elem) !=
-                                   ASRUtils::extract_kind_from_ttype_t(param_elem);
-            if (compatible_types && !(both_are_arrays && both_are_integers && different_kinds)) {
+            bool is_castable = false;
+            if (!ASRUtils::is_array(param_type)) {
+                is_castable = both_are_integers && !ASRUtils::is_array(passed_type);
+            } else {
+                ASR::array_physical_typeType param_ptype =
+                    ASRUtils::extract_physical_type(param_type);
+                is_castable = param_ptype != ASR::array_physical_typeType::DescriptorArray
+                    && (!ASRUtils::is_array(passed_type) || (!both_are_integers
+                        && ASRUtils::extract_physical_type(passed_type) == param_ptype));
+            }
+            if (both_numeric ? same_numeric_type || is_castable : same_type_class) {
                 skip_check = true;
             }
         }
@@ -33601,14 +33616,19 @@ public:
 
     // True if `proc` is an external procedure defined in this file and,
     // with --implicit-argument-casting, an actual of `args` has another
-    // numeric type or kind than its dummy (a REAL array passed to a COMPLEX
-    // dummy, say). The caller has no explicit interface to an external
-    // procedure, so such a reference is made through an interface built
-    // from its actuals, exactly as when the procedure is defined in another
-    // file. Integer kind mismatches of scalar dummies keep their own handling.
+    // type or kind than its dummy, where both are numeric, logical or of a
+    // derived type (a REAL array passed to a COMPLEX or LOGICAL dummy, say).
+    // The caller has no explicit interface to an external procedure, so such
+    // a reference is made through an interface built from its actuals, exactly
+    // as when the procedure is defined in another file. Integer kind mismatches
+    // of scalar dummies and different derived types keep their own handling.
     // A numeric actual may also be passed to a character dummy of constant
     // length. The reference has no hidden length for such an actual, so no
     // dummy of the procedure may have an assumed length.
+    // A numeric variable may be passed to a dummy procedure (the machine code
+    // at its address).
+    // Only the address of an actual is passed, so a procedure whose dummies are
+    // passed in another way (assumed-shape, VALUE or OPTIONAL, say) keeps its error.
     bool is_mismatched_external_procedure_call(ASR::symbol_t* proc,
             const Vec<ASR::call_arg_t> &args) {
         auto definition = external_procedure_definitions.find(proc);
@@ -33623,7 +33643,8 @@ public:
         ASR::Function_t* fn = ASR::down_cast<ASR::Function_t>(proc);
         ASR::FunctionType_t* fn_type = ASRUtils::get_FunctionType(fn);
         if (fn_type->m_abi != ASR::abiType::Source
-                || fn_type->m_deftype != ASR::deftypeType::Implementation) {
+                || fn_type->m_deftype != ASR::deftypeType::Implementation
+                || !explicit_interface_reason(fn, true).empty()) {
             return false;
         }
         auto is_numeric = [](ASR::ttype_t* t) {
@@ -33633,6 +33654,11 @@ public:
         auto element_type = [](ASR::expr_t* e) {
             return ASRUtils::type_get_past_array(
                 ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(e)));
+        };
+        // The types whose storage is passed by address
+        auto has_plain_storage = [&](ASR::ttype_t* t) {
+            return is_numeric(t) || ASR::is_a<ASR::Logical_t>(*t) ||
+                (ASR::is_a<ASR::StructType_t>(*t) && !ASRUtils::is_class_type(t));
         };
         bool constant_lengths = true;
         for (size_t i = 0; i < fn->n_args; i++) {
@@ -33647,29 +33673,41 @@ public:
                     && ASRUtils::is_value_constant(len);
             }
         }
+        bool is_mismatched = false;
         for (size_t i = 0; i < args.size() && i < fn->n_args; i++) {
-            if (args[i].m_value == nullptr ||
-                    !ASR::is_a<ASR::Variable_t>(*ASR::down_cast<ASR::Var_t>(
-                        fn->m_args[i])->m_v)) {
+            if (args[i].m_value == nullptr) {
                 continue;
             }
             ASR::ttype_t* actual_elem = element_type(args[i].m_value);
-            ASR::ttype_t* dummy_elem = element_type(fn->m_args[i]);
-            if (constant_lengths && is_numeric(actual_elem)
-                    && ASR::is_a<ASR::String_t>(*dummy_elem)) {
-                return true;
+            ASR::symbol_t* dummy = ASR::down_cast<ASR::Var_t>(fn->m_args[i])->m_v;
+            if (!ASR::is_a<ASR::Variable_t>(*dummy)) {
+                if (ASR::is_a<ASR::Function_t>(*dummy) && is_numeric(actual_elem)
+                        && ASRUtils::is_variable(args[i].m_value)) {
+                    is_mismatched = true;
+                }
+                continue;
             }
-            if (is_numeric(actual_elem) && is_numeric(dummy_elem)
-                    && !(ASR::is_a<ASR::Integer_t>(*actual_elem)
-                        && ASR::is_a<ASR::Integer_t>(*dummy_elem)
-                        && !ASRUtils::is_array(ASRUtils::expr_type(fn->m_args[i])))
-                    && (actual_elem->type != dummy_elem->type
-                        || ASRUtils::extract_kind_from_ttype_t(actual_elem)
-                            != ASRUtils::extract_kind_from_ttype_t(dummy_elem))) {
-                return true;
+            ASR::ttype_t* dummy_elem = element_type(fn->m_args[i]);
+            if (ASR::is_a<ASR::String_t>(*dummy_elem)
+                    && !ASR::is_a<ASR::String_t>(*actual_elem)) {
+                if (!constant_lengths) {
+                    return false;
+                }
+                is_mismatched = is_mismatched || is_numeric(actual_elem);
+            }
+            bool is_same_type = actual_elem->type == dummy_elem->type
+                && (ASR::is_a<ASR::StructType_t>(*dummy_elem)
+                    || ASRUtils::extract_kind_from_ttype_t(actual_elem)
+                        == ASRUtils::extract_kind_from_ttype_t(dummy_elem));
+            bool is_scalar_integer_dummy = ASR::is_a<ASR::Integer_t>(*actual_elem)
+                && ASR::is_a<ASR::Integer_t>(*dummy_elem)
+                && !ASRUtils::is_array(ASRUtils::expr_type(fn->m_args[i]));
+            if (has_plain_storage(actual_elem) && has_plain_storage(dummy_elem)
+                    && !is_same_type && !is_scalar_integer_dummy) {
+                is_mismatched = true;
             }
         }
-        return false;
+        return is_mismatched;
     }
 
     // The target of a function reference `x` to `name` through an implicit
@@ -33696,6 +33734,32 @@ public:
         Vec<ASR::call_arg_t> c_args = visit_implicit_call_actuals(x);
         ASR::symbol_t* target = implicit_call_target(x.base.base.loc, name, source,
             c_args, return_type, return_type_declaration, through_component);
+        implicit_call_result_types[target] = return_type;
+        return target;
+    }
+
+    // The target of a reference with the actuals `args` to the external
+    // function `source` defined in this file, some of which have another type
+    // than their dummies (see is_mismatched_external_procedure_call): `source`
+    // cast to the interface built from the actuals. The result keeps the type
+    // of the definition. `source` itself if the result is not a numeric or
+    // logical scalar.
+    ASR::symbol_t* mismatched_function_reference_target(const Location &loc,
+            const std::string &name, ASR::symbol_t* source,
+            Vec<ASR::call_arg_t> &args) {
+        ASR::Function_t* fn = ASR::down_cast<ASR::Function_t>(source);
+        if (fn->m_return_var == nullptr) {
+            return source;
+        }
+        ASR::ttype_t* return_type = ASRUtils::expr_type(fn->m_return_var);
+        if (!ASR::is_a<ASR::Integer_t>(*return_type)
+                && !ASR::is_a<ASR::Real_t>(*return_type)
+                && !ASR::is_a<ASR::Complex_t>(*return_type)
+                && !ASR::is_a<ASR::Logical_t>(*return_type)) {
+            return source;
+        }
+        ASR::symbol_t* target = implicit_call_target(loc, name, source, args,
+            return_type, nullptr);
         implicit_call_result_types[target] = return_type;
         return target;
     }
@@ -35646,6 +35710,11 @@ public:
             } else if (x.n_member >= 1) {
                 tmp = create_FunctionCallWithASTNode(x, v, args_with_mdt, true);
             } else {
+                if (current_body != nullptr && x.n_keywords == 0
+                        && is_mismatched_external_procedure_call(v, args)) {
+                    v = mismatched_function_reference_target(x.base.base.loc,
+                        var_name, v, args);
+                }
                 tmp = create_FunctionCallWithASTNode(x, v, args);
             }
         } else {
