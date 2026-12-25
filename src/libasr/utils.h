@@ -151,6 +151,10 @@ struct PassOptions {
     // body, so the passes need not lower that body. Only the LLVM backend
     // does so; the other code generators emit every body they are given.
     bool skip_bodies_defined_elsewhere = false;
+    // The code generator lays out the initial value of a saved local array as
+    // static data. Only the LLVM backend does so; the other code generators
+    // need assignments (#20329).
+    bool static_saved_arrays = false;
     std::vector<int64_t> skip_optimization_func_instantiation;
     bool module_name_mangling = false;
     bool intrinsic_module_name_mangling = false;

@@ -6923,6 +6923,108 @@ public:
             object->base.loc);
     }
 
+    static constexpr int64_t MAX_STATIC_DATA_ARRAY_BYTES = 1024 * 1024;
+
+    // Byte size of a fixed-size intrinsic numeric/logical array, or -1 if
+    // unknown or not a fixed-size numeric/logical array.
+    static int64_t data_array_byte_size(ASR::ttype_t* arr_ttype) {
+        arr_ttype = ASRUtils::type_get_past_allocatable(
+            ASRUtils::type_get_past_pointer(arr_ttype));
+        if (!ASR::is_a<ASR::Array_t>(*arr_ttype)) return -1;
+        int64_t total_size = ASRUtils::get_fixed_size_of_array(arr_ttype);
+        if (total_size < 0) return -1;
+        ASR::ttype_t* elem_type = ASR::down_cast<ASR::Array_t>(arr_ttype)->m_type;
+        int64_t elem_bytes = 0;
+        if (ASR::is_a<ASR::Integer_t>(*elem_type)
+                || ASR::is_a<ASR::Real_t>(*elem_type)
+                || ASR::is_a<ASR::Logical_t>(*elem_type)) {
+            elem_bytes = ASRUtils::extract_kind_from_ttype_t(elem_type);
+        } else if (ASR::is_a<ASR::Complex_t>(*elem_type)) {
+            elem_bytes = 2 * ASRUtils::extract_kind_from_ttype_t(elem_type);
+        } else {
+            return -1;
+        }
+        if (elem_bytes <= 0) return -1;
+        if (total_size > INT64_MAX / elem_bytes) return INT64_MAX;
+        return total_size * elem_bytes;
+    }
+
+    // Whether a DATA-initialized array `v` exceeds MAX_STATIC_DATA_ARRAY_BYTES
+    // and should be kept zero-initialized in `.bss` and initialized at runtime
+    // rather than materialized into a huge static `.data` array.
+    bool should_runtime_init_large_data_array(ASR::Variable_t* v) {
+        if (!v || in_block_data || v->m_common_block != nullptr
+                || v->m_storage == ASR::storage_typeType::Parameter
+                || v->m_storage == ASR::storage_typeType::Threadprivate
+                || ASR::is_a<ASR::Pointer_t>(*v->m_type)
+                || equivalence_aliases.count(v) > 0
+                || current_body == nullptr) {
+            return false;
+        }
+        ASR::symbol_t* owner = ASRUtils::get_asr_owner(&v->base);
+        if (!owner || !(ASR::is_a<ASR::Program_t>(*owner)
+                || ASR::is_a<ASR::Function_t>(*owner)
+                || ASR::is_a<ASR::Block_t>(*owner))) {
+            return false;
+        }
+        if (v->m_value != nullptr) {
+            return false;
+        }
+        return data_array_byte_size(v->m_type) > MAX_STATIC_DATA_ARRAY_BYTES;
+    }
+
+    void ensure_data_save_storage(ASR::Variable_t* v) {
+        if (v && v->m_intent == ASR::intentType::Local
+                && v->m_common_block == nullptr
+                && v->m_storage == ASR::storage_typeType::Default) {
+            v->m_storage = ASR::storage_typeType::Save;
+        }
+    }
+
+    // Appends runtime DATA initialization statements to `current_body`.
+    // For a SAVE local of a procedure or BLOCK, wraps them in a one-time
+    // guard so initialization runs only on first entry.
+    void push_data_runtime_stmts(ASR::Variable_t* v,
+            const std::vector<ASR::stmt_t*>& stmts, const Location& loc) {
+        if (stmts.empty()) return;
+        LCOMPILERS_ASSERT(current_body != nullptr);
+        ASR::symbol_t* owner = v ? ASRUtils::get_asr_owner(&v->base) : nullptr;
+        if (v && v->m_storage == ASR::storage_typeType::Save
+                && is_data_saved_local_owner(owner)) {
+            ASR::ttype_t* log_type = ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4));
+            ASR::expr_t* false_val = ASRUtils::EXPR(
+                ASR::make_LogicalConstant_t(al, loc, false, log_type));
+            ASR::expr_t* true_val = ASRUtils::EXPR(
+                ASR::make_LogicalConstant_t(al, loc, true, log_type));
+            std::string flag_name = current_scope->get_unique_name("__lcompilers_data_init");
+            ASR::asr_t* flag_asr = ASRUtils::make_Variable_t_util(al, loc, current_scope,
+                s2c(al, flag_name), nullptr, 0, ASR::intentType::Local,
+                false_val, false_val, ASR::storage_typeType::Save, log_type, nullptr,
+                ASR::abiType::Source, ASR::accessType::Public,
+                ASR::presenceType::Required, false);
+            ASR::symbol_t* flag_sym = ASR::down_cast<ASR::symbol_t>(flag_asr);
+            current_scope->add_symbol(flag_name, flag_sym);
+            ASR::expr_t* flag_var = ASRUtils::EXPR(ASR::make_Var_t(al, loc, flag_sym));
+            ASR::expr_t* not_flag = ASRUtils::EXPR(ASR::make_LogicalNot_t(
+                al, loc, flag_var, log_type, nullptr));
+            ASR::stmt_t* set_true = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
+                al, loc, flag_var, true_val, nullptr, false, false));
+            Vec<ASR::stmt_t*> if_body;
+            if_body.reserve(al, stmts.size() + 1);
+            if_body.push_back(al, set_true);
+            for (ASR::stmt_t* s : stmts) {
+                if_body.push_back(al, s);
+            }
+            ASR::stmt_t* guard = ASRUtils::STMT(ASR::make_If_t(
+                al, loc, nullptr, not_flag, if_body.p, if_body.size(), nullptr, 0));
+            current_body->push_back(al, guard);
+        } else {
+            for (ASR::stmt_t* s : stmts) {
+                current_body->push_back(al, s);
+            }
+        }
+    }
+
     // Gives `v` the initial value `value` that a DATA statement specifies.
     // When `v` is in a common block, the view of the block gives initial
     // values to its storage from then on.
@@ -7050,6 +7152,15 @@ public:
                     v2 = ASR::down_cast<ASR::Variable_t>(v->m_v);
                 }
                 if (v2 && !ASR::is_a<ASR::Pointer_t>(*v2->m_type)) {
+                    if (should_runtime_init_large_data_array(v2)) {
+                        ensure_data_save_storage(v2);
+                        ASRUtils::make_ArrayBroadcast_t_util(al, x.base.base.loc, object, expression_value);
+                        ASR::stmt_t* assignment_stmt = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
+                            al, x.base.base.loc, object, expression_value, nullptr,
+                            compiler_options.po.realloc_lhs_arrays, false));
+                        push_data_runtime_stmts(v2, {assignment_stmt}, x.base.base.loc);
+                        return;
+                    }
                     int64_t size_of_array = ASRUtils::get_fixed_size_of_array(
                         array_type->m_dims, array_type->n_dims);
                     if (size_of_array > 0) {
@@ -7135,6 +7246,123 @@ public:
             }
             int tmp_curr_value = (int) curr_value;
             curr_value += size_of_array;
+            // For a large 1D whole array initialized with a modest number of
+            // repeated runs (e.g. `data a /1000000*1, 1000000*2/`), emit
+            // runtime slice/element assignments instead of materializing an
+            // O(N) ArrayConstant in static `.data`.
+            if (subscripted == nullptr && array_type->n_dims == 1
+                    && ASR::is_a<ASR::Var_t>(*object)) {
+                ASR::Variable_t* run_var = ASR::down_cast<ASR::Variable_t>(
+                    ASR::down_cast<ASR::Var_t>(object)->m_v);
+                int64_t lb = 1;
+                bool lb_known = !array_type->m_dims[0].m_start
+                    || extract_data_bound(array_type->m_dims[0].m_start, lb);
+                if (lb_known && should_runtime_init_large_data_array(run_var)) {
+                    struct DataRun { int64_t offset; int64_t len; AST::expr_t* expr; };
+                    std::vector<DataRun> runs;
+                    constexpr size_t MAX_RUNTIME_RUNS = 1024;
+                    bool too_many_runs = false;
+                    for (int j = tmp_curr_value; j < (int) curr_value; j++) {
+                        if (!runs.empty() && runs.back().expr == a->m_value[j]) {
+                            runs.back().len++;
+                        } else {
+                            if (runs.size() >= MAX_RUNTIME_RUNS) {
+                                too_many_runs = true;
+                                break;
+                            }
+                            runs.push_back({(int64_t)(j - tmp_curr_value), 1, a->m_value[j]});
+                        }
+                    }
+                    if (!too_many_runs) {
+                        ensure_data_save_storage(run_var);
+                        ASR::ttype_t* int_t = ASRUtils::TYPE(ASR::make_Integer_t(
+                            al, x.base.base.loc, compiler_options.po.default_integer_kind));
+                        ASR::expr_t* one_i = ASRUtils::EXPR(
+                            ASR::make_IntegerConstant_t(al, x.base.base.loc, 1, int_t));
+                        std::vector<ASR::stmt_t*> run_stmts;
+                        run_stmts.reserve(runs.size());
+                        for (const DataRun& run : runs) {
+                            if (is_real && AST::is_a<AST::BOZ_t>(*run.expr)) {
+                                current_variable_type_ = array_type->m_type;
+                            } else {
+                                current_variable_type_ = temp_current_variable_type_;
+                            }
+                            this->visit_data_stmt_value(*run.expr, array_type->m_type);
+                            ASR::expr_t* val = ASRUtils::EXPR(tmp);
+                            ImplicitCastRules::set_converted_value(al, x.base.base.loc, &val,
+                                ASRUtils::expr_type(val), array_type->m_type, diag);
+                            if (!ASRUtils::types_equal(ASRUtils::expr_type(val), array_type->m_type, val, object)) {
+                                current_variable_type_ = temp_current_variable_type_;
+                                diag.add(Diagnostic(
+                                    "Type mismatch during data initialization",
+                                    Level::Error, Stage::Semantic, {
+                                        Label("", {x.base.base.loc})
+                                    }));
+                                throw SemanticAbort();
+                            }
+                            ASR::expr_t* expr_val = ASRUtils::expr_value(val);
+                            if (!expr_val) {
+                                current_variable_type_ = temp_current_variable_type_;
+                                diag.add(Diagnostic(
+                                    "The value in data must be a constant",
+                                    Level::Error, Stage::Semantic, {
+                                        Label("", {x.base.base.loc})
+                                    }));
+                                throw SemanticAbort();
+                            }
+                            if (run.len == 1) {
+                                Vec<ASR::array_index_t> idx;
+                                idx.reserve(al, 1);
+                                ASR::array_index_t ai;
+                                ai.loc = x.base.base.loc;
+                                ai.m_left = nullptr;
+                                ai.m_right = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                                    al, x.base.base.loc, lb + run.offset, int_t));
+                                ai.m_step = nullptr;
+                                idx.push_back(al, ai);
+                                ASR::expr_t* item = ASRUtils::EXPR(ASR::make_ArrayItem_t(
+                                    al, x.base.base.loc, object, idx.p, idx.size(),
+                                    array_type->m_type, ASR::arraystorageType::ColMajor,
+                                    nullptr, false));
+                                run_stmts.push_back(ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
+                                    al, x.base.base.loc, item, expr_val, nullptr,
+                                    compiler_options.po.realloc_lhs_arrays, false)));
+                            } else {
+                                Vec<ASR::array_index_t> sec_idx;
+                                sec_idx.reserve(al, 1);
+                                ASR::array_index_t ai;
+                                ai.loc = x.base.base.loc;
+                                ai.m_left = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                                    al, x.base.base.loc, lb + run.offset, int_t));
+                                ai.m_right = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                                    al, x.base.base.loc, lb + run.offset + run.len - 1, int_t));
+                                ai.m_step = one_i;
+                                sec_idx.push_back(al, ai);
+                                Vec<ASR::dimension_t> sec_dims;
+                                sec_dims.reserve(al, 1);
+                                ASR::dimension_t dim;
+                                dim.loc = x.base.base.loc;
+                                dim.m_start = one_i;
+                                dim.m_length = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                                    al, x.base.base.loc, run.len, int_t));
+                                sec_dims.push_back(al, dim);
+                                ASR::ttype_t* sec_type = ASRUtils::duplicate_type(al, obj_type, &sec_dims);
+                                ASR::expr_t* sec = ASRUtils::EXPR(ASR::make_ArraySection_t(
+                                    al, x.base.base.loc, object, sec_idx.p, sec_idx.size(),
+                                    sec_type, nullptr));
+                                ASR::expr_t* rhs = expr_val;
+                                ASRUtils::make_ArrayBroadcast_t_util(al, x.base.base.loc, sec, rhs);
+                                run_stmts.push_back(ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
+                                    al, x.base.base.loc, sec, rhs, nullptr,
+                                    compiler_options.po.realloc_lhs_arrays, false)));
+                            }
+                        }
+                        current_variable_type_ = temp_current_variable_type_;
+                        push_data_runtime_stmts(run_var, run_stmts, x.base.base.loc);
+                        return;
+                    }
+                }
+            }
             for (int j= tmp_curr_value; j < (int) curr_value; j++) {
                 // Get the Type of Object
                 // If object is Real, set current_variable_type to Real
@@ -7355,7 +7583,39 @@ public:
                             pos[d] = 0;
                         }
                     }
-                    set_data_array_elements_value(v2, section_elements, x.base.base.loc);
+                    if (!set_data_array_elements_value(v2, section_elements, x.base.base.loc)
+                            && should_runtime_init_large_data_array(v2)) {
+                        ASR::ttype_t* int_t = ASRUtils::TYPE(ASR::make_Integer_t(
+                            al, x.base.base.loc, compiler_options.po.default_integer_kind));
+                        std::vector<ASR::stmt_t*> sec_stmts;
+                        sec_stmts.reserve(body.size());
+                        std::vector<size_t> s_pos(ndims, 0);
+                        for (size_t k = 0; k < body.size(); k++) {
+                            Vec<ASR::array_index_t> idx;
+                            idx.reserve(al, ndims);
+                            for (size_t d = 0; d < ndims; d++) {
+                                ASR::array_index_t ai;
+                                ai.loc = x.base.base.loc;
+                                ai.m_left = nullptr;
+                                ai.m_right = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                                    al, x.base.base.loc, sb.subscripts[d][s_pos[d]], int_t));
+                                ai.m_step = nullptr;
+                                idx.push_back(al, ai);
+                            }
+                            ASR::expr_t* item = ASRUtils::EXPR(ASR::make_ArrayItem_t(
+                                al, x.base.base.loc, object, idx.p, idx.size(),
+                                array_type->m_type, ASR::arraystorageType::ColMajor,
+                                nullptr, false));
+                            sec_stmts.push_back(ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
+                                al, x.base.base.loc, item, body[k], nullptr,
+                                compiler_options.po.realloc_lhs_arrays, false)));
+                            for (size_t d = 0; d < ndims; d++) {
+                                if (++s_pos[d] < sb.subscripts[d].size()) break;
+                                s_pos[d] = 0;
+                            }
+                        }
+                        push_data_runtime_stmts(v2, sec_stmts, x.base.base.loc);
+                    }
                 } else {
                     set_data_initial_value(v2, ASRUtils::EXPR(tmp));
                 }
@@ -7610,9 +7870,23 @@ public:
             set_data_array_elements_value(array, values[array],
                 data_stmt.base.base.loc);
         }
+        std::map<ASR::Variable_t*, std::vector<ASR::stmt_t*>> array_stmts;
         for (const DataLocalElement &e : elements) {
             if (!data_object_has_saved_initializer(&e.target->base)) {
-                emit_data_element_assignment(data_stmt, &e.target->base, e.value);
+                ASR::expr_t* target = &e.target->base;
+                ASR::expr_t* rhs = e.value;
+                ASRUtils::make_ArrayBroadcast_t_util(al, data_stmt.base.base.loc,
+                    target, rhs);
+                ASR::stmt_t* assignStatement = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
+                    al, data_stmt.base.base.loc, target, rhs, nullptr,
+                    compiler_options.po.realloc_lhs_arrays, false));
+                array_stmts[e.array].push_back(assignStatement);
+            }
+        }
+        for (ASR::Variable_t* array : arrays) {
+            auto it = array_stmts.find(array);
+            if (it != array_stmts.end()) {
+                push_data_runtime_stmts(array, it->second, data_stmt.base.base.loc);
             }
         }
     }
@@ -8116,6 +8390,10 @@ public:
     bool set_data_array_elements_value(ASR::Variable_t* arr_var,
             const std::vector<std::pair<int64_t, ASR::expr_t*>> &elements,
             const Location &loc) {
+        if (should_runtime_init_large_data_array(arr_var)) {
+            ensure_data_save_storage(arr_var);
+            return false;
+        }
         ASR::ttype_t* arr_ttype = ASRUtils::type_get_past_allocatable(
             ASRUtils::type_get_past_pointer(arr_var->m_type));
         int64_t total_size = ASRUtils::get_fixed_size_of_array(arr_ttype);
@@ -8916,7 +9194,10 @@ public:
             ASRUtils::make_ArrayBroadcast_t_util(al, x.base.base.loc, object, expression_value);
             ASR::stmt_t* assign_stmt = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(al,
                         object->base.loc, object, expression_value, nullptr, compiler_options.po.realloc_lhs_arrays, false));
-            current_body->push_back(al, assign_stmt);
+            ASR::Variable_t* target_var = ASR::is_a<ASR::ArrayItem_t>(*object)
+                ? ASRUtils::expr_to_variable_or_null(ASR::down_cast<ASR::ArrayItem_t>(object)->m_v)
+                : ASRUtils::expr_to_variable_or_null(object);
+            push_data_runtime_stmts(target_var, {assign_stmt}, x.base.base.loc);
         } else {
             ASR::stmt_t* assoc_stmt = ASRUtils::STMT(ASRUtils::make_Associate_t_util(al, x.base.base.loc, object, expression_value)); 
             current_body->push_back(al, assoc_stmt);
