@@ -2347,14 +2347,11 @@ struct FixedFormRecursiveDescent {
                 push_token_advance(cur, "endinterface");
                 tokenize_line(cur);
                 break;
-            } else if (next_is(cur, "subroutine") || next_is(cur, "function")) {
-                // Handle procedure declaration within the interface
-                lex_procedure(cur);
             } else if (next_is(cur, "moduleprocedure")) {
                 push_token_advance(cur, "module");
                 push_token_advance(cur, "procedure");
                 tokenize_line(cur);
-            } else {
+            } else if (!lex_procedure(cur)) {
                 error(cur, "Unexpected token in interface block");
             }
         }
