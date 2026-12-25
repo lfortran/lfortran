@@ -100,6 +100,8 @@ private:
     SymbolTable *current_symtab;
     bool check_external;
     diag::Diagnostics &diagnostics;
+    // The number of diagnostics that `has_error` found not to be errors
+    size_t n_not_errors = 0;
     std::string current_name;
 
     // For checking that all symtabs have a unique ID.
@@ -149,6 +151,17 @@ public:
     VerifyVisitor(bool check_external,
         diag::Diagnostics &diagnostics) : check_external{check_external},
         diagnostics{diagnostics}, non_global_symbol_visited{false}, _is_return_type_string{false} {}
+
+    // Same as `diagnostics.has_error()`. This is called for most nodes, so it
+    // skips the diagnostics that were checked before: the visitor only appends.
+    bool has_error() {
+        const std::vector<diag::Diagnostic> &all = diagnostics.diagnostics;
+        while (n_not_errors < all.size()) {
+            if (all[n_not_errors].level == diag::Level::Error) return true;
+            n_not_errors++;
+        }
+        return false;
+    }
 
     // Requires the condition `cond` to be true. Raise an exception otherwise.
     #define require(cond, error_msg) do { if (!(cond)) ASRUtils::require_impl(false, (error_msg), x.base.base.loc, diagnostics); } while (0);
@@ -1087,7 +1100,7 @@ public:
         // target and value types are unrelated by design.
         ASR::ttype_t *assign_target_type = typed_expr_type(x.m_target);
         ASR::ttype_t *assign_value_type = typed_expr_type(x.m_value);
-        if (!diagnostics.has_error() && x.m_overloaded == nullptr
+        if (!has_error() && x.m_overloaded == nullptr
                 && assign_target_type && assign_value_type
                 && !is_procedure_type(assign_target_type)
                 && !is_procedure_type(assign_value_type)
@@ -1105,7 +1118,7 @@ public:
                 x.m_value->base.loc);
         }
         // The types of a move assignment are checked with its operands below.
-        if (check_external && !diagnostics.has_error() && x.m_overloaded == nullptr
+        if (check_external && !has_error() && x.m_overloaded == nullptr
                 && !x.m_move_allocation
                 && assign_target_type && assign_value_type) {
             verify_struct_assignment(x, assign_target_type, assign_value_type);
@@ -1804,7 +1817,7 @@ public:
                 "Function '" + func_name + "' has deftype ImplicitInterface, "
                 "so its abi must be Source or ExternalUndefined");
         }
-        if (!diagnostics.has_error()) {
+        if (!has_error()) {
             for (size_t i = 0; i < x.n_args; i++) {
                 ASR::ttype_t *argument_type =
                     typed_expr_type(x.m_args[i]);
@@ -2293,7 +2306,7 @@ public:
         // from another producer may not have.
         for (ASR::expr_t *initial : {x.m_symbolic_value, x.m_value}) {
             ASR::ttype_t *initial_type = typed_expr_type(initial);
-            if (diagnostics.has_error() || initial_type == nullptr
+            if (has_error() || initial_type == nullptr
                     || x.m_type == nullptr) {
                 continue;
             }
@@ -2789,7 +2802,7 @@ public:
 
     void visit_BindReference(const BindReference_t &x) {
         BaseWalkVisitor<VerifyVisitor>::visit_BindReference(x);
-        if (diagnostics.has_error()) {
+        if (has_error()) {
             return;
         }
         ASR::Variable_t *member = nullptr;
@@ -3526,7 +3539,7 @@ public:
         // disagrees with the array's own element type the store is malformed
         // and LLVM rejects the module it produces.
         ASR::ttype_t *array_type = typed_expr_type(x.m_v);
-        if (!diagnostics.has_error() && array_type != nullptr
+        if (!has_error() && array_type != nullptr
                 && x.m_type != nullptr) {
             ASR::ttype_t *element = ASRUtils::type_get_past_array(
                 ASRUtils::type_get_past_allocatable_pointer(array_type));
@@ -3816,12 +3829,12 @@ public:
     // looking for a field the type does not have.
     void visit_StructInstanceMember(const StructInstanceMember_t &x) {
         BaseWalkVisitor<VerifyVisitor>::visit_StructInstanceMember(x);
-        if (x.m_m == nullptr || x.m_v == nullptr || diagnostics.has_error()) {
+        if (x.m_m == nullptr || x.m_v == nullptr || has_error()) {
             return;
         }
         verify_struct_member_shape(x);
         verify_reference_designator(x);
-        if (!check_external || diagnostics.has_error()) {
+        if (!check_external || has_error()) {
             return;
         }
         ASR::symbol_t *struct_sym = get_struct_from_dt_expr(x.m_v);
@@ -4147,7 +4160,7 @@ public:
                 // A type-bound call is checked like any other: only its
                 // passed-object dummy argument is special, and the loop has
                 // already skipped that one.
-                if (actual_type && !diagnostics.has_error() &&
+                if (actual_type && !has_error() &&
                         !ASRUtils::is_intrinsic_symbol(x.m_name) &&
                         !struct_argument &&
                         !procedure_argument) {
@@ -5732,7 +5745,7 @@ public:
         // first one whose type does not match, rather than diagnosing it.
         ASR::ttype_t *element = ASRUtils::type_get_past_array(
             ASRUtils::type_get_past_allocatable_pointer(x.m_type));
-        if (element != nullptr && !diagnostics.has_error() &&
+        if (element != nullptr && !has_error() &&
                 !is_struct_like_type(element) && !is_procedure_type(element)) {
             for (size_t i = 0; i < x.n_args; i++) {
                 ASR::ttype_t *arg = typed_expr_type(x.m_args[i]);
@@ -6118,7 +6131,7 @@ public:
     }
 
     void visit_Integer(const Integer_t &x) {
-        if (diagnostics.has_error()) return;
+        if (has_error()) return;
         require_id(
             x.m_kind == 1 || x.m_kind == 2 ||
             x.m_kind == 4 || x.m_kind == 8 || x.m_kind == 16 ||
@@ -6129,7 +6142,7 @@ public:
     }
 
     void visit_UnsignedInteger(const UnsignedInteger_t &x) {
-        if (diagnostics.has_error()) return;
+        if (has_error()) return;
         require_id(
             x.m_kind == 1 || x.m_kind == 2 ||
             x.m_kind == 4 || x.m_kind == 8 || x.m_kind >= 1000,
@@ -6139,7 +6152,7 @@ public:
     }
 
     void visit_Real(const Real_t &x) {
-        if (diagnostics.has_error()) return;
+        if (has_error()) return;
         require_id(
             x.m_kind == 4 || x.m_kind == 8 || x.m_kind == 10 ||
                 x.m_kind == 16 || x.m_kind >= 1000,
@@ -6149,7 +6162,7 @@ public:
     }
 
     void visit_Complex(const Complex_t &x) {
-        if (diagnostics.has_error()) return;
+        if (has_error()) return;
         require_id(
             x.m_kind == 4 || x.m_kind == 8 || x.m_kind == 10 ||
                 x.m_kind == 16 || x.m_kind >= 1000,
@@ -6159,7 +6172,7 @@ public:
     }
 
     void visit_Logical(const Logical_t &x) {
-        if (diagnostics.has_error()) return;
+        if (has_error()) return;
         require_id(
             x.m_kind == 1 || x.m_kind == 2 ||
             x.m_kind == 4 || x.m_kind == 8 || x.m_kind >= 1000,
@@ -6196,13 +6209,13 @@ public:
     void verify_binary_operands(const char *name, ASR::expr_t *left,
             ASR::expr_t *right, ASR::ttype_t *result, bool is_compare,
             const Location &loc) {
-        if (diagnostics.has_error()) return;
+        if (has_error()) return;
         ASR::ttype_t *left_type = typed_expr_type(left);
         ASR::ttype_t *right_type = typed_expr_type(right);
         if (left_type == nullptr || right_type == nullptr) return;
         verify_operand_not_assumed_rank(name, "left operand", left_type, loc);
         verify_operand_not_assumed_rank(name, "right operand", right_type, loc);
-        if (diagnostics.has_error()) return;
+        if (has_error()) return;
         if (is_procedure_type(left_type) || is_procedure_type(right_type)
                 || is_struct_like_type(left_type)
                 || is_struct_like_type(right_type)) {
@@ -6302,7 +6315,7 @@ public:
 
     void verify_unary_operand(const char *name, ASR::expr_t *arg,
             const Location &loc) {
-        if (diagnostics.has_error()) return;
+        if (has_error()) return;
         verify_operand_not_assumed_rank(name, "argument",
             typed_expr_type(arg), loc);
     }
@@ -6375,7 +6388,7 @@ public:
             const Location &loc) {
         ASR::symbol_t *struct_sym = dt_sym == nullptr
             ? nullptr : ASRUtils::symbol_get_past_external(dt_sym);
-        if (diagnostics.has_error() || struct_sym == nullptr
+        if (has_error() || struct_sym == nullptr
                 || !ASR::is_a<ASR::Struct_t>(*struct_sym)) {
             return;
         }
@@ -6603,7 +6616,7 @@ public:
     // dimension array and crashes the compiler rather than diagnosing it.
     void verify_dimension_argument(const char *name, ASR::expr_t *array,
             ASR::expr_t *dim, const Location &loc) {
-        if (diagnostics.has_error()
+        if (has_error()
                 || array == nullptr || dim == nullptr) {
             return;
         }
