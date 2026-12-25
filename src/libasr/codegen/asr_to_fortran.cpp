@@ -2499,6 +2499,17 @@ public:
             r += "rank default\n";
             inc_indent();
             for(size_t i = 0; i < x.n_default; i ++) {
+                // Like the other arms, the body may be a block
+                if (ASR::is_a<ASR::BlockCall_t>(*x.m_default[i])) {
+                    ASR::BlockCall_t* block_call = ASR::down_cast<ASR::BlockCall_t>(x.m_default[i]);
+                    LCOMPILERS_ASSERT(ASR::is_a<ASR::Block_t>(*block_call->m_m));
+                    ASR::Block_t* block = ASR::down_cast<ASR::Block_t>(block_call->m_m);
+                    for(size_t k=0; k < block->n_body; k++) {
+                        visit_stmt(*block->m_body[k]);
+                        r += src;
+                    }
+                    continue;
+                }
                 visit_stmt(*x.m_default[i]);
                 r += src;
             }
