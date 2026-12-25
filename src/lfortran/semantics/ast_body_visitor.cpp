@@ -7811,7 +7811,6 @@ public:
                             ASR::array_physical_typeType::DescriptorArray, new_type, nullptr));
                     }
                 }
-                set_string_len_if_needed(x, alloc_args_vec, source_cond, source);
             } else if ( is_mold ) {
                 mold_cond = true;
                 mold = visit_allocate_source(*(x.m_keywords[i].m_value));
@@ -7915,6 +7914,9 @@ public:
                         compiler_options.po.realloc_lhs_arrays, false));
             current_body->push_back(al, assign_source);
             source = tmp_var;
+        }
+        if (source_cond && source != nullptr) {
+            set_string_len_if_needed(x, alloc_args_vec, source_cond, source);
         }
 
         if ( mold_cond || source_cond ) {

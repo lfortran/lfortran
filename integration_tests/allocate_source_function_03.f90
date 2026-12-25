@@ -25,12 +25,21 @@ contains
         mod_calls = mod_calls + 1
         r = real(n + 2)
     end function
+
+    function mod_str_f(n) result(r)
+        integer, intent(in) :: n
+        character(len=n) :: r(2)
+        mod_calls = mod_calls + 1
+        r(1) = repeat('a', n)
+        r(2) = repeat('b', n)
+    end function
 end module
 
 program allocate_source_function_03
     use allocate_source_function_03_mod
     implicit none
     real, allocatable :: c(:, :), d(:, :)
+    character(len=:), allocatable :: s(:)
     integer :: n, local_calls
 
     local_calls = 0
@@ -87,6 +96,18 @@ program allocate_source_function_03
         deallocate(c)
     end do
     if (mod_calls /= 4) error stop 23
+
+    ! Non-constant character length on explicit-shape array result
+    mod_calls = 0
+    do n = 1, 3
+        allocate(s, source=mod_str_f(n))
+        if (size(s) /= 2) error stop 24
+        if (len(s) /= n) error stop 25
+        if (s(1) /= repeat('a', n)) error stop 26
+        if (s(2) /= repeat('b', n)) error stop 27
+        deallocate(s)
+    end do
+    if (mod_calls /= 3) error stop 28
 
     print *, "ok"
 contains

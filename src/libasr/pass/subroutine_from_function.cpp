@@ -1786,6 +1786,15 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                     ASR::make_ImplicitDeallocate_t(al, target->base.loc,
                     to_be_deallocated.p, to_be_deallocated.size())));
             }
+            if (!use_temp_var_for_return &&
+                    ASR::is_a<ASR::Assignment_t>(xx) &&
+                    ASR::down_cast<ASR::Assignment_t>(&xx)->m_realloc_lhs &&
+                    ASRUtils::is_allocatable(target) &&
+                    ASRUtils::is_array(ASRUtils::expr_type(target)) &&
+                    !ASRUtils::is_allocatable(value)) {
+                insert_allocate_stmt_for_array(al, target, value, &pass_result,
+                    nullptr, true);
+            }
             ASR::call_arg_t result_arg;
             prepare_allocatable_character_result(al, target, value, pass_result);
             result_arg.loc = target->base.loc;
