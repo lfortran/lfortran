@@ -34280,9 +34280,35 @@ public:
         throw SemanticAbort();
     }
 
-    // Converts an integer start, end or increment expression of an implied do
-    // loop to the kind of its loop variable, as for a DO loop, so that the
-    // loop control is evaluated in that kind.
+    // The start, end and increment expressions of an implied do loop must be
+    // scalar integers. A real one was valid in the implied do loop of an
+    // input/output list in FORTRAN 77, so it is accepted there (`allow_real`)
+    // with a warning, as for a DO loop.
+    void check_implied_do_loop_control(ASR::expr_t* expr, const std::string &what,
+            bool allow_real) {
+        if (expr == nullptr) {
+            return;
+        }
+        ASR::ttype_t* expr_type = ASRUtils::type_get_past_allocatable_pointer(
+            ASRUtils::expr_type(expr));
+        if (ASR::is_a<ASR::Integer_t>(*expr_type)) {
+            return;
+        }
+        if (allow_real && ASR::is_a<ASR::Real_t>(*expr_type)) {
+            diag.semantic_warning_label(what + " expression in implied do loop"
+                " must be integer", {expr->base.loc}, "");
+            return;
+        }
+        diag.add(Diagnostic("The " + to_lower(what) + " expression of the"
+            " implied do loop must be a scalar integer, not "
+            + ASRUtils::type_to_str_with_kind(expr_type, expr),
+            Level::Error, Stage::Semantic, {Label("", {expr->base.loc})}));
+        throw SemanticAbort();
+    }
+
+    // Converts a start, end or increment expression of an implied do loop to
+    // the type of its loop variable, as for a DO loop, so that the loop
+    // control is evaluated in that kind.
     void cast_to_implied_do_loop_variable(ASR::expr_t* a_var, ASR::expr_t** expr) {
         if (*expr == nullptr) {
             return;
@@ -34291,11 +34317,15 @@ public:
             ASRUtils::expr_type(a_var));
         ASR::ttype_t* expr_type = ASRUtils::type_get_past_allocatable_pointer(
             ASRUtils::expr_type(*expr));
-        if (!ASR::is_a<ASR::Integer_t>(*expr_type)) {
-            return;
-        }
         ImplicitCastRules::set_converted_value(al, (*expr)->base.loc, expr,
             expr_type, var_type, diag);
+        // Use the converted value of a constant real expression itself: code
+        // that evaluates the loop control looks through a Cast and finds a
+        // real constant, which is not an integer value.
+        if (ASR::is_a<ASR::Real_t>(*expr_type)
+                && ASRUtils::expr_value(*expr) != nullptr) {
+            *expr = ASRUtils::expr_value(*expr);
+        }
     }
 
     // Whether an implied-do value has the type of the loop's first value, so
@@ -34408,6 +34438,9 @@ public:
         }
         ASR::expr_t* a_var = ASRUtils::EXPR(ASR::make_Var_t(al, x.base.base.loc, a_sym));
         check_implied_do_loop_variable(a_var, var_name, x.base.base.loc);
+        check_implied_do_loop_control(a_start, "Start", false);
+        check_implied_do_loop_control(a_end, "End", false);
+        check_implied_do_loop_control(a_increment, "Increment", false);
         if( !unique_type ) {
             type = ASRUtils::TYPE(ASR::make_Tuple_t(al, x.base.base.loc, type_tuple.p, type_tuple.size()));
         }
@@ -34929,6 +34962,10 @@ public:
         }
         ASR::expr_t* a_var = ASRUtils::EXPR(ASR::make_Var_t(al, x.base.base.loc, a_sym));
         check_implied_do_loop_variable(a_var, to_lower(x.m_var), x.base.base.loc);
+        bool allow_real = !in_array_constructor;
+        check_implied_do_loop_control(a_start, "Start", allow_real);
+        check_implied_do_loop_control(a_end, "End", allow_real);
+        check_implied_do_loop_control(a_increment, "Increment", allow_real);
         cast_to_implied_do_loop_variable(a_var, &a_start);
         cast_to_implied_do_loop_variable(a_var, &a_end);
         cast_to_implied_do_loop_variable(a_var, &a_increment);
