@@ -9051,7 +9051,27 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
         }
     }
 
-    void materialize_array_actual(ASR::expr_t*& arg) {
+    static ASR::expr_t* restore_array_physical_type(Allocator& al,
+            ASR::expr_t* expr, ASR::array_physical_typeType orig_ptype) {
+        if (!expr || !ASRUtils::is_array(ASRUtils::expr_type(expr))) {
+            return expr;
+        }
+        ASR::array_physical_typeType new_ptype =
+            ASRUtils::extract_physical_type(ASRUtils::expr_type(expr));
+        if (new_ptype == orig_ptype) {
+            return expr;
+        }
+        ASR::ttype_t* cast_type = ASRUtils::duplicate_type(
+            al, ASRUtils::expr_type(expr), nullptr, orig_ptype, true);
+        return ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(
+            al, expr->base.loc, expr, new_ptype, orig_ptype,
+            cast_type, nullptr));
+    }
+
+    void materialize_array_actual(ASR::expr_t*& arg,
+            bool preserve_physical_type = true) {
+        ASR::array_physical_typeType orig_ptype =
+            ASRUtils::extract_physical_type(ASRUtils::expr_type(arg));
         ASR::ArrayPhysicalCast_t* cast = ASR::is_a<ASR::ArrayPhysicalCast_t>(*arg) ?
             ASR::down_cast<ASR::ArrayPhysicalCast_t>(arg) : nullptr;
         // Capture the value, not the call-only descriptor conversion. Semantic
@@ -9068,6 +9088,8 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
             is_assignment_target_array_section_item);
         if (cast) {
             arg = rebuild_array_physical_cast(al, cast, arg);
+        } else if (preserve_physical_type) {
+            arg = restore_array_physical_type(al, arg, orig_ptype);
         }
         current_expr = saved_expr;
     }
@@ -9108,12 +9130,18 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
         for (size_t i = 0; i < x->n_args; i++) {
             original_args.push_back(x->m_args[i].m_value);
         }
+        bool is_elemental = ASRUtils::is_elemental(x->m_name);
         ASR::expr_t** saved_expr = current_expr;
         for (size_t i = 0; i < x->n_args; i++) {
             ASR::expr_t*& arg = x->m_args[i].m_value;
             if (is_association_actual(arg)) {
                 stabilize_actual_designator(arg);
             } else {
+                bool restore_ptype = !is_elemental && arg &&
+                    ASRUtils::is_array(ASRUtils::expr_type(arg));
+                ASR::array_physical_typeType orig_ptype = restore_ptype ?
+                    ASRUtils::extract_physical_type(ASRUtils::expr_type(arg)) :
+                    ASR::array_physical_typeType::DescriptorArray;
                 current_expr = &arg;
                 replace_expr(arg);
                 // Canonical specification expressions can call a helper
@@ -9122,7 +9150,10 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
                 if (arg && metadata_arguments.indices.count(i) &&
                         ASRUtils::is_array(ASRUtils::expr_type(arg)) &&
                         is_temporary_needed(arg)) {
-                    materialize_array_actual(arg);
+                    materialize_array_actual(arg, !is_elemental);
+                }
+                if (restore_ptype) {
+                    arg = restore_array_physical_type(al, arg, orig_ptype);
                 }
             }
         }
@@ -9134,7 +9165,7 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
         ASR::expr_t* shape_arg = ASRUtils::elemental_call_shape_arg(*x);
         if (shape_arg && !ASR::is_a<ASR::ArrayBroadcast_t>(*shape_arg)) {
             x->m_type = rebind_prepared_elemental_shape(al, x->m_type, &shape_arg, 1);
-        } else if (ASRUtils::is_elemental(x->m_name)) {
+        } else if (is_elemental) {
             for (size_t i = 0; i < x->n_args; i++) {
                 if (x->m_args[i].m_value && ASRUtils::is_array(
                         ASRUtils::expr_type(x->m_args[i].m_value)) &&
@@ -9155,7 +9186,7 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
                 ASR::expr_t** current_expr_copy = current_expr;
                 current_expr = &x->m_args[i].m_value;
                 if (ASRUtils::is_array(ASRUtils::expr_type(arg))) {
-                    materialize_array_actual(x->m_args[i].m_value);
+                    materialize_array_actual(x->m_args[i].m_value, !is_elemental);
                 } else if (ASRUtils::is_struct(*ASRUtils::expr_type(arg))) {
                     force_replace_current_expr_for_struct(current_expr,
                         "_result_arg_", al, current_body, current_scope,
