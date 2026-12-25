@@ -16414,12 +16414,21 @@ public:
                                 ASR::String_t* str_type = ASR::down_cast<ASR::String_t>(element_type);
                                 ASR::StringConstant_t* str_const = ASR::down_cast<ASR::StringConstant_t>(tmp_init);
                                 int64_t target_len = ASRUtils::extract_len<SemanticAbort>(str_type->m_len, x.base.base.loc, diag);                                
-                                // The constant may include null characters.
                                 int64_t source_len = ASRUtils::get_fixed_string_len(str_const->m_type);
-                                std::string s = source_len < 0 ? std::string(str_const->m_s)
-                                    : std::string(str_const->m_s, source_len);
-                                if ((int64_t)s.length() < target_len) {
-                                    s.resize(target_len, ' ');
+                                std::string s;
+                                if (ASRUtils::get_string_type(str_const->m_type)->m_kind > 1
+                                        && target_len >= 0 && source_len >= 0) {
+                                    // UTF-8: the lengths count characters, not bytes
+                                    s = ASR::down_cast<ASR::StringConstant_t>(
+                                        ASRUtils::adjust_character_length(tmp_init, target_len,
+                                            source_len, tmp_init->base.loc, al))->m_s;
+                                } else {
+                                    // The constant may include null characters.
+                                    s = source_len < 0 ? std::string(str_const->m_s)
+                                        : std::string(str_const->m_s, source_len);
+                                    if ((int64_t)s.length() < target_len) {
+                                        s.resize(target_len, ' ');
+                                    }
                                 }
                                 tmp_init = ASRUtils::EXPR(ASR::make_StringConstant_t(al, str_const->base.base.loc, s2c(al, s), element_type
                                 ));

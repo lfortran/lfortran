@@ -10710,8 +10710,14 @@ public:
                     std::string initial_string_value;
                     if (x.m_symbolic_value) {
                         ASR::StringConstant_t* str_const = ASR::down_cast<ASR::StringConstant_t>(ASRUtils::expr_value(x.m_symbolic_value));
-                        int64_t len; ASRUtils::extract_value(ASRUtils::get_string_type(str_const->m_type)->m_len, len);
-                        initial_string_value = std::string(str_const->m_s, len);
+                        ASR::String_t* str_const_type = ASRUtils::get_string_type(str_const->m_type);
+                        if (str_const_type->m_kind > 1) {
+                            // UTF-8: the length counts characters, not bytes
+                            initial_string_value = std::string(str_const->m_s);
+                        } else {
+                            int64_t len; ASRUtils::extract_value(str_const_type->m_len, len);
+                            initial_string_value = std::string(str_const->m_s, len);
+                        }
                     } else {
                         initial_string_value = "";
                     }
