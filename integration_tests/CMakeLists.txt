@@ -6835,6 +6835,7 @@ RUN(NAME entry_40 LABELS gfortran llvm) # complex, derived-type, allocatable and
 RUN(NAME entry_41 LABELS gfortran llvm) # INTENT(OUT) dummies through an entry point
 RUN(NAME entry_assumed_size_01 LABELS gfortran llvm) # assumed-size ENTRY-only dummies with explicit interfaces and modules (#17785)
 RUN(NAME entry_assumed_size_02 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # assumed-size ENTRY-only dummies with implicit interfaces (#17785)
+RUN(NAME entry_dummy_procedure_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface --implicit-typing) # undeclared dummy procedures in procedures with ENTRY
 RUN(NAME entry_parameter_01 LABELS gfortran llvm)
 RUN(NAME entry_access_01 LABELS gfortran llvm)
 RUN(NAME entry_generic_01 LABELS gfortran llvm) # generics and operators used in a procedure with ENTRY
