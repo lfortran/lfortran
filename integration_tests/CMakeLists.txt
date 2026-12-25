@@ -4806,6 +4806,7 @@ RUN(NAME recursion_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME recursion_03 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME recursion_04 LABELS gfortran llvm)
 RUN(NAME recursion_05 LABELS gfortran llvm)
+RUN(NAME recursion_array_extent_01 LABELS gfortran llvm) # the extent of a local array belongs to one call of a recursive procedure (#13667)
 RUN(NAME recursion_06 LABELS gfortran llvm EXTRAFILES recursion_06_module.f90)
 RUN(NAME recursion_07 LABELS gfortran llvm)
 # GFortran 15 has an internal compiler error on recursion_08 (`reduce` with a
