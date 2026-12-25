@@ -10091,6 +10091,7 @@ RUN(NAME derived_types_vector_subscript_06 LABELS gfortran llvm)
 RUN(NAME derived_types_vector_subscript_07 LABELS gfortran llvm)
 RUN(NAME derived_types_vector_subscript_08 LABELS gfortran llvm)
 RUN(NAME derived_types_array_section_member_01 LABELS gfortran llvm)
+RUN(NAME derived_types_array_section_member_02 LABELS gfortran llvm) # an element of an array component below an array component's section (#21030)
 
 RUN(NAME allocate_source_poly_to_mono_01 LABELS gfortran llvm)
 

@@ -847,6 +847,17 @@ public:
         }
 
         void visit_StructInstanceMember(const ASR::StructInstanceMember_t& x) {
+            // `w%u(2)%v` is shaped like `w%u(2)`, see visit_ArrayItem.
+            ASR::expr_t* base = x.m_v;
+            while (ASR::is_a<ASR::StructInstanceMember_t>(*base)) {
+                base = ASR::down_cast<ASR::StructInstanceMember_t>(base)->m_v;
+            }
+            if (ASR::is_a<ASR::ArrayItem_t>(*base) &&
+                    ASRUtils::struct_base_lending_shape(
+                        ASR::down_cast<ASR::ArrayItem_t>(base)) != nullptr) {
+                visit_expr(*base);
+                return;
+            }
             ASR::StructInstanceMember_t *xx = const_cast<ASR::StructInstanceMember_t*>(&x);
             push_expr_if_array((ASR::expr_t *)xx);
         }

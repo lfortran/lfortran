@@ -7528,3 +7528,26 @@ end function cc1_star_kind_2
 character(kind=:, len=5) function cc1_colon_kind()  ! {Error} Expected initialization expression for kind
     cc1_colon_kind = "ab"
 end function cc1_colon_kind
+
+! A second part of nonzero rank after an element of an array component
+module cc1_part_rank_mod
+    implicit none
+    type :: cc1_leaf_t
+        integer :: w = 1, v(2) = 2
+    end type
+    type :: cc1_twig_t
+        type(cc1_leaf_t) :: leaf(2)
+        type(cc1_leaf_t), allocatable :: bud(:)
+    end type
+    type :: cc1_tree_t
+        type(cc1_twig_t) :: twig(4)
+    end type
+contains
+    subroutine cc1_part_rank_use(t)
+        type(cc1_tree_t), intent(in) :: t
+        print *, t%twig(2:3)%leaf(1:2)%w  ! {Error} The expression with derived types contains two or more arrays.
+        print *, t%twig(2:3)%leaf(1)%v(1:2)  ! {Error} The expression with derived types contains two or more arrays.
+        print *, t%twig(2:3)%bud(1)%w  ! {Error} The expression with derived types contains two or more arrays.
+        print *, t%twig(2:3)%leaf(1)%v(2)
+    end subroutine
+end module
