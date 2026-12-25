@@ -2838,6 +2838,39 @@ def test_monolithic_native_object_symbol_names(lfortran, workdir):
             ["scale_main.o", "scale_bindc.o", "libscale.a"], "bindc_label", ["40"]
         )
 
+        # 4. A native object with an initialized common block replaces the
+        #    BLOCK DATA member of the archive.
+        write(
+            "tank_main.f90",
+            "program tank_main\n"
+            "    implicit none\n"
+            "    integer :: level\n"
+            "    common /tank/ level\n"
+            "    print '(i0)', level\n"
+            "end program\n",
+        )
+        for name, value in (("tank_native", 5), ("tank_lib", 9)):
+            write(
+                f"{name}.f90",
+                f"block data {name}\n"
+                "    implicit none\n"
+                "    integer :: level\n"
+                "    common /tank/ level\n"
+                f"    data level /{value}/\n"
+                "end block data\n",
+            )
+        failures += expect_ok(
+            [lfortran, "--no-color", "--separate-compilation", "-c", "tank_native.f90"],
+            cwd,
+            "compile tank_native.f90 to a native object",
+        )
+        for src in ("tank_main.f90", "tank_lib.f90"):
+            failures += expect_ok([lfortran, "--no-color", "-c", src], cwd, f"compile {src}")
+        failures += expect_ok([ar, "rcs", "libtank.a", "tank_lib.o"], cwd, "ar libtank.a")
+        failures += expect_output(
+            ["tank_main.o", "tank_native.o", "libtank.a"], "native_block_data", ["5"]
+        )
+
     return failures
 
 

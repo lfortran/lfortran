@@ -350,6 +350,12 @@ std::string resolve_root_module_name(const ASR::Module_t &m, SymbolTable &tu_sym
     return root;
 }
 
+// The symbol of the storage: a binding label, or the name with an underscore
+std::string common_block_link_name(const ASR::CommonBlock_t &x) {
+    return x.m_link_name != nullptr && x.m_link_name[0] != '\0'
+        ? std::string(x.m_link_name) : to_lower(x.m_name);
+}
+
 class ManifestRefCollector : public ASR::BaseWalkVisitor<ManifestRefCollector> {
 public:
     SymbolTable &tu_symtab;
@@ -419,7 +425,7 @@ public:
     }
 
     void visit_CommonBlock(const ASR::CommonBlock_t &x) {
-        needed_globals.insert("common:" + to_lower(x.m_name));
+        needed_globals.insert("common:" + common_block_link_name(x));
         ASR::BaseWalkVisitor<ManifestRefCollector>::visit_CommonBlock(x);
     }
 };
@@ -539,7 +545,7 @@ ASRObjectManifest build_asr_object_manifest(const ASR::TranslationUnit_t &tu) {
                 if (ASR::is_a<ASR::CommonBlock_t>(*bkv.second)) {
                     ASR::CommonBlock_t *cb = ASR::down_cast<ASR::CommonBlock_t>(bkv.second);
                     if (cb->m_role != ASR::common_block_roleType::Initialized) continue;
-                    defined_globals.insert("common:" + to_lower(cb->m_name));
+                    defined_globals.insert("common:" + common_block_link_name(*cb));
                     if (cb->m_link_name != nullptr && cb->m_link_name[0] != '\0') {
                         defined_globals.insert("symbol:" + std::string(cb->m_link_name));
                     }

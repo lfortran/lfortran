@@ -3435,9 +3435,7 @@ std::vector<const MonolithicASRUnit *> select_monolithic_units(
             return scan.native_object_symbols.count(dg.substr(7)) != 0;
         }
         if (LCompilers::startswith(dg, "common:")) {
-            std::string name = dg.substr(7);
-            return scan.native_object_symbols.count(name) != 0
-                || scan.native_object_symbols.count(name + "_") != 0;
+            return scan.native_object_symbols.count(dg.substr(7)) != 0;
         }
         if (LCompilers::startswith(dg, "blockdata:")) {
             return false;
