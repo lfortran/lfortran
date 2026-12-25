@@ -560,6 +560,85 @@ def test_monolithic_native_c_archive_calls_fortran(lfortran, workdir):
     return failures
 
 
+def test_monolithic_merged_object(lfortran, workdir):
+    """`ld -r` puts the ASR of several objects into one section; use all of them."""
+    if os.name == "nt":
+        return []
+    ld = shutil.which("ld")
+    ar = shutil.which("ar")
+    if not ld or not ar:
+        return []
+    sources = {
+        "merged_one.f90": (
+            "module merged_one_mod\n"
+            "    implicit none\n"
+            "    integer, parameter :: base = 10\n"
+            "end module\n"
+            "integer function merged_one()\n"
+            "    use merged_one_mod, only: base\n"
+            "    merged_one = base + 1\n"
+            "end function\n"
+        ),
+        "merged_two.f90": (
+            "integer function merged_two()\n"
+            "    merged_two = 2\n"
+            "end function\n"
+        ),
+        "merged_three.f90": (
+            "integer function merged_three()\n"
+            "    merged_three = 3\n"
+            "end function\n"
+        ),
+        "merged_main.f90": (
+            "program merged_main\n"
+            "    implicit none\n"
+            "    interface\n"
+            "        integer function merged_one()\n"
+            "        end function\n"
+            "        integer function merged_two()\n"
+            "        end function\n"
+            "        integer function merged_three()\n"
+            "        end function\n"
+            "    end interface\n"
+            "    if (merged_one() /= 11) error stop 1\n"
+            "    if (merged_two() /= 2) error stop 2\n"
+            "    if (merged_three() /= 3) error stop 3\n"
+            "end program\n"
+        ),
+    }
+    failures = []
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        for name, text in sources.items():
+            with open(os.path.join(cwd, name), "w") as f:
+                f.write(text)
+        failures += expect_ok(
+            [lfortran, "--no-color", "-c", *sources], cwd, "compile the merged objects"
+        )
+        failures += expect_ok(
+            [ld, "-r", "merged_one.o", "merged_two.o", "merged_three.o",
+             "-o", "merged.o"],
+            cwd, "merge the objects",
+        )
+        failures += expect_ok(
+            [ar, "rc", "libmerged.a", "merged.o"], cwd, "archive the merged object"
+        )
+        if failures:
+            return failures
+        for label, inputs in (
+            ("object", ["merged.o"]),
+            ("archive", ["-L.", "-lmerged"]),
+        ):
+            exe = os.path.join(cwd, "merged_" + label)
+            link_failures = expect_ok(
+                [lfortran, "--no-color", "merged_main.o", *inputs, "-o", exe],
+                cwd, f"link a merged {label}",
+            )
+            failures += link_failures
+            if not link_failures:
+                failures += expect_ok([exe], cwd, f"run a merged {label}")
+    return failures
+
+
 def test_monolithic_retained_pdt_module_location_reporting(lfortran, workdir):
     failures = []
     with tempfile.TemporaryDirectory(dir=workdir) as cwd:
@@ -2360,6 +2439,7 @@ def main():
     failures += test_monolithic_native_c_archive_calls_fortran(
         args.lfortran, args.workdir
     )
+    failures += test_monolithic_merged_object(args.lfortran, args.workdir)
     failures += test_monolithic_retained_pdt_module_location_reporting(
         args.lfortran, args.workdir
     )

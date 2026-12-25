@@ -2994,10 +2994,12 @@ std::optional<uint32_t> object_symbol_flags(const SymRef &sym) {
     }
 }
 
-bool extract_asr_payload_from_object(
+// Collects the ASR sections of an object; `ld -r` can leave several payloads.
+bool extract_asr_section_from_object(
         const llvm::object::ObjectFile &object,
-        std::string &payload,
+        std::string &asr_section,
         std::string &error_message) {
+    bool found = false;
     for (const auto &section : object.sections()) {
         auto name_or_err = object_section_name(section);
         if (!name_or_err) {
@@ -3012,8 +3014,8 @@ bool extract_asr_payload_from_object(
             error_message = llvm::toString(contents_or_err.takeError());
             return false;
         }
-        payload.assign(contents_or_err->data(), contents_or_err->size());
-        return true;
+        asr_section.append(contents_or_err->data(), contents_or_err->size());
+        found = true;
     }
     // On WebAssembly targets, LLVM emits explicit-section globals as named
     // Wasm data segments inside the single "DATA" section rather than custom
@@ -3021,14 +3023,14 @@ bool extract_asr_payload_from_object(
     if (auto *wasm_obj = llvm::dyn_cast<llvm::object::WasmObjectFile>(&object)) {
         for (const llvm::object::WasmSegment &seg : wasm_obj->dataSegments()) {
             if (is_lfortran_asr_section_name(seg.Data.Name)) {
-                payload.assign(
+                asr_section.append(
                     reinterpret_cast<const char *>(seg.Data.Content.data()),
                     seg.Data.Content.size());
-                return true;
+                found = true;
             }
         }
     }
-    return false;
+    return found;
 }
 
 LCompilers::ASRObjectCompileOptions build_asr_object_compile_options(
@@ -3191,9 +3193,9 @@ int inspect_archive_for_asr(
         }
         if (auto *child_obj = llvm::dyn_cast<llvm::object::ObjectFile>(
                 child_bin_or_err->get())) {
-            std::string payload;
+            std::string asr_section;
             std::string sec_err;
-            if (extract_asr_payload_from_object(*child_obj, payload, sec_err)) {
+            if (extract_asr_section_from_object(*child_obj, asr_section, sec_err)) {
                 if (compiler_options.separate_compilation) {
                     std::cerr << "error: archive '" << archive_path
                         << "' contains object member compiled without '--separate-compilation'; "
@@ -3201,10 +3203,10 @@ int inspect_archive_for_asr(
                         << std::endl;
                     return 1;
                 }
-                auto manifest_res = LCompilers::read_asr_object_manifest(payload);
-                if (!manifest_res.ok) {
+                auto units_res = LCompilers::read_asr_object_units(asr_section);
+                if (!units_res.ok) {
                     std::cerr << "error: failed to read monolithic ASR metadata from archive '"
-                        << archive_path << "': " << manifest_res.error.message << std::endl;
+                        << archive_path << "': " << units_res.error.message << std::endl;
                     return 1;
                 }
                 std::string member_name = archive_path;
@@ -3213,8 +3215,10 @@ int inspect_archive_for_asr(
                 } else {
                     llvm::consumeError(cname.takeError());
                 }
-                scan.archive_units.push_back(MonolithicASRUnit{
-                    std::move(member_name), std::move(payload), std::move(manifest_res.result)});
+                for (LCompilers::ASRObjectUnit &unit : units_res.result) {
+                    scan.archive_units.push_back(MonolithicASRUnit{
+                        member_name, std::move(unit.payload), std::move(unit.manifest)});
+                }
                 has_asr_members = true;
             } else if (!sec_err.empty()) {
                 std::cerr << "error: failed to inspect archive '" << archive_path
@@ -3271,9 +3275,9 @@ int scan_monolithic_link_inputs(
             }
             llvm::object::Binary *bin = binary_or_err->getBinary();
             if (auto *obj = llvm::dyn_cast<llvm::object::ObjectFile>(bin)) {
-                std::string payload;
+                std::string asr_section;
                 std::string sec_err;
-                if (extract_asr_payload_from_object(*obj, payload, sec_err)) {
+                if (extract_asr_section_from_object(*obj, asr_section, sec_err)) {
                     if (compiler_options.separate_compilation) {
                         std::cerr << "error: object file '" << input.value
                             << "' was compiled without '--separate-compilation'; "
@@ -3281,14 +3285,16 @@ int scan_monolithic_link_inputs(
                             << std::endl;
                         return 1;
                     }
-                    auto manifest_res = LCompilers::read_asr_object_manifest(payload);
-                    if (!manifest_res.ok) {
+                    auto units_res = LCompilers::read_asr_object_units(asr_section);
+                    if (!units_res.ok) {
                         std::cerr << "error: failed to read monolithic ASR metadata from '"
-                            << input.value << "': " << manifest_res.error.message << std::endl;
+                            << input.value << "': " << units_res.error.message << std::endl;
                         return 1;
                     }
-                    scan.direct_units.push_back(MonolithicASRUnit{
-                        input.value, std::move(payload), std::move(manifest_res.result)});
+                    for (LCompilers::ASRObjectUnit &unit : units_res.result) {
+                        scan.direct_units.push_back(MonolithicASRUnit{
+                            input.value, std::move(unit.payload), std::move(unit.manifest)});
+                    }
                     scan.consumed_link_inputs[idx] = true;
                 } else if (!sec_err.empty()) {
                     std::cerr << "error: failed to inspect object file '" << input.value
@@ -4607,18 +4613,20 @@ MonolithicShowASR load_monolithic_asr_for_show(
             }
             llvm::object::Binary *bin = binary_or_err->getBinary();
             if (auto *obj = llvm::dyn_cast<llvm::object::ObjectFile>(bin)) {
-                std::string payload;
+                std::string asr_section;
                 std::string sec_err;
-                if (extract_asr_payload_from_object(*obj, payload, sec_err)) {
-                    auto manifest_res = LCompilers::read_asr_object_manifest(payload);
-                    if (!manifest_res.ok) {
+                if (extract_asr_section_from_object(*obj, asr_section, sec_err)) {
+                    auto units_res = LCompilers::read_asr_object_units(asr_section);
+                    if (!units_res.ok) {
                         std::cerr << "error: failed to read monolithic ASR metadata from '"
-                            << f << "': " << manifest_res.error.message << std::endl;
+                            << f << "': " << units_res.error.message << std::endl;
                         out.exit_code = 1;
                         return out;
                     }
-                    scan.direct_units.push_back(MonolithicASRUnit{
-                        f, std::move(payload), std::move(manifest_res.result)});
+                    for (LCompilers::ASRObjectUnit &unit : units_res.result) {
+                        scan.direct_units.push_back(MonolithicASRUnit{
+                            f, std::move(unit.payload), std::move(unit.manifest)});
+                    }
                     has_asr_objects = true;
                 } else if (!sec_err.empty()) {
                     std::cerr << "error: failed to inspect object file '" << f
