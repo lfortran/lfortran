@@ -2642,7 +2642,11 @@ namespace Rand {
             Vec<ASR::expr_t*> seed_call_args; seed_call_args.reserve(al, 1);
             seed_call_args.push_back(al, args[0]);
             ASR::expr_t *discard = declare("_lcompilers_rand_seed_result", arg_types[0], Local);
-            body.push_back(al, b.Assignment(discard, b.Call(seed_sym, seed_call_args, arg_types[0])));
+            // As in GFortran, `rand(0)` returns the next number of the
+            // sequence; any other flag starts a new sequence.
+            body.push_back(al, b.If(b.NotEq(args[0], b.i_t(0, arg_types[0])), {
+                b.Assignment(discard, b.Call(seed_sym, seed_call_args, arg_types[0]))
+            }, {}));
         }
 
         {
