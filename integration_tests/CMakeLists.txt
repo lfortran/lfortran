@@ -2761,6 +2761,7 @@ RUN(NAME intrinsics_529 LABELS gfortran llvm) # eoshift with a run-time DIM (#16
 RUN(NAME intrinsics_530 LABELS gfortran llvm) # maskr(bit_size - 1) with a run-time argument under --fast
 RUN(NAME intrinsics_531 LABELS gfortran llvm fortran) # specific intrinsic argument beside a procedure named like its wrapper
 RUN(NAME intrinsics_isnan_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc) # inline isnan and ieee_is_nan including under --fast
+RUN(NAME isnan_pointer_01 LABELS gfortran llvm)
 RUN(NAME intrinsics_repeat_mixed_kinds_01 LABELS gfortran llvm) # repeat with mixed character kinds and integer kinds (#19038)
 RUN(NAME intrinsics_repeat_null_01 LABELS gfortran llvm) # repeat and compile-time string operations with embedded NUL characters
 RUN(NAME intrinsics_elemental_runtime_01 LABELS gfortran llvm cpp) # floor/ceiling/nint/real/int/sqrt/atan2/sign/mod/modulo/merge of run-time arguments in the C++ backend (#16046)
