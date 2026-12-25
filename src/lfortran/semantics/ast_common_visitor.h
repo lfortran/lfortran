@@ -24397,9 +24397,9 @@ public:
 
     // F2018 17.11: these eight inquiries accept a scalar or an array X and
     // return a scalar logical that depends only on the kind of X. The runtime
-    // specifics are scalar (nan/inf/datatype are elemental, so an array X
-    // would otherwise return an array). Their module is compiled with the C++
-    // backend, which has no assumed-rank argument ABI.
+    // specifics are scalar and not elemental, so that they do not match an
+    // array X. Their module is compiled with the C++ backend, which has no
+    // assumed-rank argument ABI.
     bool is_ieee_support_scalar_inquiry_specific(ASR::symbol_t *spec) {
         if (spec == nullptr) {
             return false;
@@ -24460,10 +24460,9 @@ public:
         return false;
     }
 
-    // Replace a real array actual with a same-kind scalar only when resolution
-    // on the original actuals did not select a non-elemental specific, and the
-    // elemental match (or, if nothing matches, some specific) is one of the
-    // eight inquiries. A user specific that matches the array keeps it.
+    // Replace a real array actual with a same-kind scalar only when no specific
+    // matches the original actuals and some specific is one of the eight
+    // inquiries. A user specific that matches the array keeps it.
     // The caller selects again on the arguments this leaves behind.
     void scalarize_ieee_support_inquiry_args(ASR::symbol_t *sym,
             Vec<ASR::call_arg_t> &args, bool is_dt_present=false) {
@@ -24480,22 +24479,17 @@ public:
         int idx = ASRUtils::select_generic_procedure(args, *gp, loc,
             ignore_error, false, is_dt_present);
         if (idx != -1) {
-            ASR::symbol_t *spec = gp->m_procs[idx];
-            if (!ASRUtils::is_elemental(spec)
-                    || !is_ieee_support_scalar_inquiry_specific(spec)) {
-                return;
+            return;
+        }
+        bool inquiry = false;
+        for (size_t i = 0; i < gp->n_procs; i++) {
+            if (is_ieee_support_scalar_inquiry_specific(gp->m_procs[i])) {
+                inquiry = true;
+                break;
             }
-        } else {
-            bool inquiry = false;
-            for (size_t i = 0; i < gp->n_procs; i++) {
-                if (is_ieee_support_scalar_inquiry_specific(gp->m_procs[i])) {
-                    inquiry = true;
-                    break;
-                }
-            }
-            if (!inquiry) {
-                return;
-            }
+        }
+        if (!inquiry) {
+            return;
         }
         for (size_t i = 0; i < args.size(); i++) {
             ASR::expr_t *value = args.p[i].m_value;
