@@ -3260,6 +3260,24 @@ ASR::asr_t* getStructInstanceMember_t(Allocator& al, const Location& loc,
     }
 }
 
+ASR::symbol_t* type_bound_generic(ASR::expr_t* operand, const std::string &name) {
+    if (!ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(
+            ASRUtils::expr_type(operand)))) {
+        return nullptr;
+    }
+    ASR::symbol_t* struct_sym = ASRUtils::symbol_get_past_external(
+        ASRUtils::get_struct_sym_from_struct_expr(operand));
+    while (struct_sym != nullptr && ASR::is_a<ASR::Struct_t>(*struct_sym)) {
+        ASR::Struct_t* struct_t = ASR::down_cast<ASR::Struct_t>(struct_sym);
+        ASR::symbol_t* generic = struct_t->m_symtab->get_symbol(name);
+        if (generic != nullptr) {
+            return generic;
+        }
+        struct_sym = ASRUtils::symbol_get_past_external(struct_t->m_parent);
+    }
+    return nullptr;
+}
+
 ASR::symbol_t* host_generic(ASR::symbol_t* generic, const std::string &name,
         bool is_function) {
     SymbolTable* scope = ASRUtils::symbol_parent_symtab(generic);
@@ -4926,28 +4944,36 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
                             SetChar& current_module_dependencies,
                             const std::function<void(const std::string&, const Location&)> err,
                             ASR::symbol_t* generic) {
-    ASR::ttype_t* left_type = ASRUtils::expr_type(left);
-    ASR::Struct_t* left_struct = nullptr;
-    if (ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(left_type))) {
-        left_struct = ASR::down_cast<ASR::Struct_t>(ASRUtils::symbol_get_past_external(ASRUtils::symbol_get_past_external(ASRUtils::get_struct_sym_from_struct_expr(left))));
-    }
     bool found = false;
-    if (is_op_overloaded(op, intrinsic_op_name, curr_scope, left_struct)) {
+    ASR::symbol_t* left_sym = type_bound_generic(left, intrinsic_op_name);
+    ASR::symbol_t* right_sym = type_bound_generic(right, intrinsic_op_name);
+    if (left_sym != nullptr || right_sym != nullptr
+            || is_op_overloaded(op, intrinsic_op_name, curr_scope, nullptr)) {
         ASR::symbol_t* sym = generic != nullptr ? generic
             : curr_scope->resolve_symbol(intrinsic_op_name);
-        ASR::symbol_t* orig_sym = ASRUtils::symbol_get_past_external(sym);
-        if (left_struct != nullptr && orig_sym == nullptr) {
-            orig_sym = left_struct->m_symtab->resolve_symbol(intrinsic_op_name);
+        // F2023 10.1.6.1: the operation can be defined by the interface
+        // operator and by the type-bound operators of both operands.
+        // Each item is a specific procedure and whether its generic is type-bound.
+        std::vector<std::pair<ASR::symbol_t*, bool>> specifics;
+        ASR::symbol_t* interface_sym = ASRUtils::symbol_get_past_external(sym);
+        for (ASR::symbol_t* operator_sym : {interface_sym, left_sym,
+                right_sym == left_sym ? nullptr : right_sym}) {
+            if (operator_sym == nullptr) continue;
+            ASR::CustomOperator_t* gen_proc = ASR::down_cast<ASR::CustomOperator_t>(operator_sym);
+            for (size_t i = 0; i < gen_proc->n_procs; i++) {
+                specifics.push_back({gen_proc->m_procs[i],
+                    is_type_bound_generic(operator_sym)});
+            }
         }
-        ASR::CustomOperator_t* gen_proc = ASR::down_cast<ASR::CustomOperator_t>(orig_sym);
-        for (size_t i = 0; i < gen_proc->n_procs && !found; i++) {
+        for (size_t i = 0; i < specifics.size() && !found; i++) {
+            auto [specific, is_type_bound] = specifics[i];
             ASR::symbol_t* proc;
             ASR::StructMethodDeclaration_t* cp = type_bound_specific_binding(
-                gen_proc->m_procs[i], nullptr);
+                specific, nullptr);
             if (cp != nullptr) {
                 proc = ASRUtils::symbol_get_past_external(cp->m_proc);
             } else {
-                proc = ASRUtils::symbol_get_past_external(gen_proc->m_procs[i]);
+                proc = ASRUtils::symbol_get_past_external(specific);
             }
             switch (proc->type) {
                 case ASR::symbolType::Function: {
@@ -4963,8 +4989,8 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
                             a_args.push_back(al, ASR::call_arg_t{ left->base.loc, left });
                             a_args.push_back(al, ASR::call_arg_t{ right->base.loc, right });
                             ASR::symbol_t* a_name = nullptr;
-                            if (sym != nullptr && !is_type_bound_generic(sym) && cp == nullptr) {
-                                a_name = gen_proc->m_procs[i];
+                            if (!is_type_bound && cp == nullptr) {
+                                a_name = specific;
                             } else {
                                 a_name = import_type_bound_specific(al, curr_scope, proc,
                                     intrinsic_op_name);
@@ -5033,7 +5059,7 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
                                 }
                             }
                             asr = ASRUtils::make_FunctionCall_t_util(
-                                al, loc, a_name, sym, a_args.p, 2, return_type, nullptr, nullptr);
+                                al, loc, a_name, is_type_bound ? nullptr : sym, a_args.p, 2, return_type, nullptr, nullptr);
                         }
                     }
                     break;
