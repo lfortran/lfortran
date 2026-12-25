@@ -4830,6 +4830,30 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             (ASRUtils::is_simd_array(xx.m_target) && ASRUtils::is_simd_array(xx.m_value)) ) {
             return ;
         }
+        // Avoid unrolling large ArrayConstant assignments element by element:
+        // hoist them to a named constant (Parameter) so the general loop copies
+        // from static data in O(1) statements and code size.
+        if (xx.m_overloaded == nullptr &&
+                ASR::is_a<ASR::ArrayConstant_t>(*xx.m_value)) {
+            ASR::ArrayConstant_t* ac = ASR::down_cast<ASR::ArrayConstant_t>(xx.m_value);
+            constexpr int64_t array_const_unroll_limit = 64;
+            ASR::ttype_t* elem_type = ASRUtils::type_get_past_array(ac->m_type);
+            int kind = ASRUtils::extract_kind_from_ttype_t(elem_type);
+            bool is_static_numeric_or_logical =
+                ASR::is_a<ASR::Integer_t>(*elem_type) ||
+                ASR::is_a<ASR::Logical_t>(*elem_type) ||
+                ((ASR::is_a<ASR::Real_t>(*elem_type) ||
+                  ASR::is_a<ASR::Complex_t>(*elem_type)) &&
+                 (kind == 4 || kind == 8));
+            if (is_static_numeric_or_logical &&
+                    PassUtils::is_nameable_array_constant(ac, /*allow_multidim=*/true) &&
+                    ASRUtils::get_fixed_size_of_array(ac->m_type) > array_const_unroll_limit &&
+                    ASRUtils::extract_n_dims_from_ttype(ac->m_type) ==
+                        ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(xx.m_target))) {
+                xx.m_value = PassUtils::create_named_array_constant(
+                    al, ac, current_scope);
+            }
+        }
         bool is_target_assumed_rank = (ASR::is_a<ASR::ArrayPhysicalCast_t>(*xx.m_target) && 
             ASR::down_cast<ASR::ArrayPhysicalCast_t>(xx.m_target)->m_old == ASR::array_physical_typeType::AssumedRankArray) 
             || ASRUtils::is_assumed_rank_array(ASRUtils::expr_type(xx.m_target));

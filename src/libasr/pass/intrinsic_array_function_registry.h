@@ -9,6 +9,7 @@
 #include <libasr/casting_utils.h>
 
 #include <cmath>
+#include <cstring>
 #include <string>
 #include <numeric>
 #include <tuple>
@@ -39,13 +40,11 @@ inline T complex_element_from_constant(const ASR::ComplexConstant_t *c) {
 }
 
 // The largest number of elements of an array result that a bounded array
-// intrinsic folder (`spread` of a rank >= 2 `source`) folds to an
-// ArrayConstant. Every use of a large ArrayConstant in executable code costs
-// compile time and memory roughly in proportion to its size (about 0.1 ms
-// and 40 KB per element; 2e5 elements take 25 s and 5.7 GB), while the same
-// call evaluated at run time compiles in milliseconds. Larger results are
-// left to run time; in a constant expression they are then rejected as not
-// constant.
+// intrinsic folder (`spread`) folds to an ArrayConstant. Folding huge array
+// results at compile time bloats the generated binary with static constant
+// data, while evaluating the call at run time compiles in milliseconds with
+// low memory and binary size. Larger results are left to run time; in a
+// constant expression they are then rejected as not constant.
 constexpr int64_t array_fold_size_limit = 4096;
 
 /************************* Intrinsic Array Functions **************************/
@@ -3968,20 +3967,57 @@ namespace Spread {
         if (total != size) {
             return nullptr;
         }
-        // Scalar and rank-1 sources are folded at any size; rank >= 2
-        // sources only up to `array_fold_size_limit` result elements
-        if (rank > 1 && size > 0 && ncopies > array_fold_size_limit / size) {
+        // Every rank is bounded by `array_fold_size_limit` result elements so
+        // large spreads stay run-time calls instead of bloating the binary
+        // with static constant data.
+        if (size > 0 && ncopies > 0 && ncopies > array_fold_size_limit / size) {
             return nullptr;
         }
-        std::vector<ASR::expr_t*> elements = constant_elements(al, args[0], size);
-        std::vector<ASR::expr_t*> m_eles;
-        for (int64_t first = 0; first < size; first += block) {
-            for (int64_t j = 0; j < ncopies; j++) {
-                m_eles.insert(m_eles.end(), elements.begin() + first,
-                    elements.begin() + first + block);
+        ASR::ArrayConstant_t *source_const =
+            ASR::down_cast<ASR::ArrayConstant_t>(source_value);
+        if (size == 0 || ncopies <= 0) {
+            return ASRUtils::EXPR(ASR::make_ArrayConstant_t(
+                al, loc, 0, nullptr, type, source_const->m_storage_format));
+        }
+        ASR::ttype_t *elem_type = ASRUtils::type_get_past_array(source_const->m_type);
+        if (ASRUtils::is_character(*elem_type)) {
+            int64_t str_len = -1;
+            ASR::expr_t *m_len = ASR::down_cast<ASR::String_t>(elem_type)->m_len;
+            if (!m_len || !ASRUtils::extract_value(ASRUtils::expr_value(m_len), str_len) || str_len < 0) {
+                return nullptr;
             }
         }
-        return b.ArrayConstant(m_eles, extract_type(type), false, type);
+        int64_t elem_bytes = ASRUtils::get_ArrayConstant_data_size(1, elem_type);
+        if (source_const->m_n_data != size * elem_bytes) {
+            return nullptr;
+        }
+        int64_t result_size = size * ncopies;
+        int64_t total_bytes = result_size * elem_bytes;
+        void *res_data = nullptr;
+        bool is_str = ASRUtils::is_character(*elem_type);
+        if (total_bytes > 0) {
+            uint8_t *dst = new uint8_t[total_bytes + (is_str ? 1 : 0)];
+            const uint8_t *src = static_cast<const uint8_t*>(source_const->m_data);
+            int64_t block_bytes = block * elem_bytes;
+            int64_t out_offset = 0;
+            for (int64_t first = 0; first < size; first += block) {
+                const uint8_t *src_block = src + first * elem_bytes;
+                for (int64_t j = 0; j < ncopies; j++) {
+                    std::memcpy(dst + out_offset, src_block, block_bytes);
+                    out_offset += block_bytes;
+                }
+            }
+            if (is_str) {
+                dst[total_bytes] = '\0';
+            }
+            res_data = dst;
+        } else if (is_str) {
+            char *dst = new char[1];
+            dst[0] = '\0';
+            res_data = dst;
+        }
+        return ASRUtils::EXPR(ASR::make_ArrayConstant_t(
+            al, loc, total_bytes, res_data, type, source_const->m_storage_format));
     }
 
     // The extent of dimension `i_ + 1` of `spread(array, dim, ncopies)`,

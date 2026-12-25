@@ -1622,9 +1622,24 @@ namespace LCompilers {
 
         // A non-empty rank one constant, which can be named as a named
         // constant (parameter); backends keep that as static data.
-        bool is_nameable_array_constant(ASR::ArrayConstant_t* x) {
-            return ASRUtils::extract_n_dims_from_ttype(x->m_type) == 1 &&
-                ASRUtils::get_fixed_size_of_array(x->m_type) > 0;
+        bool is_nameable_array_constant(ASR::ArrayConstant_t* x, bool allow_multidim) {
+            ASR::dimension_t* orig_dims = nullptr;
+            size_t n_dims = ASRUtils::extract_dimensions_from_ttype(x->m_type, orig_dims);
+            if (n_dims == 0 || (!allow_multidim && n_dims != 1)) {
+                return false;
+            }
+            if (ASRUtils::get_fixed_size_of_array(x->m_type) <= 0) {
+                return false;
+            }
+            for (size_t i = 0; i < n_dims; i++) {
+                int64_t len = -1;
+                if (!orig_dims[i].m_length ||
+                        !ASRUtils::extract_value(ASRUtils::expr_value(orig_dims[i].m_length), len) ||
+                        len <= 0) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         ASR::expr_t* create_named_array_constant(Allocator& al,
@@ -1636,14 +1651,22 @@ namespace LCompilers {
             // allocatable target); a named constant is a fixed size array
             // with lower bound 1, like one declared in the source.
             ASR::ttype_t* index_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+            ASR::dimension_t* orig_dims = nullptr;
+            size_t n_dims = ASRUtils::extract_dimensions_from_ttype(x->m_type, orig_dims);
             Vec<ASR::dimension_t> dims;
-            dims.reserve(al, 1);
-            ASR::dimension_t dim;
-            dim.loc = loc;
-            dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, index_type));
-            dim.m_length = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc,
-                ASRUtils::get_fixed_size_of_array(x->m_type), index_type));
-            dims.push_back(al, dim);
+            dims.reserve(al, n_dims);
+            for (size_t i = 0; i < n_dims; i++) {
+                int64_t len = 0;
+                bool ok = orig_dims[i].m_length &&
+                    ASRUtils::extract_value(ASRUtils::expr_value(orig_dims[i].m_length), len);
+                LCOMPILERS_ASSERT(ok && len > 0);
+                (void)ok;
+                ASR::dimension_t dim;
+                dim.loc = loc;
+                dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, index_type));
+                dim.m_length = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, len, index_type));
+                dims.push_back(al, dim);
+            }
             ASR::ttype_t* type = ASRUtils::duplicate_type(al,
                 ASRUtils::type_get_past_allocatable(x->m_type), &dims,
                 ASR::array_physical_typeType::FixedSizeArray, true);
