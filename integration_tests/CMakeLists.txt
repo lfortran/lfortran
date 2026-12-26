@@ -5912,6 +5912,7 @@ RUN(NAME implied_do_loops66 LABELS gfortran llvm EXTRA_ARGS --fast --realloc-lhs
 RUN(NAME implied_do_loops67 LABELS gfortran llvm)
 RUN(NAME implied_do_loops68 LABELS gfortran llvm)
 RUN(NAME implied_do_substring_01 LABELS gfortran llvm)
+RUN(NAME implied_do_substring_02 LABELS gfortran llvm)
 RUN(NAME implied_do_mixed_items_01 LABELS gfortran llvm)
 RUN(NAME implied_do_mixed_items_02 LABELS gfortran llvm)
 RUN(NAME implied_do_mixed_items_03 LABELS gfortran llvm)
