@@ -6415,6 +6415,7 @@ RUN(NAME read_error_record_01 LABELS gfortran llvm) # a failed READ leaves the f
 RUN(NAME read_error_record_02 LABELS gfortran llvm) # ... and a failed formatted READ
 RUN(NAME read_error_items_01 LABELS gfortran llvm) # the items after the one that fails keep their values
 RUN(NAME read_error_end_label_01 FAIL LABELS gfortran llvm)
+RUN(NAME read_nonadvance_size_01 LABELS gfortran llvm) # SIZE= counts the characters of all the fields (#15082)
 RUN(NAME read_nonadvance_eor_01 LABELS gfortran llvm) # non-advancing READ branches to EOR= (#17302)
 RUN(NAME read_nonadvance_eor_02 LABELS gfortran llvm) # EOR= with a FORMAT statement after the READ
 RUN(NAME read_nonadvance_eor_03 FAIL LABELS gfortran llvm) # end of file with EOR= only and a FORMAT statement after the READ
