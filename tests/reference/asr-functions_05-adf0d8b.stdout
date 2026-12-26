@@ -304,8 +304,10 @@
                                                 [((RealConstant
                                                     1.000000
                                                     (Real 4)
-                                                ))
-                                                ((Var 4 a))]
+                                                )
+                                                .false.)
+                                                ((Var 4 a)
+                                                .true.)]
                                                 (Real 4)
                                                 ()
                                                 ()
@@ -648,7 +650,8 @@
                         (FunctionCall
                             2 f
                             ()
-                            [((Var 2 x))]
+                            [((Var 2 x)
+                            .true.)]
                             (Integer 4)
                             ()
                             ()
@@ -677,7 +680,8 @@
                         (FunctionCall
                             2 f_real
                             ()
-                            [((Var 2 p))]
+                            [((Var 2 p)
+                            .true.)]
                             (Real 4)
                             ()
                             ()
@@ -737,8 +741,10 @@
                         (FunctionCall
                             2 signr32
                             ()
-                            [((Var 2 a))
-                            ((Var 2 b))]
+                            [((Var 2 a)
+                            .true.)
+                            ((Var 2 b)
+                            .true.)]
                             (Real 4)
                             ()
                             ()

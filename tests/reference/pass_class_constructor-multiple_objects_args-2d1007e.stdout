@@ -360,8 +360,10 @@
                     (SubroutineCall
                         2 print_radius
                         ()
-                        [((Var 2 temp_struct_var__))
-                        ((Var 2 temp_struct_var__1))]
+                        [((Var 2 temp_struct_var__)
+                        .true.)
+                        ((Var 2 temp_struct_var__1)
+                        .true.)]
                         ()
                         .false.
                     )

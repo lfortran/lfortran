@@ -4436,6 +4436,8 @@ static bool is_intrinsic_assignment(ASR::ttype_t* target_type,
         value_rank == ASRUtils::extract_n_dims_from_ttype(target_type);
 }
 
+static ASR::Variable_t* get_dummy_or_null(const ASR::Function_t* procedure, size_t i);
+
 bool use_overloaded_assignment(ASR::expr_t* target, ASR::expr_t* value,
                                SymbolTable* curr_scope, ASR::asr_t*& asr,
                                Allocator &al, const Location& loc,
@@ -4557,6 +4559,13 @@ bool use_overloaded_assignment(ASR::expr_t* target, ASR::expr_t* value,
                 try_generic(value_assign, value);
             }
         }
+    }
+    if (found) {
+        // `x1 = x2` is the call `s(x1, (x2))` (F2023 15.4.3.4.3)
+        ASR::SubroutineCall_t* call = ASR::down_cast2<ASR::SubroutineCall_t>(asr);
+        LCOMPILERS_ASSERT(call->n_args == 2);
+        set_by_value(call->m_args[1],
+            get_dummy_or_null(ASRUtils::get_function(call->m_name), 1));
     }
     return found;
 }
@@ -10175,6 +10184,202 @@ bool is_modifiable_actual_argument_expr(ASR::expr_t* a_value) {
     }
 }
 
+ASR::expr_t* get_designator_base(ASR::expr_t* expr) {
+    if (expr == nullptr) {
+        return nullptr;
+    }
+    switch (expr->type) {
+        case ASR::exprType::ArrayItem:
+            return get_designator_base(ASR::down_cast<ASR::ArrayItem_t>(expr)->m_v);
+        case ASR::exprType::ArraySection:
+            return get_designator_base(ASR::down_cast<ASR::ArraySection_t>(expr)->m_v);
+        case ASR::exprType::StringItem:
+            return get_designator_base(ASR::down_cast<ASR::StringItem_t>(expr)->m_arg);
+        case ASR::exprType::StringSection:
+            return get_designator_base(ASR::down_cast<ASR::StringSection_t>(expr)->m_arg);
+        case ASR::exprType::StructInstanceMember:
+            return get_designator_base(ASR::down_cast<ASR::StructInstanceMember_t>(expr)->m_v);
+        case ASR::exprType::UnionInstanceMember:
+            return get_designator_base(ASR::down_cast<ASR::UnionInstanceMember_t>(expr)->m_v);
+        case ASR::exprType::CoarrayRef:
+            return get_designator_base(ASR::down_cast<ASR::CoarrayRef_t>(expr)->m_var);
+        case ASR::exprType::ComplexRe:
+            return get_designator_base(ASR::down_cast<ASR::ComplexRe_t>(expr)->m_arg);
+        case ASR::exprType::ComplexIm:
+            return get_designator_base(ASR::down_cast<ASR::ComplexIm_t>(expr)->m_arg);
+        case ASR::exprType::ArrayPhysicalCast:
+            return get_designator_base(ASR::down_cast<ASR::ArrayPhysicalCast_t>(expr)->m_arg);
+        case ASR::exprType::StringPhysicalCast:
+            return get_designator_base(ASR::down_cast<ASR::StringPhysicalCast_t>(expr)->m_arg);
+        case ASR::exprType::BufferCast:
+            return get_designator_base(ASR::down_cast<ASR::BufferCast_t>(expr)->m_arg);
+        case ASR::exprType::GetPointer:
+            return get_designator_base(ASR::down_cast<ASR::GetPointer_t>(expr)->m_arg);
+        case ASR::exprType::Cast: {
+            // A view of the variable, unlike a conversion of its value
+            ASR::Cast_t* cast = ASR::down_cast<ASR::Cast_t>(expr);
+            switch (cast->m_kind) {
+                case ASR::cast_kindType::ClassToStruct:
+                case ASR::cast_kindType::ClassToClass:
+                case ASR::cast_kindType::ClassToIntrinsic:
+                case ASR::cast_kindType::StringToArray:
+                case ASR::cast_kindType::ListToArray:
+                    return get_designator_base(cast->m_arg);
+                default:
+                    return expr;
+            }
+        }
+        default:
+            return expr;
+    }
+}
+
+bool is_variable_designator(ASR::expr_t* expr) {
+    ASR::expr_t* base = get_designator_base(expr);
+    if (base == nullptr) {
+        return false;
+    }
+    switch (base->type) {
+        case ASR::exprType::Var: {
+            ASR::symbol_t* symbol = ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(base)->m_v);
+            return ASR::is_a<ASR::Variable_t>(*symbol) &&
+                ASR::down_cast<ASR::Variable_t>(symbol)->m_storage !=
+                    ASR::storage_typeType::Parameter;
+        }
+        case ASR::exprType::FunctionCall:
+            // The target of the pointer is a variable (F2023 R902)
+            return ASRUtils::is_pointer(ASR::down_cast<ASR::FunctionCall_t>(base)->m_type);
+        case ASR::exprType::ListItem:
+        case ASR::exprType::DictItem:
+        // The dummy argument, in a type of the signature it belongs to
+        case ASR::exprType::FunctionParam:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// Whether the elements that `expr` designates are gathered with a vector
+// subscript, as in `a([1, 3])` or `s(index)%n`.
+static bool has_vector_subscript(ASR::expr_t* expr) {
+    expr = ASRUtils::get_past_array_physical_cast(expr);
+    return is_vector_subscripted_selection(expr) ||
+        get_vector_subscripted_struct_base(expr) != nullptr;
+}
+
+bool can_pass_by_reference(ASR::expr_t* value, const ASR::Variable_t* dummy,
+        bool is_elemental) {
+    if (!is_variable_designator(value) || (dummy != nullptr && dummy->m_value_attr)) {
+        return false;
+    }
+    if (ASR::is_a<ASR::FunctionType_t>(*type_get_past_allocatable_pointer(
+            expr_type(value)))) {
+        // Only a procedure pointer can be changed through its dummy argument
+        return dummy != nullptr && ASRUtils::is_pointer(dummy->m_type);
+    }
+    return is_elemental || !has_vector_subscript(value);
+}
+
+static ASR::Variable_t* get_dummy_or_null(const ASR::Function_t* procedure, size_t i) {
+    return procedure != nullptr && i < procedure->n_args ?
+        expr_to_variable_or_null(procedure->m_args[i]) : nullptr;
+}
+
+static bool can_pass_by_reference(ASR::expr_t* value, size_t i,
+        ASR::symbol_t* procedure) {
+    const ASR::Function_t* function = get_function(procedure);
+    return can_pass_by_reference(value, get_dummy_or_null(function, i),
+        function != nullptr && ASRUtils::get_FunctionType(function)->m_elemental);
+}
+
+bool is_variable_passed_by_value(const ASR::call_arg_t* args, size_t i,
+        ASR::symbol_t* procedure) {
+    return !args[i].m_by_reference &&
+        can_pass_by_reference(args[i].m_value, i, procedure);
+}
+
+void set_by_reference(ASR::call_arg_t* args, size_t n_args, ASR::symbol_t* procedure) {
+    for (size_t i = 0; i < n_args; i++) {
+        args[i].m_by_reference = args[i].m_by_reference &&
+            can_pass_by_reference(args[i].m_value, i, procedure);
+    }
+}
+
+void update_by_reference(ASR::call_arg_t& arg, ASR::expr_t* old_base) {
+    ASR::expr_t* base = get_designator_base(arg.m_value);
+    if (!is_variable_designator(base)) {
+        arg.m_by_reference = false;
+    } else if (!arg.m_by_reference && base != old_base && old_base != nullptr &&
+            !is_variable_designator(old_base)) {
+        // The variable that now holds the value is a temporary, unless it is
+        // a part of what it replaced, such as `x` for `x + 0`
+        arg.m_by_reference = ASR::is_a<ASR::Var_t>(*base) &&
+            !expr_references_symbol(old_base, ASR::down_cast<ASR::Var_t>(base)->m_v);
+    }
+}
+
+std::vector<bool> get_by_reference(const ASR::call_arg_t* args, size_t n_args) {
+    std::vector<bool> by_reference(n_args);
+    for (size_t i = 0; i < n_args; i++) {
+        by_reference[i] = args[i].m_by_reference;
+    }
+    return by_reference;
+}
+
+void limit_by_reference(ASR::call_arg_t* args, size_t n_args,
+        ASR::symbol_t* procedure, const std::vector<bool>& old) {
+    for (size_t i = 0; i < n_args && i < old.size(); i++) {
+        if (args[i].m_by_reference && !old[i]) {
+            args[i].m_by_reference = can_pass_by_reference(args[i].m_value, i, procedure);
+        }
+    }
+}
+
+void set_by_value(ASR::call_arg_t* args, size_t n_args) {
+    for (size_t i = 0; i < n_args; i++) {
+        args[i].m_by_reference = false;
+    }
+}
+
+void set_by_value(ASR::call_arg_t& arg, const ASR::Variable_t* dummy) {
+    if (dummy != nullptr && (is_allocatable_or_pointer(dummy->m_type) ||
+            dummy->m_intent == ASR::intentType::Out ||
+            dummy->m_intent == ASR::intentType::InOut)) {
+        return;
+    }
+    arg.m_by_reference = false;
+}
+
+bool is_launch_argument_by_reference(ASR::expr_t* value) {
+    ASR::ttype_t* type = ASRUtils::type_get_past_allocatable_pointer(
+        ASRUtils::expr_type(value));
+    return is_variable_designator(value) &&
+        (ASRUtils::is_array(type) || ASR::is_a<ASR::StructType_t>(*type));
+}
+
+void set_launch_by_reference(ASR::call_arg_t* args, size_t n_args) {
+    for (size_t i = 0; i < n_args; i++) {
+        args[i].m_by_reference = is_launch_argument_by_reference(args[i].m_value);
+    }
+}
+
+ASR::asr_t* make_FunctionCall_t_from_args(Allocator &al, const Location &loc,
+        ASR::symbol_t* name, ASR::symbol_t* original_name, ASR::call_arg_t* args,
+        size_t n_args, ASR::ttype_t* type, ASR::expr_t* value, ASR::expr_t* dt) {
+    set_by_reference(args, n_args, name);
+    return ASR::make_FunctionCall_t(al, loc, name, original_name, args, n_args,
+        type, value, dt);
+}
+
+ASR::asr_t* make_SubroutineCall_t_from_args(Allocator &al, const Location &loc,
+        ASR::symbol_t* name, ASR::symbol_t* original_name, ASR::call_arg_t* args,
+        size_t n_args, ASR::expr_t* dt, bool strict_bounds_checking) {
+    set_by_reference(args, n_args, name);
+    return ASR::make_SubroutineCall_t(al, loc, name, original_name, args, n_args,
+        dt, strict_bounds_checking);
+}
+
 bool is_intrinsic_max(const ASR::IntrinsicElementalFunction_t &f) {
     return f.m_intrinsic_id
         == static_cast<int64_t>(IntrinsicElementalFunctions::Max);
@@ -13869,6 +14074,7 @@ ASR::expr_t* externalize_struct_refs_in_init(Allocator& al,
             ASR::call_arg_t arg;
             arg.loc = sc->m_args[i].loc;
             arg.m_value = externalize_struct_refs_in_init(al, sc->m_args[i].m_value, scope);
+            arg.m_by_reference = false;
             new_args.push_back(al, arg);
         }
 
@@ -13886,6 +14092,7 @@ ASR::expr_t* externalize_struct_refs_in_init(Allocator& al,
             ASR::call_arg_t arg;
             arg.loc = sc->m_args[i].loc;
             arg.m_value = externalize_struct_refs_in_init(al, sc->m_args[i].m_value, scope);
+            arg.m_by_reference = false;
             new_args.push_back(al, arg);
         }
 
@@ -16325,6 +16532,7 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                  !ASRUtils::is_intrinsic_symbol(a_name_)) ) {
                 ASR::call_arg_t physical_cast_arg;
                 physical_cast_arg.loc = arg->base.loc;
+                physical_cast_arg.m_by_reference = a_args[i].m_by_reference;
                 Vec<ASR::dimension_t>* dimensions = nullptr;
                 Vec<ASR::dimension_t> dimension_;
                 dimension_.from_pointer_n_copy(al, orig_arg_array_t->m_dims, orig_arg_array_t->n_dims);
@@ -16754,7 +16962,7 @@ ASR::asr_t* make_FunctionCall_t_util(
         }
     }
 
-    return ASR::make_FunctionCall_t(al, a_loc, a_name, a_original_name,
+    return make_FunctionCall_t_from_args(al, a_loc, a_name, a_original_name,
             a_args, n_args, clamp_constant_result_extents(al, a_type), a_value, a_dt);
 }
 
@@ -16776,7 +16984,7 @@ ASR::asr_t* make_SubroutineCall_t_util(
     Call_t_body(al, a_name, a_args, n_args, a_dt, cast_stmt, implicit_argument_casting,
          current_scope, current_function_dependencies);
 
-    return ASR::make_SubroutineCall_t(al, a_loc, a_name, a_original_name, a_args, n_args, a_dt, a_strict_bounds_checking);
+    return make_SubroutineCall_t_from_args(al, a_loc, a_name, a_original_name, a_args, n_args, a_dt, a_strict_bounds_checking);
 }
 
 ASR::expr_t* ASRBuilder::SubstringLen(ASR::expr_t* start, ASR::expr_t* end) {
@@ -17755,6 +17963,10 @@ ASR::expr_t* ReplaceFunctionParamWithArg::replace_FunctionParam_with_arg(ASR::ex
         *(it->first) = it->second;
     }
     replacements.clear();
+    for (auto &[arg, by_reference] : replaced_flags) {
+        arg->m_by_reference = by_reference;
+    }
+    replaced_flags.clear();
 
     return tc;
 }
@@ -18060,6 +18272,7 @@ ASR::asr_t* ExprStmtWithScopeDuplicator::duplicate_FunctionCall(ASR::FunctionCal
         ASR::call_arg_t call_arg_copy;
         call_arg_copy.loc = x->m_args[i].loc;
         call_arg_copy.m_value = duplicate_expr(x->m_args[i].m_value);
+        call_arg_copy.m_by_reference = x->m_args[i].m_by_reference;
         m_args.push_back(al, call_arg_copy);
     }
     ASR::ttype_t* m_type = duplicate_ttype(x->m_type);
@@ -18090,6 +18303,7 @@ ASR::asr_t* ExprStmtWithScopeDuplicator::duplicate_SubroutineCall(ASR::Subroutin
         ASR::call_arg_t call_arg_copy;
         call_arg_copy.loc = x->m_args[i].loc;
         call_arg_copy.m_value = duplicate_expr(x->m_args[i].m_value);
+        call_arg_copy.m_by_reference = x->m_args[i].m_by_reference;
         m_args.push_back(al, call_arg_copy);
     }
     ASR::expr_t* m_dt = duplicate_expr(x->m_dt);

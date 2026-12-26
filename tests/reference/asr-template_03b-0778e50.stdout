@@ -172,12 +172,15 @@
                                                         (FunctionCall
                                                             5 plus
                                                             ()
-                                                            [((Var 8 y))
+                                                            [((Var 8 y)
+                                                            .true.)
                                                             ((FunctionCall
                                                                 5 times
                                                                 ()
-                                                                [((Var 8 a))
-                                                                ((Var 8 x))]
+                                                                [((Var 8 a)
+                                                                .true.)
+                                                                ((Var 8 x)
+                                                                .true.)]
                                                                 (Array
                                                                     (TypeParameter
                                                                         w
@@ -196,7 +199,8 @@
                                                                 )
                                                                 ()
                                                                 ()
-                                                            ))]
+                                                            )
+                                                            .false.)]
                                                             (Array
                                                                 (TypeParameter
                                                                     v
@@ -807,12 +811,15 @@
                                                         (FunctionCall
                                                             12 ~add_intrinsic
                                                             ()
-                                                            [((Var 15 y))
+                                                            [((Var 15 y)
+                                                            .true.)
                                                             ((FunctionCall
                                                                 12 ~mul_intrinsic
                                                                 ()
-                                                                [((Var 15 a))
-                                                                ((Var 15 x))]
+                                                                [((Var 15 a)
+                                                                .true.)
+                                                                ((Var 15 x)
+                                                                .true.)]
                                                                 (Array
                                                                     (Real 4)
                                                                     [((IntegerConstant 1 (Integer 4) Decimal)
@@ -827,7 +834,8 @@
                                                                 )
                                                                 ()
                                                                 ()
-                                                            ))]
+                                                            )
+                                                            .false.)]
                                                             (Array
                                                                 (Real 8)
                                                                 [((IntegerConstant 1 (Integer 4) Decimal)
@@ -1378,7 +1386,8 @@
                                     (SubroutineCall
                                         12 axpy
                                         ()
-                                        [((Var 12 a))
+                                        [((Var 12 a)
+                                        .true.)
                                         ((ArrayPhysicalCast
                                             (Var 12 x)
                                             FixedSizeArray
@@ -1391,7 +1400,8 @@
                                                 Global
                                             )
                                             ()
-                                        ))
+                                        )
+                                        .true.)
                                         ((ArrayPhysicalCast
                                             (Var 12 y)
                                             FixedSizeArray
@@ -1404,7 +1414,8 @@
                                                 Global
                                             )
                                             ()
-                                        ))]
+                                        )
+                                        .true.)]
                                         ()
                                         .false.
                                     )]
@@ -1821,12 +1832,15 @@
                                         (FunctionCall
                                             2 my_add
                                             ()
-                                            [((Var 11 y))
+                                            [((Var 11 y)
+                                            .true.)
                                             ((FunctionCall
                                                 2 my_mul
                                                 ()
-                                                [((Var 11 a))
-                                                ((Var 11 x))]
+                                                [((Var 11 a)
+                                                .true.)
+                                                ((Var 11 x)
+                                                .true.)]
                                                 (Array
                                                     (Real 4)
                                                     [((IntegerConstant 1 (Integer 4) Decimal)
@@ -1841,7 +1855,8 @@
                                                 )
                                                 ()
                                                 ()
-                                            ))]
+                                            )
+                                            .false.)]
                                             (Array
                                                 (Real 8)
                                                 [((IntegerConstant 1 (Integer 4) Decimal)

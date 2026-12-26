@@ -191,8 +191,10 @@
                     [(SubroutineCall
                         1 dzror_main__lcompilers
                         1 dzror_main__lcompilers
-                        [((IntegerConstant 2 (Integer 4) Decimal))
-                        ((IntegerConstant 0 (Integer 4) Decimal))
+                        [((IntegerConstant 2 (Integer 4) Decimal)
+                        .false.)
+                        ((IntegerConstant 0 (Integer 4) Decimal)
+                        .false.)
                         ((ArrayPhysicalCast
                             (Var 3 r)
                             UnboundedPointerArray
@@ -205,7 +207,8 @@
                                 Global
                             )
                             ()
-                        ))]
+                        )
+                        .true.)]
                         ()
                         .false.
                     )]
@@ -416,9 +419,12 @@
                     [(SubroutineCall
                         1 dzror_main__lcompilers
                         1 dzror_main__lcompilers
-                        [((IntegerConstant 1 (Integer 4) Decimal))
-                        ((Var 2 n))
-                        ((Var 2 r))]
+                        [((IntegerConstant 1 (Integer 4) Decimal)
+                        .false.)
+                        ((Var 2 n)
+                        .true.)
+                        ((Var 2 r)
+                        .true.)]
                         ()
                         .false.
                     )]
@@ -904,7 +910,8 @@
                     [(SubroutineCall
                         1 dzror
                         ()
-                        [((IntegerConstant 10 (Integer 4) Decimal))
+                        [((IntegerConstant 10 (Integer 4) Decimal)
+                        .false.)
                         ((ArrayPhysicalCast
                             (Var 5 r)
                             FixedSizeArray
@@ -917,7 +924,8 @@
                                 Global
                             )
                             ()
-                        ))]
+                        )
+                        .true.)]
                         ()
                         .false.
                     )

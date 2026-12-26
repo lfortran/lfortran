@@ -116,7 +116,8 @@
                     (SubroutineCall
                         1 f
                         ()
-                        [((IntegerConstant 1 (Integer 4) Decimal))]
+                        [((IntegerConstant 1 (Integer 4) Decimal)
+                        .false.)]
                         ()
                         .false.
                     )
@@ -168,7 +169,8 @@
                         [(SubroutineCall
                             1 f
                             ()
-                            [((IntegerConstant 2 (Integer 4) Decimal))]
+                            [((IntegerConstant 2 (Integer 4) Decimal)
+                            .false.)]
                             ()
                             .false.
                         )]

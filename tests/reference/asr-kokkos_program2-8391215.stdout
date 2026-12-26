@@ -645,7 +645,8 @@
                                 Global
                             )
                             ()
-                        ))
+                        )
+                        .true.)
                         ((ArrayPhysicalCast
                             (Var 2 b)
                             FixedSizeArray
@@ -658,8 +659,10 @@
                                 Global
                             )
                             ()
-                        ))
-                        ((Var 2 scalar))
+                        )
+                        .true.)
+                        ((Var 2 scalar)
+                        .true.)
                         ((ArrayPhysicalCast
                             (Var 2 c)
                             FixedSizeArray
@@ -672,7 +675,8 @@
                                 Global
                             )
                             ()
-                        ))]
+                        )
+                        .true.)]
                         ()
                         .false.
                     )

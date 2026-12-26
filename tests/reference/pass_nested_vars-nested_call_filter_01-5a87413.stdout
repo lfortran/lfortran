@@ -304,14 +304,16 @@
                                     (SubroutineCall
                                         5 inner
                                         ()
-                                        [((Var 5 __lcompilers_frame))]
+                                        [((Var 5 __lcompilers_frame)
+                                        .true.)]
                                         ()
                                         .false.
                                     )
                                     (SubroutineCall
                                         4 modproc
                                         ()
-                                        [((Var 5 a))]
+                                        [((Var 5 a)
+                                        .true.)]
                                         ()
                                         .false.
                                     )]

@@ -153,21 +153,30 @@
                     [(SubroutineCall
                         5 get_elem_table@get_value
                         5 get_value
-                        [((Var 5 a))
-                        ((Var 5 pos))
-                        ((Var 5 ptr))
-                        ((Var 5 f))]
+                        [((Var 5 a)
+                        .true.)
+                        ((Var 5 pos)
+                        .true.)
+                        ((Var 5 ptr)
+                        .true.)
+                        ((Var 5 f)
+                        .true.)]
                         ()
                         .false.
                     )
                     (SubroutineCall
                         5 get_elem_value_string@get_value
                         5 get_value
-                        [((Var 5 f))
-                        ((Var 5 pos))
-                        ((Var 5 ptr))
-                        (())
-                        ((Var 5 f))]
+                        [((Var 5 f)
+                        .true.)
+                        ((Var 5 pos)
+                        .true.)
+                        ((Var 5 ptr)
+                        .true.)
+                        (()
+                        .false.)
+                        ((Var 5 f)
+                        .true.)]
                         ()
                         .false.
                     )]

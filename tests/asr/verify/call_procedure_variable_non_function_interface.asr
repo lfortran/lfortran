@@ -97,6 +97,7 @@
                   (Var
                     (SymbolRef 1 "a")
                   )
+                  true
                 )
               ]
               (Integer

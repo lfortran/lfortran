@@ -121,7 +121,8 @@
                                     Global
                                 )
                                 ()
-                            ))]
+                            )
+                            .true.)]
                             (Array
                                 (String 1 (StringLen
                                     (Var 4 a)
@@ -232,7 +233,8 @@
                                             Global
                                         )
                                         ()
-                                    ))]
+                                    )
+                                    .true.)]
                                     (Array
                                         (String 1 (StringLen
                                             (Var 4 a)

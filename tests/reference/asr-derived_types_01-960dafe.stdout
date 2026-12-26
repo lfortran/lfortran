@@ -235,7 +235,8 @@
                     (SubroutineCall
                         8 set
                         ()
-                        [((Var 8 b))]
+                        [((Var 8 b)
+                        .true.)]
                         ()
                         .false.
                     )
@@ -496,7 +497,8 @@
                                 .false.
                             )
                             ()
-                        ))]
+                        )
+                        .true.)]
                         ()
                         .false.
                     )

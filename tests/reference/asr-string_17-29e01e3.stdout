@@ -184,7 +184,8 @@
                                                     (String 1 (FunctionCall
                                                         2 len_string
                                                         2 len
-                                                        [((Var 5 string))]
+                                                        [((Var 5 string)
+                                                        .true.)]
                                                         (Integer 4)
                                                         ()
                                                         ()
@@ -263,7 +264,8 @@
                                                     .false.
                                                 )
                                                 ()
-                                            ))]
+                                            )
+                                            .true.)]
                                             (Integer 4)
                                             ()
                                             ()

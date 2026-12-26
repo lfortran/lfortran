@@ -340,7 +340,8 @@
                                         (FunctionCall
                                             5 1_circle_circle_area
                                             ()
-                                            [((Var 5 this))]
+                                            [((Var 5 this)
+                                            .true.)]
                                             (Real 4)
                                             ()
                                             (Var 5 this)
@@ -456,7 +457,8 @@
                                             [((RealConstant
                                                 1.000000
                                                 (Real 4)
-                                            ))]
+                                            )
+                                            .false.)]
                                             (StructType
                                                 [(Real 4)]
                                                 []
@@ -491,7 +493,8 @@
                                     (SubroutineCall
                                         6 1_circle_circle_print
                                         ()
-                                        [((Var 6 c))]
+                                        [((Var 6 c)
+                                        .true.)]
                                         (Var 6 c)
                                         .false.
                                     )]

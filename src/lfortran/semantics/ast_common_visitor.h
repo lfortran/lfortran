@@ -8841,6 +8841,7 @@ public:
             }
             args.push_back(al, arg);
         }
+        ASRUtils::set_by_value(args.p, args.size());
         return ASRUtils::EXPR(ASR::make_StructConstant_t(al, loc, dt_sym,
             args.p, args.size(), type));
     }
@@ -21663,6 +21664,7 @@ public:
             folded_arg.m_value = value;
             folded_args.push_back(al, folded_arg);
         }
+        ASRUtils::set_by_value(folded_args.p, folded_args.size());
         return ASRUtils::EXPR(ASR::make_StructConstant_t(al, loc, dt_sym,
             folded_args.p, folded_args.size(), type));
     }
@@ -23076,6 +23078,7 @@ public:
             }
         }
         ASR::ttype_t* der = ASRUtils::make_StructType_t_util(al, loc, v, true);
+        ASRUtils::set_by_value(vals.p, vals.size());
         if (is_const) {
             // A StructConstant holds constants only: store the folded value of
             // each argument, not the parameter reference or nested constructor

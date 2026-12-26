@@ -293,6 +293,7 @@ public:
             for (size_t d = 0; d < rank; d++) {
                 ASR::call_arg_t arg;
                 arg.loc = loc;
+                arg.m_by_reference = false;
                 if (actual) {
                     arg.m_value = ASRUtils::EXPR(ASR::make_ArrayBound_t(al,
                         loc, actual, ASRUtils::EXPR(

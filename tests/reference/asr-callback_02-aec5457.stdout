@@ -218,8 +218,10 @@
                                     [(SubroutineCall
                                         3 f
                                         ()
-                                        [((Var 3 a))
-                                        ((Var 3 res))]
+                                        [((Var 3 a)
+                                        .true.)
+                                        ((Var 3 res)
+                                        .true.)]
                                         ()
                                         .false.
                                     )
@@ -239,8 +241,10 @@
                                     (SubroutineCall
                                         3 f
                                         ()
-                                        [((Var 3 b))
-                                        ((Var 3 res))]
+                                        [((Var 3 b)
+                                        .true.)
+                                        ((Var 3 res)
+                                        .true.)]
                                         ()
                                         .false.
                                     )
@@ -540,10 +544,14 @@
                                     [(SubroutineCall
                                         2 cb
                                         ()
-                                        [((Var 5 res))
-                                        ((Var 5 c))
-                                        ((Var 5 d))
-                                        ((Var 5 f))]
+                                        [((Var 5 res)
+                                        .true.)
+                                        ((Var 5 c)
+                                        .true.)
+                                        ((Var 5 d)
+                                        .true.)
+                                        ((Var 5 f)
+                                        .false.)]
                                         ()
                                         .false.
                                     )
@@ -646,12 +654,15 @@
                             [((RealConstant
                                 1.500000
                                 (Real 4)
-                            ))
+                            )
+                            .false.)
                             ((RealConstant
                                 2.000000
                                 (Real 4)
-                            ))
-                            ((Var 7 res))]
+                            )
+                            .false.)
+                            ((Var 7 res)
+                            .true.)]
                             (Real 4)
                             ()
                             ()

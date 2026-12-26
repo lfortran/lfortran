@@ -570,7 +570,8 @@
                                 Global
                             )
                             ()
-                        ))
+                        )
+                        .true.)
                         ((ArrayPhysicalCast
                             (Var 2 y)
                             FixedSizeArray
@@ -583,7 +584,8 @@
                                 Global
                             )
                             ()
-                        ))]
+                        )
+                        .true.)]
                         ()
                         .false.
                     )
@@ -604,7 +606,8 @@
                                     Global
                                 )
                                 ()
-                            ))
+                            )
+                            .true.)
                             ((ArrayPhysicalCast
                                 (Var 2 y)
                                 FixedSizeArray
@@ -617,7 +620,8 @@
                                     Global
                                 )
                                 ()
-                            ))]
+                            )
+                            .true.)]
                             (Logical 4)
                             ()
                             ()

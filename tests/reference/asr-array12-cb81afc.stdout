@@ -218,8 +218,10 @@
                                                     Global
                                                 )
                                                 ()
-                                            ))
-                                            ((Var 14 buffersize))]
+                                            )
+                                            .true.)
+                                            ((Var 14 buffersize)
+                                            .false.)]
                                             (CPtr
                                                 CPointer
                                             )

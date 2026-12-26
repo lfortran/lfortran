@@ -116,8 +116,10 @@
                                         (FunctionCall
                                             16 ~sub_intrinsic
                                             ()
-                                            [((Var 27 x))
-                                            ((Var 27 y))]
+                                            [((Var 27 x)
+                                            .true.)
+                                            ((Var 27 y)
+                                            .true.)]
                                             (Integer 4)
                                             ()
                                             ()
@@ -243,8 +245,10 @@
                                         (FunctionCall
                                             16 ~add_intrinsic
                                             ()
-                                            [((Var 18 x))
-                                            ((Var 18 y))]
+                                            [((Var 18 x)
+                                            .true.)
+                                            ((Var 18 y)
+                                            .true.)]
                                             (Integer 4)
                                             ()
                                             ()
@@ -375,8 +379,10 @@
                                                         (FunctionCall
                                                             19 minus
                                                             ()
-                                                            [((Var 20 x))
-                                                            ((Var 20 y))]
+                                                            [((Var 20 x)
+                                                            .true.)
+                                                            ((Var 20 y)
+                                                            .true.)]
                                                             (Integer 4)
                                                             ()
                                                             ()
@@ -1257,8 +1263,10 @@
                                         (FunctionCall
                                             16 ~sub_intrinsic1
                                             ()
-                                            [((Var 42 x))
-                                            ((Var 42 y))]
+                                            [((Var 42 x)
+                                            .true.)
+                                            ((Var 42 y)
+                                            .true.)]
                                             (Real 4)
                                             ()
                                             ()
@@ -1384,8 +1392,10 @@
                                         (FunctionCall
                                             16 ~add_intrinsic1
                                             ()
-                                            [((Var 33 x))
-                                            ((Var 33 y))]
+                                            [((Var 33 x)
+                                            .true.)
+                                            ((Var 33 y)
+                                            .true.)]
                                             (Real 4)
                                             ()
                                             ()
@@ -1516,8 +1526,10 @@
                                                         (FunctionCall
                                                             34 minus
                                                             ()
-                                                            [((Var 35 x))
-                                                            ((Var 35 y))]
+                                                            [((Var 35 x)
+                                                            .true.)
+                                                            ((Var 35 y)
+                                                            .true.)]
                                                             (Real 4)
                                                             ()
                                                             ()
@@ -3134,8 +3146,10 @@
                                                         (FunctionCall
                                                             5 plus
                                                             ()
-                                                            [((Var 15 x))
-                                                            ((Var 15 y))]
+                                                            [((Var 15 x)
+                                                            .true.)
+                                                            ((Var 15 y)
+                                                            .true.)]
                                                             (TypeParameter
                                                                 t
                                                                 NonExtensible
@@ -3459,8 +3473,10 @@
                                                                         (FunctionCall
                                                                             7 minus
                                                                             ()
-                                                                            [((Var 14 x))
-                                                                            ((Var 14 y))]
+                                                                            [((Var 14 x)
+                                                                            .true.)
+                                                                            ((Var 14 y)
+                                                                            .true.)]
                                                                             (TypeParameter
                                                                                 t
                                                                                 NonExtensible

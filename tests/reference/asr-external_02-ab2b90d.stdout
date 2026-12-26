@@ -100,7 +100,8 @@
                     [(SubroutineCall
                         1 cobylb
                         ()
-                        [((Var 2 calcfc))]
+                        [((Var 2 calcfc)
+                        .false.)]
                         ()
                         .false.
                     )
@@ -358,7 +359,8 @@
                     (SubroutineCall
                         4 calcfc~fpcast_ptr
                         4 calcfc
-                        [((Var 4 con))]
+                        [((Var 4 con)
+                        .true.)]
                         ()
                         .false.
                     )

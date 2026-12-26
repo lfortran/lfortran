@@ -520,7 +520,8 @@
                                         [(SubroutineCall
                                             8 1_toml_date_to_string
                                             ()
-                                            [((Var 8 lhs))
+                                            [((Var 8 lhs)
+                                            .true.)
                                             ((StructInstanceMember
                                                 (Var 8 rhs)
                                                 2 1_toml_datetime_date
@@ -535,7 +536,8 @@
                                                     )
                                                 )
                                                 ()
-                                            ))]
+                                            )
+                                            .true.)]
                                             (StructInstanceMember
                                                 (Var 8 rhs)
                                                 2 1_toml_datetime_date
@@ -585,7 +587,8 @@
                                             [(SubroutineCall
                                                 8 1_toml_time_to_string
                                                 ()
-                                                [((Var 8 temporary))
+                                                [((Var 8 temporary)
+                                                .true.)
                                                 ((StructInstanceMember
                                                     (Var 8 rhs)
                                                     2 1_toml_datetime_time
@@ -606,7 +609,8 @@
                                                         )
                                                     )
                                                     ()
-                                                ))]
+                                                )
+                                                .true.)]
                                                 (StructInstanceMember
                                                     (Var 8 rhs)
                                                     2 1_toml_datetime_time
@@ -703,7 +707,8 @@
                                                 (SubroutineCall
                                                     8 time_to_string
                                                     8 time_to_string
-                                                    [((Var 8 lhs))
+                                                    [((Var 8 lhs)
+                                                    .true.)
                                                     ((StructInstanceMember
                                                         (Var 8 rhs)
                                                         2 1_toml_datetime_time
@@ -724,7 +729,8 @@
                                                             )
                                                         )
                                                         ()
-                                                    ))]
+                                                    )
+                                                    .false.)]
                                                     ()
                                                     .false.
                                                 )

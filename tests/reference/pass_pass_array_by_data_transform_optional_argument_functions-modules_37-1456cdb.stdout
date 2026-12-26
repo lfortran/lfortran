@@ -1278,20 +1278,24 @@
                                                 Global
                                             )
                                             ()
-                                        ))
+                                        )
+                                        .true.)
                                         ((ArraySize
                                             (Var 10 targets)
                                             (IntegerConstant 1 (Integer 4) Decimal)
                                             (Integer 4)
                                             ()
-                                        ))
-                                        ((Var 10 model))
+                                        )
+                                        .false.)
+                                        ((Var 10 model)
+                                        .true.)
                                         ((StructInstanceMember
                                             (Var 10 settings)
                                             2 1_fpm_cmd_settings_verbose
                                             (Logical 4)
                                             ()
-                                        ))]
+                                        )
+                                        .true.)]
                                         ()
                                         .false.
                                     )]

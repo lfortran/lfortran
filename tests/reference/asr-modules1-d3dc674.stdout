@@ -286,7 +286,8 @@
                                                     )
                                                 )
                                                 ()
-                                            ))]
+                                            )
+                                            .true.)]
                                             (Logical 4)
                                             ()
                                             (StructInstanceMember

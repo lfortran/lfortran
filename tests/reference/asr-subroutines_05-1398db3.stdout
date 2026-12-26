@@ -223,7 +223,8 @@
                     (SubroutineCall
                         2 f
                         ()
-                        [((Var 2 x))]
+                        [((Var 2 x)
+                        .true.)]
                         ()
                         .false.
                     )]

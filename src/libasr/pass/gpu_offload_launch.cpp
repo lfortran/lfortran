@@ -724,6 +724,7 @@ void GpuOffloadVisitor::build_kernel_launch(const ASR::OMPRegion_t &region,
         chunk_dimensions.push_back(al, dim);
     }
 
+    ASRUtils::set_launch_by_reference(plan.call_args.p, plan.call_args.n);
     launch_stmts.push_back(al, ASRUtils::STMT(
         ASR::make_GpuKernelLaunch_t(al, loc,
             ASR::down_cast<ASR::symbol_t>(plan.kernel_func),

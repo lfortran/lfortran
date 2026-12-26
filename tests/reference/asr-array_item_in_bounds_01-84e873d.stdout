@@ -2049,7 +2049,8 @@
                                 Global
                             )
                             ()
-                        ))
+                        )
+                        .true.)
                         ((ArrayPhysicalCast
                             (Var 5 c)
                             FixedSizeArray
@@ -2062,7 +2063,8 @@
                                 Global
                             )
                             ()
-                        ))
+                        )
+                        .true.)
                         ((ArrayPhysicalCast
                             (Var 5 d)
                             FixedSizeArray
@@ -2075,7 +2077,8 @@
                                 Global
                             )
                             ()
-                        ))]
+                        )
+                        .true.)]
                         ()
                         .false.
                     )

@@ -2,7 +2,7 @@
     "basename": "asr-call_statement_names_a_function-0110532",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/call_statement_names_a_function.asr",
-    "infile_hash": "3a8ae56253fe02a3fa37c0b1369ea5196462af31495f9160e45c0a82",
+    "infile_hash": "a83e2562b07e2a39c2822abc5eaf56fc4cd18bac72e9065f3d23850d",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,

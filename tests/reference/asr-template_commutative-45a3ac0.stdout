@@ -243,21 +243,27 @@
                                                             [((FunctionCall
                                                                 10 bin
                                                                 ()
-                                                                [((Var 13 x))
-                                                                ((Var 13 y))]
+                                                                [((Var 13 x)
+                                                                .true.)
+                                                                ((Var 13 y)
+                                                                .true.)]
                                                                 (Integer 4)
                                                                 ()
                                                                 ()
-                                                            ))
+                                                            )
+                                                            .false.)
                                                             ((FunctionCall
                                                                 10 bin
                                                                 ()
-                                                                [((Var 13 y))
-                                                                ((Var 13 x))]
+                                                                [((Var 13 y)
+                                                                .true.)
+                                                                ((Var 13 x)
+                                                                .true.)]
                                                                 (Integer 4)
                                                                 ()
                                                                 ()
-                                                            ))]
+                                                            )
+                                                            .false.)]
                                                             (Logical 4)
                                                             ()
                                                             ()
@@ -698,8 +704,10 @@
                                                             [((FunctionCall
                                                                 6 bin
                                                                 ()
-                                                                [((Var 9 x))
-                                                                ((Var 9 y))]
+                                                                [((Var 9 x)
+                                                                .true.)
+                                                                ((Var 9 y)
+                                                                .true.)]
                                                                 (TypeParameter
                                                                     t
                                                                     NonExtensible
@@ -707,12 +715,15 @@
                                                                 )
                                                                 ()
                                                                 ()
-                                                            ))
+                                                            )
+                                                            .false.)
                                                             ((FunctionCall
                                                                 6 bin
                                                                 ()
-                                                                [((Var 9 y))
-                                                                ((Var 9 x))]
+                                                                [((Var 9 y)
+                                                                .true.)
+                                                                ((Var 9 x)
+                                                                .true.)]
                                                                 (TypeParameter
                                                                     t
                                                                     NonExtensible
@@ -720,7 +731,8 @@
                                                                 )
                                                                 ()
                                                                 ()
-                                                            ))]
+                                                            )
+                                                            .false.)]
                                                             (Logical 4)
                                                             ()
                                                             ()
@@ -1358,21 +1370,27 @@
                                             [((FunctionCall
                                                 14 ~sub_intrinsic1
                                                 ()
-                                                [((Var 26 x))
-                                                ((Var 26 y))]
+                                                [((Var 26 x)
+                                                .true.)
+                                                ((Var 26 y)
+                                                .true.)]
                                                 (Integer 4)
                                                 ()
                                                 ()
-                                            ))
+                                            )
+                                            .false.)
                                             ((FunctionCall
                                                 14 ~sub_intrinsic1
                                                 ()
-                                                [((Var 26 y))
-                                                ((Var 26 x))]
+                                                [((Var 26 y)
+                                                .true.)
+                                                ((Var 26 x)
+                                                .true.)]
                                                 (Integer 4)
                                                 ()
                                                 ()
-                                            ))]
+                                            )
+                                            .false.)]
                                             (Logical 4)
                                             ()
                                             ()
@@ -1502,21 +1520,27 @@
                                             [((FunctionCall
                                                 14 ~add_intrinsic1
                                                 ()
-                                                [((Var 20 x))
-                                                ((Var 20 y))]
+                                                [((Var 20 x)
+                                                .true.)
+                                                ((Var 20 y)
+                                                .true.)]
                                                 (Integer 4)
                                                 ()
                                                 ()
-                                            ))
+                                            )
+                                            .false.)
                                             ((FunctionCall
                                                 14 ~add_intrinsic1
                                                 ()
-                                                [((Var 20 y))
-                                                ((Var 20 x))]
+                                                [((Var 20 y)
+                                                .true.)
+                                                ((Var 20 x)
+                                                .true.)]
                                                 (Integer 4)
                                                 ()
                                                 ()
-                                            ))]
+                                            )
+                                            .false.)]
                                             (Logical 4)
                                             ()
                                             ()
@@ -1656,21 +1680,27 @@
                                             [((FunctionCall
                                                 14 ~sub_intrinsic
                                                 ()
-                                                [((Var 23 x))
-                                                ((Var 23 y))]
+                                                [((Var 23 x)
+                                                .true.)
+                                                ((Var 23 y)
+                                                .true.)]
                                                 (Integer 4)
                                                 ()
                                                 ()
-                                            ))
+                                            )
+                                            .false.)
                                             ((FunctionCall
                                                 14 ~sub_intrinsic
                                                 ()
-                                                [((Var 23 y))
-                                                ((Var 23 x))]
+                                                [((Var 23 y)
+                                                .true.)
+                                                ((Var 23 x)
+                                                .true.)]
                                                 (Integer 4)
                                                 ()
                                                 ()
-                                            ))]
+                                            )
+                                            .false.)]
                                             (Logical 4)
                                             ()
                                             ()
@@ -1800,21 +1830,27 @@
                                             [((FunctionCall
                                                 14 ~add_intrinsic
                                                 ()
-                                                [((Var 17 x))
-                                                ((Var 17 y))]
+                                                [((Var 17 x)
+                                                .true.)
+                                                ((Var 17 y)
+                                                .true.)]
                                                 (Integer 4)
                                                 ()
                                                 ()
-                                            ))
+                                            )
+                                            .false.)
                                             ((FunctionCall
                                                 14 ~add_intrinsic
                                                 ()
-                                                [((Var 17 y))
-                                                ((Var 17 x))]
+                                                [((Var 17 y)
+                                                .true.)
+                                                ((Var 17 x)
+                                                .true.)]
                                                 (Integer 4)
                                                 ()
                                                 ()
-                                            ))]
+                                            )
+                                            .false.)]
                                             (Logical 4)
                                             ()
                                             ()
@@ -2850,8 +2886,10 @@
                             (FunctionCall
                                 14 plus_comm
                                 ()
-                                [((IntegerConstant 3 (Integer 4) Decimal))
-                                ((IntegerConstant 4 (Integer 4) Decimal))]
+                                [((IntegerConstant 3 (Integer 4) Decimal)
+                                .false.)
+                                ((IntegerConstant 4 (Integer 4) Decimal)
+                                .false.)]
                                 (Logical 4)
                                 ()
                                 ()
@@ -2875,8 +2913,10 @@
                             (FunctionCall
                                 14 int_plus_comm
                                 ()
-                                [((IntegerConstant 3 (Integer 4) Decimal))
-                                ((IntegerConstant 4 (Integer 4) Decimal))]
+                                [((IntegerConstant 3 (Integer 4) Decimal)
+                                .false.)
+                                ((IntegerConstant 4 (Integer 4) Decimal)
+                                .false.)]
                                 (Logical 4)
                                 ()
                                 ()
@@ -2900,8 +2940,10 @@
                             (FunctionCall
                                 14 minus_comm
                                 ()
-                                [((IntegerConstant 3 (Integer 4) Decimal))
-                                ((IntegerConstant 4 (Integer 4) Decimal))]
+                                [((IntegerConstant 3 (Integer 4) Decimal)
+                                .false.)
+                                ((IntegerConstant 4 (Integer 4) Decimal)
+                                .false.)]
                                 (Logical 4)
                                 ()
                                 ()
@@ -2925,8 +2967,10 @@
                             (FunctionCall
                                 14 int_minus_comm
                                 ()
-                                [((IntegerConstant 3 (Integer 4) Decimal))
-                                ((IntegerConstant 4 (Integer 4) Decimal))]
+                                [((IntegerConstant 3 (Integer 4) Decimal)
+                                .false.)
+                                ((IntegerConstant 4 (Integer 4) Decimal)
+                                .false.)]
                                 (Logical 4)
                                 ()
                                 ()

@@ -2,7 +2,7 @@
     "basename": "asr-gpu_kernel_launch_scratch_not_allocatable-5c7defd",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/gpu_kernel_launch_scratch_not_allocatable.asr",
-    "infile_hash": "f839e380137f216a89119fd5f414b04e85e12a0b3cdf449667ebd962",
+    "infile_hash": "80cafe42027c1d12a0636c19983b6b4d9bffe53f2e06d2977cb601de",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,

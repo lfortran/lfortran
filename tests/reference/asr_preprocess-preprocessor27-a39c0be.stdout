@@ -401,7 +401,8 @@
                             [(FunctionCall
                                 2 f
                                 ()
-                                [((IntegerConstant 1 (Integer 4) Decimal))]
+                                [((IntegerConstant 1 (Integer 4) Decimal)
+                                .false.)]
                                 (Integer 4)
                                 ()
                                 ()
@@ -478,7 +479,8 @@
                             [(FunctionCall
                                 2 k
                                 ()
-                                [((IntegerConstant 2 (Integer 4) Decimal))]
+                                [((IntegerConstant 2 (Integer 4) Decimal)
+                                .false.)]
                                 (Integer 4)
                                 ()
                                 ()

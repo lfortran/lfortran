@@ -141,11 +141,13 @@
                                             (ArrayBroadcast
                                                 (StructConstant
                                                     6 leaf
-                                                    [((IntegerConstant 13 (Integer 4) Decimal))
+                                                    [((IntegerConstant 13 (Integer 4) Decimal)
+                                                    .false.)
                                                     ((StringConstant
                                                         "ppp"
                                                         (String 1 (IntegerConstant 3 (Integer 4) Decimal) ExpressionLength DescriptorString)
-                                                    ))]
+                                                    )
+                                                    .false.)]
                                                     (StructType
                                                         [(Integer 4)
                                                         (String 1 (IntegerConstant 3 (Integer 4) Decimal) ExpressionLength DescriptorString)]
@@ -763,11 +765,13 @@
                                             (ArrayBroadcast
                                                 (StructConstant
                                                     2 leaf
-                                                    [((IntegerConstant 7 (Integer 4) Decimal))
+                                                    [((IntegerConstant 7 (Integer 4) Decimal)
+                                                    .false.)
                                                     ((StringConstant
                                                         "aaa"
                                                         (String 1 (IntegerConstant 3 (Integer 4) Decimal) ExpressionLength DescriptorString)
-                                                    ))]
+                                                    )
+                                                    .false.)]
                                                     (StructType
                                                         [(Integer 4)
                                                         (String 1 (IntegerConstant 3 (Integer 4) Decimal) ExpressionLength DescriptorString)]
@@ -1057,11 +1061,13 @@
                                             (ArrayBroadcast
                                                 (StructConstant
                                                     4 leaf
-                                                    [((IntegerConstant 11 (Integer 4) Decimal))
+                                                    [((IntegerConstant 11 (Integer 4) Decimal)
+                                                    .false.)
                                                     ((StringConstant
                                                         "bbb"
                                                         (String 1 (IntegerConstant 3 (Integer 4) Decimal) ExpressionLength DescriptorString)
-                                                    ))]
+                                                    )
+                                                    .false.)]
                                                     (StructType
                                                         [(Integer 4)
                                                         (String 1 (IntegerConstant 3 (Integer 4) Decimal) ExpressionLength DescriptorString)]

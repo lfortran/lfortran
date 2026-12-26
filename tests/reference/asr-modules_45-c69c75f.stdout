@@ -293,12 +293,18 @@
                     (SubroutineCall
                         7 get_flags
                         ()
-                        [((Var 7 profile_name))
-                        ((Var 7 compiler_name))
-                        ((Var 7 os_type))
-                        ((Var 7 profiles))
-                        ((Var 7 profindex))
-                        ((Var 7 os_valid))]
+                        [((Var 7 profile_name)
+                        .true.)
+                        ((Var 7 compiler_name)
+                        .true.)
+                        ((Var 7 os_type)
+                        .true.)
+                        ((Var 7 profiles)
+                        .true.)
+                        ((Var 7 profindex)
+                        .true.)
+                        ((Var 7 os_valid)
+                        .true.)]
                         ()
                         .false.
                     )]
@@ -1046,15 +1052,24 @@
                                         (FunctionCall
                                             2 new_profile
                                             ()
-                                            [((Var 6 profile_name))
-                                            ((Var 6 compiler_name))
-                                            ((Var 6 os_type))
-                                            ((Var 6 flags))
-                                            ((Var 6 c_flags))
-                                            ((Var 6 cxx_flags))
-                                            ((Var 6 link_time_flags))
-                                            ((Var 6 file_scope_flags))
-                                            (())]
+                                            [((Var 6 profile_name)
+                                            .true.)
+                                            ((Var 6 compiler_name)
+                                            .true.)
+                                            ((Var 6 os_type)
+                                            .true.)
+                                            ((Var 6 flags)
+                                            .true.)
+                                            ((Var 6 c_flags)
+                                            .true.)
+                                            ((Var 6 cxx_flags)
+                                            .true.)
+                                            ((Var 6 link_time_flags)
+                                            .true.)
+                                            ((Var 6 file_scope_flags)
+                                            .true.)
+                                            (()
+                                            .false.)]
                                             (StructType
                                                 [(Allocatable
                                                     (String 1 () DeferredLength DescriptorString)

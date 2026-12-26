@@ -1926,6 +1926,7 @@ TEST_CASE("ArrayConstant element expressions retain referenced symbols in collec
         ASR::call_arg_t arg0;
         arg0.loc = loc;
         arg0.m_value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 42, int4));
+        arg0.m_by_reference = false;
         sc_args.push_back(al, arg0);
         ASR::expr_t *sc = ASRUtils::EXPR(ASR::make_StructConstant_t(
             al, loc, struct_sym, sc_args.p, sc_args.size(), struct_type));
@@ -2114,6 +2115,7 @@ TEST_CASE("ArrayConstant element expressions retain referenced symbols in collec
         ASR::call_arg_t arg0;
         arg0.loc = loc;
         arg0.m_value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 7, int4));
+        arg0.m_by_reference = false;
         sc_args.push_back(al, arg0);
         ASR::expr_t *sc = ASRUtils::EXPR(ASR::make_StructConstant_t(
             al, loc, secret_struct, sc_args.p, sc_args.size(), struct_type));

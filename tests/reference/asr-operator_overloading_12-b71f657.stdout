@@ -275,8 +275,10 @@
                         (FunctionCall
                             5 and@~and
                             5 ~and
-                            [((Var 5 a))
-                            ((Var 5 b))]
+                            [((Var 5 a)
+                            .true.)
+                            ((Var 5 b)
+                            .true.)]
                             (Integer 4)
                             ()
                             ()

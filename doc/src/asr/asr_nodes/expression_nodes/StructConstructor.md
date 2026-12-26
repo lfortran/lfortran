@@ -44,6 +44,7 @@ default initialisers.
         )
         :intboz_type :Decimal
       )
+      :by_reference false
     )
     (call_arg
       :value (RealConstant
@@ -52,6 +53,7 @@ default initialisers.
           :kind 4
         )
       )
+      :by_reference false
     )
   ]
   :type (StructType

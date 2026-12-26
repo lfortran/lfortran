@@ -986,8 +986,10 @@
                                         (FunctionCall
                                             8 git_target_branch
                                             ()
-                                            [((Var 13 url))
-                                            ((Var 13 obj))]
+                                            [((Var 13 url)
+                                            .true.)
+                                            ((Var 13 obj)
+                                            .true.)]
                                             (StructType
                                                 [(Allocatable
                                                     (String 1 () DeferredLength DescriptorString)
@@ -1635,10 +1637,14 @@
                                                 )
                                             )
                                             ()
-                                        ))
-                                        ((Var 6 child))
-                                        (())
-                                        ((Var 6 error))]
+                                        )
+                                        .true.)
+                                        ((Var 6 child)
+                                        .true.)
+                                        (()
+                                        .false.)
+                                        ((Var 6 error)
+                                        .true.)]
                                         ()
                                         .false.
                                     )]

@@ -150,6 +150,7 @@
                   )
                   :value nil
                 )
+                :by_reference true
               )
             ]
             :dt nil

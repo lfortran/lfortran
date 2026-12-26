@@ -207,6 +207,7 @@
                     )
                     :intboz_type :Decimal
                   )
+                  :by_reference false
                 )
                 (call_arg
                   :value (RealConstant
@@ -215,6 +216,7 @@
                       :kind 4
                     )
                   )
+                  :by_reference false
                 )
               ]
               :type (StructType

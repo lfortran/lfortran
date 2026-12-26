@@ -159,7 +159,8 @@
                                         (FunctionCall
                                             2 f_string~genericprocedure@f_string
                                             2 f_string
-                                            [((Var 21 c_tempfile))]
+                                            [((Var 21 c_tempfile)
+                                            .true.)]
                                             (Allocatable
                                                 (String 1 () DeferredLength DescriptorString)
                                             )
@@ -312,7 +313,8 @@
                                                 (FunctionCall
                                                     2 f_string_cptr@f_string
                                                     2 f_string
-                                                    [((Var 20 dir_entry_c))]
+                                                    [((Var 20 dir_entry_c)
+                                                    .false.)]
                                                     (Allocatable
                                                         (String 1 () DeferredLength DescriptorString)
                                                     )
@@ -601,7 +603,8 @@
                                         (FunctionCall
                                             6 c_strlen
                                             ()
-                                            [((Var 6 cptr))]
+                                            [((Var 6 cptr)
+                                            .false.)]
                                             (Integer 8)
                                             ()
                                             ()
@@ -617,8 +620,10 @@
                                         (FunctionCall
                                             4 f_string_cptr_n
                                             ()
-                                            [((Var 6 cptr))
-                                            ((Var 6 lfortran_tmp))]
+                                            [((Var 6 cptr)
+                                            .false.)
+                                            ((Var 6 lfortran_tmp)
+                                            .true.)]
                                             (String 1 (Var 6 lfortran_tmp) ExpressionLength DescriptorString)
                                             ()
                                             ()

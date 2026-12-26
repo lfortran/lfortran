@@ -2,7 +2,7 @@
     "basename": "asr-call_procedure_variable_actual_type_mismatch-6119354",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/call_procedure_variable_actual_type_mismatch.asr",
-    "infile_hash": "74e4fe6cba2a1d51d77f800fb604b98cb792bd6a1d3fd52ef0600da3",
+    "infile_hash": "764ade2c95cd0e2e940df807595cb4a2c0bc1c537e379b69c464dae1",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,

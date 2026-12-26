@@ -1747,6 +1747,71 @@ bool is_named_constant_designator(ASR::expr_t* expr);
 // INTENT(OUT/INOUT) dummy arguments.
 bool is_modifiable_actual_argument_expr(ASR::expr_t* a_value);
 
+// What `expr` designates a part or a view of: `s` for `s%list(2)%n`. Any other
+// expression is its own base.
+ASR::expr_t* get_designator_base(ASR::expr_t* expr);
+
+// Whether `expr` designates a variable, or a part of one, that a dummy argument
+// can be associated with: a conversion of its value does not, nor does a named
+// constant.
+bool is_variable_designator(ASR::expr_t* expr);
+
+// `call_arg_t::m_by_reference` tells whether the dummy argument is the variable
+// that the actual argument designates, or has its own copy of its value. All
+// the cases are listed in doc/src/asr/asr_nodes/helper_nodes/call_arg.md.
+
+// Whether `value` can be passed by reference to `dummy`, which is null if it is
+// not known.
+bool can_pass_by_reference(ASR::expr_t* value, const ASR::Variable_t* dummy,
+    bool is_elemental);
+
+// Whether argument `i` of a call to `procedure` could be passed by reference,
+// but is not, as in `call f((x))`: the caller has to copy the variable. A VALUE
+// dummy argument is a copy already, and any other expression is evaluated into
+// a temporary anyway.
+bool is_variable_passed_by_value(const ASR::call_arg_t* args, size_t i,
+    ASR::symbol_t* procedure);
+
+// Completes the arguments of a call to `procedure`: those that cannot be passed
+// by reference are passed by value.
+void set_by_reference(ASR::call_arg_t* args, size_t n_args, ASR::symbol_t* procedure);
+
+// Updates `arg` after its value, or a part of it, was replaced. `old_base` is
+// the `get_designator_base` of the value before that. A value is passed by
+// value, and a temporary that now holds the value is passed by reference. This
+// does not know the procedure: call `set_by_reference` after it. The visitors
+// and replacers that asdl_cpp.py generates do this.
+void update_by_reference(ASR::call_arg_t& arg, ASR::expr_t* old_base);
+
+// The generated visitors and replacers use these around the replacement of the
+// arguments of a call. Only the arguments that were passed by value before it
+// are checked: a pass can change the dummy arguments of `procedure` first and
+// its calls later, and in between the two do not match.
+std::vector<bool> get_by_reference(const ASR::call_arg_t* args, size_t n_args);
+void limit_by_reference(ASR::call_arg_t* args, size_t n_args,
+    ASR::symbol_t* procedure, const std::vector<bool>& old);
+
+// The arguments of a constructor are the values of its components.
+void set_by_value(ASR::call_arg_t* args, size_t n_args);
+
+// Passes `arg` by value, unless `dummy`, which is null if it is not known, needs
+// the variable: it is allocatable or a pointer, or the procedure defines it.
+void set_by_value(ASR::call_arg_t& arg, const ASR::Variable_t* dummy);
+
+// The arguments of a GpuKernelLaunch: the arrays and derived types that a kernel
+// changes are changed on the host, scalars are copied to the device.
+bool is_launch_argument_by_reference(ASR::expr_t* value);
+void set_launch_by_reference(ASR::call_arg_t* args, size_t n_args);
+
+// These create a call from arguments that need no conversion. Use them instead
+// of the functions in `ASR`, which leave `m_by_reference` as it is.
+ASR::asr_t* make_FunctionCall_t_from_args(Allocator &al, const Location &loc,
+    ASR::symbol_t* name, ASR::symbol_t* original_name, ASR::call_arg_t* args,
+    size_t n_args, ASR::ttype_t* type, ASR::expr_t* value, ASR::expr_t* dt);
+ASR::asr_t* make_SubroutineCall_t_from_args(Allocator &al, const Location &loc,
+    ASR::symbol_t* name, ASR::symbol_t* original_name, ASR::call_arg_t* args,
+    size_t n_args, ASR::expr_t* dt, bool strict_bounds_checking);
+
 bool is_value_constant(ASR::expr_t *a_value);
 
 // Whether `value`, given for the component `member` of a structure
@@ -3341,10 +3406,19 @@ class ReplaceFunctionParamWithArg: public ASR::BaseExprReplacer<ReplaceFunctionP
     // Only read by an assert, which is compiled out of a release build.
     [[maybe_unused]] size_t n_args;
     std::vector<std::pair<ASR::expr_t**, ASR::expr_t*>> replacements;
+    // `by_reference` of the arguments before the replacements
+    std::vector<std::pair<ASR::call_arg_t*, bool>> replaced_flags;
 
     public:
     ReplaceFunctionParamWithArg(Allocator& al_, ASR::call_arg_t* m_args_, size_t n_args_) :
         al(al_), m_args(m_args_), n_args(n_args_) {}
+
+    void replace_FunctionCall(ASR::FunctionCall_t *x) {
+        for (size_t i = 0; i < x->n_args; i++) {
+            replaced_flags.push_back({&x->m_args[i], x->m_args[i].m_by_reference});
+        }
+        ASR::BaseExprReplacer<ReplaceFunctionParamWithArg>::replace_FunctionCall(x);
+    }
 
     void replace_FunctionParam(ASR::FunctionParam_t *x) {
         if (current_expr) {

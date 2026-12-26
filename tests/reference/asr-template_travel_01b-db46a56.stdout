@@ -463,26 +463,34 @@
                                                         (FunctionCall
                                                             12 avg_integer_s_from_t
                                                             ()
-                                                            [((Var 24 d1))
+                                                            [((Var 24 d1)
+                                                            .true.)
                                                             ((FunctionCall
                                                                 12 ~div_intrinsic3
                                                                 ()
-                                                                [((Var 24 d1))
-                                                                ((Var 24 s1))]
+                                                                [((Var 24 d1)
+                                                                .true.)
+                                                                ((Var 24 s1)
+                                                                .true.)]
                                                                 (Integer 4)
                                                                 ()
                                                                 ()
-                                                            ))
-                                                            ((Var 24 d2))
+                                                            )
+                                                            .false.)
+                                                            ((Var 24 d2)
+                                                            .true.)
                                                             ((FunctionCall
                                                                 12 ~div_intrinsic3
                                                                 ()
-                                                                [((Var 24 d2))
-                                                                ((Var 24 s2))]
+                                                                [((Var 24 d2)
+                                                                .true.)
+                                                                ((Var 24 s2)
+                                                                .true.)]
                                                                 (Integer 4)
                                                                 ()
                                                                 ()
-                                                            ))]
+                                                            )
+                                                            .false.)]
                                                             (Integer 4)
                                                             ()
                                                             ()
@@ -669,21 +677,27 @@
                                                             [((FunctionCall
                                                                 12 ~add_intrinsic2
                                                                 ()
-                                                                [((Var 23 d1))
-                                                                ((Var 23 d2))]
+                                                                [((Var 23 d1)
+                                                                .true.)
+                                                                ((Var 23 d2)
+                                                                .true.)]
                                                                 (Integer 4)
                                                                 ()
                                                                 ()
-                                                            ))
+                                                            )
+                                                            .false.)
                                                             ((FunctionCall
                                                                 12 ~add_intrinsic3
                                                                 ()
-                                                                [((Var 23 t1))
-                                                                ((Var 23 t2))]
+                                                                [((Var 23 t1)
+                                                                .true.)
+                                                                ((Var 23 t2)
+                                                                .true.)]
                                                                 (Integer 4)
                                                                 ()
                                                                 ()
-                                                            ))]
+                                                            )
+                                                            .false.)]
                                                             (Integer 4)
                                                             ()
                                                             ()
@@ -866,26 +880,34 @@
                                                         (FunctionCall
                                                             12 avg_real_s_from_t
                                                             ()
-                                                            [((Var 18 d1))
+                                                            [((Var 18 d1)
+                                                            .true.)
                                                             ((FunctionCall
                                                                 12 ~div_intrinsic1
                                                                 ()
-                                                                [((Var 18 d1))
-                                                                ((Var 18 s1))]
+                                                                [((Var 18 d1)
+                                                                .true.)
+                                                                ((Var 18 s1)
+                                                                .true.)]
                                                                 (Real 4)
                                                                 ()
                                                                 ()
-                                                            ))
-                                                            ((Var 18 d2))
+                                                            )
+                                                            .false.)
+                                                            ((Var 18 d2)
+                                                            .true.)
                                                             ((FunctionCall
                                                                 12 ~div_intrinsic1
                                                                 ()
-                                                                [((Var 18 d2))
-                                                                ((Var 18 s2))]
+                                                                [((Var 18 d2)
+                                                                .true.)
+                                                                ((Var 18 s2)
+                                                                .true.)]
                                                                 (Real 4)
                                                                 ()
                                                                 ()
-                                                            ))]
+                                                            )
+                                                            .false.)]
                                                             (Real 4)
                                                             ()
                                                             ()
@@ -1072,21 +1094,27 @@
                                                             [((FunctionCall
                                                                 12 ~add_intrinsic
                                                                 ()
-                                                                [((Var 17 d1))
-                                                                ((Var 17 d2))]
+                                                                [((Var 17 d1)
+                                                                .true.)
+                                                                ((Var 17 d2)
+                                                                .true.)]
                                                                 (Real 4)
                                                                 ()
                                                                 ()
-                                                            ))
+                                                            )
+                                                            .false.)
                                                             ((FunctionCall
                                                                 12 ~add_intrinsic1
                                                                 ()
-                                                                [((Var 17 t1))
-                                                                ((Var 17 t2))]
+                                                                [((Var 17 t1)
+                                                                .true.)
+                                                                ((Var 17 t2)
+                                                                .true.)]
                                                                 (Real 4)
                                                                 ()
                                                                 ()
-                                                            ))]
+                                                            )
+                                                            .false.)]
                                                             (Real 4)
                                                             ()
                                                             ()
@@ -2234,19 +2262,23 @@
                                             [((RealConstant
                                                 1.000000
                                                 (Real 4)
-                                            ))
+                                            )
+                                            .false.)
                                             ((RealConstant
                                                 3.000000
                                                 (Real 4)
-                                            ))
+                                            )
+                                            .false.)
                                             ((RealConstant
                                                 1.500000
                                                 (Real 4)
-                                            ))
+                                            )
+                                            .false.)
                                             ((RealConstant
                                                 4.000000
                                                 (Real 4)
-                                            ))]
+                                            )
+                                            .false.)]
                                             (Real 4)
                                             ()
                                             ()
@@ -2265,13 +2297,17 @@
                                             [((RealConstant
                                                 1.100000
                                                 (Real 4)
-                                            ))
-                                            ((Var 12 s1))
+                                            )
+                                            .false.)
+                                            ((Var 12 s1)
+                                            .true.)
                                             ((RealConstant
                                                 2.000000
                                                 (Real 4)
-                                            ))
-                                            ((Var 12 s1))]
+                                            )
+                                            .false.)
+                                            ((Var 12 s1)
+                                            .true.)]
                                             (Real 4)
                                             ()
                                             ()
@@ -2287,10 +2323,14 @@
                                         (FunctionCall
                                             12 avg_integer_s_from_t
                                             ()
-                                            [((IntegerConstant 1 (Integer 4) Decimal))
-                                            ((IntegerConstant 3 (Integer 4) Decimal))
-                                            ((IntegerConstant 20 (Integer 4) Decimal))
-                                            ((IntegerConstant 4 (Integer 4) Decimal))]
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            .false.)
+                                            ((IntegerConstant 3 (Integer 4) Decimal)
+                                            .false.)
+                                            ((IntegerConstant 20 (Integer 4) Decimal)
+                                            .false.)
+                                            ((IntegerConstant 4 (Integer 4) Decimal)
+                                            .false.)]
                                             (Integer 4)
                                             ()
                                             ()
@@ -2306,10 +2346,14 @@
                                         (FunctionCall
                                             12 avg_integer_s_from_s
                                             ()
-                                            [((IntegerConstant 1 (Integer 4) Decimal))
-                                            ((Var 12 i1))
-                                            ((IntegerConstant 15 (Integer 4) Decimal))
-                                            ((Var 12 i1))]
+                                            [((IntegerConstant 1 (Integer 4) Decimal)
+                                            .false.)
+                                            ((Var 12 i1)
+                                            .true.)
+                                            ((IntegerConstant 15 (Integer 4) Decimal)
+                                            .false.)
+                                            ((Var 12 i1)
+                                            .true.)]
                                             (Integer 4)
                                             ()
                                             ()
@@ -2605,12 +2649,15 @@
                                                         (FunctionCall
                                                             5 avg_s_from_t
                                                             ()
-                                                            [((Var 11 d1))
+                                                            [((Var 11 d1)
+                                                            .true.)
                                                             ((FunctionCall
                                                                 5 d_divided_by_s
                                                                 ()
-                                                                [((Var 11 d1))
-                                                                ((Var 11 s1))]
+                                                                [((Var 11 d1)
+                                                                .true.)
+                                                                ((Var 11 s1)
+                                                                .true.)]
                                                                 (TypeParameter
                                                                     t
                                                                     NonExtensible
@@ -2618,13 +2665,17 @@
                                                                 )
                                                                 ()
                                                                 ()
-                                                            ))
-                                                            ((Var 11 d2))
+                                                            )
+                                                            .false.)
+                                                            ((Var 11 d2)
+                                                            .true.)
                                                             ((FunctionCall
                                                                 5 d_divided_by_s
                                                                 ()
-                                                                [((Var 11 d2))
-                                                                ((Var 11 s2))]
+                                                                [((Var 11 d2)
+                                                                .true.)
+                                                                ((Var 11 s2)
+                                                                .true.)]
                                                                 (TypeParameter
                                                                     t
                                                                     NonExtensible
@@ -2632,7 +2683,8 @@
                                                                 )
                                                                 ()
                                                                 ()
-                                                            ))]
+                                                            )
+                                                            .false.)]
                                                             (TypeParameter
                                                                 s
                                                                 NonExtensible
@@ -2863,8 +2915,10 @@
                                                             [((FunctionCall
                                                                 5 plus_d
                                                                 ()
-                                                                [((Var 10 d1))
-                                                                ((Var 10 d2))]
+                                                                [((Var 10 d1)
+                                                                .true.)
+                                                                ((Var 10 d2)
+                                                                .true.)]
                                                                 (TypeParameter
                                                                     d
                                                                     NonExtensible
@@ -2872,12 +2926,15 @@
                                                                 )
                                                                 ()
                                                                 ()
-                                                            ))
+                                                            )
+                                                            .false.)
                                                             ((FunctionCall
                                                                 5 plus_t
                                                                 ()
-                                                                [((Var 10 t1))
-                                                                ((Var 10 t2))]
+                                                                [((Var 10 t1)
+                                                                .true.)
+                                                                ((Var 10 t2)
+                                                                .true.)]
                                                                 (TypeParameter
                                                                     t
                                                                     NonExtensible
@@ -2885,7 +2942,8 @@
                                                                 )
                                                                 ()
                                                                 ()
-                                                            ))]
+                                                            )
+                                                            .false.)]
                                                             (TypeParameter
                                                                 s
                                                                 NonExtensible

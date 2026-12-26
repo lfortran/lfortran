@@ -90,7 +90,8 @@
                     (SubroutineCall
                         5 add_sources_from_dir
                         ()
-                        [((Var 5 sources))]
+                        [((Var 5 sources)
+                        .true.)]
                         ()
                         .false.
                     )]

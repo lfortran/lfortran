@@ -95,20 +95,26 @@
                                             [((StringConstant
                                                 "build"
                                                 (String 1 (IntegerConstant 5 (Integer 4) Decimal) ExpressionLength DescriptorString)
-                                            ))
+                                            )
+                                            .false.)
                                             ((StringConstant
                                                 ".gitignore"
                                                 (String 1 (IntegerConstant 10 (Integer 4) Decimal) ExpressionLength DescriptorString)
-                                            ))
-                                            (())
-                                            (())
-                                            (())]
+                                            )
+                                            .false.)
+                                            (()
+                                            .false.)
+                                            (()
+                                            .false.)
+                                            (()
+                                            .false.)]
                                             (Allocatable
                                                 (String 1 () DeferredLength DescriptorString)
                                             )
                                             ()
                                             ()
-                                        ))
+                                        )
+                                        .false.)
                                         ((ArrayPhysicalCast
                                             (ArrayConstant
                                                 1
@@ -132,7 +138,8 @@
                                                 Global
                                             )
                                             ()
-                                        ))]
+                                        )
+                                        .false.)]
                                         ()
                                         .false.
                                     )]

@@ -261,7 +261,8 @@
                                         (FunctionCall
                                             3 f
                                             ()
-                                            [((Var 3 c))]
+                                            [((Var 3 c)
+                                            .true.)]
                                             (Real 4)
                                             ()
                                             ()
@@ -277,7 +278,8 @@
                                         (FunctionCall
                                             3 f
                                             ()
-                                            [((Var 3 d))]
+                                            [((Var 3 d)
+                                            .true.)]
                                             (Real 4)
                                             ()
                                             ()
@@ -328,11 +330,13 @@
                         [((RealConstant
                             0.000000
                             (Real 4)
-                        ))
+                        )
+                        .false.)
                         ((RealConstant
                             2.000000
                             (Real 4)
-                        ))]
+                        )
+                        .false.)]
                         ()
                         .false.
                     )]

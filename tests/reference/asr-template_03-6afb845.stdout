@@ -262,11 +262,13 @@
                                                                     ColMajor
                                                                     ()
                                                                     .false.
-                                                                ))
+                                                                )
+                                                                .true.)
                                                                 ((FunctionCall
                                                                     5 times
                                                                     ()
-                                                                    [((Var 8 a))
+                                                                    [((Var 8 a)
+                                                                    .true.)
                                                                     ((ArrayItem
                                                                         (Var 8 x)
                                                                         [(()
@@ -280,7 +282,8 @@
                                                                         ColMajor
                                                                         ()
                                                                         .false.
-                                                                    ))]
+                                                                    )
+                                                                    .true.)]
                                                                     (TypeParameter
                                                                         w
                                                                         NonExtensible
@@ -288,7 +291,8 @@
                                                                     )
                                                                     ()
                                                                     ()
-                                                                ))]
+                                                                )
+                                                                .false.)]
                                                                 (TypeParameter
                                                                     v
                                                                     NonExtensible
@@ -945,11 +949,13 @@
                                                                     ColMajor
                                                                     ()
                                                                     .false.
-                                                                ))
+                                                                )
+                                                                .true.)
                                                                 ((FunctionCall
                                                                     9 ~mul_intrinsic
                                                                     ()
-                                                                    [((Var 12 a))
+                                                                    [((Var 12 a)
+                                                                    .true.)
                                                                     ((ArrayItem
                                                                         (Var 12 x)
                                                                         [(()
@@ -959,11 +965,13 @@
                                                                         ColMajor
                                                                         ()
                                                                         .false.
-                                                                    ))]
+                                                                    )
+                                                                    .true.)]
                                                                     (Real 4)
                                                                     ()
                                                                     ()
-                                                                ))]
+                                                                )
+                                                                .false.)]
                                                                 (Real 4)
                                                                 ()
                                                                 ()
@@ -1499,7 +1507,8 @@
                                     (SubroutineCall
                                         9 axpy
                                         ()
-                                        [((Var 9 a))
+                                        [((Var 9 a)
+                                        .true.)
                                         ((ArrayPhysicalCast
                                             (Var 9 x)
                                             FixedSizeArray
@@ -1512,7 +1521,8 @@
                                                 Global
                                             )
                                             ()
-                                        ))
+                                        )
+                                        .true.)
                                         ((ArrayPhysicalCast
                                             (Var 9 y)
                                             FixedSizeArray
@@ -1525,7 +1535,8 @@
                                                 Global
                                             )
                                             ()
-                                        ))]
+                                        )
+                                        .true.)]
                                         ()
                                         .false.
                                     )

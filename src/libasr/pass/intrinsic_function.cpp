@@ -494,10 +494,7 @@ class ReplaceFunctionCallReturningArray: public ASR::BaseExprReplacer<ReplaceFun
         Vec<ASR::call_arg_t> new_args;
         new_args.reserve(al, x->n_args + 1);
         for( size_t i = 0; i < x->n_args; i++ ) {
-            ASR::call_arg_t new_arg;
-            new_arg.loc = x->m_args[i].loc;
-            new_arg.m_value = x->m_args[i].m_value;
-            new_args.push_back(al, new_arg);
+            new_args.push_back(al, x->m_args[i]);
         }
         ASR::call_arg_t new_arg;
         LCOMPILERS_ASSERT(target_var)

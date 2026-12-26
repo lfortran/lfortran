@@ -293,12 +293,18 @@
                     (SubroutineCall
                         7 get_flags
                         ()
-                        [((Var 7 profile_name))
-                        ((Var 7 compiler_name))
-                        ((Var 7 os_type))
-                        ((Var 7 profiles))
-                        ((Var 7 profindex))
-                        ((Var 7 os_valid))]
+                        [((Var 7 profile_name)
+                        .true.)
+                        ((Var 7 compiler_name)
+                        .true.)
+                        ((Var 7 os_type)
+                        .true.)
+                        ((Var 7 profiles)
+                        .true.)
+                        ((Var 7 profindex)
+                        .true.)
+                        ((Var 7 os_valid)
+                        .true.)]
                         ()
                         .false.
                     )]
@@ -1464,10 +1470,14 @@
                                         (FunctionCall
                                             2 new_profile
                                             ()
-                                            [((Var 6 profile_name))
-                                            ((Var 6 compiler_name))
-                                            ((Var 6 os_type))
-                                            ((Var 6 __libasr_created_variable_pointer_))
+                                            [((Var 6 profile_name)
+                                            .true.)
+                                            ((Var 6 compiler_name)
+                                            .true.)
+                                            ((Var 6 os_type)
+                                            .true.)
+                                            ((Var 6 __libasr_created_variable_pointer_)
+                                            .true.)
                                             ((LogicalBinOp
                                                 (IntrinsicImpureFunction
                                                     Allocated
@@ -1483,8 +1493,10 @@
                                                 )
                                                 (Logical 4)
                                                 ()
-                                            ))
-                                            ((Var 6 __libasr_created_variable_pointer_1))
+                                            )
+                                            .false.)
+                                            ((Var 6 __libasr_created_variable_pointer_1)
+                                            .true.)
                                             ((LogicalBinOp
                                                 (IntrinsicImpureFunction
                                                     Allocated
@@ -1500,8 +1512,10 @@
                                                 )
                                                 (Logical 4)
                                                 ()
-                                            ))
-                                            ((Var 6 __libasr_created_variable_pointer_2))
+                                            )
+                                            .false.)
+                                            ((Var 6 __libasr_created_variable_pointer_2)
+                                            .true.)
                                             ((LogicalBinOp
                                                 (IntrinsicImpureFunction
                                                     Allocated
@@ -1517,8 +1531,10 @@
                                                 )
                                                 (Logical 4)
                                                 ()
-                                            ))
-                                            ((Var 6 __libasr_created_variable_pointer_3))
+                                            )
+                                            .false.)
+                                            ((Var 6 __libasr_created_variable_pointer_3)
+                                            .true.)
                                             ((LogicalBinOp
                                                 (IntrinsicImpureFunction
                                                     Allocated
@@ -1534,8 +1550,10 @@
                                                 )
                                                 (Logical 4)
                                                 ()
-                                            ))
-                                            ((Var 6 __libasr_created_variable_pointer_4))
+                                            )
+                                            .false.)
+                                            ((Var 6 __libasr_created_variable_pointer_4)
+                                            .true.)
                                             ((LogicalBinOp
                                                 (IntrinsicImpureFunction
                                                     Allocated
@@ -1551,12 +1569,15 @@
                                                 )
                                                 (Logical 4)
                                                 ()
-                                            ))
-                                            ((Var 6 __libasr_created_variable_))
+                                            )
+                                            .false.)
+                                            ((Var 6 __libasr_created_variable_)
+                                            .true.)
                                             ((LogicalConstant
                                                 .false.
                                                 (Logical 4)
-                                            ))]
+                                            )
+                                            .false.)]
                                             (StructType
                                                 [(Allocatable
                                                     (String 1 () DeferredLength DescriptorString)

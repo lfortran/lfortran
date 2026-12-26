@@ -2,7 +2,7 @@
     "basename": "asr-frame_member_not_bound-123a4c6",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/frame_member_not_bound.asr",
-    "infile_hash": "6fb0cb2d4747bbf2871d0bfb70a2289daaef2c943f9d6cda9ede4ea4",
+    "infile_hash": "a0e2f36542ed54c373789e0e5b12139ad594ccb6c6f10819d2ebaf3e",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,

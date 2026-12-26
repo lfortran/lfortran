@@ -539,7 +539,7 @@ ASR::asr_t* GpuDuplicator::duplicate_FunctionCall(ASR::FunctionCall_t *x) {
         if (a.m_value == nullptr) a.m_value = duplicate_expr(v);
         args.push_back(al, a);
     }
-    return ASR::make_FunctionCall_t(al, x->base.base.loc, x->m_name,
+    return ASRUtils::make_FunctionCall_t_from_args(al, x->base.base.loc, x->m_name,
         x->m_original_name, args.p, args.n, duplicate_ttype(x->m_type),
         duplicate_expr(x->m_value), duplicate_expr(x->m_dt));
 }

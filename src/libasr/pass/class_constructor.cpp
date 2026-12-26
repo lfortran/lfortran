@@ -44,15 +44,21 @@ class ReplaceStructConstructor: public ASR::BaseExprReplacer<ReplaceStructConstr
     void replace_FunctionCall(ASR::FunctionCall_t* x) {
         std::vector<ASR::expr_t*> original_args;
         original_args.reserve(x->n_args);
+        std::vector<bool> by_reference = ASRUtils::get_by_reference(
+            x->m_args, x->n_args);
         for (size_t i = 0; i < x->n_args; i++) {
             original_args.push_back(x->m_args[i].m_value);
             if (x->m_args[i].m_value) {
+                ASR::expr_t* old_base = ASRUtils::get_designator_base(
+                    x->m_args[i].m_value);
                 ASR::expr_t** current_expr_copy = current_expr;
                 current_expr = &x->m_args[i].m_value;
                 replace_expr(x->m_args[i].m_value);
                 current_expr = current_expr_copy;
+                ASRUtils::update_by_reference(x->m_args[i], old_base);
             }
         }
+        ASRUtils::limit_by_reference(x->m_args, x->n_args, x->m_name, by_reference);
         replace_ttype(x->m_type);
         if (call_replacer_on_value) {
             ASR::expr_t** current_expr_copy = current_expr;
@@ -427,11 +433,14 @@ class StructConstructorVisitor : public ASR::CallReplacerOnExpressionsVisitor<St
         void visit_SubroutineCall(const ASR::SubroutineCall_t& x) {
             ASR::SubroutineCall_t& xx = const_cast<ASR::SubroutineCall_t&>(x);
             std::vector<ASR::expr_t*> original_args;
+            std::vector<bool> by_reference = ASRUtils::get_by_reference(
+                xx.m_args, xx.n_args);
             original_args.reserve(xx.n_args);
             for (size_t i = 0; i < xx.n_args; i++) {
                 original_args.push_back(xx.m_args[i].m_value);
                 this->visit_call_arg(xx.m_args[i]);
             }
+            ASRUtils::limit_by_reference(xx.m_args, xx.n_args, xx.m_name, by_reference);
             ASR::expr_t* dt = xx.m_dt;
             for (size_t i = 0; i < xx.n_args; i++) {
                 xx.m_dt = passed_object_dispatch(xx.m_dt, original_args[i],

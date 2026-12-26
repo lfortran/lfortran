@@ -311,7 +311,8 @@
                                                                         "last_line": 10,
                                                                         "last_column": 8
                                                                     }
-                                                                }
+                                                                },
+                                                                "by_reference": true
                                                             },
                                                             "loc": {
                                                                 "first": 370,

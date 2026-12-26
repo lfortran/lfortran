@@ -201,6 +201,7 @@
                     )
                     :intboz_type :Decimal
                   )
+                  :by_reference false
                 )
               ]
               :type (Integer

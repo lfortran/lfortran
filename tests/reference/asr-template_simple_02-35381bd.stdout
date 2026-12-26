@@ -788,7 +788,8 @@
                                                         (FunctionCall
                                                             9 cast
                                                             ()
-                                                            [((IntegerConstant 0 (Integer 4) Decimal))]
+                                                            [((IntegerConstant 0 (Integer 4) Decimal)
+                                                            .false.)]
                                                             (TypeParameter
                                                                 t
                                                                 NonExtensible
@@ -845,7 +846,8 @@
                                                                 (FunctionCall
                                                                     9 add
                                                                     ()
-                                                                    [((Var 12 res))
+                                                                    [((Var 12 res)
+                                                                    .true.)
                                                                     ((ArrayItem
                                                                         (Var 12 arr)
                                                                         [(()
@@ -859,7 +861,8 @@
                                                                         ColMajor
                                                                         ()
                                                                         .false.
-                                                                    ))]
+                                                                    )
+                                                                    .true.)]
                                                                     (TypeParameter
                                                                         t
                                                                         NonExtensible
@@ -1333,7 +1336,8 @@
                                                         (FunctionCall
                                                             2 cast_integer
                                                             ()
-                                                            [((IntegerConstant 0 (Integer 4) Decimal))]
+                                                            [((IntegerConstant 0 (Integer 4) Decimal)
+                                                            .false.)]
                                                             (Integer 4)
                                                             ()
                                                             ()
@@ -1382,7 +1386,8 @@
                                                                 (FunctionCall
                                                                     13 ~add_intrinsic
                                                                     ()
-                                                                    [((Var 16 res))
+                                                                    [((Var 16 res)
+                                                                    .true.)
                                                                     ((ArrayItem
                                                                         (Var 16 arr)
                                                                         [(()
@@ -1392,7 +1397,8 @@
                                                                         ColMajor
                                                                         ()
                                                                         .false.
-                                                                    ))]
+                                                                    )
+                                                                    .true.)]
                                                                     (Integer 4)
                                                                     ()
                                                                     ()
@@ -1573,7 +1579,8 @@
                                                         (FunctionCall
                                                             2 cast_real
                                                             ()
-                                                            [((IntegerConstant 0 (Integer 4) Decimal))]
+                                                            [((IntegerConstant 0 (Integer 4) Decimal)
+                                                            .false.)]
                                                             (Real 4)
                                                             ()
                                                             ()
@@ -1622,7 +1629,8 @@
                                                                 (FunctionCall
                                                                     13 ~add_intrinsic1
                                                                     ()
-                                                                    [((Var 18 res))
+                                                                    [((Var 18 res)
+                                                                    .true.)
                                                                     ((ArrayItem
                                                                         (Var 18 arr)
                                                                         [(()
@@ -1632,7 +1640,8 @@
                                                                         ColMajor
                                                                         ()
                                                                         .false.
-                                                                    ))]
+                                                                    )
+                                                                    .true.)]
                                                                     (Real 4)
                                                                     ()
                                                                     ()
@@ -1813,7 +1822,8 @@
                                                         (FunctionCall
                                                             2 cast_integer
                                                             ()
-                                                            [((IntegerConstant 0 (Integer 4) Decimal))]
+                                                            [((IntegerConstant 0 (Integer 4) Decimal)
+                                                            .false.)]
                                                             (Integer 4)
                                                             ()
                                                             ()
@@ -1862,7 +1872,8 @@
                                                                 (FunctionCall
                                                                     13 ~add_intrinsic2
                                                                     ()
-                                                                    [((Var 20 res))
+                                                                    [((Var 20 res)
+                                                                    .true.)
                                                                     ((ArrayItem
                                                                         (Var 20 arr)
                                                                         [(()
@@ -1872,7 +1883,8 @@
                                                                         ColMajor
                                                                         ()
                                                                         .false.
-                                                                    ))]
+                                                                    )
+                                                                    .true.)]
                                                                     (Integer 4)
                                                                     ()
                                                                     ()
@@ -2501,7 +2513,8 @@
                                                     Global
                                                 )
                                                 ()
-                                            ))]
+                                            )
+                                            .true.)]
                                             (Integer 4)
                                             ()
                                             ()
@@ -2529,7 +2542,8 @@
                                                     Global
                                                 )
                                                 ()
-                                            ))]
+                                            )
+                                            .true.)]
                                             (Real 4)
                                             ()
                                             ()
@@ -2557,7 +2571,8 @@
                                                     Global
                                                 )
                                                 ()
-                                            ))]
+                                            )
+                                            .true.)]
                                             (Integer 4)
                                             ()
                                             ()

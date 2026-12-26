@@ -42,6 +42,7 @@ has no `value` member of its own, because it is one.
         )
         :intboz_type :Decimal
       )
+      :by_reference false
     )
     (call_arg
       :value (RealConstant
@@ -50,6 +51,7 @@ has no `value` member of its own, because it is one.
           :kind 4
         )
       )
+      :by_reference false
     )
   ]
   :type (StructType

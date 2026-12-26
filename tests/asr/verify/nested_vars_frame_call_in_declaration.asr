@@ -239,7 +239,7 @@
                     (FunctionCall
                       (SymbolRef 2 "g")
                       nil
-                      [(call_arg (Var (SymbolRef 2 "f")))]
+                      [(call_arg (Var (SymbolRef 2 "f")) true)]
                       (Integer 4)
                       nil
                       nil)
@@ -339,7 +339,7 @@
           (SubroutineCall
             (SymbolRef 1 "outer")
             nil
-            [(call_arg (Var (SymbolRef 1 "k")))]
+            [(call_arg (Var (SymbolRef 1 "k")) true)]
             nil
             false)]
         nil)
