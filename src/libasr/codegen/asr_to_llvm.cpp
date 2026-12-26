@@ -1265,6 +1265,13 @@ public:
     // keyed by their (uniqued) initializer, so that equal constants share one.
     std::map<llvm::Constant*, llvm::GlobalVariable*> named_array_constant_globals;
     int64_t global_struct_count = 0;
+    // The lowered value and the type name of each named constant, or component
+    // of one such as `%c%b`, whose components are referenced, and the storage
+    // given to such values. A reference reuses them, so that they are emitted
+    // once.
+    std::map<std::pair<ASR::Variable_t*, std::string>,
+        std::pair<llvm::Constant*, std::string>> struct_constant_values;
+    std::map<llvm::Constant*, llvm::GlobalVariable*> struct_constant_storage;
     int64_t null_array_descriptor_count;
 
     CompilerOptions &compiler_options;
@@ -8746,6 +8753,51 @@ public:
             bytes(layout.getTypeAllocSize(type)));
     }
 
+    // Lowers the base `c` of a component `c%a`. The value of a named constant,
+    // or of a component of one, is lowered at the first reference only.
+    void visit_struct_instance_member_base(ASR::expr_t* base) {
+        ASR::Variable_t* constant = nullptr;
+        std::string path;
+        ASR::expr_t* root = base;
+        while (ASR::is_a<ASR::StructInstanceMember_t>(*root)) {
+            ASR::StructInstanceMember_t* member =
+                ASR::down_cast<ASR::StructInstanceMember_t>(root);
+            path = "%" + std::string(ASRUtils::symbol_name(
+                ASRUtils::symbol_get_past_external(member->m_m))) + path;
+            root = member->m_v;
+        }
+        if (ASR::is_a<ASR::Var_t>(*root) &&
+                ASR::is_a<ASR::Variable_t>(*ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(root)->m_v)) &&
+                ASRUtils::EXPR2VAR(root)->m_storage ==
+                    ASR::storage_typeType::Parameter) {
+            constant = ASRUtils::EXPR2VAR(root);
+        }
+        auto lowered = struct_constant_values.find({constant, path});
+        if (lowered != struct_constant_values.end()) {
+            tmp = lowered->second.first;
+            current_der_type_name = lowered->second.second;
+            return;
+        }
+        this->visit_expr(*base);
+        if (constant && llvm::isa<llvm::Constant>(tmp) &&
+                !tmp->getType()->isPointerTy()) {
+            struct_constant_values[{constant, path}] = {
+                llvm::cast<llvm::Constant>(tmp), current_der_type_name};
+        }
+    }
+
+    // The storage of a constant value, which is created at the first call.
+    llvm::GlobalVariable* get_struct_constant_storage(llvm::Constant* value) {
+        llvm::GlobalVariable*& storage = struct_constant_storage[value];
+        if (storage == nullptr) {
+            storage = new llvm::GlobalVariable(*module,
+                value->getType(), true, llvm::GlobalValue::PrivateLinkage,
+                value, "global_struct_" + std::to_string(global_struct_count++));
+        }
+        return storage;
+    }
+
     // The storage of the member `x` designates, and for a member of
     // Reference type the storage of the member itself.
     void lower_struct_instance_member(const ASR::StructInstanceMember_t& x) {
@@ -8817,7 +8869,7 @@ public:
         } else {
             ptr_loads = 2 - LLVM::is_llvm_pointer(*x_m_v_type);
         }
-        this->visit_expr(*x.m_v);
+        visit_struct_instance_member_base(x.m_v);
         ptr_loads = ptr_loads_copy;
         if (ASR::is_a<ASR::Cast_t>(*x.m_v) && LLVM::is_llvm_pointer(*x_m_v_type)) {
             llvm::Type* type = llvm_utils->get_type_from_ttype_t_util(
@@ -8960,16 +9012,16 @@ public:
             }
             tmp = llvm_utils->create_gep2(xtype, tmp, member_idx);
         } else if (llvm::isa<llvm::Constant>(tmp)
-                && ASRUtils::is_pointer(member->m_type)) {
+                && (ASRUtils::is_pointer(member->m_type)
+                    || ASRUtils::is_array(member->m_type))) {
             // A pointer component, such as the procedure pointer called by
-            // `call c%p()`, is read through its storage, as for a variable.
-            // A named constant of derived type is lowered to its value, so
-            // give that value storage.
+            // `call c%p()`, and an array component, such as the base of the
+            // section `c%a(1:2)`, are read through their storage, as for a
+            // variable. A named constant of derived type is lowered to its
+            // value, so give that value storage.
             llvm::Constant* value = llvm::cast<llvm::Constant>(tmp);
-            llvm::GlobalVariable* storage = new llvm::GlobalVariable(*module,
-                value->getType(), true, llvm::GlobalValue::PrivateLinkage,
-                value, "global_struct_" + std::to_string(global_struct_count++));
-            tmp = llvm_utils->create_gep2(value->getType(), storage, member_idx);
+            tmp = llvm_utils->create_gep2(value->getType(),
+                get_struct_constant_storage(value), member_idx);
         } else {
             if (llvm::isa<llvm::Constant>(tmp)) {
                 tmp = llvm::cast<llvm::Constant>(tmp)->getAggregateElement(member_idx);
