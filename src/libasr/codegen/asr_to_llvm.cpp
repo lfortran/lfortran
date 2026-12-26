@@ -12042,7 +12042,16 @@ public:
                 llvm::Type* wrapper_struct_llvm_type = llvm_utils->get_type_from_ttype_t_util(v->m_type, struct_sym, module.get());
                 builder->CreateStore(llvm::ConstantPointerNull::getNullValue(wrapper_struct_llvm_type), ptr);
             } else {
-                builder->CreateStore(null_value, ptr);
+                if (null_value->getType()->isAggregateType()) {
+                    // FastISel does not handle a store of an aggregate and
+                    // leaves the rest of the basic block to SelectionDAG,
+                    // which is quadratic in the size of the block.
+                    builder->CreateMemSet(ptr, builder->getInt8(0),
+                        module->getDataLayout().getTypeAllocSize(null_value->getType()),
+                        llvm::MaybeAlign());
+                } else {
+                    builder->CreateStore(null_value, ptr);
+                }
                 if (LLVM::is_inline_descriptor_array(*v->m_type) &&
                         !ASRUtils::is_assumed_rank_array(v->m_type)) {
                     size_t n_dims = ASRUtils::extract_n_dims_from_ttype(v->m_type);

@@ -5399,6 +5399,7 @@ RUN(NAME generic_nopass_03 LABELS gfortran llvm)
 RUN(NAME generic_local_use_01 LABELS gfortran llvm)
 
 RUN(NAME derived_type_member_procedure_call_01 LABELS gfortran llvm)
+RUN(NAME derived_type_many_pointers_01 LABELS gfortran llvm)
 RUN(NAME derived_type_member_procedure_call_02 LABELS gfortran llvm)
 RUN(NAME derived_type_shape_pointer_01 LABELS gfortran llvm)
 RUN(NAME derived_type_shape_pointer_02 LABELS gfortran llvm)
