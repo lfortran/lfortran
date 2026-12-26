@@ -9487,7 +9487,7 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
             ASR::expr_t* target = exprs_with_target[*current_expr].first;
             ASR::array_index_t* m_args = nullptr; size_t n_args = 0;
             ASRUtils::extract_indices(target, m_args, n_args);
-            if( (target_Type == targetType::OriginalTarget && (realloc_lhs ||
+            if( (target_Type == targetType::OriginalTarget && (realloc_lhs || assignment_realloc_lhs ||
                  ASRUtils::is_array_indexed_with_array_indices(m_args, n_args) ||
                  is_strided_struct_designator(target) ||
                  ((ASRUtils::is_array(ASRUtils::expr_type(target)) ||
@@ -11005,10 +11005,13 @@ class ReplaceExprWithTemporaryVisitor:
         replacer.in_array_context = ASRUtils::is_array(
             ASRUtils::expr_type(x.m_target));
         bool assignment_realloc_lhs_copy = replacer.assignment_realloc_lhs;
-        replacer.assignment_realloc_lhs =
-            where_saved_allocatable_assignments != nullptr &&
-            where_saved_allocatable_assignments->count(
-                const_cast<ASR::stmt_t*>(&x.base)) > 0;
+        // A component that a pass assigns, such as an item of an output
+        // implied DO loop, may be unallocated also without `realloc_lhs`
+        replacer.assignment_realloc_lhs = (x.m_realloc_lhs &&
+                ASR::is_a<ASR::StructInstanceMember_t>(*x.m_target)) ||
+            (where_saved_allocatable_assignments != nullptr &&
+             where_saved_allocatable_assignments->count(
+                const_cast<ASR::stmt_t*>(&x.base)) > 0);
         bool evaluate_once_copy = replacer.evaluate_function_references_once;
         replacer.evaluate_function_references_once =
             evaluate_once_copy && x.m_overloaded == nullptr;

@@ -8626,93 +8626,18 @@ ImpliedDoExpansion expand_implied_do_loop(Allocator &al,
     return append_implied_do_loop_values(al, idl, result, iterations, values);
 }
 
-static bool implied_do_reuses_var(ASR::ImpliedDoLoop_t* idl,
-        const std::vector<ASR::symbol_t*> &enclosing) {
-    if (ASR::is_a<ASR::Var_t>(*idl->m_var)) {
-        ASR::symbol_t* v = ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v;
-        if (std::find(enclosing.begin(), enclosing.end(), v) != enclosing.end()) {
-            return true;
-        }
-    }
-    for (size_t i = 0; i < idl->n_values; i++) {
-        if (ASR::is_a<ASR::ImpliedDoLoop_t>(*idl->m_values[i]) &&
-                implied_do_reuses_var(
-                    ASR::down_cast<ASR::ImpliedDoLoop_t>(idl->m_values[i]),
-                    enclosing)) {
-            return true;
-        }
-    }
-    return false;
-}
-
-bool flatten_tuple_io_items(Allocator &al, ASR::ImpliedDoLoop_t* idl,
-        Vec<ASR::expr_t*> &items,
-        const std::vector<ASR::symbol_t*> &enclosing) {
-    std::vector<ASR::symbol_t*> outer_vars = enclosing;
-    if (ASR::is_a<ASR::Var_t>(*idl->m_var)) {
-        outer_vars.push_back(ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v);
-    }
+bool can_store_io_items(ASR::ImpliedDoLoop_t* idl) {
     for (size_t i = 0; i < idl->n_values; i++) {
         ASR::expr_t* value = idl->m_values[i];
         if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value)) {
-            ASR::ImpliedDoLoop_t* nested = ASR::down_cast<ASR::ImpliedDoLoop_t>(value);
-            if (implied_do_reuses_var(nested, outer_vars)) {
+            if (!can_store_io_items(ASR::down_cast<ASR::ImpliedDoLoop_t>(value))) {
                 return false;
             }
-            Vec<ASR::expr_t*> expanded;
-            expanded.reserve(al, 8);
-            if (expand_implied_do_loop(al, nested, expanded).blocker !=
-                    ImpliedDoExpansionBlocker::None) {
-                return false;
-            }
-            for (size_t j = 0; j < expanded.size(); j++) {
-                items.push_back(al, expanded[j]);
-            }
-        } else {
-            items.push_back(al, value);
-        }
-    }
-    if (items.size() == 0) {
-        return false;
-    }
-    for (size_t i = 0; i < items.size(); i++) {
-        ASR::expr_t* value = items[i];
-        if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value) ||
-                ASRUtils::is_array(ASRUtils::expr_type(value))) {
-            return false;
-        }
-        ASR::ttype_t* type = ASRUtils::type_get_past_allocatable_pointer(
-            ASRUtils::expr_type(value));
-        if (ASR::is_a<ASR::String_t>(*type) ||
-                ASR::is_a<ASR::Integer_t>(*type) ||
-                ASR::is_a<ASR::Real_t>(*type) ||
-                ASR::is_a<ASR::Complex_t>(*type) ||
-                ASR::is_a<ASR::Logical_t>(*type)) {
-            continue;
-        } else if (ASR::is_a<ASR::StructType_t>(*type) &&
-                !ASRUtils::is_class_type(type)) {
-            if (ASRUtils::get_struct_sym_from_struct_expr(value) == nullptr) {
-                return false;
-            }
-        } else {
+        } else if (is_class_type(extract_type(expr_type(value)))) {
             return false;
         }
     }
     return true;
-}
-
-bool can_wrap_tuple_io_items(Allocator &al, ASR::ImpliedDoLoop_t* idl,
-        std::vector<ASR::symbol_t*> enclosing) {
-    if (idl->n_values == 1 && ASR::is_a<ASR::ImpliedDoLoop_t>(*idl->m_values[0])) {
-        if (ASR::is_a<ASR::Var_t>(*idl->m_var)) {
-            enclosing.push_back(ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v);
-        }
-        return can_wrap_tuple_io_items(al,
-            ASR::down_cast<ASR::ImpliedDoLoop_t>(idl->m_values[0]), enclosing);
-    }
-    Vec<ASR::expr_t*> items;
-    items.reserve(al, idl->n_values);
-    return flatten_tuple_io_items(al, idl, items, enclosing);
 }
 
 //Initialize pointer to zero so that it can be initialized in first call to get_instance

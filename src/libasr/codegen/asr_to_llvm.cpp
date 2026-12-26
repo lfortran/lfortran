@@ -34225,6 +34225,28 @@ public:
     }
 
     /*
+        Serializes the allocatable array component `member` of a derived type
+        that the `implied_do_loops` pass creates to hold the items of an output
+        implied do loop, as `A<rank>-<bytes>[<element>]`: the component is an
+        array descriptor of `bytes` bytes, and its elements are written.
+    */
+    std::string serialize_array_of_io_items(ASR::Variable_t* member,
+            const ASR::StringFormat_t* string_format, int64_t& descriptor_size) {
+        ASR::ttype_t* array_type = ASRUtils::type_get_past_allocatable(member->m_type);
+        llvm::Type* descriptor = llvm_utils->get_type_from_ttype_t_util(
+            ASRUtils::EXPR(ASR::make_Var_t(al, member->base.base.loc, &member->base)),
+            array_type, module.get());
+        descriptor_size = (int64_t) module->getDataLayout().getTypeAllocSize(descriptor);
+        int64_t element_size = 0;
+        bool element_size_known = false;
+        return "A" + std::to_string(ASRUtils::extract_n_dims_from_ttype(array_type)) +
+            "-" + std::to_string(descriptor_size) + "[" +
+            SerializeType(nullptr, ASRUtils::type_get_past_array(array_type), true,
+                element_size, element_size_known, member->m_type_declaration,
+                string_format) + "]";
+    }
+
+    /*
         Serializes the members of a derived type and inserts an explicit `P<n>`
         marker wherever the LLVM layout of that type leaves a gap. The runtime
         walker advances a raw pointer by the size of each serialized element,
@@ -34261,6 +34283,14 @@ public:
             ASR::ttype_t* member_type = ASRUtils::symbol_type(StructMember);
             int64_t member_size = 0;
             bool member_size_known = false;
+            if (StructSymbol->m_abi == ASR::abiType::Intrinsic &&
+                    ASRUtils::is_array(member_type)) {
+                members_serialization.push_back(serialize_array_of_io_items(
+                    ASR::down_cast<ASR::Variable_t>(StructMember), string_format,
+                    member_size));
+                members_size.push_back(member_size);
+                continue;
+            }
             members_serialization.push_back(SerializeType(
                 nullptr, member_type, true, member_size, member_size_known,
                 ASR::down_cast<ASR::Variable_t>(ASRUtils::symbol_get_past_external(
@@ -34339,6 +34369,7 @@ public:
 
     /*
         [ ] --> Array
+        A<rank>-<bytes>[ ] --> Array described by a descriptor inside a struct
         ( ) --> Struct
         I   --> Integer
         R   --> Real

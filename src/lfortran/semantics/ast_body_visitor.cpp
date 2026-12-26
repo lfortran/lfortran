@@ -3742,11 +3742,77 @@ public:
         }
     }
 
+    // Whether the derived type `type` has a character array component, also
+    // in a component or parent of a derived type.
+    static bool has_character_array_component(ASR::symbol_t* type,
+            std::set<ASR::symbol_t*> &visited) {
+        type = ASRUtils::symbol_get_past_external(type);
+        if (!type || !ASR::is_a<ASR::Struct_t>(*type) || !visited.insert(type).second) {
+            return false;
+        }
+        ASR::Struct_t* st = ASR::down_cast<ASR::Struct_t>(type);
+        if (st->m_parent && has_character_array_component(st->m_parent, visited)) {
+            return true;
+        }
+        for (size_t i = 0; i < st->n_members; i++) {
+            ASR::symbol_t* member = st->m_symtab->get_symbol(st->m_members[i]);
+            if (!member || !ASR::is_a<ASR::Variable_t>(*member)) {
+                continue;
+            }
+            ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(member);
+            if ((ASRUtils::is_array(var->m_type) && ASR::is_a<ASR::String_t>(
+                    *ASRUtils::extract_type(var->m_type))) ||
+                    (var->m_type_declaration && has_character_array_component(
+                        var->m_type_declaration, visited))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Collects from the values of `idl` and of the loops nested in it whether
+    // one is an array or a loop that is not expanded (`has_array`), and
+    // whether one has a character array component that no defined output
+    // procedure writes (`has_component`).
+    void find_character_array_components(ASR::ImpliedDoLoop_t* idl,
+            bool &has_array, bool &has_component) {
+        for (size_t i = 0; i < idl->n_values; i++) {
+            ASR::expr_t* value = idl->m_values[i];
+            if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value)) {
+                ASR::ImpliedDoLoop_t* nested = ASR::down_cast<ASR::ImpliedDoLoop_t>(value);
+                Vec<ASR::expr_t*> expanded;
+                expanded.reserve(al, 1);
+                has_array = has_array || ASRUtils::expand_implied_do_loop(al, nested,
+                    expanded).blocker != ASRUtils::ImpliedDoExpansionBlocker::None;
+                find_character_array_components(nested, has_array, has_component);
+                continue;
+            }
+            has_array = has_array || ASRUtils::is_array(ASRUtils::expr_type(value));
+            std::set<ASR::symbol_t*> visited;
+            if (dtio_effective_item_type(value) && has_character_array_component(
+                    ASRUtils::get_struct_sym_from_struct_expr(value), visited)) {
+                Vec<ASR::dtio_binding_t> bindings;
+                bindings.reserve(al, 1);
+                add_dtio_write_binding(value, true, bindings, value->base.loc);
+                has_component = has_component || bindings.size() == 0;
+            }
+        }
+    }
+
+    // The runtime library writes a character array component only in some
+    // cases (#15136), and not in the derived type that stores the values of a
+    // loop with array items or with nested loops that are not expanded.
+    bool has_unwritable_io_items(ASR::ImpliedDoLoop_t* idl) {
+        bool has_array = false, has_component = false;
+        find_character_array_components(idl, has_array, has_component);
+        return has_array && has_component;
+    }
+
     // An output implied-do loop with values of different types is written in
     // one data transfer either by expanding it at compile time (see
     // `ASRUtils::expand_implied_do_loop`) or, for formatted output, by
-    // wrapping each iteration's values in a temporary struct (see
-    // `ASRUtils::can_wrap_tuple_io_items`), both used by the
+    // storing its values in an array of a derived type (see
+    // `ASRUtils::can_store_io_items`), both used by the
     // `implied_do_loops` pass. Otherwise the values are written a record per
     // iteration, or through a temporary array that cannot hold values of
     // different derived types. An unformatted transfer cannot write derived
@@ -3775,7 +3841,8 @@ public:
             ASRUtils::ImpliedDoExpansion expansion =
                 ASRUtils::expand_implied_do_loop(al, idl, expanded);
             if (expansion.blocker == ASRUtils::ImpliedDoExpansionBlocker::None ||
-                    ASRUtils::can_wrap_tuple_io_items(al, idl)) {
+                    (ASRUtils::can_store_io_items(idl) &&
+                    !has_unwritable_io_items(idl))) {
                 return;
             }
             switch (expansion.blocker) {

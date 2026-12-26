@@ -6128,6 +6128,7 @@ int main_app(int argc, char *argv[]) {
     }
     compiler_options.po.forall_single_loop = backend == Backend::wasm
         || backend == Backend::mlir || opts.show_mlir || opts.show_llvm_from_mlir;
+    compiler_options.po.supports_stored_io_items = !compiler_options.po.forall_single_loop;
 
 #ifdef WITH_LSP
     if (server) {
