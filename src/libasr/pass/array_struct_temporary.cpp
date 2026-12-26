@@ -12792,6 +12792,23 @@ class TransformVariableInitialiser:
 
 };
 
+// Evaluates the condition of `loop` at the start of its body, after the
+// statements `body` that it depends on, unless there are none.
+static void evaluate_condition_in_loop(Allocator& al, ASR::WhileLoop_t& loop,
+        Vec<ASR::stmt_t*>& body) {
+    if( body.empty() ) {
+        return;
+    }
+    ASRUtils::ASRBuilder builder(al, loop.base.base.loc);
+    body.push_back(al, builder.If(builder.Not(loop.m_test), {builder.Exit()}, {}));
+    for( size_t i = 0; i < loop.n_body; i++ ) {
+        body.push_back(al, loop.m_body[i]);
+    }
+    loop.m_test = builder.logical_true();
+    loop.m_body = body.p;
+    loop.n_body = body.n;
+}
+
 // A strided component of an array of derived type is passed to a procedure in a
 // contiguous temporary, which is copied back after the statement if the
 // procedure may define the dummy argument (see ArgSimplifier). That is too late
@@ -13244,17 +13261,159 @@ class FunctionArgumentCopyBack:
         current_body = current_body_copy;
         transform_stmts(xx.m_body, xx.n_body);
         transform_stmts(xx.m_orelse, xx.n_orelse);
-        if( body.empty() ) {
+        evaluate_condition_in_loop(al, xx, body);
+    }
+};
+
+// Only the chosen arm of a conditional expression is evaluated (F2023 10.1.4).
+// If an arm passes a variable by value that ArgSimplifier copies into a
+// temporary before the statement, such as `a` in
+// `(allocated(a) ? f((a)) : 0)`, the copy must be made only if that arm is
+// chosen, and the reference that reads the copy evaluated after it. So the
+// whole expression is evaluated before the statement by an IF construct, whose
+// statements the other visitors then simplify like any others:
+//
+//     if (allocated(a)) then
+//         t = f((a))
+//     else
+//         t = 0
+//     end if
+//
+// The result is a scalar of intrinsic type; the conditional_expr pass lowers all
+// others. The expressions of a WHERE construct are evaluated before the whole
+// construct, so WhereArrayCallOrderer, which splits it where that would be too
+// early, runs before this visitor. An implied do loop is not changed: an arm may
+// depend on its index.
+class ConditionalCopyLowering:
+    public ASR::CallReplacerOnExpressionsVisitor<ConditionalCopyLowering> {
+
+    private:
+
+    Allocator& al;
+    Vec<ASR::stmt_t*>* current_body = nullptr;
+    bool inside_where = false;
+
+    // Whether an arm of a conditional expression in `expr` copies a variable
+    static bool contains_copy(ASR::expr_t* expr) {
+        class Finder: public ASR::BaseWalkVisitor<Finder> {
+        public:
+            bool found = false;
+            Finder() { visit_compile_time_value = false; }
+            void visit_ttype(const ASR::ttype_t& /*x*/) {}
+            void visit_ImpliedDoLoop(const ASR::ImpliedDoLoop_t& /*x*/) {}
+            void visit_FunctionCall(const ASR::FunctionCall_t& x) {
+                bool is_elemental_array_call = is_elemental_array_reference(
+                    x.m_name, x.m_args, x.n_args);
+                for( size_t i = 0; i < x.n_args; i++ ) {
+                    if( (ASRUtils::is_variable_passed_by_value(x.m_args, i, x.m_name) &&
+                            is_copied_before_statement(x.m_args[i].m_value,
+                                is_elemental_array_call)) ||
+                            (is_elemental_array_call &&
+                             is_evaluated_before_elemental_loop(x.m_args, i,
+                                x.m_name)) ) {
+                        found = true;
+                        return;
+                    }
+                }
+                ASR::BaseWalkVisitor<Finder>::visit_FunctionCall(x);
+            }
+        } finder;
+        finder.visit_expr(*expr);
+        return finder.found;
+    }
+
+    class Replacer: public ASR::BaseExprReplacer<Replacer> {
+
+        ConditionalCopyLowering& v;
+
+        void replace(ASR::expr_t** expr) {
+            ASR::expr_t** current_expr_copy = current_expr;
+            current_expr = expr;
+            replace_expr(*expr);
+            current_expr = current_expr_copy;
+        }
+
+        void assign_arm(ASR::expr_t* temporary, ASR::expr_t** arm,
+                Vec<ASR::stmt_t*>& body) {
+            body.reserve(v.al, 1);
+            Vec<ASR::stmt_t*>* current_body_copy = v.current_body;
+            v.current_body = &body;
+            replace(arm);
+            v.current_body = current_body_copy;
+            body.push_back(v.al, ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
+                v.al, (*arm)->base.loc, temporary, *arm, nullptr,
+                ASRUtils::is_allocatable(temporary), false)));
+        }
+
+        public:
+
+        Replacer(ConditionalCopyLowering& v_): v(v_) {
+            call_replacer_on_value = false;
+        }
+
+        void replace_ttype(ASR::ttype_t* /*x*/) {}
+        void replace_ImpliedDoLoop(ASR::ImpliedDoLoop_t* /*x*/) {}
+
+        void replace_IfExp(ASR::IfExp_t* x) {
+            replace(&x->m_test);
+            if( !contains_copy(x->m_body) && !contains_copy(x->m_orelse) ) {
+                return;
+            }
+            const Location& loc = x->base.base.loc;
+            ASR::expr_t* temporary = create_temporary_variable_for_scalar(v.al,
+                &x->base, get_scope_for_temporaries(v.current_scope),
+                "_conditional_expr_");
+            Vec<ASR::stmt_t*> body, orelse;
+            assign_arm(temporary, &x->m_body, body);
+            assign_arm(temporary, &x->m_orelse, orelse);
+            v.current_body->push_back(v.al, ASRUtils::STMT(ASR::make_If_t(v.al, loc,
+                nullptr, x->m_test, body.p, body.size(), orelse.p, orelse.size())));
+            *current_expr = temporary;
+        }
+    };
+
+    public:
+
+    ConditionalCopyLowering(Allocator& al_): al(al_) {
+        visit_expr_after_replacement = false;
+    }
+
+    void call_replacer() {
+        if( current_body == nullptr || *current_expr == nullptr ) {
             return;
         }
-        ASRUtils::ASRBuilder builder(al, x.base.base.loc);
-        body.push_back(al, builder.If(builder.Not(x.m_test), {builder.Exit()}, {}));
-        for( size_t i = 0; i < x.n_body; i++ ) {
-            body.push_back(al, x.m_body[i]);
-        }
-        xx.m_test = builder.logical_true();
-        xx.m_body = body.p;
-        xx.n_body = body.n;
+        Replacer replacer(*this);
+        replacer.current_expr = current_expr;
+        replacer.replace_expr(*current_expr);
+    }
+
+    void visit_Variable(const ASR::Variable_t& /*x*/) {}
+    void visit_ttype(const ASR::ttype_t& /*x*/) {}
+
+    void transform_stmts(ASR::stmt_t**& m_body, size_t& n_body) {
+        transform_stmts_impl(al, m_body, n_body, current_body, inside_where,
+            [this](const ASR::stmt_t& stmt) { visit_stmt(stmt); });
+    }
+
+    void visit_Where(const ASR::Where_t& x) {
+        bool inside_where_copy = inside_where;
+        inside_where = true;
+        ASR::CallReplacerOnExpressionsVisitor<ConditionalCopyLowering>::visit_Where(x);
+        inside_where = inside_where_copy;
+    }
+
+    // The condition is evaluated in each iteration
+    void visit_WhileLoop(const ASR::WhileLoop_t& x) {
+        ASR::WhileLoop_t& xx = const_cast<ASR::WhileLoop_t&>(x);
+        Vec<ASR::stmt_t*> body; body.reserve(al, x.n_body + 2);
+        Vec<ASR::stmt_t*>* current_body_copy = current_body;
+        current_body = &body;
+        current_expr = &xx.m_test;
+        call_replacer();
+        current_body = current_body_copy;
+        transform_stmts(xx.m_body, xx.n_body);
+        transform_stmts(xx.m_orelse, xx.n_orelse);
+        evaluate_condition_in_loop(al, xx, body);
     }
 };
 
@@ -15311,6 +15470,8 @@ void pass_array_struct_temporary(Allocator &al, ASR::TranslationUnit_t &unit,
         where_array_call_orderer.saved_allocatable_assignments);
     function_argument_copy_back.visit_TranslationUnit(unit);
     where_array_call_orderer.visit_TranslationUnit(unit);
+    ConditionalCopyLowering conditional_copies(al);
+    conditional_copies.visit_TranslationUnit(unit);
     InitialiseExprWithTarget init_expr_with_target(exprs_with_target);
     init_expr_with_target.visit_TranslationUnit(unit);
     TransformVariableInitialiser a(al, exprs_with_target);

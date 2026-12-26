@@ -3426,6 +3426,8 @@ RUN(NAME parenthesized_argument_02 LABELS gfortran llvm EXTRA_ARGS --implicit-in
 RUN(NAME parenthesized_argument_03 LABELS llvm)
 RUN(NAME parenthesized_argument_04 LABELS gfortran llvm)
 RUN(NAME parenthesized_argument_05 LABELS gfortran llvm)
+# gfortran 16 evaluates an argument in the arm that is not chosen
+RUN(NAME parenthesized_argument_07 LABELS llvm)
 RUN(NAME parenthesized_argument_08 LABELS gfortran llvm)
 RUN(NAME parenthesized_operand_01 LABELS gfortran llvm)
 # GFortran does not copy operands of derived type
