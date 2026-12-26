@@ -9281,6 +9281,55 @@ end program
     CHECK(r.result.i32 == 7);
 }
 
+TEST_CASE("FortranEvaluator a module array pointer across cells") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.po.runtime_library_dir = LCompilers::LFortran::get_runtime_library_dir();
+    FortranEvaluator e(cu);
+    // The cell that declares the pointers sets their descriptors up. A later
+    // program must not do it again: that would lose the association.
+    REQUIRE(e.evaluate2(R"(module m_ptr_arr_cell
+implicit none
+integer, target :: a(3) = [1, 2, 3]
+integer, pointer :: p(:)
+integer, pointer :: q(:) => null()
+character(len=3), target :: s(2) = ["abc", "def"]
+character(len=3), pointer :: c(:) => null()
+end module
+)").ok);
+    REQUIRE(e.evaluate2(R"(program p_ptr_arr_cell
+use m_ptr_arr_cell
+implicit none
+if (associated(q)) error stop
+if (associated(c)) error stop
+p => a(2:)
+q => a
+c => s
+end program
+)").ok);
+    LCompilers::Result<FortranEvaluator::EvalResult> r = e.evaluate2(
+        "use m_ptr_arr_cell\nassociated(q)\n");
+    REQUIRE(r.ok);
+    REQUIRE(r.result.type == FortranEvaluator::EvalResult::boolean);
+    REQUIRE(r.result.b);
+    r = e.evaluate2("sum(p)\n");
+    REQUIRE(r.ok);
+    REQUIRE(r.result.i32 == 5);
+    REQUIRE(e.evaluate2(R"(program q_ptr_arr_cell
+use m_ptr_arr_cell
+implicit none
+if (.not. associated(q)) error stop
+if (size(p) /= 2 .or. sum(q) /= 6) error stop
+if (size(c) /= 2) error stop
+if (c(2) /= "def") error stop
+a(1) = 10
+end program
+)").ok);
+    r = e.evaluate2("sum(q)\n");
+    REQUIRE(r.ok);
+    REQUIRE(r.result.i32 == 15);
+}
+
 TEST_CASE("FortranEvaluator a module allocatable array across cells") {
     CompilerOptions cu;
     cu.interactive = true;
