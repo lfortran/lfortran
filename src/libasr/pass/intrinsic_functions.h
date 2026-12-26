@@ -1886,6 +1886,11 @@ namespace StorageSize {
             
         } else if (ASR::is_a<ASR::StructType_t>(*type) ||
                    ASR::is_a<ASR::CPtr_t>(*type)) {
+            if (ASRUtils::is_class_type(type)) {
+                // Polymorphic entity: storage size depends on the dynamic type
+                // and must be evaluated at run time.
+                return nullptr;
+            }
             int64_t size_bytes = -1;
             if (ASR::is_a<ASR::StructType_t>(*type)) {
                 // The type alone lists only the components the derived type
@@ -1949,7 +1954,13 @@ namespace StorageSize {
             Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/,
             int /*index_kind*/) {
         ASR::expr_t* arg = new_args[0].m_value;
-        LCOMPILERS_ASSERT(is_character(*ASRUtils::extract_type(expr_type(arg))));
+        ASR::ttype_t* arg_elem = ASRUtils::extract_type(expr_type(arg));
+        if (ASRUtils::is_class_type(arg_elem)) {
+            // Polymorphic storage_size is lowered by the backend from the
+            // runtime type info, like SameTypeAs and ExtendsTypeOf.
+            return nullptr;
+        }
+        LCOMPILERS_ASSERT(is_character(*arg_elem));
         ASR::expr_t* len = EXPR(ASR::make_StringLen_t(al, loc,
             get_string_length_source(arg), return_type, nullptr));
         ASR::expr_t* bits_per_char = ASRUtils::make_IntegerConstant_util(al, loc,

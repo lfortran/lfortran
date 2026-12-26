@@ -7789,6 +7789,7 @@ RUN(NAME transfer_char_mold_01 LABELS gfortran llvm) # array transfer to a chara
 RUN(NAME transfer_char_mold_02 LABELS gfortran llvm) # size of a transfer to a character array mold of run-time length (#19531, #19009)
 RUN(NAME transfer_char_mold_03 LABELS gfortran llvm) # contents, SIZE, function and associate name as MOLD of run-time length (#19531, #19009)
 RUN(NAME transfer_char_mold_04 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays) # target that overlaps SOURCE or is reallocated, MOLD of run-time length
+RUN(NAME transfer_polymorphic_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays) # transfer and storage_size on class(*) and polymorphic class(T) entities
 
 RUN(NAME present_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME present_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)

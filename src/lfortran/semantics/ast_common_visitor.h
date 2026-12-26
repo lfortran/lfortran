@@ -29669,13 +29669,30 @@ public:
                 ASR::ttype_t* src_type = ASRUtils::type_get_past_allocatable(
                     ASRUtils::type_get_past_pointer(ASRUtils::expr_type(source)));
                 ASR::ttype_t* src_elem = ASRUtils::type_get_past_array(src_type);
-                int64_t src_bytes = ASRUtils::get_type_byte_size(src_elem);
-                if( ASR::is_a<ASR::StructType_t>(*src_elem) ) {
+                bool src_is_poly = ASRUtils::is_class_type(src_elem);
+                int64_t src_bytes = src_is_poly ? -1 : ASRUtils::get_type_byte_size(src_elem);
+                if( !src_is_poly && ASR::is_a<ASR::StructType_t>(*src_elem) ) {
                     int64_t struct_bytes = ASRUtils::get_struct_expr_byte_size(source);
                     if( struct_bytes > 0 ) {
                         src_bytes = struct_bytes;
                     }
                 }
+                auto make_poly_elem_bytes_expr = [&]() -> ASR::expr_t* {
+                    ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(
+                        al, x.base.base.loc, compiler_options.po.default_integer_kind));
+                    Vec<ASR::expr_t*> ss_args;
+                    ss_args.reserve(al, 1);
+                    ss_args.push_back(al, ASRUtils::ExprStmtDuplicator(al).duplicate_expr(source));
+                    ASR::expr_t* ss_bits = ASRUtils::EXPR(ASR::make_IntrinsicElementalFunction_t(
+                        al, x.base.base.loc,
+                        static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::StorageSize),
+                        ss_args.p, ss_args.size(), 0, int_type, nullptr));
+                    ASR::expr_t* eight = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                        al, x.base.base.loc, 8, int_type));
+                    return ASRUtils::EXPR(ASR::make_IntegerBinOp_t(
+                        al, x.base.base.loc, ss_bits, ASR::binopType::Div,
+                        eight, int_type, nullptr));
+                };
                 ASR::expr_t* src_len_expr = nullptr;
                 // If compile time size known, assign mold for better memory usage
                 // Else, mold-size is set to default(64) for runtime-sized sources or dynamically calculated
@@ -29691,7 +29708,10 @@ public:
                         ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(
                             al, x.base.base.loc, compiler_options.po.default_integer_kind));
                         ASR::expr_t* elem_len_expr = nullptr;
-                        if( elem_kind <= 0 && ASR::is_a<ASR::String_t>(*src_elem) ) {
+                        if( src_is_poly ) {
+                            elem_kind = 1;
+                            elem_len_expr = make_poly_elem_bytes_expr();
+                        } else if( elem_kind <= 0 && ASR::is_a<ASR::String_t>(*src_elem) ) {
                             // Character array whose length is not a constant:
                             // an element takes kind * len(source) bytes
                             elem_kind = ASR::down_cast<ASR::String_t>(src_elem)->m_kind;
@@ -29720,6 +29740,8 @@ public:
                             }
                         }
                     }
+                } else if( src_is_poly ) {
+                    src_len_expr = make_poly_elem_bytes_expr();
                 } else if( ASR::is_a<ASR::String_t>(*src_type) ) {
                     // A scalar string takes kind * len(source) bytes
                     ASR::String_t* str_type = ASR::down_cast<ASR::String_t>(src_type);
