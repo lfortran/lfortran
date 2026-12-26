@@ -11846,6 +11846,22 @@ int64_t get_expr_element_byte_size(ASR::expr_t* expr) {
     return get_type_byte_size(elem_type);
 }
 
+int64_t get_expr_byte_size(ASR::expr_t* expr) {
+    if (expr == nullptr) {
+        return -1;
+    }
+    ASR::ttype_t* type = type_get_past_allocatable_pointer(expr_type(expr));
+    if (ASR::is_a<ASR::Array_t>(*type)) {
+        ASR::Array_t* arr = ASR::down_cast<ASR::Array_t>(type);
+        int64_t n_elem = get_fixed_size_of_array(arr->m_dims, arr->n_dims);
+        if (n_elem <= 0) return -1;
+        int64_t elem_size = get_expr_element_byte_size(expr);
+        if (elem_size < 0) return -1;
+        return n_elem * elem_size;
+    }
+    return get_expr_element_byte_size(expr);
+}
+
 int64_t get_type_byte_size(ASR::ttype_t* type) {
     if (type == nullptr) {
         return -1;
