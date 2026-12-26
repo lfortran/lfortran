@@ -6023,6 +6023,7 @@ RUN(NAME implied_do_mixed_items_03 LABELS gfortran llvm)
 RUN(NAME implied_do_mixed_items_04 LABELS gfortran llvm)
 RUN(NAME implied_do_mixed_items_05 LABELS gfortran llvm c)
 RUN(NAME implied_do_initial_value_scope_01 LABELS gfortran llvm) # the loop in an initial value has its own variable
+RUN(NAME implied_do_initial_value_scope_02 LABELS gfortran llvm)
 RUN(NAME reshape_initial_value_01 LABELS gfortran llvm)
 RUN(NAME internal_write_trim_idl_01 LABELS gfortran llvm)
 
