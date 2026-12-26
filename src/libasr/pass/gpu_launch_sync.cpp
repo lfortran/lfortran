@@ -615,6 +615,7 @@ ASR::Function_t *make_twin(Allocator &al, SymbolTable *parent_scope,
 // one already, because the pass runs again, keeps it, and a twin gets none.
 void make_twins(Allocator &al, ASR::TranslationUnit_t &unit,
         Deferral &deferral) {
+    std::map<const SymbolTable*, std::string> moved_scopes;
     for (auto &item : unit.m_symtab->get_scope()) {
         if (!ASR::is_a<ASR::Module_t>(*item.second)) continue;
         ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(item.second);
@@ -651,6 +652,7 @@ void make_twins(Allocator &al, ASR::TranslationUnit_t &unit,
         for (ASR::Function_t *fn : selected) {
             ASR::Function_t *twin = make_twin(al, m->m_symtab, fn);
             if (twin == nullptr) continue;
+            moved_scopes[twin->m_symtab] = fn->m_name;
             deferral.twin[fn] = twin;
             deferral.twins.insert(twin);
             if (!m->m_loaded_from_mod) deferral.own.insert(twin);
@@ -690,6 +692,7 @@ void make_twins(Allocator &al, ASR::TranslationUnit_t &unit,
             }
             ASR::Function_t *twin = make_twin(al, unit.m_symtab, fn);
             if (twin == nullptr) continue;
+            moved_scopes[twin->m_symtab] = fn->m_name;
             deferral.twin[fn] = twin;
             deferral.twins.insert(twin);
             deferral.own.insert(twin);
@@ -698,6 +701,7 @@ void make_twins(Allocator &al, ASR::TranslationUnit_t &unit,
         }
         candidates.swap(left);
     }
+    ASRUtils::update_paths_to_moved_scopes(unit.m_symtab, moved_scopes);
 }
 
 // The variables a statement of a procedure may associate a pointer with:
