@@ -3801,35 +3801,60 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             };
             int64_t position = read_loop_subscript(idl);
             ASR::expr_t* start = bound(idl->m_start);
-            ASR::expr_t* end = position < 0 ? bound(idl->m_end) :
-                integer_of_type(idl->m_end, type);
+            ASR::expr_t* end = bound(idl->m_end);
             ASR::expr_t* step = bound(idl->m_increment);
             if (position >= 0) {
-                // The iteration count may not fit in the type of the variable
-                ASR::ttype_t* count_type = ASRUtils::expr_type(
-                    ASRUtils::extract_kind_from_ttype_t(type) == 8 ? b.i64(0) : b.i32(0));
+                // Neither the iteration count nor the distance to the last
+                // element may fit in the type of the variable
+                ASR::ttype_t* count_type = ASRUtils::expr_type(b.i64(0));
                 auto wide = [&](ASR::expr_t* x) {
                     return integer_of_type(dup.duplicate_expr(x), count_type);
-                };
-                ASR::expr_t* trips = b.Add(b.Sub(wide(end), wide(start)), wide(step));
-                if (idl->m_increment) trips = b.Div(trips, wide(step));
-                ASR::expr_t* count = read_value_before(trips, count_type, stmts);
-                auto value_after = [&](ASR::expr_t* n) {
-                    ASR::expr_t* distance = idl->m_increment ? b.Mul(n, wide(step)) : n;
-                    return integer_of_type(b.Add(wide(start), distance), type);
                 };
                 auto element = [&](ASR::expr_t* index) {
                     ASR::expr_t* item = dup.duplicate_expr(idl->m_values[0]);
                     ASR::down_cast<ASR::ArrayItem_t>(item)->m_args[position].m_right = index;
                     return item;
                 };
-                ASR::expr_t* one = integer_of_type(b.i32(1), count_type);
+                auto compare_bounds = [&](bool upwards) {
+                    ASR::expr_t* left = dup.duplicate_expr(start);
+                    ASR::expr_t* right = dup.duplicate_expr(end);
+                    return upwards ? b.LtE(left, right) : b.GtE(left, right);
+                };
+                ASR::expr_t* not_empty = nullptr;
+                int64_t step_value = 0;
+                if (ASRUtils::extract_value(step, step_value) && step_value != 0) {
+                    not_empty = compare_bounds(step_value > 0);
+                } else {
+                    ASR::expr_t* zero = b.i_t(0, type);
+                    not_empty = b.Or(
+                        b.And(b.Gt(dup.duplicate_expr(step), zero), compare_bounds(true)),
+                        b.And(b.Lt(dup.duplicate_expr(step), zero), compare_bounds(false)));
+                }
+                // The step is not added before the division, which could
+                // overflow
+                std::vector<ASR::stmt_t*> body;
+                ASR::expr_t* one = b.i64(1);
+                ASR::expr_t* count = b.Sub(wide(end), wide(start));
+                ASR::expr_t* last = nullptr;
+                ASR::expr_t* after = nullptr;
+                if (step_value == 1) {
+                    count = b.Add(count, one);
+                    last = dup.duplicate_expr(end);
+                    after = b.Add(dup.duplicate_expr(end), b.i_t(1, type));
+                } else {
+                    auto value_after = [&](ASR::expr_t* n) {
+                        return integer_of_type(b.Add(wide(start), b.Mul(n, wide(step))), type);
+                    };
+                    count = read_value_before(b.Add(b.Div(count, wide(step)), one),
+                        count_type, body);
+                    last = value_after(b.Sub(wide(count), one));
+                    after = value_after(wide(count));
+                }
+                body.push_back(b.Assignment(dup.duplicate_expr(idl->m_var), after));
+                body.push_back(ASRUtils::STMT(ASR::make_FileReadItem_t(al, loc,
+                    element(dup.duplicate_expr(start)), element(last), wide(count))));
                 stmts.push_back(b.Assignment(idl->m_var, dup.duplicate_expr(start)));
-                stmts.push_back(b.If(b.Gt(wide(count), integer_of_type(b.i32(0), count_type)), {
-                    b.Assignment(dup.duplicate_expr(idl->m_var), value_after(wide(count))),
-                    ASRUtils::STMT(ASR::make_FileReadItem_t(al, loc,
-                        element(dup.duplicate_expr(start)),
-                        element(value_after(b.Sub(wide(count), one))), wide(count)))}, {}));
+                stmts.push_back(b.If(not_empty, body, {}));
                 return;
             }
             std::vector<ASR::stmt_t*> body;
@@ -3869,11 +3894,11 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
         //
         //     read item n
         //     if (status == 0) then
-        //         count = n
+        //         m = n
         //         i = 1
-        //         if (count > 0) then
-        //             i = 1 + count
-        //             read item a(1), ..., a(count)
+        //         if (1 <= m) then
+        //             i = m + 1
+        //             read item a(1), ..., a(m)
         //         end if
         //     end if
         //     if (status == 0) then
