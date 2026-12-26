@@ -3382,6 +3382,61 @@ class PRIFInterface {
                 for (size_t j = 0; j < body.n; j++) stmts.push_back(body[j]);
                 ASRUtils::global_init_prepend_stmts(al, fn, stmts);
             }
+            std::set<std::string> modules;
+            for (ASR::asr_t *owner : owners) {
+                if (owner == (ASR::asr_t*)&unit) continue;
+                ASR::symbol_t *sym = ASR::down_cast<ASR::symbol_t>(owner);
+                if (ASR::is_a<ASR::Module_t>(*sym)) {
+                    modules.insert(ASRUtils::symbol_name(sym));
+                }
+            }
+            start_runtime_in_dependent_inits(modules, loc);
+        }
+
+        // The initializer of a module that uses a module with saved coarrays,
+        // directly or not, can run that module's initializer first, so it
+        // needs the coarray runtime as well. It starts the runtime itself, so
+        // that an initializer shows on its own whether it needs it.
+        void start_runtime_in_dependent_inits(const std::set<std::string> &owners,
+                const Location &loc) {
+            for (auto &item : unit.m_symtab->get_scope()) {
+                if (!ASR::is_a<ASR::Module_t>(*item.second)) continue;
+                ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(item.second);
+                if (m->m_global_init == nullptr || owners.count(item.first)
+                        || coarrays_defined_elsewhere((ASR::asr_t*)item.second)
+                        || !depends_on_module(m, owners)) {
+                    continue;
+                }
+                Vec<ASR::stmt_t*> call;
+                call.reserve(al, 1);
+                emit_prif_init_call(loc, call);
+                ASRUtils::global_init_prepend_stmts(al,
+                    ASRUtils::get_or_create_global_init(al, unit,
+                        (ASR::asr_t*)item.second), {call[0]});
+            }
+        }
+
+        // Whether `m` uses one of the modules `names`, directly or not.
+        bool depends_on_module(const ASR::Module_t *m,
+                const std::set<std::string> &names) {
+            std::set<std::string> seen;
+            std::vector<const ASR::Module_t*> todo = {m};
+            while (!todo.empty()) {
+                const ASR::Module_t *current = todo.back();
+                todo.pop_back();
+                std::vector<std::string> used(current->m_dependencies,
+                    current->m_dependencies + current->n_dependencies);
+                if (current->m_parent_module) used.push_back(current->m_parent_module);
+                for (const std::string &name : used) {
+                    if (names.count(name)) return true;
+                    if (!seen.insert(name).second) continue;
+                    ASR::symbol_t *sym = unit.m_symtab->get_symbol(name);
+                    if (sym && ASR::is_a<ASR::Module_t>(*sym)) {
+                        todo.push_back(ASR::down_cast<ASR::Module_t>(sym));
+                    }
+                }
+            }
+            return false;
         }
 
         // A saved coarray of an external procedure belongs to no program unit,

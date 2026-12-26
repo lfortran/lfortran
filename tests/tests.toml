@@ -8274,6 +8274,15 @@ pass = "coarray,global_init_wire"
 options = "--coarray=true"
 
 [[test]]
+filename = "coarray_saved_03.f90"
+fortran = true
+# The initializers of modules that use a module with a saved coarray, directly
+# or not, start the coarray runtime. That of a module that does not use it does
+# not.
+pass = "global_init,coarray"
+options = "--coarray=true"
+
+[[test]]
 filename = "coarray_initialization_01.f90"
 fortran = true
 # Through the wiring pass as well, as coarray_saved_01 is: this test is
