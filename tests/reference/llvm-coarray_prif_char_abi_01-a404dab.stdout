@@ -13,7 +13,7 @@ target datalayout = "..."
 @serialization_info = private unnamed_addr constant [3 x i8] c"I4\00", align 1
 @1 = private unnamed_addr constant [5 x i8] c"%s%s\00", align 1
 
-define internal void @__libasr_intent_out_reset___module_4_prif_prif_dummy_team_descriptor(%__module_4_prif_prif_dummy_team_descriptor.7_class* %self) {
+define internal void @__libasr_intent_out_reset___module_4_prif_prif_dummy_team_descriptor(%__module_4_prif_prif_dummy_team_descriptor.7_class* %self, i32* %is_element) {
 .entry:
   br label %return
 
@@ -24,7 +24,7 @@ FINALIZE_SYMTABLE___libasr_intent_out_reset___module_4_prif_prif_dummy_team_desc
   ret void
 }
 
-define internal void @__libasr_intent_out_reset___module_4_prif_prif_team_type(%__module_4_prif_prif_team_type.6_class* %self) {
+define internal void @__libasr_intent_out_reset___module_4_prif_prif_team_type(%__module_4_prif_prif_team_type.6_class* %self, i32* %is_element) {
 .entry:
   br label %return
 

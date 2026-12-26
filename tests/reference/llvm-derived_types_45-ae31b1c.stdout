@@ -21,7 +21,7 @@ target datalayout = "..."
 @12 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
 @13 = private unnamed_addr constant [5 x i8] c"%s%s\00", align 1
 
-define internal void @__libasr_intent_out_reset_myint(%derived_types_45_mod.myint.3_class* %self) {
+define internal void @__libasr_intent_out_reset_myint(%derived_types_45_mod.myint.3_class* %self, i32* %is_element) {
 .entry:
   br label %return
 

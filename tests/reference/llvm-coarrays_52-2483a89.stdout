@@ -165,7 +165,7 @@ Finalize_Variable___libasr_created_variable_3:    ; preds = %FINALIZE_SYMTABLE__
   ret void
 }
 
-define internal void @__libasr_intent_out_reset___module_4_prif_prif_dummy_team_descriptor(%__module_4_prif_prif_dummy_team_descriptor.12_class* %self) {
+define internal void @__libasr_intent_out_reset___module_4_prif_prif_dummy_team_descriptor(%__module_4_prif_prif_dummy_team_descriptor.12_class* %self, i32* %is_element) {
 .entry:
   br label %return
 
@@ -176,7 +176,7 @@ FINALIZE_SYMTABLE___libasr_intent_out_reset___module_4_prif_prif_dummy_team_desc
   ret void
 }
 
-define internal void @__libasr_intent_out_reset___module_4_prif_prif_team_type(%__module_4_prif_prif_team_type.11_class* %self) {
+define internal void @__libasr_intent_out_reset___module_4_prif_prif_team_type(%__module_4_prif_prif_team_type.11_class* %self, i32* %is_element) {
 .entry:
   br label %return
 

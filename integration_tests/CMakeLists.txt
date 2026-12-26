@@ -5384,6 +5384,7 @@ RUN(NAME class_187 LABELS llvm)
 RUN(NAME class_abstract_array_section_01 LABELS gfortran llvm)
 # GNU Fortran 15 on Linux emits invalid '@' assembler symbols for these BLOCK-local types.
 RUN(NAME class_181 LABELS llvm)
+RUN(NAME class_intent_out_array_reset_01 LABELS gfortran llvm)
 RUN(NAME class_intent_out_reset_01 LABELS gfortran llvm)
 RUN(NAME class_intent_out_reset_02 LABELS gfortran llvm EXTRAFILES class_intent_out_reset_02_base.f90 class_intent_out_reset_02_ext.f90 EXTRA_ARGS --separate-compilation)
 RUN(NAME class_intent_out_reset_03 LABELS gfortran llvm EXTRAFILES class_intent_out_reset_03_reset.f90 class_intent_out_reset_03_main.f90 EXTRA_ARGS --separate-compilation)
