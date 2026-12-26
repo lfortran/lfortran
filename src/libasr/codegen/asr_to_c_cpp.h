@@ -4134,6 +4134,32 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
         src = out;
     }
 
+    // The initializer of a structure with components of numeric or logical
+    // type. The other components need statements to set them up.
+    void visit_StructConstant(const ASR::StructConstant_t &x) {
+        ASR::Struct_t *type = ASR::down_cast<ASR::Struct_t>(
+            ASRUtils::symbol_get_past_external(x.m_dt_sym));
+        std::string out;
+        for (size_t i = 0; i < x.n_args; i++) {
+            ASR::expr_t *value = x.m_args[i].m_value;
+            if (value == nullptr) {
+                continue;
+            }
+            if (x.n_args != type->n_members
+                    || ASR::is_a<ASR::ArrayConstant_t>(*value)
+                    || ASR::is_a<ASR::StringConstant_t>(*value)) {
+                throw CodeGenError("the initial value of an array or character "
+                    "component, or of a component of an extended type, is not "
+                    "supported here yet", x.base.base.loc);
+            }
+            self().visit_expr(*value);
+            out += (out.empty() ? "." : ", .") + std::string(type->m_members[i])
+                + " = " + src;
+        }
+        src = "{" + (out.empty() ? "0" : out) + "}";
+        last_expr_precedence = 2;
+    }
+
     template <typename T>
     void handle_BinOp(const T &x) {
         CHECK_FAST_C_CPP(compiler_options, x)

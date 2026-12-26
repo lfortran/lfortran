@@ -200,6 +200,99 @@ public:
         }
     }
 
+    // Appends to `stmts` the assignments that give the structure `target` the
+    // values of the structure constant `value`, one per element of intrinsic
+    // type.
+    void assign_struct_constant(Allocator& al, ASR::expr_t* target,
+            const ASR::StructConstant_t& value, Vec<ASR::stmt_t*>& stmts) {
+        const Location& loc = value.base.base.loc;
+        std::vector<ASR::Struct_t*> types;
+        for (ASR::symbol_t* s = value.m_dt_sym; s != nullptr; s = types.back()->m_parent) {
+            types.push_back(ASR::down_cast<ASR::Struct_t>(
+                ASRUtils::symbol_get_past_external(s)));
+        }
+        size_t i = 0;
+        for (auto type = types.rbegin(); type != types.rend(); ++type) {
+            for (size_t j = 0; j < (*type)->n_members; j++, i++) {
+                ASR::expr_t* arg = value.m_args[i].m_value;
+                if (arg == nullptr || ASR::is_a<ASR::PointerNullConstant_t>(*arg)) {
+                    continue;
+                }
+                ASR::symbol_t* member = (*type)->m_symtab->get_symbol((*type)->m_members[j]);
+                ASR::ttype_t* member_type = ASRUtils::symbol_type(member);
+                ASR::expr_t* component = ASRUtils::EXPR(ASR::make_StructInstanceMember_t(
+                    al, loc, target, member, member_type, nullptr));
+                if (!ASR::is_a<ASR::ArrayConstant_t>(*arg)) {
+                    assign_constant(al, component, arg, stmts);
+                    continue;
+                }
+                ASR::ArrayConstant_t* elements = ASR::down_cast<ASR::ArrayConstant_t>(arg);
+                ASR::dimension_t* dims = nullptr;
+                size_t n_dims = ASRUtils::extract_dimensions_from_ttype(member_type, dims);
+                int64_t n_elements = ASRUtils::get_fixed_size_of_array(elements->m_type);
+                ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+                for (int64_t k = 0; k < n_elements; k++) {
+                    Vec<ASR::array_index_t> subscripts;
+                    subscripts.reserve(al, n_dims);
+                    int64_t position = k;
+                    for (size_t d = 0; d < n_dims; d++) {
+                        int64_t start = 1, length = 1;
+                        ASRUtils::extract_value(ASRUtils::expr_value(dims[d].m_start), start);
+                        ASRUtils::extract_value(ASRUtils::expr_value(dims[d].m_length), length);
+                        ASR::array_index_t subscript;
+                        subscript.loc = loc;
+                        subscript.m_left = nullptr;
+                        subscript.m_right = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                            al, loc, start + position % length, int_type));
+                        subscript.m_step = nullptr;
+                        subscripts.push_back(al, subscript);
+                        position /= length;
+                    }
+                    assign_constant(al, ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc,
+                        component, subscripts.p, subscripts.size(),
+                        ASRUtils::type_get_past_array(member_type),
+                        ASR::arraystorageType::ColMajor, nullptr, false)),
+                        ASRUtils::fetch_ArrayConstant_value(al, *elements, k), stmts);
+                }
+            }
+        }
+    }
+
+    void assign_constant(Allocator& al, ASR::expr_t* target, ASR::expr_t* value,
+            Vec<ASR::stmt_t*>& stmts) {
+        if (ASR::is_a<ASR::StructConstant_t>(*value)) {
+            assign_struct_constant(al, target,
+                *ASR::down_cast<ASR::StructConstant_t>(value), stmts);
+        } else {
+            stmts.push_back(al, ASRUtils::STMT(ASRUtils::make_Assignment_t_util(al,
+                value->base.loc, target, value, nullptr, false, false)));
+        }
+    }
+
+    // The statements that give the structure `target` the value `value`.
+    std::string struct_constant_assignments(ASR::expr_t* target,
+            const ASR::StructConstant_t& value) {
+        Allocator al(1024);
+        Vec<ASR::stmt_t*> stmts;
+        stmts.reserve(al, 1);
+        assign_struct_constant(al, target, value, stmts);
+        std::string out;
+        for (size_t i = 0; i < stmts.size(); i++) {
+            this->visit_stmt(*stmts[i]);
+            out += src;
+        }
+        return out;
+    }
+
+    void visit_Assignment(const ASR::Assignment_t &x) {
+        if (ASR::is_a<ASR::StructConstant_t>(*x.m_value)) {
+            src = struct_constant_assignments(x.m_target,
+                *ASR::down_cast<ASR::StructConstant_t>(x.m_value));
+            return;
+        }
+        BaseCCPPVisitor<ASRToCVisitor>::visit_Assignment(x);
+    }
+
     void convert_variable_decl_util(const ASR::Variable_t &v,
         bool is_array, bool declare_as_constant, bool use_ref, bool dummy,
         bool force_declare, std::string &force_declare_name,
@@ -616,7 +709,14 @@ public:
                     std::string value_var_name = v.m_parent_symtab->get_unique_name(std::string(v.m_name) + "_value");
                     sub = format_type_c(dims, "struct " + der_type_name,
                                         value_var_name, use_ref, dummy);
-                    if (v.m_symbolic_value && !do_not_initialize) {
+                    // The members of array type are not set up yet
+                    ASR::StructConstant_t* constant = nullptr;
+                    if (v.m_symbolic_value && !do_not_initialize && n_dims == 0
+                            && !ASRUtils::is_module_variable(v)
+                            && ASR::is_a<ASR::StructConstant_t>(*v.m_symbolic_value)) {
+                        constant = ASR::down_cast<ASR::StructConstant_t>(v.m_symbolic_value);
+                    }
+                    if (v.m_symbolic_value && !do_not_initialize && !constant) {
                         this->visit_expr(*v.m_symbolic_value);
                         std::string init = src;
                         sub += "=" + init;
@@ -636,6 +736,12 @@ public:
                         ASR::Struct_t* der_type_t = ASR::down_cast<ASR::Struct_t>(
                         ASRUtils::symbol_get_past_external(v.m_type_declaration));
                         allocate_array_members_of_struct(der_type_t, sub, indent, std::string(v.m_name));
+                        if (constant) {
+                            Allocator al(1024);
+                            sub += struct_constant_assignments(ASRUtils::EXPR(
+                                ASR::make_Var_t(al, v.base.base.loc,
+                                    const_cast<ASR::symbol_t*>(&v.base))), *constant);
+                        }
                         sub.pop_back();
                         sub.pop_back();
                     }
