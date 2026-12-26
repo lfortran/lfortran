@@ -11005,10 +11005,15 @@ class ReplaceExprWithTemporaryVisitor:
         replacer.in_array_context = ASRUtils::is_array(
             ASRUtils::expr_type(x.m_target));
         bool assignment_realloc_lhs_copy = replacer.assignment_realloc_lhs;
-        // A component that a pass assigns, such as an item of an output
-        // implied DO loop, may be unallocated also without `realloc_lhs`
+        // `m_realloc_lhs` of an assignment asks for the allocation of its
+        // target also without `realloc_lhs`: a component, such as an item of
+        // an output implied DO loop, for every value; another target, such as
+        // the subscript of a READ item, unless the value is a function
+        // reference. That one is assigned directly, since a temporary would
+        // add a copy, e.g. for the target of an ASSOCIATE construct.
         replacer.assignment_realloc_lhs = (x.m_realloc_lhs &&
-                ASR::is_a<ASR::StructInstanceMember_t>(*x.m_target)) ||
+                (ASR::is_a<ASR::StructInstanceMember_t>(*x.m_target) ||
+                 !ASR::is_a<ASR::FunctionCall_t>(*x.m_value))) ||
             (where_saved_allocatable_assignments != nullptr &&
              where_saved_allocatable_assignments->count(
                 const_cast<ASR::stmt_t*>(&x.base)) > 0);

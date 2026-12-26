@@ -6387,6 +6387,7 @@ RUN(NAME read_143 LABELS gfortran llvm) # sign and rounding modes in the format 
 RUN(NAME read_139 LABELS gfortran llvm) # formatted READ and WRITE with A/Aw edit descriptors on numeric items
 RUN(NAME read_142 LABELS gfortran llvm GFORTRAN_ARGS -std=legacy) # blanks inside the edit descriptors of a READ format
 RUN(NAME read_140 LABELS gfortran llvm) # list-directed READ with vector-subscripted arrays
+RUN(NAME read_vector_subscript_01 LABELS gfortran llvm)
 RUN(NAME read_implied_do_bounds_01 LABELS gfortran llvm EXTRA_ARGS --legacy-array-sections) # subscripts of (a(i), i=1,n) in a READ within the bounds
 RUN(NAME read_implied_do_bounds_02 FAIL LABELS gfortran llvm NO_FAST GFORTRAN_ARGS -fcheck=bounds) # ... and past the end of the array
 RUN(NAME read_141 LABELS gfortran llvm) # READ without items from unit 5 connected to a file
