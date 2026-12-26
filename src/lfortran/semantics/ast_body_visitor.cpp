@@ -8011,7 +8011,9 @@ public:
                                 // allocation as MOLD=, so the mold's values are not
                                 // copied, and gives a class(*) target its dynamic type.
                                 ASR::ttype_t* mold_elem_type = ASRUtils::extract_type(mold_type);
-                                if (ASR::is_a<ASR::Array_t>(*mold_type) && ASR::down_cast<ASR::Array_t>(mold_type)->n_dims > 0 && ASR::down_cast<ASR::Array_t>(mold_type)->m_dims[0].m_length != nullptr) {
+                                if (ASR::is_a<ASR::Array_t>(*mold_type) &&
+                                        ASRUtils::extract_n_dims_from_ttype(mold_type) > 0 &&
+                                        !ASRUtils::is_dimension_empty(mold_type)) {
                                     ASR::Array_t* mold_array_type = ASR::down_cast<ASR::Array_t>(mold_type);
                                     ASR::alloc_arg_t new_arg;
                                     new_arg.loc = alloc_args_vec[i].loc;
@@ -8146,7 +8148,8 @@ public:
                                 )
                             );
                         }
-                        if (ASR::down_cast<ASR::Array_t>(source_type)->n_dims > 0 && ASR::down_cast<ASR::Array_t>(source_type)->m_dims[0].m_length != nullptr) {
+                        if (ASRUtils::extract_n_dims_from_ttype(source_type) > 0 &&
+                                !ASRUtils::is_dimension_empty(source_type)) {
                             ASR::Array_t* source_array_type = ASR::down_cast<ASR::Array_t>(source_type);
                             new_arg.loc = alloc_args_vec[i].loc;
                             new_arg.m_a = alloc_args_vec[i].m_a;

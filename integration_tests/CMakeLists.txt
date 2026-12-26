@@ -4393,6 +4393,7 @@ RUN(NAME allocate_source_unlimited_string_01 LABELS gfortran llvm) # class(*) wi
 RUN(NAME allocate_source_ptr_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME allocate_source_ptr_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME allocate_source_stat_01 LABELS gfortran llvm)
+RUN(NAME allocate_source_partial_shape_01 LABELS gfortran llvm)
 RUN(NAME allocate_source_component_01 LABELS gfortran llvm)
 RUN(NAME allocate_source_empty_polymorphic_01 LABELS gfortran llvm)
 RUN(NAME allocate_source_poly_scalar_01 LABELS gfortran llvm)
