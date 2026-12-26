@@ -3,25 +3,41 @@ using namespace metal;
 
 inline int _lcompilers_ibits_i32_gpu_55(int x_gpu, int y_gpu, int z_gpu) {
     int _lcompilers_ibits_i32_gpu{};
-    _lcompilers_ibits_i32_gpu = ((x_gpu >> ((int)y_gpu)) & ((1 << ((int)z_gpu)) - 1));
+    if ((z_gpu == 32)) {
+        _lcompilers_ibits_i32_gpu = x_gpu;
+    } else {
+        _lcompilers_ibits_i32_gpu = ((x_gpu >> ((int)y_gpu)) & (~((-1 << ((int)z_gpu)))));
+    }
     return _lcompilers_ibits_i32_gpu;
 }
 
 inline int _lcompilers_ibits_i321_gpu_56(int x_gpu, int y_gpu, int z_gpu) {
     int _lcompilers_ibits_i321_gpu{};
-    _lcompilers_ibits_i321_gpu = ((x_gpu >> ((int)y_gpu)) & ((1 << ((int)z_gpu)) - 1));
+    if ((z_gpu == 32)) {
+        _lcompilers_ibits_i321_gpu = x_gpu;
+    } else {
+        _lcompilers_ibits_i321_gpu = ((x_gpu >> ((int)y_gpu)) & (~((-1 << ((int)z_gpu)))));
+    }
     return _lcompilers_ibits_i321_gpu;
 }
 
 inline int _lcompilers_ibits_i322_gpu_57(int x_gpu, int y_gpu, int z_gpu) {
     int _lcompilers_ibits_i322_gpu{};
-    _lcompilers_ibits_i322_gpu = ((x_gpu >> ((int)y_gpu)) & ((1 << ((int)z_gpu)) - 1));
+    if ((z_gpu == 32)) {
+        _lcompilers_ibits_i322_gpu = x_gpu;
+    } else {
+        _lcompilers_ibits_i322_gpu = ((x_gpu >> ((int)y_gpu)) & (~((-1 << ((int)z_gpu)))));
+    }
     return _lcompilers_ibits_i322_gpu;
 }
 
 inline int _lcompilers_ibits_i323_gpu_58(int x_gpu, int y_gpu, int z_gpu) {
     int _lcompilers_ibits_i323_gpu{};
-    _lcompilers_ibits_i323_gpu = ((x_gpu >> ((int)y_gpu)) & ((1 << ((int)z_gpu)) - 1));
+    if ((z_gpu == 32)) {
+        _lcompilers_ibits_i323_gpu = x_gpu;
+    } else {
+        _lcompilers_ibits_i323_gpu = ((x_gpu >> ((int)y_gpu)) & (~((-1 << ((int)z_gpu)))));
+    }
     return _lcompilers_ibits_i323_gpu;
 }
 
@@ -100,7 +116,11 @@ kernel void __lfortran_gpu_kernel_0_23gpu_residue_unroll_01_m15groups_of_eight(
 
 inline int _lcompilers_ibits_i329_gpu_75(int x_gpu, int y_gpu, int z_gpu) {
     int _lcompilers_ibits_i329_gpu{};
-    _lcompilers_ibits_i329_gpu = ((x_gpu >> ((int)y_gpu)) & ((1 << ((int)z_gpu)) - 1));
+    if ((z_gpu == 32)) {
+        _lcompilers_ibits_i329_gpu = x_gpu;
+    } else {
+        _lcompilers_ibits_i329_gpu = ((x_gpu >> ((int)y_gpu)) & (~((-1 << ((int)z_gpu)))));
+    }
     return _lcompilers_ibits_i329_gpu;
 }
 
@@ -112,25 +132,41 @@ inline int packed_byte_gpu_43(int word_gpu, int byte_index_gpu) {
 
 inline int _lcompilers_ibits_i325_gpu_60(int x_gpu, int y_gpu, int z_gpu) {
     int _lcompilers_ibits_i325_gpu{};
-    _lcompilers_ibits_i325_gpu = ((x_gpu >> ((int)y_gpu)) & ((1 << ((int)z_gpu)) - 1));
+    if ((z_gpu == 32)) {
+        _lcompilers_ibits_i325_gpu = x_gpu;
+    } else {
+        _lcompilers_ibits_i325_gpu = ((x_gpu >> ((int)y_gpu)) & (~((-1 << ((int)z_gpu)))));
+    }
     return _lcompilers_ibits_i325_gpu;
 }
 
 inline int _lcompilers_ibits_i326_gpu_62(int x_gpu, int y_gpu, int z_gpu) {
     int _lcompilers_ibits_i326_gpu{};
-    _lcompilers_ibits_i326_gpu = ((x_gpu >> ((int)y_gpu)) & ((1 << ((int)z_gpu)) - 1));
+    if ((z_gpu == 32)) {
+        _lcompilers_ibits_i326_gpu = x_gpu;
+    } else {
+        _lcompilers_ibits_i326_gpu = ((x_gpu >> ((int)y_gpu)) & (~((-1 << ((int)z_gpu)))));
+    }
     return _lcompilers_ibits_i326_gpu;
 }
 
 inline int _lcompilers_ibits_i327_gpu_64(int x_gpu, int y_gpu, int z_gpu) {
     int _lcompilers_ibits_i327_gpu{};
-    _lcompilers_ibits_i327_gpu = ((x_gpu >> ((int)y_gpu)) & ((1 << ((int)z_gpu)) - 1));
+    if ((z_gpu == 32)) {
+        _lcompilers_ibits_i327_gpu = x_gpu;
+    } else {
+        _lcompilers_ibits_i327_gpu = ((x_gpu >> ((int)y_gpu)) & (~((-1 << ((int)z_gpu)))));
+    }
     return _lcompilers_ibits_i327_gpu;
 }
 
 inline int _lcompilers_ibits_i328_gpu_66(int x_gpu, int y_gpu, int z_gpu) {
     int _lcompilers_ibits_i328_gpu{};
-    _lcompilers_ibits_i328_gpu = ((x_gpu >> ((int)y_gpu)) & ((1 << ((int)z_gpu)) - 1));
+    if ((z_gpu == 32)) {
+        _lcompilers_ibits_i328_gpu = x_gpu;
+    } else {
+        _lcompilers_ibits_i328_gpu = ((x_gpu >> ((int)y_gpu)) & (~((-1 << ((int)z_gpu)))));
+    }
     return _lcompilers_ibits_i328_gpu;
 }
 
