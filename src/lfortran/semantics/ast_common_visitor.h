@@ -435,8 +435,16 @@ class ImpliedDoLoopValuesVisitor : public ASR::BaseWalkVisitor<ImpliedDoLoopValu
         for (int64_t i = start; i <= end; i++) {
             result += characters[i - 1];
         }
+        // The length in the type of the substring may depend on the loop
+        ASR::ttype_t* type = ASRUtils::TYPE(ASR::make_String_t(al, x.base.base.loc,
+            ASRUtils::get_string_type(x.m_type)->m_kind,
+            ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc,
+                end >= start ? end - start + 1 : 0,
+                ASRUtils::TYPE(ASR::make_Integer_t(al, x.base.base.loc, 8)))),
+            ASR::string_length_kindType::ExpressionLength,
+            ASR::string_physical_typeType::DescriptorString));
         value = ASRUtils::EXPR(ASR::make_StringConstant_t(al, x.base.base.loc,
-            s2c(al, result), x.m_type));
+            s2c(al, result), type));
     }
 
     void visit_StringItem(const ASR::StringItem_t &x) {
