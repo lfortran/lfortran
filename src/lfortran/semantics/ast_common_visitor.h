@@ -34893,6 +34893,16 @@ public:
             ImpliedDoLoopValuesVisitor(std::vector<ASR::symbol_t*>& loop_vars, bool &contain_loop_vars) :
                 loop_vars(loop_vars), contain_loop_vars(contain_loop_vars) {}
 
+            // An operand with a constant value, such as `size([(i, k=1,3)])`,
+            // is constant whichever variables it contains
+            void visit_expr(const ASR::expr_t &x) {
+                if (ASRUtils::is_value_constant(ASRUtils::expr_value(
+                        const_cast<ASR::expr_t*>(&x)))) {
+                    return;
+                }
+                ASR::BaseWalkVisitor<ImpliedDoLoopValuesVisitor>::visit_expr(x);
+            }
+
             void visit_Var(const ASR::Var_t &x) {
                 ASR::symbol_t* sym = x.m_v;
                 if (std::find(loop_vars.begin(), loop_vars.end(), sym) != loop_vars.end()) {
