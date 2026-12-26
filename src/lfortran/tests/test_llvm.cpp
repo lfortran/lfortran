@@ -2318,7 +2318,11 @@ end module
 #endif
                 }
                 INFO(name, ", fast=", fast);
-                CHECK(conditional_branches == (fast && name == "extent" ? 0 : 1));
+                // An assumed-rank dummy also gets its own descriptor, whose
+                // dimensions are copied in a loop.
+                unsigned expected = name == "dynamic_extent" ? 3
+                    : (fast && name == "extent" ? 0 : 1);
+                CHECK(conditional_branches == expected);
             });
     }
 }

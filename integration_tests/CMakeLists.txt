@@ -1534,6 +1534,7 @@ RUN(NAME associated_section_01 LABELS gfortran llvm) # an array section as the T
 RUN(NAME assumed_rank_logical_01 LABELS gfortran llvm)
 RUN(NAME assumed_rank_35 LABELS gfortran llvm)
 RUN(NAME assumed_rank_36 LABELS gfortran llvm)
+RUN(NAME assumed_rank_lower_bounds_01 LABELS gfortran llvm)
 RUN(NAME assumed_rank_37 LABELS gfortran llvm) # assumed-size actual to an assumed-rank dummy selects RANK (*) (#17319)
 RUN(NAME assumed_rank_class_01 LABELS gfortran llvm)
 RUN(NAME assumed_rank_class_02 LABELS gfortran llvm)

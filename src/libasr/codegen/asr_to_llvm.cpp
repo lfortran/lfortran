@@ -17092,12 +17092,41 @@ public:
                 }
                 llvm_symtab[h] = array_desc;
             }
+            if (!ASRUtils::is_pointer(symbol_type) &&
+                    !ASRUtils::is_allocatable(symbol_type) &&
+                    ASRUtils::is_assumed_rank_array(symbol_type) &&
+                    ASRUtils::get_FunctionType(x)->m_abi != ASR::abiType::BindC) {
+                reset_assumed_rank_lower_bounds(
+                    ASR::down_cast<ASR::Variable_t>(sym.second));
+            }
             // Note: For bind(C) functions, the CFI→internal conversion
             // (including byte→element stride conversion) is already handled
             // in the prologue above. No additional stride conversion needed.
         }
         finalize_intent_out_array_args(x);
         declare_local_vars(x);
+    }
+
+    // An assumed-rank dummy that is not a pointer or allocatable has the
+    // extents of the actual argument but lower bounds of 1, so give it a
+    // descriptor of its own. An absent optional dummy keeps the null pointer.
+    void reset_assumed_rank_lower_bounds(ASR::Variable_t* dummy) {
+        llvm::Type* desc_type = llvm_utils->get_type_from_ttype_t_util(
+            dummy->m_type, dummy->m_type_declaration, module.get());
+        llvm::Value*& desc = llvm_symtab[get_hash((ASR::asr_t*)dummy)];
+        llvm::Value* actual_desc = desc;
+        if (dummy->m_presence != ASR::presenceType::Optional) {
+            desc = arr_descr->copy_assumed_rank_descriptor(desc_type, actual_desc);
+            return;
+        }
+        llvm::Value* own_desc = llvm_utils->CreateAlloca(
+            actual_desc->getType(), nullptr, "assumed_rank_dummy");
+        builder->CreateStore(actual_desc, own_desc);
+        llvm_utils->create_if_else(builder->CreateIsNotNull(actual_desc), [&]() {
+            builder->CreateStore(arr_descr->copy_assumed_rank_descriptor(
+                desc_type, actual_desc), own_desc);
+        }, [](){});
+        desc = llvm_utils->CreateLoad2(actual_desc->getType(), own_desc);
     }
 
     // `desc` is the local descriptor of an assumed-size CLASS(*) dummy of rank
