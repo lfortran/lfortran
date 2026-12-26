@@ -711,6 +711,10 @@ LFORTRAN_API void _lfortran_ieee_fmaq(const void *a, const void *b,
                                       const void *c, void *r);
 LFORTRAN_API void _lfortran_ieee_fma10(const void *a, const void *b,
                                        const void *c, void *r);
+LFORTRAN_API void _lfortran_ieee_next_afterq(const void *x, const void *y,
+                                             void *r);
+LFORTRAN_API void _lfortran_ieee_next_after10(const void *x, const void *y,
+                                              void *r);
 
 // Copy-in/copy-out helpers for passing a non-contiguous assumed-type
 // (type(*)) array descriptor to an assumed-size type(*) buf(*) dummy.

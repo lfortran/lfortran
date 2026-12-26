@@ -95,7 +95,12 @@ module lfortran_intrinsic_ieee_arithmetic
 
     ! New functions for complete IEEE support
     interface ieee_next_after
-        module procedure spieee_next_after, dpieee_next_after
+        module procedure spieee_next_after, dpieee_next_after, &
+            qpieee_next_after, xpieee_next_after, &
+            spieee_next_after_dp, spieee_next_after_xp, spieee_next_after_qp, &
+            dpieee_next_after_sp, dpieee_next_after_xp, dpieee_next_after_qp, &
+            xpieee_next_after_sp, xpieee_next_after_dp, xpieee_next_after_qp, &
+            qpieee_next_after_sp, qpieee_next_after_dp, qpieee_next_after_xp
     end interface
 
     interface ieee_next_down
@@ -574,6 +579,50 @@ module lfortran_intrinsic_ieee_arithmetic
             end function
         end interface
         r = c_nextafter(x, y)
+    end function
+
+    elemental function spieee_next_after_dp(x, y) result(r)
+        use iso_fortran_env, only: real32, real64
+        real(real32), intent(in) :: x
+        real(real64), intent(in) :: y
+        real(real32) :: r, dir
+        real(real64) :: xw
+        interface
+            pure real(real32) function c_nextafterf(x, y) bind(c, name="nextafterf")
+                import :: real32
+                real(real32), intent(in), value :: x, y
+            end function
+        end interface
+        if (x /= x) then
+            r = x
+        else if (y /= y) then
+            r = real(y, kind=real32)
+        else
+            xw = real(x, kind=real64)
+            if (xw == y) then
+                r = x
+            else if (xw < y) then
+                dir = transfer(int(z'7F800000', kind=4), 1.0_real32)
+                r = c_nextafterf(x, dir)
+            else
+                dir = transfer(int(z'FF800000', kind=4), 1.0_real32)
+                r = c_nextafterf(x, dir)
+            end if
+        end if
+    end function
+
+    elemental function dpieee_next_after_sp(x, y) result(r)
+        use iso_fortran_env, only: real32, real64
+        real(real64), intent(in) :: x
+        real(real32), intent(in) :: y
+        real(real64) :: r
+        interface
+            pure real(real64) function c_nextafter(x, y) bind(c, name="nextafter")
+                import :: real64
+                real(real64), intent(in), value :: x, y
+            end function
+        end interface
+        r = c_nextafter(x, real(y, kind=real64))
     end function
 
     ! IEEE_NEXT_DOWN: Next representable value toward negative infinity
@@ -1074,6 +1123,157 @@ module lfortran_intrinsic_ieee_arithmetic
         call c_ieee_fma10(a, b, c, r)
     end function
 
+    elemental function xpieee_next_after(x, y) result(r)
+        real(10), intent(in) :: x, y
+        real(10) :: r
+        interface
+            pure subroutine c_ieee_next_after10(x, y, r) bind(c, name="_lfortran_ieee_next_after10")
+                real(10), intent(in) :: x, y
+                real(10), intent(out) :: r
+            end subroutine
+        end interface
+        call c_ieee_next_after10(x, y, r)
+    end function
+
+    elemental function spieee_next_after_xp(x, y) result(r)
+        use iso_fortran_env, only: real32
+        real(real32), intent(in) :: x
+        real(10), intent(in) :: y
+        real(real32) :: r, dir
+        real(10) :: xw
+        interface
+            pure real(real32) function c_nextafterf(x, y) bind(c, name="nextafterf")
+                import :: real32
+                real(real32), intent(in), value :: x, y
+            end function
+        end interface
+        if (x /= x) then
+            r = x
+        else if (y /= y) then
+            r = real(y, kind=real32)
+        else
+            xw = real(x, kind=10)
+            if (xw == y) then
+                r = x
+            else if (xw < y) then
+                dir = transfer(int(z'7F800000', kind=4), 1.0_real32)
+                r = c_nextafterf(x, dir)
+            else
+                dir = transfer(int(z'FF800000', kind=4), 1.0_real32)
+                r = c_nextafterf(x, dir)
+            end if
+        end if
+    end function
+
+    elemental function dpieee_next_after_xp(x, y) result(r)
+        use iso_fortran_env, only: real64
+        real(real64), intent(in) :: x
+        real(10), intent(in) :: y
+        real(real64) :: r, dir
+        real(10) :: xw
+        interface
+            pure real(real64) function c_nextafter(x, y) bind(c, name="nextafter")
+                import :: real64
+                real(real64), intent(in), value :: x, y
+            end function
+        end interface
+        if (x /= x) then
+            r = x
+        else if (y /= y) then
+            r = real(y, kind=real64)
+        else
+            xw = real(x, kind=10)
+            if (xw == y) then
+                r = x
+            else if (xw < y) then
+                dir = transfer(int(z'7FF0000000000000', kind=8), 1.0_real64)
+                r = c_nextafter(x, dir)
+            else
+                dir = transfer(int(z'FFF0000000000000', kind=8), 1.0_real64)
+                r = c_nextafter(x, dir)
+            end if
+        end if
+    end function
+
+    elemental function xpieee_next_after_sp(x, y) result(r)
+        use iso_fortran_env, only: real32
+        real(10), intent(in) :: x
+        real(real32), intent(in) :: y
+        real(10) :: r, yw
+        interface
+            pure subroutine c_ieee_next_after10(x, y, r) bind(c, name="_lfortran_ieee_next_after10")
+                real(10), intent(in) :: x, y
+                real(10), intent(out) :: r
+            end subroutine
+        end interface
+        yw = real(y, kind=10)
+        call c_ieee_next_after10(x, yw, r)
+    end function
+
+    elemental function xpieee_next_after_dp(x, y) result(r)
+        use iso_fortran_env, only: real64
+        real(10), intent(in) :: x
+        real(real64), intent(in) :: y
+        real(10) :: r, yw
+        interface
+            pure subroutine c_ieee_next_after10(x, y, r) bind(c, name="_lfortran_ieee_next_after10")
+                real(10), intent(in) :: x, y
+                real(10), intent(out) :: r
+            end subroutine
+        end interface
+        yw = real(y, kind=10)
+        call c_ieee_next_after10(x, yw, r)
+    end function
+
+    elemental function xpieee_next_after_qp(x, y) result(r)
+        use iso_fortran_env, only: real64, real128
+        real(10), intent(in) :: x
+        real(real128), intent(in) :: y
+        real(10) :: r, dir
+        real(real64) :: d
+        real(real128) :: xw
+        interface
+            pure subroutine c_ieee_next_after10(x, y, r) bind(c, name="_lfortran_ieee_next_after10")
+                real(10), intent(in) :: x, y
+                real(10), intent(out) :: r
+            end subroutine
+        end interface
+        if (x /= x) then
+            r = x
+        else if (y /= y) then
+            r = real(y, kind=10)
+        else
+            xw = real(x, kind=real128)
+            if (xw == y) then
+                r = x
+            else if (xw < y) then
+                d = transfer(int(z'7FF0000000000000', kind=8), 1.0_real64)
+                dir = real(d, kind=10)
+                call c_ieee_next_after10(x, dir, r)
+            else
+                d = transfer(int(z'FFF0000000000000', kind=8), 1.0_real64)
+                dir = real(d, kind=10)
+                call c_ieee_next_after10(x, dir, r)
+            end if
+        end if
+    end function
+
+    elemental function qpieee_next_after_xp(x, y) result(r)
+        use iso_fortran_env, only: real128
+        real(real128), intent(in) :: x
+        real(10), intent(in) :: y
+        real(real128) :: r, yw
+        interface
+            pure subroutine c_ieee_next_afterq(x, y, r) bind(c, name="_lfortran_ieee_next_afterq")
+                import :: real128
+                real(real128), intent(in) :: x, y
+                real(real128), intent(out) :: r
+            end subroutine
+        end interface
+        yw = real(y, kind=real128)
+        call c_ieee_next_afterq(x, yw, r)
+    end function
+
     pure function xpieee_support_datatype(x) result(r)
         real(10), intent(in) :: x
         logical :: r
@@ -1255,6 +1455,112 @@ module lfortran_intrinsic_ieee_arithmetic
             end subroutine
         end interface
         call c_ieee_fmaq(a, b, c, r)
+    end function
+
+    elemental function qpieee_next_after(x, y) result(r)
+        use iso_fortran_env, only: real128
+        real(real128), intent(in) :: x, y
+        real(real128) :: r
+        interface
+            pure subroutine c_ieee_next_afterq(x, y, r) bind(c, name="_lfortran_ieee_next_afterq")
+                import :: real128
+                real(real128), intent(in) :: x, y
+                real(real128), intent(out) :: r
+            end subroutine
+        end interface
+        call c_ieee_next_afterq(x, y, r)
+    end function
+
+    elemental function spieee_next_after_qp(x, y) result(r)
+        use iso_fortran_env, only: real32, real128
+        real(real32), intent(in) :: x
+        real(real128), intent(in) :: y
+        real(real32) :: r, dir
+        real(real128) :: xw
+        interface
+            pure real(real32) function c_nextafterf(x, y) bind(c, name="nextafterf")
+                import :: real32
+                real(real32), intent(in), value :: x, y
+            end function
+        end interface
+        if (x /= x) then
+            r = x
+        else if (y /= y) then
+            r = real(y, kind=real32)
+        else
+            xw = real(x, kind=real128)
+            if (xw == y) then
+                r = x
+            else if (xw < y) then
+                dir = transfer(int(z'7F800000', kind=4), 1.0_real32)
+                r = c_nextafterf(x, dir)
+            else
+                dir = transfer(int(z'FF800000', kind=4), 1.0_real32)
+                r = c_nextafterf(x, dir)
+            end if
+        end if
+    end function
+
+    elemental function dpieee_next_after_qp(x, y) result(r)
+        use iso_fortran_env, only: real64, real128
+        real(real64), intent(in) :: x
+        real(real128), intent(in) :: y
+        real(real64) :: r, dir
+        real(real128) :: xw
+        interface
+            pure real(real64) function c_nextafter(x, y) bind(c, name="nextafter")
+                import :: real64
+                real(real64), intent(in), value :: x, y
+            end function
+        end interface
+        if (x /= x) then
+            r = x
+        else if (y /= y) then
+            r = real(y, kind=real64)
+        else
+            xw = real(x, kind=real128)
+            if (xw == y) then
+                r = x
+            else if (xw < y) then
+                dir = transfer(int(z'7FF0000000000000', kind=8), 1.0_real64)
+                r = c_nextafter(x, dir)
+            else
+                dir = transfer(int(z'FFF0000000000000', kind=8), 1.0_real64)
+                r = c_nextafter(x, dir)
+            end if
+        end if
+    end function
+
+    elemental function qpieee_next_after_sp(x, y) result(r)
+        use iso_fortran_env, only: real32, real128
+        real(real128), intent(in) :: x
+        real(real32), intent(in) :: y
+        real(real128) :: r, yw
+        interface
+            pure subroutine c_ieee_next_afterq(x, y, r) bind(c, name="_lfortran_ieee_next_afterq")
+                import :: real128
+                real(real128), intent(in) :: x, y
+                real(real128), intent(out) :: r
+            end subroutine
+        end interface
+        yw = real(y, kind=real128)
+        call c_ieee_next_afterq(x, yw, r)
+    end function
+
+    elemental function qpieee_next_after_dp(x, y) result(r)
+        use iso_fortran_env, only: real64, real128
+        real(real128), intent(in) :: x
+        real(real64), intent(in) :: y
+        real(real128) :: r, yw
+        interface
+            pure subroutine c_ieee_next_afterq(x, y, r) bind(c, name="_lfortran_ieee_next_afterq")
+                import :: real128
+                real(real128), intent(in) :: x, y
+                real(real128), intent(out) :: r
+            end subroutine
+        end interface
+        yw = real(y, kind=real128)
+        call c_ieee_next_afterq(x, yw, r)
     end function
 
     pure function qpieee_support_datatype(x) result(r)
