@@ -699,6 +699,7 @@ int Tokenizer::lex(Allocator &al, YYSTYPE &yylval, Location &loc, diag::Diagnost
             'errmsg' { KW(ERRMSG) }
             'error' { KW(ERROR) }
             'event' { KW(EVENT) }
+            'notify' { KW(NOTIFY) }
             'exit' { KW(EXIT) }
             'extends' { KW(EXTENDS) }
             'extensible' { KW(EXTENSIBLE) }

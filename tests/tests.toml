@@ -4257,8 +4257,13 @@ semantics_only_cc = true
 
 [[test]]
 filename = "errors/continue_compilation_coarrays_atomic.f90"
-options = "--coarray=true --continue-compilation"
-asr = true
+options = "--coarray=true"
+semantics_only_cc = true
+
+[[test]]
+filename = "errors/continue_compilation_coarrays_notify.f90"
+options = "--coarray=true"
+semantics_only_cc = true
 
 [[test]]
 filename = "errors/continue_compilation_ff_1.f"
@@ -8256,6 +8261,13 @@ options = "--coarray=true"
 
 [[test]]
 filename = "coarray_events_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+[[test]]
+filename = "coarray_notify_01.f90"
+fmt = true
 fortran = true
 pass = "coarray"
 options = "--coarray=true"

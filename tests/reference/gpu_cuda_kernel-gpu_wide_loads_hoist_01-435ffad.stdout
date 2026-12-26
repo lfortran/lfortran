@@ -152,25 +152,25 @@ __device__ __forceinline__ void __lfortran_wide_load(bool ok, const T* p, T &a0,
     a0 = e[0]; a1 = e[1]; a2 = e[2]; a3 = e[3]; a4 = e[4]; a5 = e[5]; a6 = e[6]; a7 = e[7];
 }
 
-__device__ inline int _lcompilers_iand_i32_gpu_38(int x, int y) {
+__device__ inline int _lcompilers_iand_i32_gpu_39(int x, int y) {
     int _lcompilers_iand_i32{};
     _lcompilers_iand_i32 = (x & y);
     return _lcompilers_iand_i32;
 }
 
-__device__ inline int _lcompilers_iand_i321_gpu_39(int x, int y) {
+__device__ inline int _lcompilers_iand_i321_gpu_40(int x, int y) {
     int _lcompilers_iand_i321{};
     _lcompilers_iand_i321 = (x & y);
     return _lcompilers_iand_i321;
 }
 
-__device__ inline int _lcompilers_iand_i322_gpu_40(int x, int y) {
+__device__ inline int _lcompilers_iand_i322_gpu_41(int x, int y) {
     int _lcompilers_iand_i322{};
     _lcompilers_iand_i322 = (x & y);
     return _lcompilers_iand_i322;
 }
 
-__device__ inline int _lcompilers_shiftr_i32_gpu_41(int x, int y) {
+__device__ inline int _lcompilers_shiftr_i32_gpu_42(int x, int y) {
     int _lcompilers_shiftr_i32{};
     if ((((int)y) >= 32)) {
         _lcompilers_shiftr_i32 = 0;
@@ -180,7 +180,7 @@ __device__ inline int _lcompilers_shiftr_i32_gpu_41(int x, int y) {
     return _lcompilers_shiftr_i32;
 }
 
-__device__ inline int _lcompilers_shiftr_i321_gpu_42(int x, int y) {
+__device__ inline int _lcompilers_shiftr_i321_gpu_43(int x, int y) {
     int _lcompilers_shiftr_i321{};
     if ((((int)y) >= 32)) {
         _lcompilers_shiftr_i321 = 0;
@@ -190,7 +190,7 @@ __device__ inline int _lcompilers_shiftr_i321_gpu_42(int x, int y) {
     return _lcompilers_shiftr_i321;
 }
 
-__device__ inline int _lcompilers_shiftr_i322_gpu_43(int x, int y) {
+__device__ inline int _lcompilers_shiftr_i322_gpu_44(int x, int y) {
     int _lcompilers_shiftr_i322{};
     if ((((int)y) >= 32)) {
         _lcompilers_shiftr_i322 = 0;
@@ -200,9 +200,9 @@ __device__ inline int _lcompilers_shiftr_i322_gpu_43(int x, int y) {
     return _lcompilers_shiftr_i322;
 }
 
-__device__ inline float dot4_gpu_25(int w, float x0, float x1, float x2, float x3) {
+__device__ inline float dot4_gpu_26(int w, float x0, float x1, float x2, float x3) {
     float dot4{};
-    dot4 = ((((((float)_lcompilers_iand_i32_gpu_38(w, 255)) * x0) + (((float)_lcompilers_iand_i321_gpu_39(_lcompilers_shiftr_i321_gpu_42(w, 8), 255)) * x1)) + (((float)_lcompilers_iand_i322_gpu_40(_lcompilers_shiftr_i322_gpu_43(w, 16), 255)) * x2)) + (((float)_lcompilers_shiftr_i32_gpu_41(w, 24)) * x3));
+    dot4 = ((((((float)_lcompilers_iand_i32_gpu_39(w, 255)) * x0) + (((float)_lcompilers_iand_i321_gpu_40(_lcompilers_shiftr_i321_gpu_43(w, 8), 255)) * x1)) + (((float)_lcompilers_iand_i322_gpu_41(_lcompilers_shiftr_i322_gpu_44(w, 16), 255)) * x2)) + (((float)_lcompilers_shiftr_i32_gpu_42(w, 24)) * x3));
     return dot4;
 }
 
@@ -367,10 +367,10 @@ extern "C" __global__ void __launch_bounds__(256, 2) __lfortran_gpu_kernel_0_25g
                         __gpu_element = s[((int)(1) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))];
                         __gpu_element1 = s[((int)(1) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))];
                         g = ((__gpu_residue_group + 1) / 2);
-                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_25(__gpu_wide, __gpu_wide4, __gpu_wide5, __gpu_wide6, __gpu_wide7) + dot4_gpu_25(__gpu_wide1, __gpu_wide8, __gpu_wide9, __gpu_wide10, __gpu_wide11)) + dot4_gpu_25(__gpu_wide2, __gpu_wide12, __gpu_wide13, __gpu_wide14, __gpu_wide15)) + dot4_gpu_25(__gpu_wide3, __gpu_wide16, __gpu_wide17, __gpu_wide18, __gpu_wide19))));
+                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_26(__gpu_wide, __gpu_wide4, __gpu_wide5, __gpu_wide6, __gpu_wide7) + dot4_gpu_26(__gpu_wide1, __gpu_wide8, __gpu_wide9, __gpu_wide10, __gpu_wide11)) + dot4_gpu_26(__gpu_wide2, __gpu_wide12, __gpu_wide13, __gpu_wide14, __gpu_wide15)) + dot4_gpu_26(__gpu_wide3, __gpu_wide16, __gpu_wide17, __gpu_wide18, __gpu_wide19))));
                         a = (a + __gpu_element);
                         g = ((__gpu_residue_group + 1) / 2);
-                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_25(__gpu_wide20, __gpu_wide24, __gpu_wide25, __gpu_wide26, __gpu_wide27) + dot4_gpu_25(__gpu_wide21, __gpu_wide28, __gpu_wide29, __gpu_wide30, __gpu_wide31)) + dot4_gpu_25(__gpu_wide22, __gpu_wide32, __gpu_wide33, __gpu_wide34, __gpu_wide35)) + dot4_gpu_25(__gpu_wide23, __gpu_wide36, __gpu_wide37, __gpu_wide38, __gpu_wide39))));
+                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_26(__gpu_wide20, __gpu_wide24, __gpu_wide25, __gpu_wide26, __gpu_wide27) + dot4_gpu_26(__gpu_wide21, __gpu_wide28, __gpu_wide29, __gpu_wide30, __gpu_wide31)) + dot4_gpu_26(__gpu_wide22, __gpu_wide32, __gpu_wide33, __gpu_wide34, __gpu_wide35)) + dot4_gpu_26(__gpu_wide23, __gpu_wide36, __gpu_wide37, __gpu_wide38, __gpu_wide39))));
                         a = (a + __gpu_element1);
                     }
                 } else {
@@ -391,10 +391,10 @@ extern "C" __global__ void __launch_bounds__(256, 2) __lfortran_gpu_kernel_0_25g
                         __gpu_element = s[((int)(1) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))];
                         __gpu_element1 = s[((int)(1) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))];
                         g = ((__gpu_residue_group + 1) / 2);
-                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_25(__gpu_wide, __gpu_wide4, __gpu_wide5, __gpu_wide6, __gpu_wide7) + dot4_gpu_25(__gpu_wide1, __gpu_wide8, __gpu_wide9, __gpu_wide10, __gpu_wide11)) + dot4_gpu_25(__gpu_wide2, __gpu_wide12, __gpu_wide13, __gpu_wide14, __gpu_wide15)) + dot4_gpu_25(__gpu_wide3, __gpu_wide16, __gpu_wide17, __gpu_wide18, __gpu_wide19))));
+                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_26(__gpu_wide, __gpu_wide4, __gpu_wide5, __gpu_wide6, __gpu_wide7) + dot4_gpu_26(__gpu_wide1, __gpu_wide8, __gpu_wide9, __gpu_wide10, __gpu_wide11)) + dot4_gpu_26(__gpu_wide2, __gpu_wide12, __gpu_wide13, __gpu_wide14, __gpu_wide15)) + dot4_gpu_26(__gpu_wide3, __gpu_wide16, __gpu_wide17, __gpu_wide18, __gpu_wide19))));
                         a = (a + __gpu_element);
                         g = ((__gpu_residue_group + 1) / 2);
-                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_25(__gpu_wide20, __gpu_wide24, __gpu_wide25, __gpu_wide26, __gpu_wide27) + dot4_gpu_25(__gpu_wide21, __gpu_wide28, __gpu_wide29, __gpu_wide30, __gpu_wide31)) + dot4_gpu_25(__gpu_wide22, __gpu_wide32, __gpu_wide33, __gpu_wide34, __gpu_wide35)) + dot4_gpu_25(__gpu_wide23, __gpu_wide36, __gpu_wide37, __gpu_wide38, __gpu_wide39))));
+                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_26(__gpu_wide20, __gpu_wide24, __gpu_wide25, __gpu_wide26, __gpu_wide27) + dot4_gpu_26(__gpu_wide21, __gpu_wide28, __gpu_wide29, __gpu_wide30, __gpu_wide31)) + dot4_gpu_26(__gpu_wide22, __gpu_wide32, __gpu_wide33, __gpu_wide34, __gpu_wide35)) + dot4_gpu_26(__gpu_wide23, __gpu_wide36, __gpu_wide37, __gpu_wide38, __gpu_wide39))));
                         a = (a + __gpu_element1);
                     }
                 }
@@ -415,7 +415,7 @@ extern "C" __global__ void __launch_bounds__(256, 2) __lfortran_gpu_kernel_0_25g
                         __lfortran_wide_load(true, &(x[((int)(((16 * c) - 3)) - (__lb_x_0))]), __gpu_wide56, __gpu_wide57, __gpu_wide58, __gpu_wide59);
                         __gpu_element2 = s[((int)(1) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))];
                         g = ((c + 1) / 2);
-                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_25(__gpu_wide40, __gpu_wide44, __gpu_wide45, __gpu_wide46, __gpu_wide47) + dot4_gpu_25(__gpu_wide41, __gpu_wide48, __gpu_wide49, __gpu_wide50, __gpu_wide51)) + dot4_gpu_25(__gpu_wide42, __gpu_wide52, __gpu_wide53, __gpu_wide54, __gpu_wide55)) + dot4_gpu_25(__gpu_wide43, __gpu_wide56, __gpu_wide57, __gpu_wide58, __gpu_wide59))));
+                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_26(__gpu_wide40, __gpu_wide44, __gpu_wide45, __gpu_wide46, __gpu_wide47) + dot4_gpu_26(__gpu_wide41, __gpu_wide48, __gpu_wide49, __gpu_wide50, __gpu_wide51)) + dot4_gpu_26(__gpu_wide42, __gpu_wide52, __gpu_wide53, __gpu_wide54, __gpu_wide55)) + dot4_gpu_26(__gpu_wide43, __gpu_wide56, __gpu_wide57, __gpu_wide58, __gpu_wide59))));
                         a = (a + __gpu_element2);
                     }
                 } else {
@@ -430,7 +430,7 @@ extern "C" __global__ void __launch_bounds__(256, 2) __lfortran_gpu_kernel_0_25g
                         __lfortran_wide_load((((((-3 - __lb_x_0) & 3) == 0)) && (reinterpret_cast<size_t>(x) & 15u) == 0), &(x[((int)(((16 * c) - 3)) - (__lb_x_0))]), __gpu_wide56, __gpu_wide57, __gpu_wide58, __gpu_wide59);
                         __gpu_element2 = s[((int)(1) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))];
                         g = ((c + 1) / 2);
-                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_25(__gpu_wide40, __gpu_wide44, __gpu_wide45, __gpu_wide46, __gpu_wide47) + dot4_gpu_25(__gpu_wide41, __gpu_wide48, __gpu_wide49, __gpu_wide50, __gpu_wide51)) + dot4_gpu_25(__gpu_wide42, __gpu_wide52, __gpu_wide53, __gpu_wide54, __gpu_wide55)) + dot4_gpu_25(__gpu_wide43, __gpu_wide56, __gpu_wide57, __gpu_wide58, __gpu_wide59))));
+                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_26(__gpu_wide40, __gpu_wide44, __gpu_wide45, __gpu_wide46, __gpu_wide47) + dot4_gpu_26(__gpu_wide41, __gpu_wide48, __gpu_wide49, __gpu_wide50, __gpu_wide51)) + dot4_gpu_26(__gpu_wide42, __gpu_wide52, __gpu_wide53, __gpu_wide54, __gpu_wide55)) + dot4_gpu_26(__gpu_wide43, __gpu_wide56, __gpu_wide57, __gpu_wide58, __gpu_wide59))));
                         a = (a + __gpu_element2);
                     }
                 }
@@ -451,7 +451,7 @@ extern "C" __global__ void __launch_bounds__(256, 2) __lfortran_gpu_kernel_0_25g
                         __lfortran_wide_load(true, &(x[((int)(((16 * c) - 3)) - (__lb_x_0))]), __gpu_wide76, __gpu_wide77, __gpu_wide78, __gpu_wide79);
                         __gpu_element3 = s[((int)(1) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))];
                         g = ((c + 1) / 2);
-                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_25(__gpu_wide60, __gpu_wide64, __gpu_wide65, __gpu_wide66, __gpu_wide67) + dot4_gpu_25(__gpu_wide61, __gpu_wide68, __gpu_wide69, __gpu_wide70, __gpu_wide71)) + dot4_gpu_25(__gpu_wide62, __gpu_wide72, __gpu_wide73, __gpu_wide74, __gpu_wide75)) + dot4_gpu_25(__gpu_wide63, __gpu_wide76, __gpu_wide77, __gpu_wide78, __gpu_wide79))));
+                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_26(__gpu_wide60, __gpu_wide64, __gpu_wide65, __gpu_wide66, __gpu_wide67) + dot4_gpu_26(__gpu_wide61, __gpu_wide68, __gpu_wide69, __gpu_wide70, __gpu_wide71)) + dot4_gpu_26(__gpu_wide62, __gpu_wide72, __gpu_wide73, __gpu_wide74, __gpu_wide75)) + dot4_gpu_26(__gpu_wide63, __gpu_wide76, __gpu_wide77, __gpu_wide78, __gpu_wide79))));
                         a = (a + __gpu_element3);
                     }
                 } else {
@@ -466,7 +466,7 @@ extern "C" __global__ void __launch_bounds__(256, 2) __lfortran_gpu_kernel_0_25g
                         __lfortran_wide_load((((((-3 - __lb_x_0) & 3) == 0)) && (reinterpret_cast<size_t>(x) & 15u) == 0), &(x[((int)(((16 * c) - 3)) - (__lb_x_0))]), __gpu_wide76, __gpu_wide77, __gpu_wide78, __gpu_wide79);
                         __gpu_element3 = s[((int)(1) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))];
                         g = ((c + 1) / 2);
-                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_25(__gpu_wide60, __gpu_wide64, __gpu_wide65, __gpu_wide66, __gpu_wide67) + dot4_gpu_25(__gpu_wide61, __gpu_wide68, __gpu_wide69, __gpu_wide70, __gpu_wide71)) + dot4_gpu_25(__gpu_wide62, __gpu_wide72, __gpu_wide73, __gpu_wide74, __gpu_wide75)) + dot4_gpu_25(__gpu_wide63, __gpu_wide76, __gpu_wide77, __gpu_wide78, __gpu_wide79))));
+                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_26(__gpu_wide60, __gpu_wide64, __gpu_wide65, __gpu_wide66, __gpu_wide67) + dot4_gpu_26(__gpu_wide61, __gpu_wide68, __gpu_wide69, __gpu_wide70, __gpu_wide71)) + dot4_gpu_26(__gpu_wide62, __gpu_wide72, __gpu_wide73, __gpu_wide74, __gpu_wide75)) + dot4_gpu_26(__gpu_wide63, __gpu_wide76, __gpu_wide77, __gpu_wide78, __gpu_wide79))));
                         a = (a + __gpu_element3);
                     }
                 }
@@ -613,10 +613,10 @@ extern "C" __global__ void __launch_bounds__(256, 2) __lfortran_gpu_kernel_0_25g
                         __gpu_element = s[((int)(1) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))];
                         __gpu_element1 = s[((int)(1) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))];
                         g = ((__gpu_residue_group + 1) / 2);
-                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_25(__gpu_wide, __gpu_wide4, __gpu_wide5, __gpu_wide6, __gpu_wide7) + dot4_gpu_25(__gpu_wide1, __gpu_wide8, __gpu_wide9, __gpu_wide10, __gpu_wide11)) + dot4_gpu_25(__gpu_wide2, __gpu_wide12, __gpu_wide13, __gpu_wide14, __gpu_wide15)) + dot4_gpu_25(__gpu_wide3, __gpu_wide16, __gpu_wide17, __gpu_wide18, __gpu_wide19))));
+                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_26(__gpu_wide, __gpu_wide4, __gpu_wide5, __gpu_wide6, __gpu_wide7) + dot4_gpu_26(__gpu_wide1, __gpu_wide8, __gpu_wide9, __gpu_wide10, __gpu_wide11)) + dot4_gpu_26(__gpu_wide2, __gpu_wide12, __gpu_wide13, __gpu_wide14, __gpu_wide15)) + dot4_gpu_26(__gpu_wide3, __gpu_wide16, __gpu_wide17, __gpu_wide18, __gpu_wide19))));
                         a = (a + __gpu_element);
                         g = ((__gpu_residue_group + 1) / 2);
-                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_25(__gpu_wide20, __gpu_wide24, __gpu_wide25, __gpu_wide26, __gpu_wide27) + dot4_gpu_25(__gpu_wide21, __gpu_wide28, __gpu_wide29, __gpu_wide30, __gpu_wide31)) + dot4_gpu_25(__gpu_wide22, __gpu_wide32, __gpu_wide33, __gpu_wide34, __gpu_wide35)) + dot4_gpu_25(__gpu_wide23, __gpu_wide36, __gpu_wide37, __gpu_wide38, __gpu_wide39))));
+                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_26(__gpu_wide20, __gpu_wide24, __gpu_wide25, __gpu_wide26, __gpu_wide27) + dot4_gpu_26(__gpu_wide21, __gpu_wide28, __gpu_wide29, __gpu_wide30, __gpu_wide31)) + dot4_gpu_26(__gpu_wide22, __gpu_wide32, __gpu_wide33, __gpu_wide34, __gpu_wide35)) + dot4_gpu_26(__gpu_wide23, __gpu_wide36, __gpu_wide37, __gpu_wide38, __gpu_wide39))));
                         a = (a + __gpu_element1);
                     }
                 } else {
@@ -637,10 +637,10 @@ extern "C" __global__ void __launch_bounds__(256, 2) __lfortran_gpu_kernel_0_25g
                         __gpu_element = s[((int)(1) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))];
                         __gpu_element1 = s[((int)(1) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))];
                         g = ((__gpu_residue_group + 1) / 2);
-                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_25(__gpu_wide, __gpu_wide4, __gpu_wide5, __gpu_wide6, __gpu_wide7) + dot4_gpu_25(__gpu_wide1, __gpu_wide8, __gpu_wide9, __gpu_wide10, __gpu_wide11)) + dot4_gpu_25(__gpu_wide2, __gpu_wide12, __gpu_wide13, __gpu_wide14, __gpu_wide15)) + dot4_gpu_25(__gpu_wide3, __gpu_wide16, __gpu_wide17, __gpu_wide18, __gpu_wide19))));
+                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_26(__gpu_wide, __gpu_wide4, __gpu_wide5, __gpu_wide6, __gpu_wide7) + dot4_gpu_26(__gpu_wide1, __gpu_wide8, __gpu_wide9, __gpu_wide10, __gpu_wide11)) + dot4_gpu_26(__gpu_wide2, __gpu_wide12, __gpu_wide13, __gpu_wide14, __gpu_wide15)) + dot4_gpu_26(__gpu_wide3, __gpu_wide16, __gpu_wide17, __gpu_wide18, __gpu_wide19))));
                         a = (a + __gpu_element);
                         g = ((__gpu_residue_group + 1) / 2);
-                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_25(__gpu_wide20, __gpu_wide24, __gpu_wide25, __gpu_wide26, __gpu_wide27) + dot4_gpu_25(__gpu_wide21, __gpu_wide28, __gpu_wide29, __gpu_wide30, __gpu_wide31)) + dot4_gpu_25(__gpu_wide22, __gpu_wide32, __gpu_wide33, __gpu_wide34, __gpu_wide35)) + dot4_gpu_25(__gpu_wide23, __gpu_wide36, __gpu_wide37, __gpu_wide38, __gpu_wide39))));
+                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_26(__gpu_wide20, __gpu_wide24, __gpu_wide25, __gpu_wide26, __gpu_wide27) + dot4_gpu_26(__gpu_wide21, __gpu_wide28, __gpu_wide29, __gpu_wide30, __gpu_wide31)) + dot4_gpu_26(__gpu_wide22, __gpu_wide32, __gpu_wide33, __gpu_wide34, __gpu_wide35)) + dot4_gpu_26(__gpu_wide23, __gpu_wide36, __gpu_wide37, __gpu_wide38, __gpu_wide39))));
                         a = (a + __gpu_element1);
                     }
                 }
@@ -661,7 +661,7 @@ extern "C" __global__ void __launch_bounds__(256, 2) __lfortran_gpu_kernel_0_25g
                         __lfortran_wide_load(true, &(x[((int)(((16 * c) - 3)) - (__lb_x_0))]), __gpu_wide56, __gpu_wide57, __gpu_wide58, __gpu_wide59);
                         __gpu_element2 = s[((int)(1) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))];
                         g = ((c + 1) / 2);
-                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_25(__gpu_wide40, __gpu_wide44, __gpu_wide45, __gpu_wide46, __gpu_wide47) + dot4_gpu_25(__gpu_wide41, __gpu_wide48, __gpu_wide49, __gpu_wide50, __gpu_wide51)) + dot4_gpu_25(__gpu_wide42, __gpu_wide52, __gpu_wide53, __gpu_wide54, __gpu_wide55)) + dot4_gpu_25(__gpu_wide43, __gpu_wide56, __gpu_wide57, __gpu_wide58, __gpu_wide59))));
+                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_26(__gpu_wide40, __gpu_wide44, __gpu_wide45, __gpu_wide46, __gpu_wide47) + dot4_gpu_26(__gpu_wide41, __gpu_wide48, __gpu_wide49, __gpu_wide50, __gpu_wide51)) + dot4_gpu_26(__gpu_wide42, __gpu_wide52, __gpu_wide53, __gpu_wide54, __gpu_wide55)) + dot4_gpu_26(__gpu_wide43, __gpu_wide56, __gpu_wide57, __gpu_wide58, __gpu_wide59))));
                         a = (a + __gpu_element2);
                     }
                 } else {
@@ -676,7 +676,7 @@ extern "C" __global__ void __launch_bounds__(256, 2) __lfortran_gpu_kernel_0_25g
                         __lfortran_wide_load((((((-3 - __lb_x_0) & 3) == 0)) && (reinterpret_cast<size_t>(x) & 15u) == 0), &(x[((int)(((16 * c) - 3)) - (__lb_x_0))]), __gpu_wide56, __gpu_wide57, __gpu_wide58, __gpu_wide59);
                         __gpu_element2 = s[((int)(1) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))];
                         g = ((c + 1) / 2);
-                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_25(__gpu_wide40, __gpu_wide44, __gpu_wide45, __gpu_wide46, __gpu_wide47) + dot4_gpu_25(__gpu_wide41, __gpu_wide48, __gpu_wide49, __gpu_wide50, __gpu_wide51)) + dot4_gpu_25(__gpu_wide42, __gpu_wide52, __gpu_wide53, __gpu_wide54, __gpu_wide55)) + dot4_gpu_25(__gpu_wide43, __gpu_wide56, __gpu_wide57, __gpu_wide58, __gpu_wide59))));
+                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_26(__gpu_wide40, __gpu_wide44, __gpu_wide45, __gpu_wide46, __gpu_wide47) + dot4_gpu_26(__gpu_wide41, __gpu_wide48, __gpu_wide49, __gpu_wide50, __gpu_wide51)) + dot4_gpu_26(__gpu_wide42, __gpu_wide52, __gpu_wide53, __gpu_wide54, __gpu_wide55)) + dot4_gpu_26(__gpu_wide43, __gpu_wide56, __gpu_wide57, __gpu_wide58, __gpu_wide59))));
                         a = (a + __gpu_element2);
                     }
                 }
@@ -697,7 +697,7 @@ extern "C" __global__ void __launch_bounds__(256, 2) __lfortran_gpu_kernel_0_25g
                         __lfortran_wide_load(true, &(x[((int)(((16 * c) - 3)) - (__lb_x_0))]), __gpu_wide76, __gpu_wide77, __gpu_wide78, __gpu_wide79);
                         __gpu_element3 = s[((int)(1) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))];
                         g = ((c + 1) / 2);
-                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_25(__gpu_wide60, __gpu_wide64, __gpu_wide65, __gpu_wide66, __gpu_wide67) + dot4_gpu_25(__gpu_wide61, __gpu_wide68, __gpu_wide69, __gpu_wide70, __gpu_wide71)) + dot4_gpu_25(__gpu_wide62, __gpu_wide72, __gpu_wide73, __gpu_wide74, __gpu_wide75)) + dot4_gpu_25(__gpu_wide63, __gpu_wide76, __gpu_wide77, __gpu_wide78, __gpu_wide79))));
+                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_26(__gpu_wide60, __gpu_wide64, __gpu_wide65, __gpu_wide66, __gpu_wide67) + dot4_gpu_26(__gpu_wide61, __gpu_wide68, __gpu_wide69, __gpu_wide70, __gpu_wide71)) + dot4_gpu_26(__gpu_wide62, __gpu_wide72, __gpu_wide73, __gpu_wide74, __gpu_wide75)) + dot4_gpu_26(__gpu_wide63, __gpu_wide76, __gpu_wide77, __gpu_wide78, __gpu_wide79))));
                         a = (a + __gpu_element3);
                     }
                 } else {
@@ -712,7 +712,7 @@ extern "C" __global__ void __launch_bounds__(256, 2) __lfortran_gpu_kernel_0_25g
                         __lfortran_wide_load((((((-3 - __lb_x_0) & 3) == 0)) && (reinterpret_cast<size_t>(x) & 15u) == 0), &(x[((int)(((16 * c) - 3)) - (__lb_x_0))]), __gpu_wide76, __gpu_wide77, __gpu_wide78, __gpu_wide79);
                         __gpu_element3 = s[((int)(1) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))];
                         g = ((c + 1) / 2);
-                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_25(__gpu_wide60, __gpu_wide64, __gpu_wide65, __gpu_wide66, __gpu_wide67) + dot4_gpu_25(__gpu_wide61, __gpu_wide68, __gpu_wide69, __gpu_wide70, __gpu_wide71)) + dot4_gpu_25(__gpu_wide62, __gpu_wide72, __gpu_wide73, __gpu_wide74, __gpu_wide75)) + dot4_gpu_25(__gpu_wide63, __gpu_wide76, __gpu_wide77, __gpu_wide78, __gpu_wide79))));
+                        a = (a + (s[((int)(g) - (__lb_s_0)) + (__dim_s_0 * ((int)(n__dc) - (__lb_s_1)))] * (((dot4_gpu_26(__gpu_wide60, __gpu_wide64, __gpu_wide65, __gpu_wide66, __gpu_wide67) + dot4_gpu_26(__gpu_wide61, __gpu_wide68, __gpu_wide69, __gpu_wide70, __gpu_wide71)) + dot4_gpu_26(__gpu_wide62, __gpu_wide72, __gpu_wide73, __gpu_wide74, __gpu_wide75)) + dot4_gpu_26(__gpu_wide63, __gpu_wide76, __gpu_wide77, __gpu_wide78, __gpu_wide79))));
                         a = (a + __gpu_element3);
                     }
                 }
@@ -725,25 +725,25 @@ extern "C" __global__ void __launch_bounds__(256, 2) __lfortran_gpu_kernel_0_25g
     }
 }
 
-__device__ inline int _lcompilers_iand_i323_gpu_44(int x, int y) {
+__device__ inline int _lcompilers_iand_i323_gpu_45(int x, int y) {
     int _lcompilers_iand_i323{};
     _lcompilers_iand_i323 = (x & y);
     return _lcompilers_iand_i323;
 }
 
-__device__ inline int _lcompilers_iand_i324_gpu_45(int x, int y) {
+__device__ inline int _lcompilers_iand_i324_gpu_46(int x, int y) {
     int _lcompilers_iand_i324{};
     _lcompilers_iand_i324 = (x & y);
     return _lcompilers_iand_i324;
 }
 
-__device__ inline int _lcompilers_iand_i325_gpu_46(int x, int y) {
+__device__ inline int _lcompilers_iand_i325_gpu_47(int x, int y) {
     int _lcompilers_iand_i325{};
     _lcompilers_iand_i325 = (x & y);
     return _lcompilers_iand_i325;
 }
 
-__device__ inline int _lcompilers_shiftr_i323_gpu_47(int x, int y) {
+__device__ inline int _lcompilers_shiftr_i323_gpu_48(int x, int y) {
     int _lcompilers_shiftr_i323{};
     if ((((int)y) >= 32)) {
         _lcompilers_shiftr_i323 = 0;
@@ -753,7 +753,7 @@ __device__ inline int _lcompilers_shiftr_i323_gpu_47(int x, int y) {
     return _lcompilers_shiftr_i323;
 }
 
-__device__ inline int _lcompilers_shiftr_i324_gpu_48(int x, int y) {
+__device__ inline int _lcompilers_shiftr_i324_gpu_49(int x, int y) {
     int _lcompilers_shiftr_i324{};
     if ((((int)y) >= 32)) {
         _lcompilers_shiftr_i324 = 0;
@@ -763,7 +763,7 @@ __device__ inline int _lcompilers_shiftr_i324_gpu_48(int x, int y) {
     return _lcompilers_shiftr_i324;
 }
 
-__device__ inline int _lcompilers_shiftr_i325_gpu_49(int x, int y) {
+__device__ inline int _lcompilers_shiftr_i325_gpu_50(int x, int y) {
     int _lcompilers_shiftr_i325{};
     if ((((int)y) >= 32)) {
         _lcompilers_shiftr_i325 = 0;
@@ -773,9 +773,9 @@ __device__ inline int _lcompilers_shiftr_i325_gpu_49(int x, int y) {
     return _lcompilers_shiftr_i325;
 }
 
-__device__ inline float dot4_gpu_36(int w, float x0, float x1, float x2, float x3) {
+__device__ inline float dot4_gpu_37(int w, float x0, float x1, float x2, float x3) {
     float dot4{};
-    dot4 = ((((((float)_lcompilers_iand_i323_gpu_44(w, 255)) * x0) + (((float)_lcompilers_iand_i324_gpu_45(_lcompilers_shiftr_i324_gpu_48(w, 8), 255)) * x1)) + (((float)_lcompilers_iand_i325_gpu_46(_lcompilers_shiftr_i325_gpu_49(w, 16), 255)) * x2)) + (((float)_lcompilers_shiftr_i323_gpu_47(w, 24)) * x3));
+    dot4 = ((((((float)_lcompilers_iand_i323_gpu_45(w, 255)) * x0) + (((float)_lcompilers_iand_i324_gpu_46(_lcompilers_shiftr_i324_gpu_49(w, 8), 255)) * x1)) + (((float)_lcompilers_iand_i325_gpu_47(_lcompilers_shiftr_i325_gpu_50(w, 16), 255)) * x2)) + (((float)_lcompilers_shiftr_i323_gpu_48(w, 24)) * x3));
     return dot4;
 }
 
@@ -845,7 +845,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_25gpu_
                 __lfortran_wide_load(true, &(x[((int)(((16 * c) - 11)) - (__lb_x_0))]), __gpu_wide8, __gpu_wide9, __gpu_wide10, __gpu_wide11);
                 __lfortran_wide_load(true, &(x[((int)(((16 * c) - 7)) - (__lb_x_0))]), __gpu_wide12, __gpu_wide13, __gpu_wide14, __gpu_wide15);
                 __lfortran_wide_load(true, &(x[((int)(((16 * c) - 3)) - (__lb_x_0))]), __gpu_wide16, __gpu_wide17, __gpu_wide18, __gpu_wide19);
-                a = ((((a + dot4_gpu_36(__gpu_wide, __gpu_wide4, __gpu_wide5, __gpu_wide6, __gpu_wide7)) + dot4_gpu_36(__gpu_wide1, __gpu_wide8, __gpu_wide9, __gpu_wide10, __gpu_wide11)) + dot4_gpu_36(__gpu_wide2, __gpu_wide12, __gpu_wide13, __gpu_wide14, __gpu_wide15)) + dot4_gpu_36(__gpu_wide3, __gpu_wide16, __gpu_wide17, __gpu_wide18, __gpu_wide19));
+                a = ((((a + dot4_gpu_37(__gpu_wide, __gpu_wide4, __gpu_wide5, __gpu_wide6, __gpu_wide7)) + dot4_gpu_37(__gpu_wide1, __gpu_wide8, __gpu_wide9, __gpu_wide10, __gpu_wide11)) + dot4_gpu_37(__gpu_wide2, __gpu_wide12, __gpu_wide13, __gpu_wide14, __gpu_wide15)) + dot4_gpu_37(__gpu_wide3, __gpu_wide16, __gpu_wide17, __gpu_wide18, __gpu_wide19));
             }
         } else {
             #pragma unroll 2
@@ -858,7 +858,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_25gpu_
                 __lfortran_wide_load((((((-11 - __lb_x_0) & 3) == 0)) && (reinterpret_cast<size_t>(x) & 15u) == 0), &(x[((int)(((16 * c) - 11)) - (__lb_x_0))]), __gpu_wide8, __gpu_wide9, __gpu_wide10, __gpu_wide11);
                 __lfortran_wide_load((((((-7 - __lb_x_0) & 3) == 0)) && (reinterpret_cast<size_t>(x) & 15u) == 0), &(x[((int)(((16 * c) - 7)) - (__lb_x_0))]), __gpu_wide12, __gpu_wide13, __gpu_wide14, __gpu_wide15);
                 __lfortran_wide_load((((((-3 - __lb_x_0) & 3) == 0)) && (reinterpret_cast<size_t>(x) & 15u) == 0), &(x[((int)(((16 * c) - 3)) - (__lb_x_0))]), __gpu_wide16, __gpu_wide17, __gpu_wide18, __gpu_wide19);
-                a = ((((a + dot4_gpu_36(__gpu_wide, __gpu_wide4, __gpu_wide5, __gpu_wide6, __gpu_wide7)) + dot4_gpu_36(__gpu_wide1, __gpu_wide8, __gpu_wide9, __gpu_wide10, __gpu_wide11)) + dot4_gpu_36(__gpu_wide2, __gpu_wide12, __gpu_wide13, __gpu_wide14, __gpu_wide15)) + dot4_gpu_36(__gpu_wide3, __gpu_wide16, __gpu_wide17, __gpu_wide18, __gpu_wide19));
+                a = ((((a + dot4_gpu_37(__gpu_wide, __gpu_wide4, __gpu_wide5, __gpu_wide6, __gpu_wide7)) + dot4_gpu_37(__gpu_wide1, __gpu_wide8, __gpu_wide9, __gpu_wide10, __gpu_wide11)) + dot4_gpu_37(__gpu_wide2, __gpu_wide12, __gpu_wide13, __gpu_wide14, __gpu_wide15)) + dot4_gpu_37(__gpu_wide3, __gpu_wide16, __gpu_wide17, __gpu_wide18, __gpu_wide19));
             }
         }
         y[((int)(n__dc) - (__lb_y_0))] = a;

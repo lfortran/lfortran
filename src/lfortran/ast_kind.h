@@ -56,6 +56,7 @@ static inline DeclStmtKind decl_stmt_kind(const decl_stmt_t &x) {
         case decl_stmtType::ErrorStop:
         case decl_stmtType::EventPost:
         case decl_stmtType::EventWait:
+        case decl_stmtType::NotifyWait:
         case decl_stmtType::Exit:
         case decl_stmtType::Flush:
         case decl_stmtType::Wait:

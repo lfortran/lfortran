@@ -2547,6 +2547,32 @@ public:
         s = r;
     }
 
+    void visit_NotifyWait(const NotifyWait_t &x) {
+        std::string r = indent;
+        r += print_label(x);
+        r += syn(gr::Keyword);
+        r.append("notify wait");
+        r += syn();
+        r += " (";
+        this->visit_expr(*x.m_variable);
+        r.append(s);
+        if (x.m_spec) {
+            r += ", ";
+            for (size_t i=0; i<x.n_spec; i++) {
+                this->visit_event_attribute(*x.m_spec[i]);
+                r.append(s);
+                if (i < x.n_spec-1) r.append(", ");
+            }
+        }
+        r += ")";
+        if(x.m_trivia){
+            r += print_trivia_after(*x.m_trivia);
+        } else {
+            r.append("\n");
+        }
+        s = r;
+    }
+
     void visit_SyncAll(const SyncAll_t &x) {
         std::string r = indent;
         r += print_label(x);

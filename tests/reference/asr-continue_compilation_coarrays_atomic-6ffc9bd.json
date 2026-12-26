@@ -1,0 +1,13 @@
+{
+    "basename": "asr-continue_compilation_coarrays_atomic-6ffc9bd",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/continue_compilation_coarrays_atomic.f90",
+    "infile_hash": "b61d0ad4768b6dd15b70e01c8bb10a18d9936080b1232cb5d15efc3a",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-continue_compilation_coarrays_atomic-6ffc9bd.stderr",
+    "stderr_hash": "917fd361ffe5f5ef6e5a8bda11ecf34f0efa97ea4b0e4e335e4ad2b5",
+    "returncode": 1
+}
