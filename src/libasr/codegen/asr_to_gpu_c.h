@@ -6597,6 +6597,16 @@ public:
                 if (narrow) src << ")";
                 break;
             }
+            case ASR::exprType::IntegerBitNot: {
+                ASR::IntegerBitNot_t *u = ASR::down_cast<ASR::IntegerBitNot_t>(expr);
+                bool narrow = is_narrow_integer(u->m_type);
+                if (narrow) src << "((" << gpu_type(u->m_type) << ")";
+                src << "(~(";
+                visit_expr(u->m_arg);
+                src << "))";
+                if (narrow) src << ")";
+                break;
+            }
             case ASR::exprType::RealUnaryMinus: {
                 ASR::RealUnaryMinus_t *u = ASR::down_cast<ASR::RealUnaryMinus_t>(expr);
                 src << "(-(";
