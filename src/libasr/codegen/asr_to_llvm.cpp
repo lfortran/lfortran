@@ -30760,7 +30760,6 @@ public:
     // is read, and the transfer stops at the first error.
     void emit_descriptor_read(ASR::expr_t* item, llvm::Value* ptr,
             llvm::Function* fn, llvm::Value* unit_val, llvm::Value* iostat) {
-        llvm::Type* i32_type = llvm::Type::getInt32Ty(context);
         llvm::Type* i64_type = llvm::Type::getInt64Ty(context);
         ASR::ttype_t* type = ASRUtils::expr_type(item);
         ASR::ttype_t* elem_type = ASRUtils::extract_type(type);
