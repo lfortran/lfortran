@@ -3,6 +3,7 @@
 
 import argparse
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -2806,6 +2807,163 @@ def test_monolithic_static_lib_linker_resolution(lfortran, workdir):
     return failures
 
 
+def test_monolithic_native_object_symbol_names(lfortran, workdir):
+    """A native object replaces an archive member only if it defines its symbol."""
+    if os.name == "nt":
+        return []
+    ar = shutil.which("ar")
+    cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
+    if not ar or not cc:
+        return []
+    compile_implicit = [lfortran, "--no-color", "--implicit-interface", "-c"]
+    failures = []
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        def write(name, content):
+            with open(os.path.join(cwd, name), "w") as f:
+                f.write(content)
+
+        def expect_output(cmd, label, expected):
+            exe = os.path.join(cwd, label + ".out")
+            result = expect_ok([lfortran, "--no-color", *cmd, "-o", exe], cwd, f"link {label}")
+            if not result:
+                r = run_cmd([exe], cwd)
+                if r.returncode != 0 or r.stdout.split() != expected:
+                    result.append(
+                        f"{label}: expected {expected}, got rc={r.returncode} out={r.stdout!r}"
+                    )
+            return result
+
+        write(
+            "scale_lib.f90",
+            "integer function scale_it(n)\n"
+            "    implicit none\n"
+            "    integer, intent(in) :: n\n"
+            "    scale_it = 10*n\n"
+            "end function\n",
+        )
+        write(
+            "scale_main.f90",
+            "program scale_main\n"
+            "    implicit none\n"
+            "    integer, external :: scale_it\n"
+            "    print '(i0)', scale_it(4)\n"
+            "end program\n",
+        )
+
+        # 1. With underscores the C function `scale_it` is another symbol than
+        #    the external function `scale_it_` of the archive.
+        mangle = "--mangle=underscore-ext"
+        write(
+            "scale_c.c",
+            "int scale_it(int n) { return n; }\n"
+            "void twice_(int *n) { *n = 2*scale_it(*n); }\n",
+        )
+        write(
+            "scale_both.f90",
+            "program scale_both\n"
+            "    implicit none\n"
+            "    external :: twice\n"
+            "    integer, external :: scale_it\n"
+            "    integer :: n\n"
+            "    n = 3\n"
+            "    call twice(n)\n"
+            "    print '(i0,1x,i0)', n, scale_it(4)\n"
+            "end program\n",
+        )
+        failures += expect_ok([cc, "-c", "scale_c.c"], cwd, "cc scale_c.c")
+        for src in ("scale_both.f90", "scale_lib.f90"):
+            failures += expect_ok([*compile_implicit, mangle, src], cwd, f"compile {src}")
+        failures += expect_ok([ar, "rcs", "libscale_u.a", "scale_lib.o"], cwd, "ar libscale_u.a")
+        failures += expect_output(
+            [mangle, "scale_both.o", "scale_c.o", "libscale_u.a"], "c_name_mangled", ["6", "40"]
+        )
+
+        #    The same if the underscore comes from `all,fortran`, or from `all`
+        #    in the object files and `underscore` on the link command.
+        for label, compile_flag, link_flag in (
+            ("c_name_all_fortran", "--mangle=all,fortran", "--mangle=all,fortran"),
+            ("c_name_split_options", "--mangle=all", "--mangle=underscore"),
+        ):
+            for src in ("scale_both.f90", "scale_lib.f90"):
+                failures += expect_ok([*compile_implicit, compile_flag, src], cwd, f"compile {src}")
+            failures += expect_ok([ar, "rcs", f"lib{label}.a", "scale_lib.o"], cwd, f"ar lib{label}.a")
+            failures += expect_output(
+                [link_flag, "scale_both.o", "scale_c.o", f"lib{label}.a"], label, ["6", "40"]
+            )
+
+        # 2. Without underscores the C function `scale_it_` is another symbol
+        #    than the external function `scale_it` of the archive.
+        write("scale_u.c", "int scale_it_(int *n) { return *n; }\n")
+        failures += expect_ok([cc, "-c", "scale_u.c"], cwd, "cc scale_u.c")
+        for src in ("scale_main.f90", "scale_lib.f90"):
+            failures += expect_ok([*compile_implicit, src], cwd, f"compile {src}")
+        failures += expect_ok([ar, "rcs", "libscale.a", "scale_lib.o"], cwd, "ar libscale.a")
+        failures += expect_output(
+            ["scale_main.o", "scale_u.o", "libscale.a"], "c_name_default", ["40"]
+        )
+
+        # 3. The symbol of a BIND(C) procedure is its binding label, so it does
+        #    not replace the external procedure with its Fortran name.
+        write(
+            "scale_bindc.f90",
+            "integer(c_int) function scale_it(n) bind(c, name=\"scale_label\")\n"
+            "    use iso_c_binding, only: c_int\n"
+            "    implicit none\n"
+            "    integer(c_int), intent(in) :: n\n"
+            "    scale_it = n\n"
+            "end function\n",
+        )
+        failures += expect_ok([lfortran, "--no-color", "-c", "scale_bindc.f90"], cwd, "compile scale_bindc.f90")
+        failures += expect_output(
+            ["scale_main.o", "scale_bindc.o", "libscale.a"], "bindc_label", ["40"]
+        )
+
+        # 4. A native object with an initialized common block replaces the
+        #    BLOCK DATA member of the archive.
+        write(
+            "tank_main.f90",
+            "program tank_main\n"
+            "    implicit none\n"
+            "    integer :: level\n"
+            "    common /tank/ level\n"
+            "    print '(i0)', level\n"
+            "end program\n",
+        )
+        for name, value in (("tank_native", 5), ("tank_lib", 9)):
+            write(
+                f"{name}.f90",
+                f"block data {name}\n"
+                "    implicit none\n"
+                "    integer :: level\n"
+                "    common /tank/ level\n"
+                f"    data level /{value}/\n"
+                "end block data\n",
+            )
+        failures += expect_ok(
+            [lfortran, "--no-color", "--separate-compilation", "-c", "tank_native.f90"],
+            cwd,
+            "compile tank_native.f90 to a native object",
+        )
+        for src in ("tank_main.f90", "tank_lib.f90"):
+            failures += expect_ok([lfortran, "--no-color", "-c", src], cwd, f"compile {src}")
+        failures += expect_ok([ar, "rcs", "libtank.a", "tank_lib.o"], cwd, "ar libtank.a")
+        failures += expect_output(
+            ["tank_main.o", "tank_native.o", "libtank.a"], "native_block_data", ["5"]
+        )
+
+        # 5. The macOS linker ignores an object for another CPU type, so it
+        #    replaces nothing.
+        if sys.platform == "darwin":
+            other = "x86_64" if platform.machine() == "arm64" else "arm64"
+            write("scale_other.c", "int scale_it(int *n) { return *n; }\n")
+            failures += expect_ok([cc, "-arch", other, "-c", "scale_other.c"], cwd, "cc scale_other.c")
+            failures += expect_output(
+                ["scale_main.o", "scale_other.o", "libscale.a"], "other_cpu_type", ["40"]
+            )
+
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--lfortran", required=True)
@@ -2873,6 +3031,9 @@ def main():
         args.lfortran, args.workdir
     )
     failures += test_monolithic_static_lib_linker_resolution(
+        args.lfortran, args.workdir
+    )
+    failures += test_monolithic_native_object_symbol_names(
         args.lfortran, args.workdir
     )
 
