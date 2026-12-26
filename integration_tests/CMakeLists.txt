@@ -6430,6 +6430,7 @@ RUN(NAME read_implied_do_substring_01 LABELS gfortran llvm) # substring items in
 RUN(NAME read_implied_do_kind_1 LABELS gfortran llvm) # implied-do READ whose loop variable kind differs from its bounds
 RUN(NAME read_inline_function_01 LABELS gfortran llvm) # with --fast, a function in the input list of a READ is not called before it
 RUN(NAME read_implied_do_auto_01 LABELS gfortran llvm) # implied-do READ into automatic arrays (#21229)
+RUN(NAME read_array_kinds_01 LABELS gfortran llvm) # scalars, arrays and loops of several integer and logical kinds, without a format
 RUN(NAME read_formatted_array_loop_01 LABELS gfortran llvm) # a formatted READ into an array in a loop does not use more stack on every iteration (#21414)
 RUN(NAME read_unconnected_unit_01 LABELS gfortran llvm)
 RUN(NAME write_direct_record_01 LABELS gfortran llvm) # REC= and record length of an unformatted direct access WRITE

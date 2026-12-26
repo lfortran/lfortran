@@ -15472,69 +15472,6 @@ static void read_list_directed_logical(bool *p, const list_directed_input *in,
 }
 
 // Logical read API
-LFORTRAN_API void _lfortran_read_logical(bool *p, int32_t unit_num, int32_t *iostat)
-{
-    if (read_already_failed(iostat)) return;
-    list_directed_input in;
-    if (unit_num == -1) {
-        list_directed_input_init(&in, stdin, -1);
-        read_list_directed_logical(p, &in, iostat);
-        list_directed_item_end(&in, iostat);
-        return;
-    }
-
-    bool unit_file_bin;
-    int access_id;
-    bool read_access_flag = true;
-    FILE* filep = get_file_pointer_from_unit(unit_num, &unit_file_bin, &access_id, &read_access_flag, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
-    if (filep && !read_access_flag) {
-        if (iostat) { *iostat = 5007; return; }
-        fprintf(stderr, "Runtime Error: Read access not permitted for unit %d.\n", unit_num);
-        error_exit();
-    }
-    if (!filep) {
-        if (iostat) { *iostat = 1; return; }
-        printf("No file found with given unit\n");
-        error_exit();
-    }
-
-    if (unit_file_bin) {
-        if (access_id == 0) {
-            int32_t temp = 0;
-            int rc = seq_unf_begin_record(unit_num, filep);
-            if (rc != 0) {
-                if (iostat) { *iostat = rc; return; }
-                fprintf(stderr, "Error: Failed to read record marker for logical.\n");
-                error_exit();
-            }
-            if (find_unit(unit_num)->seq_unf_pending < (int32_t)sizeof(int32_t)) {
-                if (iostat) { *iostat = 1; return; }
-                fprintf(stderr, "Error: Record too short for logical.\n");
-                error_exit();
-            }
-            if (unf_fread(&temp, sizeof(int32_t), 1, filep, unit_num) != 1) {
-                if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
-                fprintf(stderr, "Error: Failed to read logical from sequential binary file.\n");
-                error_exit();
-            }
-            find_unit(unit_num)->seq_unf_pending -= (int32_t)sizeof(int32_t);
-            *p = (temp != 0);
-        } else {
-            int32_t temp = 0;
-            if (unf_fread(&temp, sizeof(int32_t), 1, filep, unit_num) != 1) {
-                if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
-                fprintf(stderr, "Error: Failed to read logical from binary file.\n");
-                error_exit();
-            }
-            *p = (temp != 0);
-        }
-    } else {
-        list_directed_input_init(&in, filep, unit_num);
-        read_list_directed_logical(p, &in, iostat);
-        list_directed_item_end(&in, iostat);
-    }
-}
-
 
 LFORTRAN_API void _lfortran_read_array_int8(int8_t *p, int array_size, int32_t stride, int32_t unit_num, int32_t *iostat)
 {
@@ -15582,7 +15519,14 @@ LFORTRAN_API void _lfortran_read_array_int8(int8_t *p, int array_size, int32_t s
             }
             int32_t bytes_needed = (int32_t)(array_size * sizeof(int8_t));
             if (find_unit(unit_num)->seq_unf_pending < bytes_needed) {
-                if (iostat) { *iostat = 1; return; }
+                if (iostat) {
+                    // The elements in the record are defined
+                    _lfortran_read_array_int8(p,
+                        (int)(find_unit(unit_num)->seq_unf_pending / (int32_t)sizeof(int8_t)),
+                        stride, unit_num, iostat);
+                    *iostat = 1;
+                    return;
+                }
                 fprintf(stderr, "Error: Record too short for int8 array.\n");
                 error_exit();
             }
@@ -15687,7 +15631,14 @@ LFORTRAN_API void _lfortran_read_array_logical(void *p, int array_size, int kind
             }
             int32_t bytes_needed = (int32_t)(array_size * kind);
             if (find_unit(unit_num)->seq_unf_pending < bytes_needed) {
-                if (iostat) { *iostat = 1; return; }
+                if (iostat) {
+                    // The elements in the record are defined
+                    _lfortran_read_array_logical(p,
+                        (int)(find_unit(unit_num)->seq_unf_pending / (int32_t)kind),
+                        kind, stride, unit_num, iostat);
+                    *iostat = 1;
+                    return;
+                }
                 fprintf(stderr, "Error: Record too short for logical array.\n");
                 error_exit();
             }
@@ -15803,7 +15754,14 @@ LFORTRAN_API void _lfortran_read_array_int16(int16_t *p, int array_size, int32_t
             }
             int32_t bytes_needed = (int32_t)(array_size * sizeof(int16_t));
             if (find_unit(unit_num)->seq_unf_pending < bytes_needed) {
-                if (iostat) { *iostat = 1; return; }
+                if (iostat) {
+                    // The elements in the record are defined
+                    _lfortran_read_array_int16(p,
+                        (int)(find_unit(unit_num)->seq_unf_pending / (int32_t)sizeof(int16_t)),
+                        stride, unit_num, iostat);
+                    *iostat = 1;
+                    return;
+                }
                 fprintf(stderr, "Error: Record too short for int16 array.\n");
                 error_exit();
             }
@@ -15903,7 +15861,14 @@ LFORTRAN_API void _lfortran_read_array_int32(int32_t *p, int array_size, int32_t
             }
             int32_t bytes_needed = (int32_t)(array_size * sizeof(int32_t));
             if (find_unit(unit_num)->seq_unf_pending < bytes_needed) {
-                if (iostat) { *iostat = 1; return; }
+                if (iostat) {
+                    // The elements in the record are defined
+                    _lfortran_read_array_int32(p,
+                        (int)(find_unit(unit_num)->seq_unf_pending / (int32_t)sizeof(int32_t)),
+                        stride, unit_num, iostat);
+                    *iostat = 1;
+                    return;
+                }
                 fprintf(stderr, "Error: Record too short for int32 array.\n");
                 error_exit();
             }
@@ -16002,7 +15967,14 @@ LFORTRAN_API void _lfortran_read_array_int64(int64_t *p, int array_size, int32_t
             }
             int32_t bytes_needed = (int32_t)(array_size * sizeof(int64_t));
             if (find_unit(unit_num)->seq_unf_pending < bytes_needed) {
-                if (iostat) { *iostat = 1; return; }
+                if (iostat) {
+                    // The elements in the record are defined
+                    _lfortran_read_array_int64(p,
+                        (int)(find_unit(unit_num)->seq_unf_pending / (int32_t)sizeof(int64_t)),
+                        stride, unit_num, iostat);
+                    *iostat = 1;
+                    return;
+                }
                 fprintf(stderr, "Error: Record too short for int64 array.\n");
                 error_exit();
             }
@@ -16100,7 +16072,14 @@ LFORTRAN_API void _lfortran_read_array_int128(uint8_t *p, int array_size, int32_
             }
             int32_t bytes_needed = (int32_t)(array_size * sizeof(lf_int128));
             if (find_unit(unit_num)->seq_unf_pending < bytes_needed) {
-                if (iostat) { *iostat = 1; return; }
+                if (iostat) {
+                    // The elements in the record are defined
+                    _lfortran_read_array_int128(p,
+                        (int)(find_unit(unit_num)->seq_unf_pending / (int32_t)sizeof(lf_int128)),
+                        stride, unit_num, iostat);
+                    *iostat = 1;
+                    return;
+                }
                 fprintf(stderr, "Error: Record too short for int128 array.\n");
                 error_exit();
             }
@@ -17184,7 +17163,14 @@ LFORTRAN_API void _lfortran_read_array_complex_float(struct _lfortran_complex_32
             }
             int32_t bytes_needed = (int32_t)(array_size * sizeof(struct _lfortran_complex_32));
             if (find_unit(unit_num)->seq_unf_pending < bytes_needed) {
-                if (iostat) { *iostat = 1; return; }
+                if (iostat) {
+                    // The elements in the record are defined
+                    _lfortran_read_array_complex_float(p,
+                        (int)(find_unit(unit_num)->seq_unf_pending / (int32_t)sizeof(struct _lfortran_complex_32)),
+                        stride, unit_num, iostat);
+                    *iostat = 1;
+                    return;
+                }
                 fprintf(stderr, "Error: Record too short for complex float array.\n");
                 error_exit();
             }
@@ -17284,7 +17270,14 @@ LFORTRAN_API void _lfortran_read_array_complex_double(struct _lfortran_complex_6
             }
             int32_t bytes_needed = (int32_t)(array_size * sizeof(struct _lfortran_complex_64));
             if (find_unit(unit_num)->seq_unf_pending < bytes_needed) {
-                if (iostat) { *iostat = 1; return; }
+                if (iostat) {
+                    // The elements in the record are defined
+                    _lfortran_read_array_complex_double(p,
+                        (int)(find_unit(unit_num)->seq_unf_pending / (int32_t)sizeof(struct _lfortran_complex_64)),
+                        stride, unit_num, iostat);
+                    *iostat = 1;
+                    return;
+                }
                 fprintf(stderr, "Error: Record too short for complex double array.\n");
                 error_exit();
             }
@@ -17590,7 +17583,14 @@ LFORTRAN_API void _lfortran_read_array_float128(lf_float128 *p, int array_size, 
             }
             int32_t bytes_needed = (int32_t)(array_size * sizeof(lf_float128));
             if (find_unit(unit_num)->seq_unf_pending < bytes_needed) {
-                if (iostat) { *iostat = 1; return; }
+                if (iostat) {
+                    // The elements in the record are defined
+                    _lfortran_read_array_float128(p,
+                        (int)(find_unit(unit_num)->seq_unf_pending / (int32_t)sizeof(lf_float128)),
+                        stride, unit_num, iostat);
+                    *iostat = 1;
+                    return;
+                }
                 fprintf(stderr, "Error: Record too short for double array.\n");
                 error_exit();
             }
@@ -17807,7 +17807,14 @@ LFORTRAN_API void _lfortran_read_array_complex_float128(struct _lfortran_complex
             }
             int32_t bytes_needed = (int32_t)(array_size * sizeof(struct _lfortran_complex_128));
             if (find_unit(unit_num)->seq_unf_pending < bytes_needed) {
-                if (iostat) { *iostat = 1; return; }
+                if (iostat) {
+                    // The elements in the record are defined
+                    _lfortran_read_array_complex_float128(p,
+                        (int)(find_unit(unit_num)->seq_unf_pending / (int32_t)sizeof(struct _lfortran_complex_128)),
+                        stride, unit_num, iostat);
+                    *iostat = 1;
+                    return;
+                }
                 fprintf(stderr, "Error: Record too short for complex double array.\n");
                 error_exit();
             }
@@ -17906,7 +17913,14 @@ LFORTRAN_API void _lfortran_read_array_float(float *p, int array_size, int32_t s
             }
             int32_t bytes_needed = (int32_t)(array_size * sizeof(float));
             if (find_unit(unit_num)->seq_unf_pending < bytes_needed) {
-                if (iostat) { *iostat = 1; return; }
+                if (iostat) {
+                    // The elements in the record are defined
+                    _lfortran_read_array_float(p,
+                        (int)(find_unit(unit_num)->seq_unf_pending / (int32_t)sizeof(float)),
+                        stride, unit_num, iostat);
+                    *iostat = 1;
+                    return;
+                }
                 fprintf(stderr, "Error: Record too short for float array.\n");
                 error_exit();
             }
@@ -18008,7 +18022,14 @@ LFORTRAN_API void _lfortran_read_array_double(double *p, int array_size, int32_t
             }
             int32_t bytes_needed = (int32_t)(array_size * sizeof(double));
             if (find_unit(unit_num)->seq_unf_pending < bytes_needed) {
-                if (iostat) { *iostat = 1; return; }
+                if (iostat) {
+                    // The elements in the record are defined
+                    _lfortran_read_array_double(p,
+                        (int)(find_unit(unit_num)->seq_unf_pending / (int32_t)sizeof(double)),
+                        stride, unit_num, iostat);
+                    *iostat = 1;
+                    return;
+                }
                 fprintf(stderr, "Error: Record too short for double array.\n");
                 error_exit();
             }
@@ -18061,9 +18082,18 @@ LFORTRAN_API void _lfortran_read_array_double(double *p, int array_size, int32_t
     }
 }
 
-LFORTRAN_API void _lfortran_read_array_char(char *p, int64_t length, int array_size, int32_t unit_num, int32_t *iostat)
+LFORTRAN_API void _lfortran_read_array_char(char *p, int64_t length, int array_size, int32_t stride, int32_t unit_num, int32_t *iostat)
 {
     if (read_already_failed(iostat)) return;
+
+    if (stride != 1) {
+        for (int i = 0; i < array_size; i++) {
+            _lfortran_read_array_char(p + (int64_t)i * stride * length, length, 1, 1,
+                unit_num, iostat);
+            if (iostat && *iostat != 0) return;
+        }
+        return;
+    }
 
     if (p == NULL) {
         if (iostat) { *iostat = 1; return; }
@@ -18104,7 +18134,12 @@ LFORTRAN_API void _lfortran_read_array_char(char *p, int64_t length, int array_s
                 error_exit();
             }
             if (find_unit(unit_num)->seq_unf_pending < (int32_t)want) {
-                if (iostat) { *iostat = 1; return; }
+                if (iostat) {
+                    _lfortran_read_array_char(p, length,
+                        (int)(find_unit(unit_num)->seq_unf_pending / length), 1, unit_num, iostat);
+                    *iostat = 1;
+                    return;
+                }
                 fprintf(stderr, "Error: Record too short for char array.\n");
                 error_exit();
             }
@@ -22296,6 +22331,22 @@ static void lfortran_error(const char *message) {
 // List-directed internal reads into an array: its elements `arr[0]`,
 // `arr[stride]`, ..., `arr[(array_size - 1) * stride]` are successive items, up
 // to the first error.
+LFORTRAN_API void _lfortran_string_read_i8_array(char *str, int64_t len, char *format,
+        int8_t *arr, int64_t array_size, int64_t stride, int32_t *iostat, int64_t *offset) {
+    for (int64_t i = 0; i < array_size; i++) {
+        _lfortran_string_read_i8(str, len, format, &arr[i * stride], iostat, offset);
+        if (iostat && *iostat != 0) return;
+    }
+}
+
+LFORTRAN_API void _lfortran_string_read_i16_array(char *str, int64_t len, char *format,
+        int16_t *arr, int64_t array_size, int64_t stride, int32_t *iostat, int64_t *offset) {
+    for (int64_t i = 0; i < array_size; i++) {
+        _lfortran_string_read_i16(str, len, format, &arr[i * stride], iostat, offset);
+        if (iostat && *iostat != 0) return;
+    }
+}
+
 LFORTRAN_API void _lfortran_string_read_i32_array(char *str, int64_t len, char *format,
         int32_t *arr, int64_t array_size, int64_t stride, int32_t *iostat, int64_t *offset) {
     for (int64_t i = 0; i < array_size; i++) {
@@ -22336,11 +22387,21 @@ LFORTRAN_API void _lfortran_string_read_f64_array(char *str, int64_t len, char *
     }
 }
 
+// The elements are logicals of `kind` bytes.
 LFORTRAN_API void _lfortran_string_read_bool_array(char *str, int64_t len, char *format,
-        int32_t *arr, int64_t array_size, int64_t stride, int32_t *iostat, int64_t *offset) {
+        void *arr, int32_t kind, int64_t array_size, int64_t stride, int32_t *iostat, int64_t *offset) {
     for (int64_t i = 0; i < array_size; i++) {
-        _lfortran_string_read_bool(str, len, format, &arr[i * stride], iostat, offset);
+        char *element = (char*)arr + i * stride * kind;
+        int32_t value = -1;
+        _lfortran_string_read_bool(str, len, format, &value, iostat, offset);
         if (iostat && *iostat != 0) return;
+        if (value == -1) continue; // a null value
+        switch (kind) {
+            case 1: *(int8_t*)element = (int8_t)value; break;
+            case 2: *(int16_t*)element = (int16_t)value; break;
+            case 4: *(int32_t*)element = value; break;
+            case 8: *(int64_t*)element = value; break;
+        }
     }
 }
 
