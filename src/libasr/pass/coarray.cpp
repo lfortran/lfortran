@@ -587,13 +587,18 @@ class PRIFInterface {
                 ASR::ttype_t *int32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
                 ASR::expr_t *dim_expr = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc,
                     static_cast<int64_t>(i + 1), int32_type));
+                // The index and the lower bound are 64-bit, because the lower
+                // bound or the difference may not fit in 32 bits.
                 ASR::expr_t *lbound = ASRUtils::EXPR(ASR::make_ArrayBound_t(
-                    al, loc, arr_expr, dim_expr, int32_type,
+                    al, loc, arr_expr, dim_expr, int64_type,
                     ASR::arrayboundType::LBound, nullptr));
                 ASR::expr_t *extent = ASRUtils::get_size(arr_expr, static_cast<int>(i + 1), al);
 
-                ASR::expr_t *index_offset = b.Sub(idx.m_right, lbound);
-                ASR::expr_t *index_offset64 = b.i2i_t(index_offset, int64_type);
+                ASR::expr_t *index = idx.m_right;
+                if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(index)) != 8) {
+                    index = b.i2i_t(index, int64_type);
+                }
+                ASR::expr_t *index_offset64 = b.Sub(index, lbound);
                 offset_elements = b.Add(offset_elements, b.Mul(index_offset64, stride));
                 stride = b.Mul(stride, b.i2i_t(extent, int64_type));
             }
@@ -709,9 +714,27 @@ class PRIFInterface {
             return type;
         }
 
+        // An integer array made of `vec`: of kind 8 if one of the elements has
+        // kind 8 (a size or a lower bound that may not fit in 4 bytes), and of
+        // kind 4 otherwise.
+        ASR::expr_t* make_index_array(const Location &loc, std::vector<ASR::expr_t*> &vec) {
+            if (vec.empty()) return nullptr;
+            int kind = 4;
+            for (ASR::expr_t *e : vec) {
+                if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(e)) == 8) kind = 8;
+            }
+            ASRUtils::ASRBuilder b(al, loc);
+            ASR::ttype_t *type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, kind));
+            for (ASR::expr_t *&e : vec) {
+                if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(e)) != kind) {
+                    e = b.i2i_t(e, type);
+                }
+            }
+            return b.ArrayConstant(vec, type, false);
+        }
+
         ASR::expr_t* create_shape_expr_from_dims(const Location &loc, ASR::dimension_t *dims, size_t n_array_dims, ASR::expr_t *source = nullptr) {
             std::vector<ASR::expr_t*> shape_vec;
-            ASRUtils::ASRBuilder b(al, loc);
             ASR::ttype_t *int32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
             for (size_t i = 0; i < n_array_dims; i++) {
                 ASR::dimension_t d = dims[i];
@@ -719,10 +742,8 @@ class PRIFInterface {
                 ASR::expr_t *len_expr = d.m_length;
                 if (!ASRUtils::is_integer(*ASRUtils::expr_type(len_expr))) {
                     throw LCompilersException("Array dimension length must be an integer");
-                } else if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(len_expr)) != 4) {
-                    len_expr = b.i2i_t(len_expr, int32_type);
-                }
-                else if (source && ASRUtils::is_array(ASRUtils::expr_type(source))) {
+                } else if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(len_expr)) == 4
+                        && source && ASRUtils::is_array(ASRUtils::expr_type(source))) {
                     // A scalar SOURCE= or MOLD= is broadcast, so the shape
                     // comes from the allocate's own bounds.
                     ASR::expr_t *dim_idx = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, i+1, int32_type));
@@ -730,31 +751,21 @@ class PRIFInterface {
                 }
                 shape_vec.push_back(len_expr);
             }
-            if (shape_vec.size() > 0) {
-                return b.ArrayConstant(shape_vec, int32_type, false);
-            }
-            return nullptr;
+            return make_index_array(loc, shape_vec);
         }
 
         ASR::expr_t* create_lbound_expr_from_dims(const Location &loc, ASR::dimension_t *dims, size_t n_array_dims) {
             std::vector<ASR::expr_t*> lb_vec;
-            ASRUtils::ASRBuilder b(al, loc);
-            ASR::ttype_t *int32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
             for (size_t i = 0; i < n_array_dims; i++) {
                 ASR::dimension_t d = dims[i];
                 LCOMPILERS_ASSERT(d.m_start);
                 ASR::expr_t *start_expr = d.m_start;
                 if (!ASRUtils::is_integer(*ASRUtils::expr_type(start_expr))) {
                     throw LCompilersException("Array dimension start must be an integer");
-                } else if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(start_expr)) != 4) {
-                    start_expr = b.i2i_t(start_expr, int32_type);
                 }
                 lb_vec.push_back(start_expr);
             }
-            if (lb_vec.size() > 0) {
-                return b.ArrayConstant(lb_vec, int32_type, false);
-            }
-            return nullptr;
+            return make_index_array(loc, lb_vec);
         }
 
         ASR::expr_t* create_shape_expr(const Location &loc, ASR::ttype_t *type) {
@@ -762,7 +773,6 @@ class PRIFInterface {
             if (ASR::is_a<ASR::Array_t>(*type)) {
                 ASR::Array_t *arr = ASR::down_cast<ASR::Array_t>(type);
                 std::vector<ASR::expr_t*> shape_vec;
-                ASRUtils::ASRBuilder b(al, loc);
                 ASR::ttype_t *int32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
                 for (size_t i = 0; i < arr->n_dims; i++) {
                     ASR::dimension_t d = arr->m_dims[i];
@@ -770,17 +780,13 @@ class PRIFInterface {
                         ASR::expr_t *len_expr = d.m_length;
                         if (!ASRUtils::is_integer(*ASRUtils::expr_type(len_expr))) {
                             throw LCompilersException("Array dimension length must be an integer");
-                        } else if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(len_expr)) != 4) {
-                            len_expr = b.i2i_t(len_expr, int32_type);
                         }
                         shape_vec.push_back(len_expr);
                     } else {
                         shape_vec.push_back(ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0, int32_type)));
                     }
                 }
-                if (shape_vec.size() > 0) {
-                    return b.ArrayConstant(shape_vec, int32_type, false);
-                }
+                return make_index_array(loc, shape_vec);
             }
             return nullptr;
         }
@@ -790,7 +796,6 @@ class PRIFInterface {
             if (ASR::is_a<ASR::Array_t>(*type)) {
                 ASR::Array_t *arr = ASR::down_cast<ASR::Array_t>(type);
                 std::vector<ASR::expr_t*> lb_vec;
-                ASRUtils::ASRBuilder b(al, loc);
                 ASR::ttype_t *int32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
                 for (size_t i = 0; i < arr->n_dims; i++) {
                     ASR::dimension_t d = arr->m_dims[i];
@@ -798,17 +803,13 @@ class PRIFInterface {
                     if (start_expr) {
                         if (!ASRUtils::is_integer(*ASRUtils::expr_type(start_expr))) {
                             throw LCompilersException("Array dimension start must be an integer");
-                        } else if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(start_expr)) != 4) {
-                            start_expr = b.i2i_t(start_expr, int32_type);
                         }
                         lb_vec.push_back(start_expr);
                     } else {
                         lb_vec.push_back(ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, int32_type)));
                     }
                 }
-                if (lb_vec.size() > 0) {
-                    return b.ArrayConstant(lb_vec, int32_type, false);
-                }
+                return make_index_array(loc, lb_vec);
             }
             return nullptr;
         }
@@ -3825,19 +3826,19 @@ class PRIFInterface {
             }
             int rank = ASRUtils::extract_n_dims_from_ttype(base_type);
             LCOMPILERS_ASSERT(!selected || (int)n_args == rank);
-            ASR::ttype_t *i32 = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
             ASR::expr_t *memstride = b.i64(1);
             for (int i = 0; i < rank; i++) {
                 ASR::expr_t *dim = b.i32(i + 1);
                 ASR::expr_t *dimstride = dummy_strides
                     ? ASRUtils::EXPR(ASR::make_Var_t(al, loc, (*dummy_strides)[i]))
                     : b.Mul(memstride, r.elem_size);
-                ASR::expr_t *lb = b.i2i_t(ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc, d, dim,
-                    i32, ASR::arrayboundType::LBound, nullptr)), i64);
-                ASR::expr_t *ub = b.i2i_t(ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc, d, dim,
-                    i32, ASR::arrayboundType::UBound, nullptr)), i64);
-                ASR::expr_t *size = b.i2i_t(ASRUtils::EXPR(ASR::make_ArraySize_t(al, loc, d,
-                    dim, i32, nullptr)), i64);
+                // 64-bit, because a bound or a size may not fit in 32 bits.
+                ASR::expr_t *lb = ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc, d, dim,
+                    i64, ASR::arrayboundType::LBound, nullptr));
+                ASR::expr_t *ub = ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc, d, dim,
+                    i64, ASR::arrayboundType::UBound, nullptr));
+                ASR::expr_t *size = ASRUtils::EXPR(ASR::make_ArraySize_t(al, loc, d,
+                    dim, i64, nullptr));
                 if (!selected) {
                     r.extents.push_back(size);
                     r.strides.push_back(dimstride);

@@ -26,8 +26,8 @@ call __module_4_prif_prif_event_post(__lfortran_caf_initial_image_index, __cac_e
 call __module_4_prif_prif_initial_team_index(__cac_ev__coarray_handle, [int(2, kind=8)], __caf_image)
 call __module_4_prif_prif_event_post(__caf_image, __cac_ev__coarray_handle, 0_8, stat, msg)
 call __module_4_prif_prif_initial_team_index(__cac_evs__coarray_handle, [int(1, kind=8)], __caf_image1)
-call __module_4_prif_prif_event_post(__caf_image1, __cac_evs__coarray_handle, 0_8 + (int(2, kind=8) - int(lbound(evs, 1),&
-         kind=8))*1_8*64_8)
+call __module_4_prif_prif_event_post(__caf_image1, __cac_evs__coarray_handle, 0_8 + (int(2, kind=8) - lbound(evs,&
+         1))*1_8*64_8)
 call __module_4_prif_prif_event_wait(c_loc(ev))
 call __module_4_prif_prif_event_wait(c_loc(evs(3)), int(2, kind=8), stat)
 call __module_4_prif_prif_stop(.false.)
