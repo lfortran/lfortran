@@ -677,6 +677,7 @@ RUN(NAME print_logical_cpp_01 LABELS gfortran llvm c cpp)
 RUN(NAME derived_type_c_program_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvm2 c fortran)
 RUN(NAME derived_type_c_procedure_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvm2 c fortran)
 RUN(NAME struct_constant_01 LABELS gfortran llvm c) # constant initial value of a structure in the C backend
+RUN(NAME struct_constant_02 LABELS gfortran llvm c) # saved structure with a constant initial value in the C backend, initialized once
 RUN(NAME print_10 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvm2)
 RUN(NAME print_11 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvm2)
 RUN(NAME print_12 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvm2)

@@ -165,6 +165,22 @@ public:
         }
     }
 
+    // Whether `type` has an array component that is neither a pointer nor of
+    // fixed size.
+    static bool has_deferred_shape_member(ASR::Struct_t* type) {
+        for (size_t i = 0; i < type->n_members; i++) {
+            ASR::ttype_t* member_type = ASRUtils::symbol_type(
+                type->m_symtab->get_symbol(type->m_members[i]));
+            ASR::dimension_t* m_dims = nullptr;
+            size_t n_dims = ASRUtils::extract_dimensions_from_ttype(member_type, m_dims);
+            if (ASRUtils::is_array(member_type) && !ASRUtils::is_pointer(member_type)
+                    && !ASRUtils::is_fixed_size_array(m_dims, n_dims)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     void allocate_array_members_of_struct(ASR::Struct_t* der_type_t, std::string& sub,
         std::string indent, std::string name) {
         for (size_t i = 0; i < der_type_t->n_members; i++) {
@@ -709,12 +725,21 @@ public:
                     std::string value_var_name = v.m_parent_symtab->get_unique_name(std::string(v.m_name) + "_value");
                     sub = format_type_c(dims, "struct " + der_type_name,
                                         value_var_name, use_ref, dummy);
-                    // The members of array type are not set up yet
                     ASR::StructConstant_t* constant = nullptr;
                     if (v.m_symbolic_value && !do_not_initialize && n_dims == 0
                             && !ASRUtils::is_module_variable(v)
                             && ASR::is_a<ASR::StructConstant_t>(*v.m_symbolic_value)) {
                         constant = ASR::down_cast<ASR::StructConstant_t>(v.m_symbolic_value);
+                    }
+                    ASR::Struct_t* der_type_t = ASR::down_cast<ASR::Struct_t>(
+                        ASRUtils::symbol_get_past_external(v.m_type_declaration));
+                    // Set up on the first execution only. The storage of an
+                    // array component of deferred shape is not static.
+                    bool saved = constant != nullptr
+                        && v.m_storage == ASR::storage_typeType::Save
+                        && !has_deferred_shape_member(der_type_t);
+                    if (saved) {
+                        sub = "static " + sub;
                     }
                     if (v.m_symbolic_value && !do_not_initialize && !constant) {
                         this->visit_expr(*v.m_symbolic_value);
@@ -733,14 +758,26 @@ public:
                         sub += " = " + value_var_name;
                     } else {
                         sub += " = &" + value_var_name + ";\n";
-                        ASR::Struct_t* der_type_t = ASR::down_cast<ASR::Struct_t>(
-                        ASRUtils::symbol_get_past_external(v.m_type_declaration));
+                        if (saved) {
+                            std::string flag = v.m_parent_symtab->get_unique_name(
+                                std::string(v.m_name) + "_is_set");
+                            sub += indent + "static bool " + flag + " = false;\n";
+                            sub += indent + "if (!" + flag + ") {\n";
+                            indentation_level += 1;
+                            indent = std::string(indentation_level*indentation_spaces, ' ');
+                            sub += indent + flag + " = true;\n";
+                        }
+                        // The assignments follow the setup of the array members
                         allocate_array_members_of_struct(der_type_t, sub, indent, std::string(v.m_name));
                         if (constant) {
                             Allocator al(1024);
                             sub += struct_constant_assignments(ASRUtils::EXPR(
                                 ASR::make_Var_t(al, v.base.base.loc,
                                     const_cast<ASR::symbol_t*>(&v.base))), *constant);
+                        }
+                        if (saved) {
+                            indentation_level -= 1;
+                            sub += std::string(indentation_level*indentation_spaces, ' ') + "};\n";
                         }
                         sub.pop_back();
                         sub.pop_back();
