@@ -3732,12 +3732,7 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
     }
 
     bool is_looping_necessary_for_bitcast(ASR::expr_t* value) {
-        if (ASR::is_a<ASR::BitCast_t>(*value)) {
-            ASR::BitCast_t* bit_cast = ASR::down_cast<ASR::BitCast_t>(value);
-            return !ASRUtils::is_string_only(ASRUtils::expr_type(bit_cast->m_source));
-        } else {
-            return false;
-        }
+        return ASR::is_a<ASR::BitCast_t>(*value);
     }
 
     // Size in bytes of one element of `expr`, or -1 when it is not known at
@@ -5296,6 +5291,13 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             }
 
             if (lower_character_bitcast(x, bc, loc)) {
+                return;
+            }
+
+            if (vars.size() == 1 && ASRUtils::is_string_only(src_type)) {
+                if (pass_result.size() > 0) {
+                    pass_result.push_back(al, const_cast<ASR::stmt_t*>(&(x.base)));
+                }
                 return;
             }
 
