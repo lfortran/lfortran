@@ -54,6 +54,13 @@ add_test(NAME test_gpu_cuda_api_state_managed_pool
 set_tests_properties(test_gpu_cuda_api_state_managed_pool PROPERTIES
     ENVIRONMENT "LFORTRAN_GPU_MEMORY=managed"
     PASS_REGULAR_EXPRESSION "managed pool capacity passed")
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_test(NAME test_gpu_cuda_api_state_host_track
+        COMMAND test_gpu_cuda_api_state host-track)
+    set_tests_properties(test_gpu_cuda_api_state_host_track PROPERTIES
+        ENVIRONMENT "LFORTRAN_GPU_TRACK=1"
+        PASS_REGULAR_EXPRESSION "host tracking passed")
+endif()
 # The emulation provides the CUDA 13 runtime API by default; the runtime has
 # to compile against, and run on, the CUDA 12 one too.
 add_executable(test_gpu_cuda_api_state_cuda12 test_gpu_cuda_api_state.cpp
