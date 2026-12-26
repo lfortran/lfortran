@@ -3734,6 +3734,7 @@ RUN(NAME operator_overloading_55 LABELS gfortran llvm)
 RUN(NAME operator_overloading_56 LABELS gfortran llvm)
 RUN(NAME operator_overloading_57 LABELS gfortran llvm)
 RUN(NAME operator_overloading_58 LABELS gfortran llvm)
+RUN(NAME operator_overloading_59 LABELS gfortran llvm)
 RUN(NAME operator_overloading_rank_01 LABELS gfortran llvm)
 RUN(NAME operator_overloading_override_01 LABELS gfortran llvm)
 
