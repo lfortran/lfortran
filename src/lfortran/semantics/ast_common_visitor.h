@@ -5965,12 +5965,26 @@ public:
     }
 
     bool is_type_bound_func_call(AST::expr_t* expr) {
-        expr = skip_parentheses(expr);
-        if (!AST::is_a<AST::FuncCallOrArray_t>(*expr)) {
+        if (!in_Subroutine || is_derived_type) {
             return false;
         }
-        AST::FuncCallOrArray_t* call = AST::down_cast<AST::FuncCallOrArray_t>(expr);
-        return call->n_member > 0;
+        // Also a type-bound call inside a larger expression, such as `self%rank() - 1`
+        class TypeBoundCallFinder :
+                public AST::BaseWalkVisitor<TypeBoundCallFinder> {
+        public:
+            bool found = false;
+            void visit_FuncCallOrArray(const AST::FuncCallOrArray_t &x) {
+                if (x.n_member > 0) {
+                    found = true;
+                    return;
+                }
+                AST::BaseWalkVisitor<TypeBoundCallFinder>
+                    ::visit_FuncCallOrArray(x);
+            }
+        };
+        TypeBoundCallFinder finder;
+        finder.visit_expr(*expr);
+        return finder.found;
     }
 
     // Whether a bound of `dim` is a postponed call
@@ -6568,7 +6582,8 @@ public:
             bool start_postponed = false;
             size_t start_call = postponed_genericProcedure_calls_vec.size();
             if (m_dim[i].m_start) {
-                if(is_funcCall_to_unresolved_genereicProcedure(m_dim[i].m_start)){
+                if(is_funcCall_to_unresolved_genereicProcedure(m_dim[i].m_start) ||
+                   is_type_bound_func_call(m_dim[i].m_start)){
                     postponed_genericProcedure_calls_vec.emplace_back(&dim.m_start,
                         current_scope, m_dim[i].m_start, var_name, 
                         [this](ASR::expr_t* start){dimension_attribute_error_check(start);});
@@ -27600,7 +27615,7 @@ public:
         if( member != nullptr ) {
             scope = der_type->m_symtab;
         } else if( der_type->m_parent != nullptr ) {
-            member = resolve_deriv_type_proc(loc, var_name, "", nullptr, nullptr, scope, der_type->m_parent);
+            member = resolve_deriv_type_proc(loc, var_name, dt_name, nullptr, nullptr, scope, der_type->m_parent);
         } else {
             diag.add(Diagnostic("Variable '" + dt_name + "' doesn't have any member named, '" + var_name + "'.",
                 Level::Error, Stage::Semantic, {Label("", {loc})}));
@@ -40879,7 +40894,8 @@ public:
             || var_sym->m_sym == AST::DoubleAsterisk);
         if (len_item && has_entity_length
                 && len_item->m_type == AST::kind_item_typeType::Value
-                && !is_funcCall_to_unresolved_genereicProcedure(len_item->m_value)) {
+                && !is_funcCall_to_unresolved_genereicProcedure(len_item->m_value)
+                && !is_type_bound_func_call(len_item->m_value)) {
             // The overridden type-spec length must still be a valid
             // character length, even though its value is not used.
             _processing_char_len = true;
@@ -40927,7 +40943,8 @@ public:
             switch (len_item->m_type) {
                 case (AST::kind_item_typeType::Value) : {
                     LCOMPILERS_ASSERT(len_item->m_value != nullptr);
-                    if(is_funcCall_to_unresolved_genereicProcedure(len_item->m_value)){ // Postpone the evaluation
+                    if(is_funcCall_to_unresolved_genereicProcedure(len_item->m_value) ||
+                       is_type_bound_func_call(len_item->m_value)){ // Postpone the evaluation
                         postponed_genericProcedure_calls_vec.emplace_back(&str->m_len, current_scope,
                         len_item->m_value, s2c(al, sym),
                         [this, require_constant_length](ASR::expr_t* x) {
@@ -40970,7 +40987,8 @@ public:
                 str->m_len = nullptr; // If it's parameter variable, len will be set later.
                 str->m_len_kind = ASR::AssumedLength;
             } else if(var_sym->m_length){ // `c*4`, `c*(n)`, also with `= init`
-                    if(is_funcCall_to_unresolved_genereicProcedure(var_sym->m_length)){ // Postpone the evaluation
+                    if(is_funcCall_to_unresolved_genereicProcedure(var_sym->m_length) ||
+                       is_type_bound_func_call(var_sym->m_length)){ // Postpone the evaluation
                         postponed_genericProcedure_calls_vec.emplace_back(&str->m_len, current_scope,
                         var_sym->m_length, s2c(al, sym),
                         [this, require_constant_length](ASR::expr_t* x) {
