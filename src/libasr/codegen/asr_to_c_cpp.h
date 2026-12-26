@@ -4143,6 +4143,14 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
         for (size_t i = 0; i < x.n_args; i++) {
             ASR::expr_t *value = x.m_args[i].m_value;
             if (value == nullptr) {
+                ASR::symbol_t *member = x.n_args == type->n_members
+                    ? type->m_symtab->get_symbol(type->m_members[i]) : nullptr;
+                if (member != nullptr && ASR::is_a<ASR::Variable_t>(*member)
+                        && ASRUtils::has_static_default_target(
+                            *ASR::down_cast<ASR::Variable_t>(member))) {
+                    throw CodeGenError("the default target of a pointer component "
+                        "is not supported here yet", x.base.base.loc);
+                }
                 continue;
             }
             if (x.n_args != type->n_members

@@ -2934,6 +2934,12 @@ semantic error: Passed object dummy argument f type does not match function argu
 7948 |         procedure, pass(f) :: go => cc1_pass_go  ! {Error} Passed object dummy argument f type does not match function argument
      |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
 
+semantic error: the initialization of this structure component by a DATA statement is not supported yet
+    --> tests/errors/continue_compilation_1.f90:7995:10
+     |
+7995 |     data cc1_dct_v%q /cc1_dct_x/  ! {Error} the initialization of this structure component by a DATA statement is not supported yet
+     |          ^^^^^^^^^^^ 
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |
@@ -9557,12 +9563,6 @@ semantic error: a pointer component can only be initialized by null() or a targe
      |
 7984 |     data v%q /3/  ! {Error} a pointer component can only be initialized by null() or a target in a DATA statement
      |          ^^^ 
-
-semantic error: the initialization of this structure component by a DATA statement is not supported yet
-    --> tests/errors/continue_compilation_1.f90:7993:10
-     |
-7993 |     data cc1_dct_v%q /cc1_dct_x/  ! {Error} the initialization of this structure component by a DATA statement is not supported yet
-     |          ^^^^^^^^^^^ 
 
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9

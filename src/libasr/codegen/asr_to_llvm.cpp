@@ -9463,7 +9463,12 @@ public:
                     continue;
                 }
             }
-            if (value == nullptr) {
+            if (value == nullptr && member_type != nullptr
+                    && ASRUtils::has_static_default_target(
+                        *ASR::down_cast<ASR::Variable_t>(member_sym))) {
+                initializer = get_static_default_target(
+                    *ASR::down_cast<ASR::Variable_t>(member_sym));
+            } else if (value == nullptr) {
                 auto member2sym = struct_->m_symtab->get_scope();
                 LCOMPILERS_ASSERT(member2sym[struct_->m_members[i]]->type == ASR::symbolType::Variable);
                 ASR::Variable_t *s = ASR::down_cast<ASR::Variable_t>(member2sym[struct_->m_members[i]]);
@@ -10343,7 +10348,7 @@ public:
             ASR::expr_t* value, bool allow_character_data) {
         ASR::ttype_t* element_type = ASRUtils::type_get_past_array(member.m_type);
         if (value == nullptr && member.m_symbolic_value != nullptr) {
-            return false;
+            return ASRUtils::has_static_default_target(member);
         }
         bool is_null = value == nullptr || ASR::is_a<ASR::PointerNullConstant_t>(*value);
         if (ASRUtils::is_pointer(member.m_type)) {
@@ -10616,6 +10621,18 @@ public:
                 v.base.base.loc);
         }
         return address;
+    }
+
+    // The default target of the component `v` that
+    // `ASRUtils::has_static_default_target` accepted, as a constant of the
+    // type of its field.
+    llvm::Constant* get_static_default_target(const ASR::Variable_t &v) {
+        llvm::Constant* target = ASRUtils::has_static_pointer_target(v)
+            ? get_static_pointer_target(v)
+            : create_llvm_constant_from_asr_expr(v.m_symbolic_value, v.m_type);
+        return llvm::ConstantExpr::getPointerCast(target,
+            llvm_utils->get_type_from_ttype_t_util(
+                v.m_type, v.m_type_declaration, module.get()));
     }
 
     ASR::ArrayBroadcast_t* get_struct_array_broadcast(ASR::expr_t* expr) {
@@ -12536,6 +12553,12 @@ public:
                             ASRUtils::is_allocatable(ASRUtils::symbol_type(
                                 (*s)->m_symtab->get_symbol((*s)->m_members[j])))) {
                         continue;
+                    }
+                    ASR::symbol_t* member = (*s)->m_symtab->get_symbol((*s)->m_members[j]);
+                    if (arg == nullptr && ASR::is_a<ASR::Variable_t>(*member)
+                            && ASRUtils::has_static_default_target(
+                                *ASR::down_cast<ASR::Variable_t>(member))) {
+                        arg = ASR::down_cast<ASR::Variable_t>(member)->m_symbolic_value;
                     }
                     if (arg) {
                         init_sc_args[(*s)->m_members[j]] = arg;

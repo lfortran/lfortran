@@ -7984,11 +7984,13 @@ subroutine cc1_data_component()
     data v%q /3/  ! {Error} a pointer component can only be initialized by null() or a target in a DATA statement
 end subroutine
 
-module cc1_data_component_target
+block data cc1_data_component_target
     type :: cc1_dct_t
+        sequence
         integer, pointer :: q
     end type
     integer, target, save :: cc1_dct_x = 7
     type(cc1_dct_t) :: cc1_dct_v
+    common /cc1_dct_c/ cc1_dct_v
     data cc1_dct_v%q /cc1_dct_x/  ! {Error} the initialization of this structure component by a DATA statement is not supported yet
-end module
+end block data
