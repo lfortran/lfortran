@@ -20,18 +20,18 @@ void pass_gpu_kernel_finalize(Allocator &al, ASR::TranslationUnit_t &unit,
 void pass_gpu_kernel_storage(Allocator &al, ASR::TranslationUnit_t &unit,
     const PassOptions &options);
 
-// `values_replaced` says that a later pass puts compile-time values in
-// place of the designators that have them (--fast). `offset_kind` is the
-// kind the kernel computes element offsets in
-// (GpuDeviceCapabilities::offset_kind).
 struct GpuKernelLaunchSite {
     const ASR::GpuKernelLaunch_t *launch;
     SymbolTable *scope;
 };
 
+// Puts compile-time values in place of the expressions of the kernel and
+// its device procedures that have them, then lays the kernel out.
+// `offset_kind` is the kind the kernel computes element offsets in
+// (GpuDeviceCapabilities::offset_kind).
 bool gpu_create_kernel_layout(Allocator &al, ASR::Function_t &kernel,
     const std::vector<GpuKernelLaunchSite> &sites, GpuDecline &decline,
-    bool values_replaced, int offset_kind);
+    int offset_kind);
 
 // The extent `dim` of a workspace of `kernel` has, written as the host
 // evaluates it before the launch, or nullptr when the host cannot work it

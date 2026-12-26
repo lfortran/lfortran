@@ -287,7 +287,21 @@ __device__ inline int _lcompilers_shiftl_i32_gpu_43(int x, int y) {
 
 __device__ inline float bf_gpu_34(int16_t v) {
     float bf{};
-    bf = __int_as_float(((int)(_lcompilers_shiftl_i32_gpu_43(((int)v), 16))));
+    int _lcompilers_shiftl_i32_result;
+    {
+        int _lcompilers_shiftl_i32_1;
+        int x_1;
+        int y;
+        x_1 = ((int)v);
+        y = 16;
+        if ((((int)y) >= 32)) {
+            _lcompilers_shiftl_i32_1 = 0;
+        } else {
+            _lcompilers_shiftl_i32_1 = (x_1 << ((int)y));
+        }
+        _lcompilers_shiftl_i32_result = _lcompilers_shiftl_i32_1;
+    }
+    bf = __int_as_float(((int)(_lcompilers_shiftl_i32_result)));
     return bf;
 }
 
@@ -579,7 +593,7 @@ extern "C" __global__ void __launch_bounds__(64, 14) __lfortran_gpu_kernel_0_20g
                     a4 = __lfortran_lane_reduce<0>(a4, __gpu_lanes_n, __gpu_lane_mask);
                 }
                 if ((__gpu_lane == 0)) {
-                    __gpu_accumulator = (__gpu_accumulator + ((float)1));
+                    __gpu_accumulator = (__gpu_accumulator +   1.00000000000000000e+00f);
                     x[((int)(n) - (__lb_x_0))] = (x[((int)(n) - (__lb_x_0))] + (a1 * __gpu_accumulator));
                     x[((int)((n + 1)) - (__lb_x_0))] = (x[((int)((n + 1)) - (__lb_x_0))] + (a2 * __gpu_accumulator));
                     x[((int)((n + 2)) - (__lb_x_0))] = (x[((int)((n + 2)) - (__lb_x_0))] + (a3 * __gpu_accumulator));
@@ -885,7 +899,7 @@ extern "C" __global__ void __launch_bounds__(64, 16) __lfortran_gpu_kernel_0_20g
                     a4 = __lfortran_lane_reduce<0>(a4, __gpu_lanes_n, __gpu_lane_mask);
                 }
                 if ((__gpu_lane == 0)) {
-                    __gpu_accumulator = (__gpu_accumulator + ((float)1));
+                    __gpu_accumulator = (__gpu_accumulator +   1.00000000000000000e+00f);
                     x[((int)(n) - (__lb_x_0))] = (x[((int)(n) - (__lb_x_0))] + (a1 * __gpu_accumulator));
                     x[((int)((n + 1)) - (__lb_x_0))] = (x[((int)((n + 1)) - (__lb_x_0))] + (a2 * __gpu_accumulator));
                     x[((int)((n + 2)) - (__lb_x_0))] = (x[((int)((n + 2)) - (__lb_x_0))] + (a3 * __gpu_accumulator));

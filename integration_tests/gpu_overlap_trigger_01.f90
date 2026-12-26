@@ -42,8 +42,8 @@ contains
             + ((x(16*c-3) + x(16*c-2)) + (x(16*c-1) + x(16*c))))
     end function
 
-    ! Four rows per iteration: on an NVIDIA GPU each iteration runs on the
-    ! 64 lanes of a block, which combine the four sums together.
+    ! Four rows per iteration: with --fast, on an NVIDIA GPU each iteration
+    ! runs on the 64 lanes of a block, which combine the four sums together.
     subroutine gemv4(w, s, b, x, y)
         integer(int32), intent(in) :: w(:, :)
         integer(int16), intent(in) :: s(:, :), b(:, :)

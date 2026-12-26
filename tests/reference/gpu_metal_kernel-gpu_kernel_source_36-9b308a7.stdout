@@ -20,6 +20,6 @@ kernel void __lfortran_gpu_kernel_0_20gpu_kernel_source_36(
     }
     __flat_idx_gpu = ((0 * 0) + __thread_id);
     i__dc4_gpu = (__flat_idx_gpu + 1);
-    y_gpu[((int)(i__dc4_gpu) - (1))] = (((float)2) * x_gpu[((int)(i__dc4_gpu) - (1))]);
+    y_gpu[((int)(i__dc4_gpu) - (1))] = (  2.00000000000000000e+00 * x_gpu[((int)(i__dc4_gpu) - (1))]);
 }
 

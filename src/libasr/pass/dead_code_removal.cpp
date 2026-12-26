@@ -17,6 +17,10 @@ namespace {
 class SideEffectChecker : public ASR::BaseWalkVisitor<SideEffectChecker> {
 public:
     bool has_side_effect = false;
+    // Whether every FunctionCall counts as a side effect, pure or not: a
+    // pure function may still execute error stop. An intrinsic function
+    // that is a node of its own is not a FunctionCall.
+    bool calls_have_effects = false;
 
     void visit_ttype(const ASR::ttype_t& /*x*/) {}
 
@@ -61,6 +65,10 @@ public:
     }
 
     void visit_FunctionCall(const ASR::FunctionCall_t& x) {
+        if (calls_have_effects) {
+            has_side_effect = true;
+            return;
+        }
         const ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(x.m_name);
         if (!ASR::is_a<ASR::Function_t>(*sym)) {
             has_side_effect = true;
@@ -129,22 +137,28 @@ public:
     }
 };
 
-bool is_side_effect_free(ASR::expr_t* expr) {
+bool is_side_effect_free(ASR::expr_t* expr, bool calls_have_effects=false) {
     if (expr == nullptr) return true;
     SideEffectChecker checker;
+    checker.calls_have_effects = calls_have_effects;
     checker.visit_expr(*expr);
     return !checker.has_side_effect;
 }
 
-bool try_eval_const_bool(ASR::expr_t* expr, bool& out) {
+bool try_eval_const_bool(ASR::expr_t* expr, bool& out,
+        bool calls_have_effects=false) {
     if (expr == nullptr) return false;
+    // An expression with a compile-time value, such as size(f(k)) == 3,
+    // may still call a function when it is evaluated.
+    if (calls_have_effects && !is_side_effect_free(expr, true)) return false;
     ASR::expr_t* val = ASRUtils::expr_value(expr);
     if (ASRUtils::is_value_constant(val, out)) {
         return true;
     }
     if (ASR::is_a<ASR::LogicalNot_t>(*expr)) {
         bool inner = false;
-        if (try_eval_const_bool(ASR::down_cast<ASR::LogicalNot_t>(expr)->m_arg, inner)) {
+        if (try_eval_const_bool(ASR::down_cast<ASR::LogicalNot_t>(expr)->m_arg, inner,
+                calls_have_effects)) {
             out = !inner;
             return true;
         }
@@ -153,18 +167,18 @@ bool try_eval_const_bool(ASR::expr_t* expr, bool& out) {
     if (ASR::is_a<ASR::LogicalBinOp_t>(*expr)) {
         ASR::LogicalBinOp_t* binop = ASR::down_cast<ASR::LogicalBinOp_t>(expr);
         bool lv = false, rv = false;
-        bool lc = try_eval_const_bool(binop->m_left, lv);
-        bool rc = try_eval_const_bool(binop->m_right, rv);
+        bool lc = try_eval_const_bool(binop->m_left, lv, calls_have_effects);
+        bool rc = try_eval_const_bool(binop->m_right, rv, calls_have_effects);
         if (binop->m_op == ASR::logicalbinopType::And) {
             if (lc && rc) {
                 out = lv && rv;
                 return true;
             }
-            if (lc && !lv && is_side_effect_free(binop->m_right)) {
+            if (lc && !lv && is_side_effect_free(binop->m_right, calls_have_effects)) {
                 out = false;
                 return true;
             }
-            if (rc && !rv && is_side_effect_free(binop->m_left)) {
+            if (rc && !rv && is_side_effect_free(binop->m_left, calls_have_effects)) {
                 out = false;
                 return true;
             }
@@ -173,11 +187,11 @@ bool try_eval_const_bool(ASR::expr_t* expr, bool& out) {
                 out = lv || rv;
                 return true;
             }
-            if (lc && lv && is_side_effect_free(binop->m_right)) {
+            if (lc && lv && is_side_effect_free(binop->m_right, calls_have_effects)) {
                 out = true;
                 return true;
             }
-            if (rc && rv && is_side_effect_free(binop->m_left)) {
+            if (rc && rv && is_side_effect_free(binop->m_left, calls_have_effects)) {
                 out = true;
                 return true;
             }
@@ -256,13 +270,20 @@ class DeadCodeRemovalVisitor : public PassUtils::PassVisitor<DeadCodeRemovalVisi
 private:
 
     std::string rl_path;
+    // Whether only the statements under a condition that is constant are
+    // removed, and nothing whose removal rests on judging an expression
+    // free of side effects: no call of an empty subroutine, no IF with
+    // empty bodies, and no IF or SELECT CASE whose condition or selector
+    // holds a FunctionCall.
+    bool branches_only;
 
 public:
 
     bool dead_code_removed;
 
-    DeadCodeRemovalVisitor(Allocator &al_, const std::string& rl_path_) : PassVisitor(al_, nullptr),
-    rl_path(rl_path_), dead_code_removed(false)
+    DeadCodeRemovalVisitor(Allocator &al_, const std::string& rl_path_,
+        bool branches_only_=false) : PassVisitor(al_, nullptr),
+    rl_path(rl_path_), branches_only(branches_only_), dead_code_removed(false)
     {
         pass_result.reserve(al, 1);
     }
@@ -270,7 +291,7 @@ public:
     void visit_If(const ASR::If_t& x) {
         ASR::If_t& xx = const_cast<ASR::If_t&>(x);
         bool m_test_bool = false;
-        if( try_eval_const_bool(x.m_test, m_test_bool) ) {
+        if( try_eval_const_bool(x.m_test, m_test_bool, branches_only) ) {
             if( m_test_bool ) {
                 transform_stmts(xx.m_body, xx.n_body);
                 if( xx.n_body == 0 ) {
@@ -298,14 +319,15 @@ public:
         }
         transform_stmts(xx.m_body, xx.n_body);
         transform_stmts(xx.m_orelse, xx.n_orelse);
-        if( xx.n_body == 0 && xx.n_orelse == 0 && is_side_effect_free(x.m_test) ) {
+        if( !branches_only && xx.n_body == 0 && xx.n_orelse == 0 &&
+                is_side_effect_free(x.m_test) ) {
             remove_original_stmt = true;
             dead_code_removed = true;
         }
     }
 
     void visit_SubroutineCall(const ASR::SubroutineCall_t& x) {
-        if( is_noop_subroutine_call(x) ) {
+        if( !branches_only && is_noop_subroutine_call(x) ) {
             remove_original_stmt = true;
             dead_code_removed = true;
         }
@@ -330,6 +352,9 @@ public:
         }
         transform_stmts(xx.m_default, xx.n_default);
 
+        if( branches_only && !is_side_effect_free(x.m_test, true) ) {
+            return ;
+        }
         ASR::expr_t* m_test_value = ASRUtils::expr_value(x.m_test);
         if( !ASRUtils::is_value_constant(m_test_value) ) {
             return ;
@@ -382,6 +407,18 @@ void pass_dead_code_removal(Allocator &al, ASR::TranslationUnit_t &unit,
                             const LCompilers::PassOptions& pass_options) {
     std::string rl_path = pass_options.runtime_library_dir;
     DeadCodeRemovalVisitor v(al, rl_path);
+    do {
+        v.dead_code_removed = false;
+        v.visit_TranslationUnit(unit);
+    } while (v.dead_code_removed);
+    PassUtils::UpdateDependenciesVisitor update_dependencies(al);
+    update_dependencies.visit_TranslationUnit(unit);
+}
+
+void pass_dead_branch_removal(Allocator &al, ASR::TranslationUnit_t &unit,
+                              const LCompilers::PassOptions& pass_options) {
+    std::string rl_path = pass_options.runtime_library_dir;
+    DeadCodeRemovalVisitor v(al, rl_path, true);
     do {
         v.dead_code_removed = false;
         v.visit_TranslationUnit(unit);
