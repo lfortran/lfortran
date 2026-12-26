@@ -9025,6 +9025,12 @@ options = "--coarray=true --separate-compilation"
 pass = "coarray,global_init_wire"
 
 [[test]]
+filename = "global_struct_setup_01.f90"
+# The storage of the members of module variables is set up once: by the
+# startup of the object file, or before by the module's initializer.
+llvm = true
+
+[[test]]
 filename = "../integration_tests/global_init_07.f90"
 # The declaration initializer of an array of a derived type whose elements are
 # static data stays on the declaration, so a backend lays it out while it lays
