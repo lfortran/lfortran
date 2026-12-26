@@ -20346,6 +20346,13 @@ public:
                                         llvm::ConstantPointerNull::get(llvm_target_type->getPointerTo())),
                                     [&]() {
                                         llvm::Value* new_desc = arr_descr->create_descriptor_alloca(llvm_target_type);
+                                        if (ASRUtils::is_character(*target_type)) {
+                                            llvm::Type* str_desc_type = llvm_utils->get_type_from_ttype_t_util(
+                                                x.m_target, ASRUtils::extract_type(target_type), module.get());
+                                            llvm::Value* str_desc = llvm_utils->CreateAlloca(str_desc_type, nullptr, "local_str_desc");
+                                            builder->CreateStore(llvm::Constant::getNullValue(str_desc_type), str_desc);
+                                            builder->CreateStore(str_desc, arr_descr->get_pointer_to_data(llvm_target_type, new_desc));
+                                        }
                                         builder->CreateStore(new_desc, llvm_target);
                                     },
                                     []() {});
@@ -20357,9 +20364,14 @@ public:
                             // Use the array element *storage* type (e.g. logical arrays are i8-backed).
                             llvm::Type* llvm_data_type = llvm_utils->get_el_type(x.m_target, data_type, module.get());
                             fill_array_details(llvm_target_type, llvm_target_, llvm_data_type, m_dims, checked_integer_cast<int>(n_dims), false, false);
-                            llvm::Value* target_data_ptr = arr_descr->get_pointer_to_data(llvm_target_type, llvm_target_);
-                            llvm_value = llvm_utils->CreateBitCastForStore(llvm_value, target_data_ptr);
-                            builder->CreateStore(llvm_value, target_data_ptr);
+                            if (ASRUtils::is_character(*target_type)) {
+                                llvm_utils->copy_to_own_string_descriptor(llvm_target_type,
+                                    llvm_target_, llvm_data_type, llvm_value);
+                            } else {
+                                llvm::Value* target_data_ptr = arr_descr->get_pointer_to_data(llvm_target_type, llvm_target_);
+                                llvm_value = llvm_utils->CreateBitCastForStore(llvm_value, target_data_ptr);
+                                builder->CreateStore(llvm_value, target_data_ptr);
+                            }
                             return;
                         }
                         case ASR::array_physical_typeType::FixedSizeArray: {
