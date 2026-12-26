@@ -1,0 +1,11 @@
+tokenizer error: Expecting contains keyword before procedure definition
+ --> tests/errors/continue_compilation_ff_5.f:4:7
+  |
+4 |       subroutine show(m)
+  |       ^ 
+
+tokenizer error: Expecting terminating symbol for program
+ --> tests/errors/continue_compilation_ff_5.f:8:1
+  |
+8 | 
+  | ^ 

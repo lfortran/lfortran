@@ -1559,11 +1559,16 @@ struct FixedFormRecursiveDescent {
             return true;
         }
 
+        // The end of the file and these statements end the body, also if they
+        // have a label
+        bool ends_body = *cur == '\0' || next_is(cur, "end")
+            || next_is(cur, "contains") || next_is(cur, "subroutine")
+            || next_is(cur, "function");
         if (l != -1) {
             // Undo the label, as it will be handled later
             undo_label(cur);
         }
-        if (next_is(cur, "endprogram") || next_is(cur, "end") || next_is(cur, "contains") || next_is(cur, "subroutine") || next_is(cur, "function")) {
+        if (ends_body) {
             return false;
         }
         if (continue_compilation) {
@@ -2020,8 +2025,8 @@ struct FixedFormRecursiveDescent {
             } else if (next_is(cur, "rank")) {
                 push_token_advance(cur, "rank");
                 tokenize_line(cur);
-            } else {
-                lex_body_statement(cur);
+            } else if (!lex_body_statement(cur)) {
+                error(cur, "Expected an executable statement inside a select rank construct");
             }
         }
         push_token_advance(cur, "endselect");
@@ -2045,8 +2050,8 @@ struct FixedFormRecursiveDescent {
             } else if (next_is(cur, "case")) {
                 push_token_advance(cur, "case");
                 tokenize_line(cur);
-            } else {
-                lex_body_statement(cur);
+            } else if (!lex_body_statement(cur)) {
+                error(cur, "Expected an executable statement inside a select case construct");
             }
         }
         push_token_advance(cur, "endselect");
@@ -2268,14 +2273,8 @@ struct FixedFormRecursiveDescent {
                 diagnostics.add(diag::Diagnostic(
                     "Expecting contains keyword before procedure definition",
                     diag::Level::Error, diag::Stage::Tokenizer, {diag::Label("", {loc})}));
-                if (next_is(cur, "subroutine")) {
-                    while (!next_is(cur, "endprogram")) {
-                        next_line(cur);
-                    }
-                } else if (next_is(cur, "function")) {
-                    while (!next_is(cur, "endprogram")) {
-                        next_line(cur);
-                    }
+                while (*cur != '\0' && !next_is(cur, "endprogram")) {
+                    next_line(cur);
                 }
             } else {
                 diagnostics.add(diag::Diagnostic(

@@ -4273,6 +4273,18 @@ filename = "errors/continue_compilation_ff_3.f"
 fixed_form_cc_asr = true
 
 [[test]]
+filename = "errors/continue_compilation_ff_4.f"
+fixed_form_cc_asr = true
+
+[[test]]
+filename = "errors/continue_compilation_ff_5.f"
+fixed_form_cc_asr = true
+
+[[test]]
+filename = "errors/continue_compilation_ff_6.f"
+fixed_form_cc_asr = true
+
+[[test]]
 filename = "errors/continue_compilation_simd.f90"
 semantics_only_cc = true
 
@@ -4591,6 +4603,14 @@ ast = true
 
 [[test]]
 filename = "errors/fixed_form_15.f"
+ast = true
+
+[[test]]
+filename = "errors/fixed_form_16.f"
+ast = true
+
+[[test]]
+filename = "errors/fixed_form_17.f"
 ast = true
 
 [[test]]
