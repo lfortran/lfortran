@@ -36700,7 +36700,19 @@ public:
                         !(ASRUtils::is_assumed_rank_array(orig_arg->m_type) &&
                           ASRUtils::is_allocatable_or_pointer(orig_arg->m_type)))
                         || alloc_scalar_member_needs_deref) {
-                    llvm::Type *el_type = llvm_utils->get_type_from_ttype_t_util(orig_arg->m_type, orig_arg->m_type_declaration, module.get());
+                    // An explicit-shape or assumed-size dummy array starts at
+                    // the target of the component: the callee receives the
+                    // address of an element.
+                    ASR::ttype_t *dummy_type = orig_arg->m_type;
+                    if (ASRUtils::is_array(dummy_type)) {
+                        ASR::array_physical_typeType physical_type =
+                            ASRUtils::extract_physical_type(dummy_type);
+                        if (physical_type == ASR::array_physical_typeType::PointerArray ||
+                            physical_type == ASR::array_physical_typeType::UnboundedPointerArray) {
+                            dummy_type = ASRUtils::extract_type(dummy_type);
+                        }
+                    }
+                    llvm::Type *el_type = llvm_utils->get_type_from_ttype_t_util(dummy_type, orig_arg->m_type_declaration, module.get());
                     tmp = llvm_utils->CreateLoad2(el_type->getPointerTo(), tmp);
                 }
                 // An inline character member is a raw byte blob; a callee taking
