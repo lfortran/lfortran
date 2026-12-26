@@ -66,18 +66,21 @@ class ReplaceInitExpr: public ASR::BaseExprReplacer<ReplaceInitExpr> {
         *current_expr = nullptr;
     }
 
-    void replace_ArrayBroadcast(ASR::ArrayBroadcast_t* x) {
-        if( symtab2decls.find(current_scope) == symtab2decls.end() ) {
+    // Assigns `value` to the variable at the start of the body of `scope`
+    void assign_value(ASR::expr_t* value, SymbolTable* scope) {
+        if( symtab2decls.find(scope) == symtab2decls.end() ) {
             Vec<ASR::stmt_t*> result_vec_;
             result_vec_.reserve(al, 0);
-            symtab2decls[current_scope] = result_vec_;
+            symtab2decls[scope] = result_vec_;
         }
-        Vec<ASR::stmt_t*>* result_vec = &symtab2decls[current_scope];
-        ASR::expr_t* broadcast = ASRUtils::EXPR((ASR::asr_t*)x);
-        result_vec->push_back(al, ASRUtils::STMT(
+        symtab2decls[scope].push_back(al, ASRUtils::STMT(
             ASRUtils::make_Assignment_t_util(
-                al, x->base.base.loc, result_var, broadcast, nullptr,
+                al, value->base.loc, result_var, value, nullptr,
                 false, false)));
+    }
+
+    void replace_ArrayBroadcast(ASR::ArrayBroadcast_t* x) {
+        assign_value(ASRUtils::EXPR((ASR::asr_t*)x), current_scope);
         *current_expr = nullptr;
     }
 
@@ -131,6 +134,9 @@ class ReplaceInitExpr: public ASR::BaseExprReplacer<ReplaceInitExpr> {
             if (arr_constructor->m_value) {
                 x->m_array = arr_constructor->m_value;
             }
+        } else if (ASRUtils::is_value_constant(ASRUtils::expr_value(x->m_array))) {
+            // e.g. `-[1.5, 2.5]`
+            x->m_array = ASRUtils::expr_value(x->m_array);
         }
 
         BaseExprReplacer<ReplaceInitExpr>::replace_ArrayReshape(x);
@@ -368,6 +374,13 @@ class InitExprVisitor : public ASR::CallReplacerOnExpressionsVisitor<InitExprVis
                 x.m_storage != ASR::storage_typeType::Parameter &&
                 x.m_abi != ASR::abiType::BindC &&
                 !is_static_global;
+            // RESHAPE of an array that is not evaluated at compile time, e.g.
+            // `reshape([([(i, i=1,2)], j=1,2)], [2, 2])`
+            bool is_unfolded_reshape = symbolic_value &&
+                ASR::is_a<ASR::ArrayReshape_t>(*symbolic_value) &&
+                !ASRUtils::is_value_constant(x.m_value) &&
+                !ASRUtils::is_value_constant(
+                    ASRUtils::expr_value(x.m_symbolic_value));
             // The initial value of a variable in a common block is the
             // initial value of the block's static storage, not code.
             // A constant initializer, including a derived-type StructConstant
@@ -379,6 +392,7 @@ class InitExprVisitor : public ASR::CallReplacerOnExpressionsVisitor<InitExprVis
                   (ASR::is_a<ASR::ArrayConstant_t>(*symbolic_value) ||
                    ASR::is_a<ASR::StructConstructor_t>(*symbolic_value) ||
                    (ASR::is_a<ASR::Cast_t>(*x.m_symbolic_value) && ASR::is_a<ASR::ArrayReshape_t>(*symbolic_value)) ||
+                   is_unfolded_reshape ||
                    ASR::is_a<ASR::ArrayConstructor_t>(*symbolic_value) ||
                    can_lower_struct_array_broadcast ||
                    can_lower_intrinsic_array_broadcast)) ||
@@ -402,6 +416,13 @@ class InitExprVisitor : public ASR::CallReplacerOnExpressionsVisitor<InitExprVis
             ASR::Variable_t& xx = const_cast<ASR::Variable_t&>(x);
             replacer.result_var = ASRUtils::EXPR(ASR::make_Var_t(al,
                                     x.base.base.loc, &(xx.base)));
+            if (is_unfolded_reshape) {
+                replacer.assign_value(x.m_symbolic_value, x.m_parent_symtab);
+                xx.m_symbolic_value = nullptr;
+                xx.m_value = nullptr;
+                visit_ttype(*x.m_type);
+                return;
+            }
 
             SymbolTable* current_scope_copy = current_scope;
             current_scope = x.m_parent_symtab;
