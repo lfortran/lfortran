@@ -7010,7 +7010,8 @@ public:
             || ASR::is_a<ASR::Block_t>(*owner));
     }
 
-    // Whether a DATA object is held in a local's initialized SAVE storage.
+    // Whether a DATA object is held in storage that is initialized once, at
+    // compile time: the SAVE storage of a local variable or a common block.
     bool data_object_has_saved_initializer(ASR::expr_t* object) {
         if (ASR::is_a<ASR::ArrayItem_t>(*object)) {
             return data_object_has_saved_initializer(
@@ -7029,12 +7030,12 @@ public:
                 ASR::down_cast<ASR::StringSection_t>(object)->m_arg);
         }
         ASR::Variable_t* v = ASRUtils::expr_to_variable_or_null(object);
-        if (!v) return false;
+        if (!v || v->m_symbolic_value == nullptr) return false;
+        if (v->m_common_block != nullptr) return true;
         ASR::symbol_t* owner = ASRUtils::get_asr_owner(&v->base);
         return is_data_saved_local_owner(owner)
             && (v->m_storage == ASR::storage_typeType::Save
-                || v->m_storage == ASR::storage_typeType::Threadprivate)
-            && v->m_symbolic_value != nullptr && v->m_common_block == nullptr;
+                || v->m_storage == ASR::storage_typeType::Threadprivate);
     }
 
     // The elements of an array that an array section in a DATA statement
