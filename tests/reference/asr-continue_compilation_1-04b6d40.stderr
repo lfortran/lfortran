@@ -9294,6 +9294,24 @@ semantic error: The end expression of the implied do loop must be a scalar integ
 7707 |     a = [(i, i = 1, r)]  ! {Error} The end expression of the implied do loop must be a scalar integer, not real(4)
      |                     ^ 
 
+semantic error: argument `size` of random_seed must be of type default integer(4), found integer(8)
+    --> tests/errors/continue_compilation_1.f90:7720:27
+     |
+7720 |     call random_seed(size=cc1_rs_n)  ! {Error} argument `size` of random_seed must be of type default integer(4), found integer(8)
+     |                           ^^^^^^^^ 
+
+semantic error: argument `put` of random_seed must be of type default integer(4), found integer(8)
+    --> tests/errors/continue_compilation_1.f90:7721:26
+     |
+7721 |     call random_seed(put=cc1_rs_v)  ! {Error} argument `put` of random_seed must be of type default integer(4), found integer(8)
+     |                          ^^^^^^^^ 
+
+semantic error: argument `get` of random_seed must be of type default integer(4), found integer(8)
+    --> tests/errors/continue_compilation_1.f90:7722:26
+     |
+7722 |     call random_seed(get=cc1_rs_v)  ! {Error} argument `get` of random_seed must be of type default integer(4), found integer(8)
+     |                          ^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

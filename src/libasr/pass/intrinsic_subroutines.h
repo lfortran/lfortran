@@ -759,12 +759,13 @@ namespace RandomSeed {
         if (!is_real(*arg_types[0])) {
             fill_func_arg_sub("size", arg_types[0], Out);
             ASR::ttype_t* size_type = ASRUtils::extract_type(arg_types[0]);
-            ASR::symbol_t *s_1 = b.create_c_func_subroutines(c_func_name_1, fn_symtab, 1, size_type);
+            ASR::symbol_t *s_1 = b.create_c_func_subroutines(c_func_name_1, fn_symtab, 1, int32);
             fn_symtab->add_symbol(c_func_name_1, s_1);
             dep.push_back(al, s2c(al, c_func_name_1));
             Vec<ASR::expr_t*> call_args; call_args.reserve(al, 1);
             call_args.push_back(al, b.i32(8));
-            body.push_back(al, b.Assignment(args[0], b.Call(s_1, call_args, size_type)));
+            body.push_back(al, b.Assignment(args[0],
+                b.t2t(b.Call(s_1, call_args, int32), int32, size_type)));
         } else {
             fill_func_arg_sub("size", real32, In);
         }
@@ -789,9 +790,9 @@ namespace RandomSeed {
             for (int i = 1; i <= 8; i++) {
                 std::vector<ASR::expr_t*> idx = {b.i32(i)};
                 auto elem_var = declare("_put_elem_" + std::to_string(i),
-                    put_elem_type, Local);
+                    int32, Local);
                 body.push_back(al, b.Assignment(elem_var,
-                    b.ArrayItem_01(args[1], idx)));
+                    b.t2t(b.ArrayItem_01(args[1], idx), put_elem_type, int32)));
                 Vec<ASR::call_arg_t> put_call_args; put_call_args.reserve(al, 2);
                 put_call_args.push_back(al, ASR::call_arg_t{loc, elem_var});
                 put_call_args.push_back(al, ASR::call_arg_t{loc, b.i32(i)});
@@ -820,7 +821,8 @@ namespace RandomSeed {
                     auto xx = declare("seed_" + std::to_string(i), elem_type, Local);
                     Vec<ASR::expr_t*> get_call_args; get_call_args.reserve(al, 1);
                     get_call_args.push_back(al, b.i32(i));
-                    body.push_back(al, b.Assignment(xx, b.Call(s_get, get_call_args, int32)));
+                    body.push_back(al, b.Assignment(xx, b.t2t(
+                        b.Call(s_get, get_call_args, int32), int32, elem_type)));
                     vals.push_back(xx);
                 }
                 // `get` can be larger than the seed, which is stored into
