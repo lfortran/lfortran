@@ -199,6 +199,10 @@ private:
 public:
     BinaryReader(const std::string &s) : s{s}, pos{0} {}
 
+    size_t position() const {
+        return pos;
+    }
+
     uint8_t read_int8() {
         if (pos+1 > s.size()) {
             throw LCompilersException("read_int8: String is too short for deserialization.");

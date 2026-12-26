@@ -1,0 +1,17 @@
+semantic error: Type mismatch in argument `flag`: expected `logical(4)[:]` but got `real(8)[:]`
+  --> tests/errors/implicit_argument_casting_logical_01.f90:23:19
+   |
+23 |     call shape_of(x)
+   |                   ^ 
+
+semantic error: Type mismatch in argument `flag`: expected `logical(4)[:]` but got `real(8)[:]`
+  --> tests/errors/implicit_argument_casting_logical_01.f90:24:16
+   |
+24 |     call maybe(x)
+   |                ^ 
+
+semantic error: Type mismatch in argument `flag`: expected `logical(4)[:]` but got `real(8)[:]`
+  --> tests/errors/implicit_argument_casting_logical_01.f90:25:15
+   |
+25 |     call text(x, 7)
+   |               ^ 

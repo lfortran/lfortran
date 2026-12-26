@@ -297,6 +297,79 @@ class FunctionSubroutineCallVisitor: public ASR::BaseWalkVisitor<FunctionSubrout
         }
 };
 
+// Collects the names of the procedures that a symbol calls or declares as an
+// interface.
+class ProcedureNameCollector: public ASR::BaseWalkVisitor<ProcedureNameCollector> {
+    public:
+        std::unordered_set<std::string> names;
+
+        void visit_Function(const ASR::Function_t &x) {
+            if (ASRUtils::get_FunctionType(x)->m_deftype == ASR::deftypeType::Interface) {
+                names.insert(x.m_name);
+            }
+            BaseWalkVisitor::visit_Function(x);
+        }
+
+        void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+            names.insert(ASRUtils::symbol_name(x.m_name));
+            BaseWalkVisitor::visit_FunctionCall(x);
+        }
+
+        void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
+            names.insert(ASRUtils::symbol_name(x.m_name));
+            BaseWalkVisitor::visit_SubroutineCall(x);
+        }
+};
+
+// Finds the global and module symbols that can contain calls to a procedure,
+// so that looking up the callers of one procedure does not walk the whole
+// program. The names are collected once. This pass moves calls only into
+// symbols that it creates, and those are never skipped.
+class ProcedureCallIndex {
+    private:
+        bool built = false;
+        std::unordered_set<const ASR::symbol_t*> indexed_symbols;
+        std::unordered_map<std::string, std::unordered_set<const ASR::symbol_t*>> symbols_by_name;
+
+        template <typename F>
+        static void for_each_symbol(const ASR::TranslationUnit_t &unit, F visit) {
+            for (auto &item : unit.m_symtab->get_scope()) {
+                if (ASR::is_a<ASR::Module_t>(*item.second)) {
+                    for (auto &member : ASR::down_cast<ASR::Module_t>(item.second)->m_symtab->get_scope()) {
+                        visit(member.second);
+                    }
+                } else {
+                    visit(item.second);
+                }
+            }
+        }
+
+        void build(const ASR::TranslationUnit_t &unit) {
+            for_each_symbol(unit, [&](const ASR::symbol_t *sym) {
+                ProcedureNameCollector collector;
+                collector.visit_symbol(*sym);
+                for (const std::string &name : collector.names) {
+                    symbols_by_name[name].insert(sym);
+                }
+                indexed_symbols.insert(sym);
+            });
+            built = true;
+        }
+
+    public:
+        template <typename Visitor>
+        void visit_possible_callers(const ASR::TranslationUnit_t &unit,
+                const std::string &name, Visitor &visitor) {
+            if (!built) build(unit);
+            const std::unordered_set<const ASR::symbol_t*> &callers = symbols_by_name[name];
+            for_each_symbol(unit, [&](const ASR::symbol_t *sym) {
+                if (callers.count(sym) || !indexed_symbols.count(sym)) {
+                    visitor.visit_symbol(*sym);
+                }
+            });
+        }
+};
+
 class ReplaceReductionVariable: public ASR::BaseExprReplacer<ReplaceReductionVariable> {
     private:
         Allocator& al;
@@ -1051,7 +1124,7 @@ class DoConcurrentStatementVisitor : public ASR::CallReplacerOnExpressionsVisito
             duplicator.fixup_nested_block_bodies(copy->m_symtab, block->m_symtab);
             Vec<ASR::stmt_t*> body;
             if (!duplicator.reduplicate_body_in_scope(copy->m_symtab,
-                    block->m_body, block->n_body, body)) {
+                    block->m_symtab, block->m_body, block->n_body, body)) {
                 copies.failed = true;
                 copies.diagnostics.message_label(
                     "could not copy block body while outlining an openmp region",
@@ -1092,7 +1165,7 @@ class DoConcurrentStatementVisitor : public ASR::CallReplacerOnExpressionsVisito
             duplicator.fixup_nested_block_bodies(copy->m_symtab, block->m_symtab);
             Vec<ASR::stmt_t*> body;
             if (!duplicator.reduplicate_body_in_scope(copy->m_symtab,
-                    block->m_body, block->n_body, body)) {
+                    block->m_symtab, block->m_body, block->n_body, body)) {
                 copies.failed = true;
                 copies.diagnostics.message_label(
                     "could not copy associate block body while outlining an openmp region",
@@ -1950,6 +2023,7 @@ class ParallelRegionVisitor :
         ASR::expr_t* tdata_expr_copy;
         ASR::symbol_t* thread_data_sym_copy;
         OpenMPOutlineState program_procedure_copies;
+        ProcedureCallIndex procedure_calls;
         // BindReference statements for thread_data frames declared in each scope,
         // prepended to the start of that scope's body so every frame member is
         // bound before any branch, loop, or use of the frame.
@@ -2542,6 +2616,11 @@ class ParallelRegionVisitor :
                         }
                     }
 
+                    // callers are affected only through dummy arguments
+                    if (array_arguments.empty() || is_interface) {
+                        return;
+                    }
+
                     // search for function / subroutine calls to existing function
                     std::vector<SymbolTable*> scopes;
                     scoped_array_variable_map.clear();
@@ -2552,7 +2631,9 @@ class ParallelRegionVisitor :
                     while (global_scope->parent != nullptr) {
                         global_scope = global_scope->parent;
                     }
-                    if (!is_interface) fsv.visit_TranslationUnit(*ASR::down_cast2<ASR::TranslationUnit_t>(global_scope->asr_owner));
+                    procedure_calls.visit_possible_callers(
+                        *ASR::down_cast2<ASR::TranslationUnit_t>(global_scope->asr_owner),
+                        func->m_name, fsv);
 
                     std::vector<SymbolTable*> unique_scopes;
                     for(auto it: scopes) {

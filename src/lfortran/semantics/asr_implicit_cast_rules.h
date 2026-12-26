@@ -229,7 +229,11 @@ public:
     } else if (cast_kind != no_cast_required) {
         ASR::expr_t *value=nullptr;
         ASR::expr_t *source_value = ASRUtils::expr_value(*convert_can);
-        if (source_value && ASR::is_a<ASR::ArrayConstant_t>(*source_value)
+        if (source_value && !ASRUtils::is_value_constant(source_value)) {
+            // The value holds expressions that only the running program can
+            // evaluate, as the shape of an automatic array does
+            value = nullptr;
+        } else if (source_value && ASR::is_a<ASR::ArrayConstant_t>(*source_value)
                 && is_extended_array_cast(source_value, dest_type2)) {
             value = fold_array_cast_by_element(al, a_loc,
                 ASR::down_cast<ASR::ArrayConstant_t>(source_value), dest_type2, diag);
@@ -931,53 +935,9 @@ public:
             if (ASRUtils::expr_value(*convert_can)) {
                 value = ASRUtils::expr_value(*convert_can);
                 if (ASR::is_a<ASR::StringConstant_t>(*value)) {
-                    ASR::StringConstant_t *s = ASR::down_cast<ASR::StringConstant_t>(value);
-                    ASR::String_t *s_type = ASR::down_cast<ASR::String_t>(
-                        ASRUtils::extract_type(s->m_type));
-                    int64_t s_len = 0;
-                    bool has_len = s_type->m_len && ASRUtils::extract_value(s_type->m_len, s_len) && s_len >= 0;
-                    ASR::ttype_t *const_dest_type = ASRUtils::TYPE(ASR::make_String_t(
-                        al, dst_str->base.base.loc, dst_str->m_kind,
-                        s_type->m_len, ASR::string_length_kindType::ExpressionLength,
-                        ASR::string_physical_typeType::DescriptorString));
-                    if (has_len && s_type->m_kind == 1 && dst_str->m_kind == 4) {
-                        bool has_nul = false;
-                        for (int64_t i = 0; i < s_len; i++) {
-                            if (s->m_s[i] == '\0') {
-                                has_nul = true;
-                                break;
-                            }
-                        }
-                        if (!has_nul) {
-                            std::string utf8_out;
-                            utf8_out.reserve(static_cast<size_t>(s_len));
-                            for (int64_t i = 0; i < s_len; i++) {
-                                uint32_t cp = static_cast<unsigned char>(s->m_s[i]);
-                                LCompilers::utf8_encode_codepoint(utf8_out, cp);
-                            }
-                            Str converted;
-                            converted.from_str(al, utf8_out);
-                            value = (ASR::expr_t *)ASR::make_StringConstant_t(al, a_loc,
-                                converted.c_str(al), const_dest_type);
-                        } else {
-                            value = nullptr;
-                        }
-                    } else if (has_len && s_type->m_kind == 4 && dst_str->m_kind == 1) {
-                        std::vector<uint32_t> cps = LCompilers::utf8_decode(std::string(s->m_s));
-                        if (static_cast<int64_t>(cps.size()) == s_len) {
-                            char *buf = al.allocate<char>(static_cast<size_t>(s_len) + 1);
-                            for (int64_t i = 0; i < s_len; i++) {
-                                buf[i] = static_cast<char>(static_cast<uint8_t>(cps[i] & 0xFFu));
-                            }
-                            buf[s_len] = '\0';
-                            value = (ASR::expr_t *)ASR::make_StringConstant_t(al, a_loc,
-                                buf, const_dest_type);
-                        } else {
-                            value = nullptr;
-                        }
-                    } else {
-                        value = nullptr;
-                    }
+                    value = ASRUtils::convert_string_constant_kind(al, a_loc,
+                        ASR::down_cast<ASR::StringConstant_t>(value),
+                        checked_integer_cast<int>(dst_str->m_kind));
                 } else {
                     value = nullptr;
                 }

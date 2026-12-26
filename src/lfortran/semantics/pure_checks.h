@@ -31,7 +31,15 @@ public:
         SymbolTable *scope, const Location &loc, diag::Diagnostics &diag,
         const CompilerOptions &compiler_options);
 
+    // 15.7: a WAIT statement in `scope`. It becomes a Flush node, for which
+    // check_definition would name the FLUSH statement.
+    static void check_wait_statement(SymbolTable *scope, const Location &loc,
+        diag::Diagnostics &diag);
+
 private:
+    // The scope of the pure procedure that contains `scope`, or nullptr
+    static SymbolTable *pure_procedure_scope(SymbolTable *scope);
+
     // 15.7: an intent(out) dummy is not polymorphic
     static bool intent_out_not_polymorphic(const ASR::Variable_t &v,
         const std::string &proc_name, diag::Diagnostics &diag);

@@ -133,6 +133,55 @@ class ReplaceInitExpr: public ASR::BaseExprReplacer<ReplaceInitExpr> {
 
 };
 
+// Whether an expression contains an implied do loop
+class ImpliedDoLoopFinder: public ASR::BaseWalkVisitor<ImpliedDoLoopFinder> {
+
+    public:
+
+    bool found = false;
+
+    void visit_ImpliedDoLoop(const ASR::ImpliedDoLoop_t& /*x*/) {
+        found = true;
+    }
+
+};
+
+// An initializer with an implied do loop whose value is known is replaced by
+// its value, in every scope, including those of BLOCK constructs and derived
+// types. The passes below would lower the items of the loop, e.g.
+// `repeat("a", i)`, into statements outside of the loop, where its variable is
+// not defined. This runs after InitExprVisitor, which moves initializers into
+// the body as assignments: there a loop is lowered as a loop, while an array
+// constant would need one assignment per element.
+class ImpliedDoLoopInitializerVisitor:
+    public ASR::BaseWalkVisitor<ImpliedDoLoopInitializerVisitor> {
+
+    public:
+
+    Allocator& al;
+
+    ImpliedDoLoopInitializerVisitor(Allocator& al_) : al(al_) {}
+
+    void visit_Variable(const ASR::Variable_t& x) {
+        if (x.m_symbolic_value == nullptr) {
+            return;
+        }
+        ASR::expr_t* value = x.m_value ? x.m_value
+            : ASRUtils::expr_value(x.m_symbolic_value);
+        if (!ASRUtils::is_value_constant(value)) {
+            return;
+        }
+        ImpliedDoLoopFinder loops;
+        loops.visit_expr(*x.m_symbolic_value);
+        if (loops.found) {
+            ASRUtils::ExprStmtDuplicator duplicator(al);
+            const_cast<ASR::Variable_t&>(x).m_symbolic_value =
+                duplicator.duplicate_expr(value);
+        }
+    }
+
+};
+
 class InitExprVisitor : public ASR::CallReplacerOnExpressionsVisitor<InitExprVisitor>
 {
     private:
@@ -141,11 +190,13 @@ class InitExprVisitor : public ASR::CallReplacerOnExpressionsVisitor<InitExprVis
         ReplaceInitExpr replacer;
         std::map<SymbolTable*, Vec<ASR::stmt_t*>> symtab2decls;
         bool coarray;
+        bool static_saved_arrays;
 
     public:
 
-        InitExprVisitor(Allocator& al_, bool coarray_) :
-        al(al_), replacer(al_, symtab2decls), coarray(coarray_) {
+        InitExprVisitor(Allocator& al_, bool coarray_, bool static_saved_arrays_) :
+        al(al_), replacer(al_, symtab2decls), coarray(coarray_),
+        static_saved_arrays(static_saved_arrays_) {
         }
 
         void call_replacer() {
@@ -219,8 +270,40 @@ class InitExprVisitor : public ASR::CallReplacerOnExpressionsVisitor<InitExprVis
             current_scope = current_scope_copy;
         }
 
+        // Whether `x` is an array of the main program whose initial value the
+        // backend can lay out as static data.
+        bool is_static_program_array(const ASR::Variable_t &x,
+                ASR::symbol_t* asr_owner) {
+            if (!static_saved_arrays ||
+                    !asr_owner || !ASR::is_a<ASR::Program_t>(*asr_owner) ||
+                    x.m_common_block || (coarray && x.n_codims > 0) ||
+                    (x.m_storage != ASR::storage_typeType::Default &&
+                     x.m_storage != ASR::storage_typeType::Save) ||
+                    !x.m_symbolic_value || !x.m_value ||
+                    !ASR::is_a<ASR::ArrayConstant_t>(*x.m_symbolic_value) ||
+                    !ASR::is_a<ASR::ArrayConstant_t>(*x.m_value) ||
+                    !ASR::is_a<ASR::Array_t>(*x.m_type) ||
+                    ASRUtils::extract_physical_type(x.m_type)
+                        != ASR::array_physical_typeType::FixedSizeArray) {
+                return false;
+            }
+            ASR::ttype_t* element_type = ASRUtils::type_get_past_array(x.m_type);
+            return ASR::is_a<ASR::Integer_t>(*element_type)
+                || ASR::is_a<ASR::Real_t>(*element_type)
+                || ASR::is_a<ASR::Logical_t>(*element_type)
+                || ASR::is_a<ASR::Complex_t>(*element_type);
+        }
+
         void visit_Variable(const ASR::Variable_t &x) {
             ASR::symbol_t* asr_owner = ASRUtils::get_asr_owner(&(x.base));
+            if (is_static_program_array(x, asr_owner)) {
+                // Variables of the main program have the SAVE attribute
+                // (F2018 8.5.16). One assignment per element would make the
+                // code and the compile time grow with the size of the array.
+                const_cast<ASR::Variable_t&>(x).m_storage =
+                    ASR::storage_typeType::Save;
+                return;
+            }
             // A variable of a module, or a global an interactive cell declares
             // directly in its translation unit, is initialized statically:
             // there is no body to put assignments into. So is a threadprivate
@@ -309,8 +392,10 @@ class InitExprVisitor : public ASR::CallReplacerOnExpressionsVisitor<InitExprVis
 void pass_replace_init_expr(Allocator &al,
     ASR::TranslationUnit_t &unit,
     const LCompilers::PassOptions& pass_options) {
-    InitExprVisitor v(al, pass_options.coarray);
+    InitExprVisitor v(al, pass_options.coarray, pass_options.static_saved_arrays);
     v.visit_TranslationUnit(unit);
+    ImpliedDoLoopInitializerVisitor loop_initializers(al);
+    loop_initializers.visit_TranslationUnit(unit);
     PassUtils::UpdateDependenciesVisitor w(al);
     w.visit_TranslationUnit(unit);
 }

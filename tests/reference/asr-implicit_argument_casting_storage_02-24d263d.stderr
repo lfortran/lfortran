@@ -1,0 +1,89 @@
+semantic error: Type mismatch in argument `d`: expected `integer(4)[:]` but got `header[:]`
+  --> tests/errors/implicit_argument_casting_storage_02.f90:72:21
+   |
+72 |     call iace_shape(a)
+   |                     ^ 
+
+semantic error: Type mismatch in argument `d`: expected `header[:]` but got `integer(4)[:]`
+  --> tests/errors/implicit_argument_casting_storage_02.f90:73:29
+   |
+73 |     call iace_shape_derived(k)
+   |                             ^ 
+
+semantic error: Type mismatch in argument `k`: expected `integer(4)` but got `header`
+  --> tests/errors/implicit_argument_casting_storage_02.f90:74:21
+   |
+74 |     call iace_value(h)
+   |                     ^ 
+
+semantic error: Type mismatch in argument `k`: expected `integer(4)[:] allocatable` but got `header[:]`
+  --> tests/errors/implicit_argument_casting_storage_02.f90:75:27
+   |
+75 |     call iace_allocatable(a)
+   |                           ^ 
+
+semantic error: rank mismatch in argument `d`: the dummy argument is a scalar but the actual argument is an array of rank 1
+  --> tests/errors/implicit_argument_casting_storage_02.f90:76:24
+   |
+76 |     call iace_optional(k, k(1))
+   |                        ^ pass one element of the array instead
+
+semantic error: rank mismatch in argument `d`: the dummy argument is a scalar but the actual argument is an array of rank 1
+  --> tests/errors/implicit_argument_casting_storage_02.f90:77:22
+   |
+77 |     call iace_length(k, k(1))
+   |                      ^ pass one element of the array instead
+
+semantic error: Type mismatch in argument `k`: expected `integer(4)[:]` but got `real(4)[:]`
+  --> tests/errors/implicit_argument_casting_storage_02.f90:78:29
+   |
+78 |     call iace_numeric_shape(x)
+   |                             ^ 
+
+semantic error: Type mismatch in argument `k`: expected `integer(4)` but got `real(4)`
+  --> tests/errors/implicit_argument_casting_storage_02.f90:79:29
+   |
+79 |     call iace_numeric_value(x(1))
+   |                             ^^^^ 
+
+semantic error: Type mismatch in argument `a`: expected `integer(4)[:]` but got `real(4)[:]`
+  --> tests/errors/implicit_argument_casting_storage_02.f90:80:32
+   |
+80 |     call iace_numeric_optional(x, k(1))
+   |                                ^ 
+
+semantic error: Type mismatch in argument `k`: expected `integer(4)` but got `real(4)`
+  --> tests/errors/implicit_argument_casting_storage_02.f90:81:25
+   |
+81 |     call iace_interface(x(1))
+   |                         ^^^^ 
+
+semantic error: Type mismatch in argument `k`: expected `integer(4)[:]` but got `string`
+  --> tests/errors/implicit_argument_casting_storage_02.f90:82:29
+   |
+82 |     call iace_numeric_shape("abcd")
+   |                             ^^^^^^ 
+
+semantic error: Type mismatch in argument `a`: expected `integer(4)[:]` but got `string`
+  --> tests/errors/implicit_argument_casting_storage_02.f90:83:32
+   |
+83 |     call iace_character_length("abcd", "ab")
+   |                                ^^^^^^ 
+
+semantic error: Type mismatch in argument `a`: expected `integer(4)` but got `string[:]`
+  --> tests/errors/implicit_argument_casting_storage_02.f90:84:35
+   |
+84 |     call iace_character_elemental(["abcd", "efgh"])
+   |                                   ^^^^^^^^^^^^^^^^ 
+
+semantic error: Type mismatch in argument `a`: expected `integer(4)[:]` but got `string`
+  --> tests/errors/implicit_argument_casting_storage_02.f90:85:31
+   |
+85 |     call iace_character_count("abcd")
+   |                               ^^^^^^ 
+
+semantic error: More actual than formal arguments in procedure call
+  --> tests/errors/implicit_argument_casting_storage_02.f90:86:31
+   |
+86 |     call iace_character_count("abcd", 1, 2)
+   |                               ^^^^^^^^^^^^ 

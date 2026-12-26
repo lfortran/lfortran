@@ -1,0 +1,13 @@
+{
+    "basename": "asr-character_kind4_array_04-576349b",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/../integration_tests/character_kind4_array_04.f90",
+    "infile_hash": "f6e57599d2993debf1d01c80537e0256924220dcd32d184e11c88cb2",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "asr-character_kind4_array_04-576349b.stdout",
+    "stdout_hash": "602034f93f553b9194fd98d12c3919b93df743dffe77660a4bd3c27e",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

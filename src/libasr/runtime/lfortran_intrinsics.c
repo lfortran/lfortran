@@ -584,6 +584,7 @@ static int input_scan(FILE *file, const char *format, ...)
 /* ---- integer(16) / int128 support ---- */
 #include "lfortran_int128.h"
 #include "lfortran_int128.c"
+#include "lfortran_erfc_scaled.h"
 #include "lfortran_trig.h"
 #include "lfortran_complex128.h"
 /* ----------------------------------------------------- */
@@ -4523,6 +4524,11 @@ typedef struct serialization_info{
     int32_t current_stop; // current stop index in the serialization_string.
     Stack* array_sizes_stack; // Holds the sizes of the arrays (while nesting).
     Stack* array_serialiation_start_index; // Holds the index of '[' char in serialization
+    // For each array in `array_serialiation_start_index`: 0, or, for an array
+    // that a descriptor inside a struct describes (`A<rank>-<bytes>[...]`), the
+    // address just past the descriptor, where the walk of the struct continues.
+    Stack* array_descriptor_end;
+    int64_t next_array_descriptor_end; // Its value for the array about to start
     Primitive_Types current_element_type;
     struct current_arg_info{
         va_list* args;
@@ -4642,6 +4648,7 @@ static bool array_of_string_special_case(Serialization_Info* s_info){ // {string
         }
     }
     if(in_struct && (get_stack_top(s_info->array_sizes_stack) > 0) &&
+        get_stack_top(s_info->array_descriptor_end) == 0 &&
         (s_info->current_element_type == CHAR_PTR_TYPE ||
         s_info->current_element_type == STRING_DESCRIPTOR_TYPE)){ 
         return true;
@@ -4829,6 +4836,35 @@ static void set_current_PrimitiveType(Serialization_Info* s_info){
         (*PrimitiveType == CHAR_PTR_TYPE || *PrimitiveType == STRING_DESCRIPTOR_TYPE);
 }
 
+/* Starts the walk of an array that is a component of a struct and is stored as
+ an array descriptor --> `(I4,A1-64[R4])`. `current_stop` is just past the `A`.
+ The elements of the array are contiguous. */
+static void enter_array_descriptor(Serialization_Info* s_info, bool zero_size){
+    int64_t rank = transform_string_size_into_int(s_info);
+    ASSERT_MSG(s_info->serialization_string[s_info->current_stop++] == '-',
+        "%s\n", s_info->serialization_string);
+    int64_t bytes = transform_string_size_into_int(s_info);
+    if(zero_size){ // There is no descriptor to look at
+        push_stack(s_info->array_sizes_stack, 0);
+        return;
+    }
+    move_containing_ptr_next(s_info);
+    char* descriptor = (char*)s_info->current_arg_info.current_arg;
+    // The descriptor starts with the address of the data and ends with the
+    // lower bound, the extent and the stride of each dimension.
+    void* data = *(void**)descriptor;
+    int64_t* dims = (int64_t*)(descriptor + bytes) - 3 * rank;
+    int64_t size = (data == NULL) ? 0 : 1;
+    for(int64_t i = 0; i < rank; i++){
+        size *= dims[3 * i + 1];
+    }
+    push_stack(s_info->array_sizes_stack, size);
+    s_info->next_array_descriptor_end = (int64_t)(intptr_t)(descriptor + bytes);
+    s_info->current_arg_info.current_arg = data;
+    s_info->current_element_type = NONE_TYPE;
+    s_info->current_is_string_array_elem = false;
+}
+
 /*
     Fetches the type of next element that will get printed + 
     sets the `current_arg` to the desired pointer.
@@ -4857,6 +4893,9 @@ static bool move_to_next_element(struct serialization_info* s_info, bool peek){
                 s_info->serialization_string);
             zero_size ? push_stack(s_info->array_sizes_stack, 0):
                         push_stack(s_info->array_sizes_stack, array_size);
+        } else if (cur == 'A'){ // Array in a struct, described by a descriptor
+            ++s_info->current_stop;
+            enter_array_descriptor(s_info, zero_size);
         } else if (cur == '['){ //ArrayStart
             if(stack_empty(s_info->array_sizes_stack)){// Runtime-NonStringSerialized arraysize.
                 push_stack(s_info->array_sizes_stack,
@@ -4865,11 +4904,21 @@ static bool move_to_next_element(struct serialization_info* s_info, bool peek){
             // Remeber where the array starts to handle this nested case --> `10[(10[I4]))]`
             ++s_info->current_stop;
             push_stack(s_info->array_serialiation_start_index, s_info->current_stop);
+            push_stack(s_info->array_descriptor_end, s_info->next_array_descriptor_end);
+            s_info->next_array_descriptor_end = 0;
         } else if (cur == ']'){ // ArrayEnd
             if(!zero_size &&  (get_stack_top(s_info->array_sizes_stack) - 1 == 0) || 
                 (zero_size &&  (get_stack_top(s_info->array_sizes_stack) - 1 == -1))){ // Move to the next element.
                 pop_stack(s_info->array_sizes_stack);
                 pop_stack(s_info->array_serialiation_start_index);
+                int64_t descriptor_end = get_stack_top(s_info->array_descriptor_end);
+                pop_stack(s_info->array_descriptor_end);
+                if(descriptor_end != 0){ // Continue after the descriptor
+                    s_info->current_arg_info.current_arg = (void*)(intptr_t)descriptor_end;
+                    s_info->current_element_type = NONE_TYPE;
+                    s_info->current_is_string_array_elem = false;
+                    s_info->pending_padding = 0;
+                }
                 ++s_info->current_stop;
             } else { // Decrement Size + Move to the begining of the array.
                 ASSERT_MSG(!zero_size,
@@ -5411,6 +5460,7 @@ static void free_serialization_info(Serialization_Info* s_info){
     internal_free(s_info->string_lengths.ptr);
     free_stack(s_info->array_sizes_stack);
     free_stack(s_info->array_serialiation_start_index);
+    free_stack(s_info->array_descriptor_end);
     va_end(*s_info->current_arg_info.args);
 }
 
@@ -6429,6 +6479,8 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
     struct serialization_info s_info;
     s_info.serialization_string = serialization_string;
     s_info.array_serialiation_start_index = create_stack();
+    s_info.array_descriptor_end = create_stack();
+    s_info.next_array_descriptor_end = 0;
     s_info.array_sizes_stack = create_stack();
     s_info.current_stop = 0;
     s_info.current_arg_info.args = &args;
@@ -6552,6 +6604,9 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
         bool consumed_data_item_in_cycle = false;
         bool is_array = false;
         bool array_looping = false;
+        // Whether a colon or a data edit descriptor without an item ended
+        // the format.
+        bool format_ended = false;
         for (int64_t i = item_start; i < format_values_count; i++) {
             char* value;
             if (field_written) {
@@ -6661,7 +6716,10 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
             }
 
             if (value[0] == ':') {
-                if (!move_to_next_element(&s_info, true)) break;
+                if (!move_to_next_element(&s_info, true)) {
+                    format_ended = true;
+                    break;
+                }
                 continue;
             } else if (value[0] == '$') {
                 keeps_record_open = true;
@@ -6807,7 +6865,10 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                     result_len = target_len;
                 }
             } else {
-                if (!move_to_next_element(&s_info, false)) break;
+                if (!move_to_next_element(&s_info, false)) {
+                    format_ended = true;
+                    break;
+                }
                 consumed_data_item_in_cycle = true;
                 bool is_dt_descriptor = tolower(value[0]) == 'd' && tolower(value[1]) == 't';
                 if (is_dt_descriptor || s_info.current_element_type == DTIO_TYPE) {
@@ -7608,6 +7669,10 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                 last_field_end = result_len;
                 field_written = false;
             }
+            item_start = item_start_idx;
+        } else if (array && consumed_data_item_in_cycle && !format_ended) {
+            // An unlimited format item is repeated after the last item too,
+            // up to its first colon or data edit descriptor (F2018 13.4).
             item_start = item_start_idx;
         } else {
             break;
@@ -9009,6 +9074,38 @@ LFORTRAN_API float _lfortran_serfc(float x)
 LFORTRAN_API double _lfortran_derfc(double x)
 {
     return erfc(x);
+}
+
+// erfc_scaled -----------------------------------------------------------------
+
+// exp(x**2)*erfc(x), without the overflow of exp(x**2) for large x
+LFORTRAN_API double _lfortran_derfc_scaled(double x)
+{
+    if (x >= 10.0) {
+        // The asymptotic series of erfc, with s = 1/(2*x**2):
+        //   1/(x*sqrt(pi)) * (1 - s + 1*3*s**2 - 1*3*5*s**3 + ...)
+        // The error is below the first omitted term, which is 1e-17 at x = 10.
+        const double one_over_sqrt_pi = 0.56418958354775628695;
+        double s = 0.5/(x*x);
+        double sum = 1.0;
+        for (int k = 23; k >= 1; k -= 2) {
+            sum = 1.0 - k*s*sum;
+        }
+        return one_over_sqrt_pi/x*sum;
+    }
+    // The result overflows below -26.63. The product x*x must not, because
+    // its rounding error is computed from it.
+    if (x < -27.0) return INFINITY;
+    // exp(x**2) = exp(x2 + e) = exp(x2)*(1 + e): the rounding error e of x*x
+    // would otherwise be a relative error of the result
+    double x2 = x*x;
+    double e = fma(x, x, -x2);
+    return exp(x2)*(1.0 + e)*erfc(x);
+}
+
+LFORTRAN_API float _lfortran_serfc_scaled(float x)
+{
+    return (float)_lfortran_derfc_scaled(x);
 }
 
 // log10 -----------------------------------------------------------------------
@@ -21486,7 +21583,6 @@ LFORTRAN_API void _lfortran_string_write(lfortran_allocator_t* al, char **str_ho
     bool is_array_unit, int32_t char_kind, int64_t array_size, int64_t* len, int32_t* iostat, const char* format,
     int64_t format_len, ...) {
     int32_t dtio_iostat = dtio_take_error(iostat);
-    clear_formatted_output_report();
     va_list args;
     va_start(args, format_len);
     char* str = "";
@@ -21506,6 +21602,14 @@ LFORTRAN_API void _lfortran_string_write(lfortran_allocator_t* al, char **str_ho
         fprintf(stderr,"Compiler Error : Undefined Format");
         error_exit();
     }
+
+    bool keeps_record_open;
+    RecordEnds record_ends = {0};
+    take_formatted_output_report(str, str_len, &keeps_record_open, &record_ends);
+    dtio_report_formatted(-1, 0);
+    // A scalar internal file has one record
+    int64_t first_record_end = record_ends.n > 0 ? record_ends.pos[0] : -1;
+    free_record_ends(&record_ends);
 
     // Detect "\b" to raise error
     if(str_len > 0 && str[0] == '\b'){
@@ -21570,6 +21674,10 @@ LFORTRAN_API void _lfortran_string_write(lfortran_allocator_t* al, char **str_ho
             // Remaining records (beyond the output list) are left
             // unchanged, per the Fortran standard.
         } else {
+            if (first_record_end >= 0) {
+                write_iostat = -1;
+                str_len = first_record_end;
+            }
             int64_t str_char_len = (char_kind > 1)
                 ? utf8_codepoint_count(str, str_len)
                 : str_len;

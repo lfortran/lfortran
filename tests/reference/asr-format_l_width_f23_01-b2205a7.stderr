@@ -1,0 +1,11 @@
+semantic error: the L edit descriptor requires a width with `--std=f23`
+ --> tests/errors/format_l_width_f23_01.f90:7:5
+  |
+7 | 10  format (l)
+  |     ^^^^^^^^^^ 
+
+semantic error: the L edit descriptor requires a width with `--std=f23`
+ --> tests/errors/format_l_width_f23_01.f90:8:5
+  |
+8 | 20  format (i5, 2(1x, l), "l")
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^ 

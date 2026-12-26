@@ -62,6 +62,15 @@ class GpuMathHelperScanner : public ASR::BaseWalkVisitor<GpuMathHelperScanner> {
 public:
     bool needs_erf = false;
     bool needs_erfc = false;
+    bool needs_erfc_scaled = false;
+    bool needs_erfc_scaled_f64 = false;
+    void need_erfc_scaled(ASR::ttype_t *type) {
+        if (ASRUtils::extract_kind_from_ttype_t(type) == 8) {
+            needs_erfc_scaled_f64 = true;
+        } else {
+            needs_erfc_scaled = true;
+        }
+    }
     bool needs_lane_reduce = false;
     void visit_GpuLaneReduce(const ASR::GpuLaneReduce_t &x) {
         needs_lane_reduce = true;
@@ -99,8 +108,9 @@ public:
             ASRUtils::symbol_get_past_external(x.m_name)));
         if (fn_name.find("_lcompilers_erf_") == 0) {
             needs_erf = true;
-        } else if (fn_name.find("_lcompilers_erfc_") == 0 &&
-                   fn_name.find("_lcompilers_erfc_scaled_") != 0) {
+        } else if (fn_name.find("_lcompilers_erfc_scaled_") == 0) {
+            need_erfc_scaled(x.m_type);
+        } else if (fn_name.find("_lcompilers_erfc_") == 0) {
             needs_erfc = true;
         }
         ASR::BaseWalkVisitor<GpuMathHelperScanner>::visit_FunctionCall(x);
@@ -112,6 +122,8 @@ public:
             needs_erf = true;
         } else if (x.m_intrinsic_id == static_cast<int64_t>(IEF::Erfc)) {
             needs_erfc = true;
+        } else if (x.m_intrinsic_id == static_cast<int64_t>(IEF::ErfcScaled)) {
+            need_erfc_scaled(x.m_type);
         }
         ASR::BaseWalkVisitor<GpuMathHelperScanner>::
             visit_IntrinsicElementalFunction(x);
@@ -147,8 +159,6 @@ inline bool is_gpu_intercepted_intrinsic(const std::string &name) {
     };
     for (const char *p : prefixes) {
         if (name.find(p) == 0) {
-            // _lcompilers_erfc_scaled_* is NOT intercepted
-            if (name.find("_lcompilers_erfc_scaled_") == 0) return false;
             return true;
         }
     }
@@ -3235,6 +3245,8 @@ public:
 
     bool needs_erf_helper = false;
     bool needs_erfc_helper = false;
+    bool needs_erfc_scaled_helper = false;
+    bool needs_erfc_scaled_f64_helper = false;
     bool needs_lane_reduce_helper = false;
     bool needs_wide_load_helper = false;
     bool needs_reduce_combine_helper = false;
@@ -3258,6 +3270,8 @@ public:
         }
         needs_erf_helper = scanner.needs_erf;
         needs_erfc_helper = scanner.needs_erfc;
+        needs_erfc_scaled_helper = scanner.needs_erfc_scaled;
+        needs_erfc_scaled_f64_helper = scanner.needs_erfc_scaled_f64;
         needs_lane_reduce_helper = scanner.needs_lane_reduce;
         needs_wide_load_helper = scanner.needs_wide_load;
         needs_reduce_combine_helper = scanner.needs_reduce_combine;
@@ -3294,6 +3308,11 @@ public:
         }
     }
 
+    static std::string erfc_scaled_helper(ASR::ttype_t *type) {
+        return ASRUtils::extract_kind_from_ttype_t(type) == 8
+            ? "_lf_erfc_scaled_f64" : "_lf_erfc_scaled";
+    }
+
     void emit_math_helpers() {
         emit_integer_power_helpers();
         if (needs_lane_reduce_helper) src << dialect.lane_reduce_helper();
@@ -3324,6 +3343,44 @@ public:
             src << dialect.device_fn_qualifier()
                 << "float _lf_erfc(float x) {\n";
             src << "    return 1.0f - _lf_erf(x);\n";
+            src << "}\n\n";
+        }
+        if (needs_erfc_scaled_helper) {
+            // t*p(t) with t = 2/(2+x) is a minimax fit of exp(x**2)*erfc(x)
+            // for all x >= 0 (relative error 3e-7 in float arithmetic);
+            // for x < 0: erfc(x) = 2 - erfc(-x)
+            src << dialect.device_fn_qualifier()
+                << "float _lf_erfc_scaled(float x) {\n";
+            src << "    float t = 2.0f / (2.0f + abs(x));\n";
+            src << "    float p = 0.0423834473f;\n";
+            src << "    p = p * t + (-0.231009513f);\n";
+            src << "    p = p * t + 0.486497253f;\n";
+            src << "    p = p * t + (-0.447348446f);\n";
+            src << "    p = p * t + 0.127352431f;\n";
+            src << "    p = p * t + (-0.0573491417f);\n";
+            src << "    p = p * t + 0.0930326954f;\n";
+            src << "    p = p * t + 0.175371572f;\n";
+            src << "    p = p * t + 0.246881053f;\n";
+            src << "    p = p * t + 0.282093823f;\n";
+            src << "    p = p * t + 0.282094806f;\n";
+            src << "    return x < 0.0f ? 2.0f * exp(x * x) - p * t : p * t;\n";
+            src << "}\n\n";
+        }
+        if (needs_erfc_scaled_f64_helper) {
+            // The method of _lfortran_derfc_scaled in the runtime. Only CUDA
+            // and HIP get here, as Metal declines kernels with real(8).
+            src << dialect.device_fn_qualifier()
+                << "double _lf_erfc_scaled_f64(double x) {\n";
+            src << "    if (x >= 10.0) {\n";
+            src << "        double s = 0.5 / (x * x);\n";
+            src << "        double sum = 1.0;\n";
+            src << "        for (int k = 23; k >= 1; k -= 2) sum = 1.0 - k * s * sum;\n";
+            src << "        return 0.56418958354775628695 / x * sum;\n";
+            src << "    }\n";
+            src << "    if (x < -27.0) return 2.0 * exp(x * x);\n";
+            src << "    double x2 = x * x;\n";
+            src << "    double e = fma(x, x, -x2);\n";
+            src << "    return exp(x2) * (1.0 + e) * erfc(x);\n";
             src << "}\n\n";
         }
     }
@@ -6540,6 +6597,16 @@ public:
                 if (narrow) src << ")";
                 break;
             }
+            case ASR::exprType::IntegerBitNot: {
+                ASR::IntegerBitNot_t *u = ASR::down_cast<ASR::IntegerBitNot_t>(expr);
+                bool narrow = is_narrow_integer(u->m_type);
+                if (narrow) src << "((" << gpu_type(u->m_type) << ")";
+                src << "(~(";
+                visit_expr(u->m_arg);
+                src << "))";
+                if (narrow) src << ")";
+                break;
+            }
             case ASR::exprType::RealUnaryMinus: {
                 ASR::RealUnaryMinus_t *u = ASR::down_cast<ASR::RealUnaryMinus_t>(expr);
                 src << "(-(";
@@ -6777,8 +6844,12 @@ public:
                     if (fc->n_args > 0 && fc->m_args[0].m_value)
                         visit_expr(fc->m_args[0].m_value);
                     src << ")";
-                } else if (fn_name.find("_lcompilers_erfc_") == 0 &&
-                           fn_name.find("_lcompilers_erfc_scaled_") != 0) {
+                } else if (fn_name.find("_lcompilers_erfc_scaled_") == 0) {
+                    src << erfc_scaled_helper(fc->m_type) << "(";
+                    if (fc->n_args > 0 && fc->m_args[0].m_value)
+                        visit_expr(fc->m_args[0].m_value);
+                    src << ")";
+                } else if (fn_name.find("_lcompilers_erfc_") == 0) {
                     src << "_lf_erfc(";
                     if (fc->n_args > 0 && fc->m_args[0].m_value)
                         visit_expr(fc->m_args[0].m_value);
@@ -7622,6 +7693,10 @@ public:
         } else if (id == static_cast<int64_t>(IEF::Erfc)) {
             needs_erfc_helper = true;
             src << "_lf_erfc(";
+            visit_expr(f->m_args[0]);
+            src << ")";
+        } else if (id == static_cast<int64_t>(IEF::ErfcScaled)) {
+            src << erfc_scaled_helper(f->m_type) << "(";
             visit_expr(f->m_args[0]);
             src << ")";
         } else if (id == static_cast<int64_t>(IEF::FMA)) {

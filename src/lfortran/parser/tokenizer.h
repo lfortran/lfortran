@@ -275,6 +275,10 @@ void lex_format(unsigned char *&cur, Location &loc,
         unsigned char *&start, diag::Diagnostics &diagnostics, bool continue_compilation,
         unsigned char *&string_start, uint32_t loc_offset=0);
 
+// The characters of a Hollerith constant in the form `4h'a''b '` in which the
+// fixed-form prescanner writes it.
+std::string hollerith_text(const std::string &token);
+
 // Returns true if the NUL-terminated text at `p` starts with a preprocessor
 // line marker (`# 3 "file"` or `#line 3 "file"`), as written by cpp. Used to
 // skip markers between continuation lines.

@@ -435,6 +435,24 @@ void utf8_encode_codepoint(std::string &out, uint32_t code_point) {
     }
 }
 
+void utf8_encode_constant_character(std::string &out, uint32_t code_point) {
+    if (code_point == 0) {
+        out += "\xc0\x80";
+    } else {
+        utf8_encode_codepoint(out, code_point);
+    }
+}
+
+int utf8_compare_blank_padded(const std::string &a, const std::string &b) {
+    std::vector<uint32_t> x = utf8_decode(a);
+    std::vector<uint32_t> y = utf8_decode(b);
+    const size_t size = std::max(x.size(), y.size());
+    x.resize(size, ' ');
+    y.resize(size, ' ');
+    if (x == y) return 0;
+    return x < y ? -1 : 1;
+}
+
 std::vector<uint8_t> utf8_to_unicode_bytes(const std::string &s, int kind) {
     std::vector<uint32_t> code_points = utf8_decode(s);
     std::vector<uint8_t> bytes(code_points.size() * kind);
@@ -466,7 +484,7 @@ std::string unicode_bytes_to_utf8(const uint8_t *bytes, size_t count, int kind) 
         for (int b = 0; b < kind; b++) {
             cp |= static_cast<uint32_t>(bytes[idx * kind + b]) << (8 * b);
         }
-        utf8_encode_codepoint(out, cp);
+        utf8_encode_constant_character(out, cp);
     }
     return out;
 }

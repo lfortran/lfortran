@@ -125,6 +125,7 @@ decl_stmt
     | NotifyWait(int label, expr variable, event_attribute* spec, trivia? trivia)
     | Exit(int label, identifier? stmt_name, trivia? trivia)
     | Flush(int label, expr* args, keyword* kwargs, trivia? trivia)
+    | Wait(int label, expr* args, keyword* kwargs, trivia? trivia)
     | ForAllSingle(int label, identifier? stmt_name,
             concurrent_control *control, expr? mask, decl_stmt assign, trivia? trivia)
     | Format(int label, string fmt, trivia? trivia)
@@ -222,6 +223,7 @@ expr
     | String(string s, string? kind)
     | Substring(string s, fnarg* args)
     | BOZ(string s)
+    | Hollerith(string s)
     | Name(identifier id, struct_member* member)
     | Logical(bool value, string? kind)
     | DataImpliedDo(expr* object_list, decl_attribute? type,

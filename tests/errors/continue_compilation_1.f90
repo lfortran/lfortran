@@ -3685,21 +3685,21 @@ subroutine implied_do_mixed_derived_types_error(n)
     integer, parameter :: m = 300
     type(cc1_idl_a) :: x(3)
     type(cc1_idl_b) :: y(3)
-    integer :: i, j, k(3)
+    class(cc1_idl_a), allocatable :: c(:); integer :: i, j, k(3)
     character(80) :: line
     k = 3
     print '(*(i0,1x))', (x(i), y(i), i=1,n)
     print *, (x(i), y(i), i=1,3,n)
-    print '(*(i0,1x))', (x, y(1), i=1,n)  ! {Error} run-time bounds or step is not supported yet
+    print '(*(i0,1x))', (c, y(1), i=1,n)  ! {Error} run-time bounds or step is not supported yet
     print '(*(i0,1x))', ((x(1), i=1,2), y(1), i=1,3)  ! not conforming, but accepted: the nested loop has a variable of its own
-    print '(*(i0,1x))', (x, y(1), i=1,m)  ! {Error} more than 256 iterations, bounds that are not all literals ... is not supported yet
+    print '(*(i0,1x))', (c, y(1), i=1,m)  ! {Error} more than 256 iterations, bounds that are not all literals ... is not supported yet
     write(10) (x(i), y(i), i=1,3)  ! {Error} unformatted output of an implied-do loop ... is not supported yet
     print '(*(i0,1x))', (x(i), y(i), i=1,3)
     print '(*(i0,1x))', (x(i), (y(j), j=1,2), i=1,3)
     print '(*(i0,1x))', ((x(i), j=1,1), y(i), i=1,3)
     print '(*(i0,1x))', (x(i), (y(j), j=1,i), i=1,3)
     write(line, '(*(i0,1x))') (k(i), x(i), i=1,n)
-    print '(*(i0,1x))', (x, y(1), i=1,501)  ! {Error} more than 1000 values ... is not supported yet
+    print '(*(i0,1x))', (c, y(1), i=1,501)  ! {Error} more than 1000 values ... is not supported yet
     print '(*(i0,1x))', (x(1), y(1), i=1,500)
     print '(*(i0,1x))', (x(1), k(1), i=1,501)
     print *, (x(i), (y(j), j=1,n), i=1,0)
@@ -6733,7 +6733,7 @@ module cc1_slash_init_hint_2_m
     type(cc1_hint_tk(8)) cc1_hint_pdt /cc1_hint_tk(8)(5)/
     ! The diagnostics of a value are reported once, by the initializer
     real cc1_hint_ovf(2) /1e999, 1.0/
-    integer(8) cc1_hint_big(3) /99999999999999999999_8, 1_8, 2_8/  ! {Error} Integer constants larger than 2^64-1 are not implemented yet
+    integer(8) cc1_hint_big(3) /99999999999999999999_8, 1_8, 2_8/  ! {Error} integer constant '99999999999999999999' is out of range for integer(8)
 end module
 
 module cc1_coindexed_array_m
@@ -7516,3 +7516,210 @@ subroutine cc1_data_implied_do_control()
     data (cc1_dl_c(i), i=3,1,-1) /1, 2/  ! {Error} DATA statement element count mismatch: 3 elements on left-hand side, 2 values on right-hand side
     data (cc1_dl_d(i+n), i=1,2) /1, 2/  ! {Error} a subscript in a data implied do loop must be a scalar integer constant expression
 end subroutine cc1_data_implied_do_control
+
+character(len=5, kind=*) function cc1_star_kind_1()  ! {Error} Expected initialization expression for kind
+    cc1_star_kind_1 = "ab"
+end function cc1_star_kind_1
+
+character(5, *) function cc1_star_kind_2()  ! {Error} Expected initialization expression for kind
+    cc1_star_kind_2 = "ab"
+end function cc1_star_kind_2
+
+character(kind=:, len=5) function cc1_colon_kind()  ! {Error} Expected initialization expression for kind
+    cc1_colon_kind = "ab"
+end function cc1_colon_kind
+
+! A second part of nonzero rank after an element of an array component
+module cc1_part_rank_mod
+    implicit none
+    type :: cc1_leaf_t
+        integer :: w = 1, v(2) = 2
+    end type
+    type :: cc1_twig_t
+        type(cc1_leaf_t) :: leaf(2)
+        type(cc1_leaf_t), allocatable :: bud(:)
+    end type
+    type :: cc1_tree_t
+        type(cc1_twig_t) :: twig(4)
+    end type
+contains
+    subroutine cc1_part_rank_use(t)
+        type(cc1_tree_t), intent(in) :: t
+        print *, t%twig(2:3)%leaf(1:2)%w  ! {Error} The expression with derived types contains two or more arrays.
+        print *, t%twig(2:3)%leaf(1)%v(1:2)  ! {Error} The expression with derived types contains two or more arrays.
+        print *, t%twig(2:3)%bud(1)%w  ! {Error} The expression with derived types contains two or more arrays.
+        print *, t%twig(2:3)%leaf(1)%v(2)
+    end subroutine
+end module
+
+! The specifiers of a WAIT statement
+subroutine cc1_wait_specifiers()
+    integer :: cc1_wt_i, cc1_wt_j, cc1_wt_a(2)
+    real :: cc1_wt_r
+    integer, parameter :: cc1_wt_p = 1
+    wait(iostat=cc1_wt_i)  ! {Error} `unit` must be present in a wait statement
+    wait(10, 20)  ! {Error} only the unit can be given without a keyword in a wait statement
+    wait(10, unit=20)  ! {Error} duplicate argument `unit` in a wait statement
+    wait(10, iostat=cc1_wt_i, iostat=cc1_wt_j)  ! {Error} duplicate argument `iostat` in a wait statement
+    wait(10, status='keep')  ! {Error} invalid argument `status` in a wait statement
+    wait(cc1_wt_r)  ! {Error} `unit` in a wait statement must be a scalar integer
+    wait(10, id=cc1_wt_a)  ! {Error} `id` in a wait statement must be a scalar integer
+    wait(10, iostat=cc1_wt_r)  ! {Error} `iostat` in a wait statement must be a scalar integer
+    wait(10, iomsg=cc1_wt_i)  ! {Error} `iomsg` in a wait statement must be a scalar character
+    wait(10, iostat=cc1_wt_p)  ! {Error} non-variable expression for `iostat`
+    wait(10, err=77)  ! {Error} err= label 77 is not defined
+    wait(10, id=cc1_wt_i, iostat=cc1_wt_j)
+end subroutine cc1_wait_specifiers
+
+! A WAIT statement in a pure procedure, and IOSTAT= with an INTENT(IN) dummy
+pure subroutine cc1_wait_pure(cc1_wtp_u)
+    integer, intent(in) :: cc1_wtp_u
+    wait(cc1_wtp_u)  ! {Error} WAIT statement is not allowed inside a PURE procedure
+end subroutine cc1_wait_pure
+
+subroutine cc1_wait_intent_in(cc1_wti_i)
+    integer, intent(in) :: cc1_wti_i
+    wait(10, iostat=cc1_wti_i)  ! {Error} Cannot assign to an intent(in) variable `cc1_wti_i`
+end subroutine cc1_wait_intent_in
+
+! An assignment in the executable part is not a statement function definition
+subroutine cc1_late_statement_function(n)
+    implicit none
+    integer, intent(inout) :: n
+    integer :: k(3)
+    real :: w
+    k(n) = 2
+    w(n) = 3.0  ! {Error} 'w' is not an array; a statement function definition must precede the executable statements
+    if (n > 1) then
+        w(n) = 4.0  ! {Error} 'w' is not an array; a statement function definition must precede the executable statements
+    end if
+end subroutine
+
+subroutine cc1_late_statement_function_entry(n)
+    implicit none
+    integer, intent(inout) :: n
+    real :: w
+    entry cc1_late_entry(n)
+    n = n + 1
+    w(n) = 3.0  ! {Error} 'w' is not an array; a statement function definition must precede the executable statements
+end subroutine
+
+subroutine cc1_equivalence_structure_elements()
+    type :: t
+        sequence
+        integer :: i, j
+    end type
+    type(t) :: x(3), y(3)
+    equivalence (x(1), y(2))  ! {Error} EQUIVALENCE of an element of the structure array 'y' is not supported yet
+end subroutine
+
+subroutine cc1_equivalence_automatic_array(n)
+    integer, intent(in) :: n
+    integer :: a(n), b
+    equivalence (a(1), b)  ! {Error} automatic array 'a' cannot be an equivalence object
+    b = 1
+end subroutine
+
+subroutine cc1_integer8_out_of_range()
+    integer(8) :: k
+    k = 9223372036854775808_8  ! {Error} integer constant '9223372036854775808' is out of range for integer(8)
+    k = -9223372036854775809_8  ! {Error} integer constant '9223372036854775809' is out of range for integer(8)
+    k = 5 - 9223372036854775808_8  ! {Error} integer constant '9223372036854775808' is out of range for integer(8)
+    k = -9223372036854775808_8
+    print *, k
+end subroutine cc1_integer8_out_of_range
+
+! Storage of another type is passed only with --implicit-arg-casting
+subroutine cc1_storage_mismatch_int(k)
+    integer :: k(2)
+    k = 0
+end subroutine cc1_storage_mismatch_int
+
+subroutine cc1_storage_mismatch_user()
+    type :: cc1_smm_t
+        sequence
+        integer :: n(2)
+    end type
+    type(cc1_smm_t) :: x
+    call cc1_storage_mismatch_int(x)  ! {Error} Type mismatch in argument `k`: expected `integer(4)[:]` but got `cc1_smm_t`
+end subroutine cc1_storage_mismatch_user
+
+! A dummy argument that is an array bound before its declaration cannot be in a
+! common block either.
+subroutine cc1_forward_bound_common(a, n)
+    implicit none
+    real :: a(n)
+    integer :: n
+    common /cc1_dims/ n
+    a = 0
+end subroutine
+
+subroutine cc1_forward_bound_common_entry(k)
+    implicit none
+    integer :: k
+    real :: a(n)
+    integer :: n
+    common /cc1_dims_entry/ n
+    k = 1
+    return
+    entry cc1_forward_bound_common_set(a, n)
+    a = 0
+end subroutine
+
+! A BLOCK DATA unit that is declared EXTERNAL is not a variable
+subroutine cc1_external_block_data()
+    external :: cc1_block_data
+    cc1_block_data = 1  ! {Error} Symbol 'cc1_block_data' must be a variable or a procedure
+end subroutine
+
+block data cc1_block_data
+    real :: cc1_block_x
+    common /cc1_block_common/ cc1_block_x
+    data cc1_block_x /1.0/
+end block data
+
+! The items of an output implied DO loop with an array item or with a nested
+! loop with run-time bounds are stored in a derived type, in which a character
+! array component of an item cannot be written.
+subroutine cc1_implied_do_character_array_component(x, k, n)
+    type :: cc1_cac_t
+        integer :: i = 0
+        character(2) :: c(2) = 'ab'
+    end type
+    type(cc1_cac_t), intent(in) :: x(2)
+    integer, intent(in) :: k(2), n
+    integer :: i
+    print *, (k, x(i), i=1,n)  ! {Error} run-time bounds or step is not supported yet
+    print *, (i, x, i=1,n)  ! {Error} run-time bounds or step is not supported yet
+    print '(*(2i0,2a))', (i, x(i), i=1,n)
+end subroutine
+
+! The start, end and increment of an implied DO loop are scalar integers; only
+! an input/output list accepts real ones, with a warning
+subroutine cc1_implied_do_control()
+    integer :: i, a(4), n(1), b(4)
+    logical :: l
+    real :: r
+    data (b(i), i = 1, 4.2) / 4*0 /  ! {Error} The end expression of the implied do loop must be a scalar integer, not real(4)
+    print *, (a(i), i = 1, l)  ! {Error} The end expression of the implied do loop must be a scalar integer, not logical(4)
+    print *, (a(i), i = n, 4)  ! {Error} The start expression of the implied do loop must be a scalar integer, not integer(4)[:]
+    print *, (a(i), i = 1, 4, "a")  ! {Error} The increment expression of the implied do loop must be a scalar integer, not string
+    a = [(i, i = 1, r)]  ! {Error} The end expression of the implied do loop must be a scalar integer, not real(4)
+end subroutine cc1_implied_do_control
+
+module cc1_implied_do_lengths_m
+    implicit none
+    integer :: i
+    character(3), parameter :: lengths(3) = [(repeat("a", i), i=1, 3)]  ! {Error} Different `character` lengths 1 and 2 in array constructor
+end module
+
+subroutine cc1_random_seed_kinds()
+    ! The arguments of RANDOM_SEED are of type default integer
+    integer(8) :: cc1_rs_n, cc1_rs_v(8)
+    integer :: cc1_rs_m, cc1_rs_w(8)
+    call random_seed(size=cc1_rs_n)  ! {Error} argument `size` of random_seed must be of type default integer(4), found integer(8)
+    call random_seed(put=cc1_rs_v)  ! {Error} argument `put` of random_seed must be of type default integer(4), found integer(8)
+    call random_seed(get=cc1_rs_v)  ! {Error} argument `get` of random_seed must be of type default integer(4), found integer(8)
+    call random_seed(size=cc1_rs_m)
+    call random_seed(put=cc1_rs_w)
+end subroutine cc1_random_seed_kinds

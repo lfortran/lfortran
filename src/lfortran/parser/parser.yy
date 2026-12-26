@@ -14,7 +14,7 @@ see the documentation in that script for details and motivation.
 %param {LCompilers::LFortran::Parser &p}
 %locations
 %glr-parser
-%expect    181 // shift/reduce conflicts
+%expect    182 // shift/reduce conflicts
 %expect-rr 215 // reduce/reduce conflicts
 
 // Uncomment this to get verbose error messages
@@ -99,6 +99,7 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 %token <n> TK_LABEL
 %token <string> TK_REAL
 %token <string> TK_BOZ_CONSTANT
+%token <string> TK_HOLLERITH
 
 %token TK_PLUS "+"
 %token TK_MINUS "-"
@@ -505,6 +506,7 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 %type <ast> format
 %type <ast> open_statement
 %type <ast> flush_statement
+%type <ast> wait_statement
 %type <ast> close_statement
 %type <ast> write_statement
 %type <ast> read_statement
@@ -695,6 +697,7 @@ script_unit
     | backspace_statement sep %dprec 9
     | endfile_statement sep %dprec 9
     | flush_statement sep %dprec 9
+    | wait_statement sep %dprec 9
     | inquire_statement sep %dprec 9
     | read_statement sep %dprec 9
     | write_statement sep %dprec 9
@@ -1609,6 +1612,7 @@ data_stmt_constant
     | signed_numeric_constant { $$ = $1; }
     | TK_STRING { $$ = STRING($1, @$); }
     | TK_BOZ_CONSTANT { $$ = BOZ($1, @$); }
+    | TK_HOLLERITH { $$ = make_hollerith(p.m_a, @$, $1); }
     | ".true."  { $$ = TRUE($1, @$); }
     | ".false." { $$ = FALSE($1, @$); }
     | "(" data_complex_part "," data_complex_part ")" { $$ = COMPLEX($2, $4, @$); }
@@ -1710,6 +1714,8 @@ intrinsic_type_spec
     | KW_CHARACTER "*" TK_INTEGER { $$ = ATTR_TYPE_INT(Character, $3, @$); WARN_CHARACTERSTAR($3, @$);}
     | KW_CHARACTER "*" "(" "*" ")" {
             $$ = ATTR_TYPE_STAR(Character, DoubleAsterisk, @$); }
+    | KW_CHARACTER "*" "(" ":" ")" {
+            $$ = ATTR_TYPE_KIND(Character, deferred_length(p.m_a, @$), @$); }
     | KW_CHARACTER "*" "(" expr ")" {
             $$ = ATTR_TYPE_EXPR(Character, $4, @$); WARN_CHARACTERSTAR_EXPR(@$); }
     | KW_REAL { $$ = ATTR_TYPE(Real, @$); }
@@ -1933,6 +1939,7 @@ single_line_statement
     | backspace_statement
     | endfile_statement
     | flush_statement
+    | wait_statement
     | inquire_statement
     | read_statement
     | write_statement
@@ -2167,6 +2174,10 @@ backspace_statement
 flush_statement
     : KW_FLUSH "(" write_arg_list ")" { $$ = FLUSH($3, @$); }
     | KW_FLUSH file_unit_expr { $$ = FLUSH2($2, @$); }
+    ;
+
+wait_statement
+    : KW_WAIT "(" write_arg_list ")" { $$ = WAIT($3, @$); }
     ;
 
 endfile_statement
@@ -2797,6 +2808,7 @@ def_unary_operand
     | TK_REAL           { $$ = REAL($1, @$); }
     | TK_STRING         { $$ = STRING($1, @$); }
     | TK_BOZ_CONSTANT   { $$ = BOZ($1, @$); }
+    | TK_HOLLERITH      { $$ = make_hollerith(p.m_a, @$, $1); }
     | ".true."          { $$ = TRUE($1, @$); }
     | ".false."         { $$ = FALSE($1, @$); }
     | "(" expr ")"      { $$ = PAREN($2, @$); }
@@ -2837,6 +2849,7 @@ expr
     | TK_REAL { $$ = REAL($1, @$); }
     | TK_STRING { $$ = STRING($1, @$); }
     | TK_BOZ_CONSTANT { $$ = BOZ($1, @$); }
+    | TK_HOLLERITH { $$ = make_hollerith(p.m_a, @$, $1); }
     | ".true."  { $$ = TRUE($1, @$); }
     | ".false." { $$ = FALSE($1, @$); }
     | "(" expr ")" { $$ = PAREN($2, @$); }

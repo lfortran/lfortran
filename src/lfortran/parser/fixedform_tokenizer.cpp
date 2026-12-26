@@ -35,6 +35,7 @@ static const std::unordered_map<std::string, yytokentype> &identifier_token_map(
     {"tk_label", TK_LABEL},
     {"tk_real", TK_REAL},
     {"boz_constant", TK_BOZ_CONSTANT},
+    {"hollerith_constant", TK_HOLLERITH},
     {"plus", TK_PLUS},
     {"minus", TK_MINUS},
     {"*", TK_STAR},
@@ -1421,6 +1422,12 @@ struct FixedFormRecursiveDescent {
             return true;
         }
 
+        if (next_is(cur, "wait(")) {
+            push_token_advance(cur, "wait");
+            tokenize_line(cur);
+            return true;
+        }
+
         if (next_is(cur, "allocate")) {
             push_token_advance(cur, "allocate");
             tokenize_line(cur);
@@ -1552,11 +1559,16 @@ struct FixedFormRecursiveDescent {
             return true;
         }
 
+        // The end of the file and these statements end the body, also if they
+        // have a label
+        bool ends_body = *cur == '\0' || next_is(cur, "end")
+            || next_is(cur, "contains") || next_is(cur, "subroutine")
+            || next_is(cur, "function");
         if (l != -1) {
             // Undo the label, as it will be handled later
             undo_label(cur);
         }
-        if (next_is(cur, "endprogram") || next_is(cur, "end") || next_is(cur, "contains") || next_is(cur, "subroutine") || next_is(cur, "function")) {
+        if (ends_body) {
             return false;
         }
         if (continue_compilation) {
@@ -2013,8 +2025,8 @@ struct FixedFormRecursiveDescent {
             } else if (next_is(cur, "rank")) {
                 push_token_advance(cur, "rank");
                 tokenize_line(cur);
-            } else {
-                lex_body_statement(cur);
+            } else if (!lex_body_statement(cur)) {
+                error(cur, "Expected an executable statement inside a select rank construct");
             }
         }
         push_token_advance(cur, "endselect");
@@ -2038,8 +2050,8 @@ struct FixedFormRecursiveDescent {
             } else if (next_is(cur, "case")) {
                 push_token_advance(cur, "case");
                 tokenize_line(cur);
-            } else {
-                lex_body_statement(cur);
+            } else if (!lex_body_statement(cur)) {
+                error(cur, "Expected an executable statement inside a select case construct");
             }
         }
         push_token_advance(cur, "endselect");
@@ -2261,14 +2273,8 @@ struct FixedFormRecursiveDescent {
                 diagnostics.add(diag::Diagnostic(
                     "Expecting contains keyword before procedure definition",
                     diag::Level::Error, diag::Stage::Tokenizer, {diag::Label("", {loc})}));
-                if (next_is(cur, "subroutine")) {
-                    while (!next_is(cur, "endprogram")) {
-                        next_line(cur);
-                    }
-                } else if (next_is(cur, "function")) {
-                    while (!next_is(cur, "endprogram")) {
-                        next_line(cur);
-                    }
+                while (*cur != '\0' && !next_is(cur, "endprogram")) {
+                    next_line(cur);
                 }
             } else {
                 diagnostics.add(diag::Diagnostic(
@@ -2379,6 +2385,42 @@ struct FixedFormRecursiveDescent {
         }
     }
 
+    // Is `cur` at `functionNAME(ARGS)`, followed by the end of the statement,
+    // `result(` or `bind(`? The dummy arguments of a function are names.
+    // This excludes variables whose names start with `function`, such as in
+    // `integer functionx(3)` and `realfunctionx = 3`
+    bool is_function_header(unsigned char *cur) {
+        if (!try_next(cur, "function") || !try_name(cur)) return false;
+        if (!try_next(cur, "(")) return false;
+        if (!try_next(cur, ")")) {
+            do {
+                if (!try_name(cur)) return false;
+            } while (try_next(cur, ","));
+            if (!try_next(cur, ")")) return false;
+        }
+        return next_is_eos(cur) || next_is(cur, "result(")
+            || next_is(cur, "bind(");
+    }
+
+    // Is the statement at `cur` a function header with any number of the
+    // prefixes `keywords`, also repeated ones?
+    bool is_function_statement(unsigned char *cur,
+            const std::vector<std::string>& keywords) {
+        while (!is_function_header(cur)) {
+            auto kw = std::find_if(keywords.begin(), keywords.end(),
+                [&](const std::string &k) { return next_is(cur, k); });
+            if (kw == keywords.end()) return false;
+            cur += kw->size();
+            while (is_digit(*cur)) cur++;
+            unsigned char *end = cur;
+            if (try_next(end, "(") && (try_next(end, "*") || try_expr(end, true))
+                    && try_next(end, ")")) {
+                cur = end;
+            }
+        }
+        return true;
+    }
+
     bool is_declaration(unsigned char *&cur,
 			std::string declaration_type /*function, subroutine, program*/,
 			const std::vector<std::string>& keywords) {
@@ -2387,6 +2429,8 @@ struct FixedFormRecursiveDescent {
         std::string line{tostr(cur, nextline-1)};
         // current line does not contain type -> we abort
         if (!(line.find(declaration_type) != std::string::npos)) return false;
+        if (declaration_type == "function"
+                && !is_function_statement(cur, keywords)) return false;
         std::vector<std::string> kw_found;
         std::vector<std::string> decls{keywords.begin(), keywords.end()};
         while(decls.size() != 0) {
@@ -2455,16 +2499,18 @@ struct FixedFormRecursiveDescent {
         return true;
     }
 
+    // A main program without a PROGRAM statement starts at `cur` if one of the
+    // following lines is its END statement, which can have a label. The last
+    // line of the file is not enough to decide this: it can end another
+    // program unit, such as `end subroutine f`.
     bool is_implicit_program(unsigned char *cur) {
-        auto cpy = cur;
-        auto prev = cpy;
-        for (;;) {
-            next_line(cpy);
-            if (*cpy == '\0') break;
-            prev = cpy;
-        }
-        if (next_is(prev, "endprogram\n") || next_is(prev, "end\n")) {
-            return true;
+        while (*cur != '\0') {
+            unsigned char *statement = cur;
+            while (*statement == ' ' || ::isdigit(*statement)) statement++;
+            if (next_is(statement, "end\n") || next_is(statement, "endprogram\n")) {
+                return true;
+            }
+            next_line(cur);
         }
         return false;
     }
@@ -2487,7 +2533,7 @@ struct FixedFormRecursiveDescent {
             "complex*", "complex",
             "integer*", "integer",
             "logical*", "logical",
-            "doubleprecision", "doublecomplex"};
+            "doubleprecision", "doublecomplex", "byte"};
         if (is_declaration(cur, "subroutine", subroutine_keywords)) {
             lex_subroutine(cur);
             return true;

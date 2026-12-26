@@ -212,6 +212,42 @@ static ASR::dimension_t* device_allocation_dims(Allocator& al,
     return dims;
 }
 
+// Finds a pointer variable or a pointer component in an expression.
+class PointerReadFinder: public ASR::BaseWalkVisitor<PointerReadFinder> {
+    public:
+
+        bool found = false;
+
+        void visit_Var(const ASR::Var_t& x) {
+            if( ASR::is_a<ASR::Variable_t>(*ASRUtils::symbol_get_past_external(x.m_v)) &&
+                ASRUtils::is_pointer(ASRUtils::symbol_type(x.m_v)) ) {
+                found = true;
+            }
+        }
+
+        void visit_StructInstanceMember(const ASR::StructInstanceMember_t& x) {
+            if( ASRUtils::is_pointer(ASRUtils::symbol_type(x.m_m)) ) {
+                found = true;
+            }
+            ASR::BaseWalkVisitor<PointerReadFinder>::visit_StructInstanceMember(x);
+        }
+};
+
+// Whether a bound reads a pointer or its target. They can change between the
+// entry to the procedure and the ALLOCATE statement, also if the pointer is an
+// INTENT(IN) argument.
+static bool is_pointer_read(ASR::dimension_t* m_dims, size_t n_dims) {
+    PointerReadFinder finder;
+    for( size_t i = 0; i < n_dims; i++ ) {
+        for( ASR::expr_t* bound: {m_dims[i].m_start, m_dims[i].m_length} ) {
+            if( bound != nullptr ) {
+                finder.visit_expr(*bound);
+            }
+        }
+    }
+    return finder.found;
+}
+
 class IsAllocatedCalled: public ASR::CallReplacerOnExpressionsVisitor<IsAllocatedCalled> {
     public:
 
@@ -354,6 +390,23 @@ class IsAllocatedCalled: public ASR::CallReplacerOnExpressionsVisitor<IsAllocate
             return false;
         }
 
+        // Whether a bound calls a function. An ALLOCATE statement calls it
+        // once, when it is executed. As an extent of an array type it would
+        // be called on entry, where it can have another value, and again
+        // wherever the extent is needed.
+        static bool is_function_called(ASR::dimension_t* m_dims, size_t n_dims) {
+            PassUtils::FunctionCallFinder finder;
+            for( size_t i = 0; i < n_dims; i++ ) {
+                if( m_dims[i].m_start ) {
+                    finder.visit_expr(*m_dims[i].m_start);
+                }
+                if( m_dims[i].m_length ) {
+                    finder.visit_expr(*m_dims[i].m_length);
+                }
+            }
+            return finder.found;
+        }
+
         void check_allocation(const ASR::alloc_arg_t& alloc_arg) {
             ASR::dimension_t* dims = alloc_arg.m_dims;
             bool on_entry = false;
@@ -404,9 +457,11 @@ class IsAllocatedCalled: public ASR::CallReplacerOnExpressionsVisitor<IsAllocate
             }
             bool sized = in_device ? on_entry :
                 ASRUtils::is_dimension_dependent_only_on_arguments(
-                    dims, alloc_arg.n_dims, true, false);
+                    dims, alloc_arg.n_dims, true, false) &&
+                !is_function_called(dims, alloc_arg.n_dims);
             if( !sized ||
-                is_array_size_called_on_pointer(dims, alloc_arg.n_dims) ) {
+                is_array_size_called_on_pointer(dims, alloc_arg.n_dims) ||
+                (!in_device && is_pointer_read(dims, alloc_arg.n_dims)) ) {
                 if( ASR::is_a<ASR::Var_t>(*alloc_arg.m_a) ) {
                     ASR::symbol_t* sym = ASR::down_cast<ASR::Var_t>(alloc_arg.m_a)->m_v;
                     push_to_scopes_until_symbol_scope(sym);

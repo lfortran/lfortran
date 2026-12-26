@@ -321,6 +321,20 @@ void associate_maybe_absent_target_with_pointer(Allocator& al,
     call_arg.m_value = pointer_variable;
 }
 
+// Creates the local variable that stands in for an absent argument. It is not
+// a Fortran entity, so its type's FINAL subroutines are not called for it.
+ASR::expr_t* create_absent_argument_placeholder(Allocator& al, const Location& loc,
+        std::string& name, SymbolTable* scope, ASR::ttype_t* type,
+        ASR::symbol_t* type_declaration, ASR::expr_t* dummy) {
+    ASR::expr_t* placeholder = PassUtils::create_auxiliary_variable(loc, name, al,
+        scope, type, ASR::intentType::Local, type_declaration, dummy);
+    if( ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(type)) ) {
+        ASRUtils::EXPR2VAR(placeholder)->m_storage =
+            ASR::storage_typeType::TemporaryValue;
+    }
+    return placeholder;
+}
+
 // An absent optional dummy of a bind(C) procedure is a null pointer, and
 // there is no storage behind it. A scalar dummy that the call reads by value
 // (a VALUE dummy, or an intent(in) type(c_ptr) dummy without TARGET of a
@@ -371,9 +385,9 @@ void associate_maybe_absent_bindc_dummy_for_value(Allocator& al,
         ASR::intentType::Local, type_declaration, target);
     std::string placeholder_name = scope->get_unique_name(
         "__libasr_created_optional_value_placeholder_");
-    ASR::expr_t* placeholder = PassUtils::create_auxiliary_variable(loc,
-        placeholder_name, al, scope, ASRUtils::duplicate_type(al, target_type),
-        ASR::intentType::Local, type_declaration, target);
+    ASR::expr_t* placeholder = create_absent_argument_placeholder(al, loc,
+        placeholder_name, scope, ASRUtils::duplicate_type(al, target_type),
+        type_declaration, target);
     ASRUtils::ASRBuilder builder(al, loc);
     pass_result.push_back(al, builder.If(is_present,
         {ASRUtils::STMT(ASR::make_Associate_t(al, loc, pointer_variable, target,
@@ -639,7 +653,18 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                       sym2optionalargidx[func_sym].end(), j)
             != sym2optionalargidx[func_sym].end() ) {
             ASR::Variable_t* func_arg_j = ASRUtils::EXPR2VAR(func->m_args[j]);
-            if( i >= (int)x.n_args || x.m_args[i].m_value == nullptr ) {
+            if( (i >= (int)x.n_args || x.m_args[i].m_value == nullptr) &&
+                    ASR::is_a<ASR::FunctionType_t>(*func_arg_j->m_type) ) {
+                // An absent procedure is never called, so it is a null of the
+                // opaque procedure type. Its interface can name symbols that
+                // are local to `func`.
+                ASR::call_arg_t null_arg;
+                null_arg.loc = x.m_args[i].loc;
+                null_arg.m_value = ASRUtils::EXPR(ASR::make_PointerNullConstant_t(
+                    al, null_arg.loc, ASRUtils::make_opaque_procedure_type(
+                        al, null_arg.loc, nullptr), nullptr));
+                new_args.push_back(al, null_arg);
+            } else if( i >= (int)x.n_args || x.m_args[i].m_value == nullptr ) {
                 std::string m_arg_i_name = scope->get_unique_name("__libasr_created_variable_");
                 ASR::ttype_t* arg_type = ASRUtils::duplicate_type(al, func_arg_j->m_type);
                 if(ASR::is_a<ASR::String_t>(*ASRUtils::extract_type(arg_type))){// Create String type with dummy len info.
@@ -707,8 +732,8 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                                 (ASRUtils::is_character(*element_type) || ASRUtils::is_class_type(element_type))
                                     ? ASR::PointerArray : ASR::FixedSizeArray, ASR::memory_spaceType::Global));
                 }
-                ASR::expr_t* m_arg_i = PassUtils::create_auxiliary_variable(
-                    x.m_args[i].loc, m_arg_i_name, al, scope, arg_type, ASR::intentType::Local, arg_decl, func->m_args[j]);
+                ASR::expr_t* m_arg_i = create_absent_argument_placeholder(al,
+                    x.m_args[i].loc, m_arg_i_name, scope, arg_type, arg_decl, func->m_args[j]);
                 arg_type = ASRUtils::expr_type(m_arg_i);
                 if( ASRUtils::is_array(arg_type) &&
                     ASRUtils::extract_physical_type(arg_type) !=
@@ -1053,8 +1078,8 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                         dummy_variable_type->base.loc, nullify_vars.p, nullify_vars.size())));
                 } else {
                     std::string dummy_variable_name = scope->get_unique_name("__libasr_created_dummy_variable_");
-                    ASR::expr_t* dummy_variable = PassUtils::create_auxiliary_variable(
-                        x.m_args[i].loc, dummy_variable_name, al, scope, dummy_variable_type, ASR::intentType::Local, arg_decl, dummy_decl_var);
+                    ASR::expr_t* dummy_variable = create_absent_argument_placeholder(al,
+                        x.m_args[i].loc, dummy_variable_name, scope, dummy_variable_type, arg_decl, dummy_decl_var);
                     else_body.push_back(ASRUtils::STMT(ASR::make_Associate_t(al, dummy_variable_type->base.loc, pointer_variable, dummy_variable, ASR::pointer_bounds_formType::NoPointerBounds)));
                 }
 

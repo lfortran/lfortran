@@ -1848,7 +1848,12 @@ end module
                 }, stack);
         }
         for (auto& calls: heap_calls) {
-            CHECK(calls[1] < calls[0]);
+            if (fast) {
+                CHECK(calls[0] == 0);
+                CHECK(calls[1] == 0);
+            } else {
+                CHECK(calls[1] < calls[0]);
+            }
         }
     }
 }
@@ -1961,7 +1966,8 @@ end module
                 for (llvm::BasicBlock &block: fn) {
                     for (llvm::Instruction &inst: block) {
                         auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
-                        if (call && (!call->getCalledFunction() ||
+                        if (call && !call->isInlineAsm() &&
+                                (!call->getCalledFunction() ||
                                 (name == "procedure_actual" &&
                                 call->getCalledFunction()->getName().contains("invoke")))) {
                             indirect_calls++;
@@ -4170,8 +4176,9 @@ end module
                 CAPTURE(procedure);
                 CAPTURE(allocations);
                 CHECK(evaluate_calls > 0);
-                CHECK(allocations == evaluate_calls *
-                    ((procedure == "derivative" || fast) ? 1 : 2));
+                // With --fast the results are not on the heap
+                CHECK(allocations == (fast ? 0 : evaluate_calls *
+                    (procedure == "derivative" ? 1 : 2)));
             });
     }
 }
@@ -7687,6 +7694,7 @@ gg2 = 8
 end function
 
 integer function c_entry_iface()
+integer :: c_entry_iface2
 interface
 integer function gg2()
 end function
@@ -7723,6 +7731,7 @@ hh2 = 9
 end function
 
 integer function c_entry_ext()
+integer :: c_entry_ext2
 integer, external :: hh2
 c_entry_ext = app(hh2) + 420
 return
@@ -13129,6 +13138,64 @@ attributes #0 = { "target-features"="+avx" }
 // routines alone. "LLVM horizontal reductions in the lane layouts of newer
 // SLP" covers the layouts of newer versions.
 #ifdef HAVE_TARGET_X86
+#if LLVM_VERSION_MAJOR >= 15
+TEST_CASE("LLVM keeps accumulated products apart from their sums on x86") {
+    const std::string ir = R"""(
+define double @dot(ptr %a, ptr %b, double %z, i64 %n) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %s = phi double [ 0.0, %entry ], [ %s.next, %loop ]
+  %pa = getelementptr double, ptr %a, i64 %i
+  %pb = getelementptr double, ptr %b, i64 %i
+  %x = load double, ptr %pa
+  %y = load double, ptr %pb
+  %p = fmul contract double %x, %y
+  %s.next = fadd contract double %p, %s
+  %i.next = add i64 %i, 1
+  %done = icmp eq i64 %i.next, %n
+  br i1 %done, label %exit, label %loop
+exit:
+  %q = fmul contract double %z, %z
+  %r = fadd contract double %q, %s.next
+  ret double %r
+}
+)""";
+    std::unique_ptr<llvm::TargetMachine> x86
+        = reductions_target_machine("x86_64-unknown-linux-gnu", "x86-64-v3");
+    if (!x86) {
+        return;
+    }
+    for (bool fast: {false, true}) {
+        x86->Options.AllowFPOpFusion = fast ? llvm::FPOpFusion::Fast
+            : llvm::FPOpFusion::Standard;
+        LCompilers::LLVMEvaluator e;
+        std::unique_ptr<llvm::Module> m = e.parse_module(ir, "");
+        llvm::Function &f = *m->getFunction("dot");
+        LCompilers::separate_accumulated_products(f, *x86);
+        std::string err;
+        llvm::raw_string_ostream os(err);
+        CHECK(!llvm::verifyFunction(f, &os));
+        // Only the product that the loop accumulates is kept apart, and only
+        // if the target machine would fuse it
+        size_t fences = 0;
+        for (llvm::BasicBlock &block: f) {
+            for (llvm::Instruction &i: block) {
+                auto *call = llvm::dyn_cast<llvm::CallInst>(&i);
+                if (call && call->getCalledFunction() &&
+                        call->getCalledFunction()->getName().contains(
+                            "arithmetic.fence")) {
+                    CHECK(block.getName() == "loop");
+                    fences++;
+                }
+            }
+        }
+        CHECK(fences == (fast ? 1u : 0u));
+    }
+}
+#endif
+
 #if LLVM_VERSION_MAJOR >= 21
 TEST_CASE("--fast --no-fast-math vectorizes MAXVAL and MINVAL") {
     const std::string source = R"(module extremum_m
@@ -13867,6 +13934,39 @@ contains
 end module
 )";
     inspect_definitions(source, true, {{"reduce", "_reduce"}, {"update", "_update"}},
+        [](const std::string &procedure, llvm::Function &fn) {
+            CAPTURE(procedure);
+            for (llvm::BasicBlock &block: fn) {
+                for (llvm::Instruction &i: block) {
+                    auto *call = llvm::dyn_cast<llvm::CallInst>(&i);
+                    if (!call || !call->getCalledFunction()) continue;
+                    const std::string name = call->getCalledFunction()->getName().str();
+                    CAPTURE(name);
+                    CHECK(name.find("alloc") == std::string::npos);
+                }
+            }
+        });
+}
+
+TEST_CASE("Pointer components are read in place if the target cannot overlap them") {
+    const std::string source = R"(
+module read_component_m
+    implicit none
+    type :: t
+        real(8), pointer :: old(:), new(:)
+    end type
+contains
+    subroutine blend(this, a, x, s)
+        class(t), intent(in) :: this
+        real(8), intent(in) :: a, x(6)
+        real(8), intent(out) :: s(6)
+        real(8) :: total(6)
+        total = a*this%new + (1 - a)*this%old
+        s = total - x - this%old
+    end subroutine
+end module
+)";
+    inspect_definitions(source, true, {{"blend", "_blend"}},
         [](const std::string &procedure, llvm::Function &fn) {
             CAPTURE(procedure);
             for (llvm::BasicBlock &block: fn) {
