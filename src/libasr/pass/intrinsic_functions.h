@@ -2296,7 +2296,7 @@ namespace OutOfRange
                 break;
             case 8:
                 max_val_int = 9223372036854775807;
-                min_val_int = -9223372036854775807;
+                min_val_int = std::numeric_limits<long long>::min();
                 max_val_float = 1.7976931348623157e+308;
                 min_val_float = -1.7976931348623157e+308;
                 break;
@@ -2399,7 +2399,7 @@ namespace OutOfRange
                 min_val_real = b.f_t(-2147483648.0, real_bound_type);
             } else if (kind2 == 8) {
                 max_val = b.i64(9223372036854775807);
-                min_val = b.i64(-9223372036854775807);
+                min_val = b.i64(std::numeric_limits<long long>::min());
                 max_val_real = b.f_t(9223372036854775807.0, real_bound_type);
                 min_val_real = b.f_t(-9223372036854775807.0, real_bound_type);
             } else if (kind2 == 16) {

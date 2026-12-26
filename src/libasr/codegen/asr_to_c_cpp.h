@@ -14,6 +14,8 @@
 #include <algorithm>
 #include <functional>
 #include <cctype>
+#include <cstdint>
+#include <limits>
 #include <memory>
 #include <set>
 
@@ -3133,7 +3135,14 @@ PyMODINIT_FUNC PyInit_lpython_module_)" + fn_name + R"((void) {
     }
 
     void visit_IntegerConstant(const ASR::IntegerConstant_t &x) {
-        src = std::to_string(x.m_n);
+        if (x.m_n == std::numeric_limits<int64_t>::min()) {
+            // The decimal magnitude of INT64_MIN does not fit in a signed
+            // literal, so C/C++ would parse it as unsigned. Spell it as a
+            // signed expression instead.
+            src = "(-9223372036854775807LL - 1)";
+        } else {
+            src = std::to_string(x.m_n);
+        }
         last_expr_precedence = 2;
     }
 
