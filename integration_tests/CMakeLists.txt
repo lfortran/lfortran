@@ -6820,6 +6820,7 @@ RUN(NAME data_implied_do_16 LABELS gfortran llvm) # multiple arrays and disjoint
 RUN(NAME data_implied_do_17 LABELS llvm EXTRA_ARGS --implicit-typing) # type given in the implied-do; GFortran 16 does not support this syntax (#21647)
 RUN(NAME data_implied_do_18 LABELS gfortran llvm) # loop variables of different integer kinds in the subscripts (#21653)
 RUN(NAME data_program_array_01 LABELS gfortran llvm) # static small and runtime-initialized large DATA arrays (#21471)
+RUN(NAME data_main_program_01 LABELS gfortran llvm)
 RUN(NAME data_large_repeat_01 LABELS gfortran llvm) # O(runs) large repeated DATA values
 RUN(NAME data_module_array_01 LABELS gfortran llvm) # large module DATA arrays with static values
 RUN(NAME data_large_saved_01 LABELS gfortran llvm)

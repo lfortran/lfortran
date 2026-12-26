@@ -9939,7 +9939,24 @@ public:
         }
         scope_data_prog.clear();
 
-        transform_stmts(body, x.n_items, x.m_items);
+        Vec<ASR::stmt_t*> executable_stmts;
+        executable_stmts.reserve(al, x.n_items);
+        Vec<ASR::stmt_t*> data_stmts;
+        data_stmts.reserve(al, 1);
+        main_program_data_stmts = &data_stmts;
+        try {
+            transform_stmts(executable_stmts, x.n_items, x.m_items);
+        } catch (const SemanticAbort &) {
+            main_program_data_stmts = nullptr;
+            throw;
+        }
+        main_program_data_stmts = nullptr;
+        for (ASR::stmt_t *stmt : data_stmts) {
+            body.push_back(al, stmt);
+        }
+        for (ASR::stmt_t *stmt : executable_stmts) {
+            body.push_back(al, stmt);
+        }
         check_omp_regions_ended();
         handle_format();
         v->m_body = body.p;

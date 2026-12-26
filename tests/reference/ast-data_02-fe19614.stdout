@@ -104,6 +104,18 @@
             ()
             ()
             None
+            ())
+            (iarz
+            [(1
+            3
+            DimensionExpr)
+            (1
+            1
+            DimensionExpr)]
+            []
+            ()
+            ()
+            None
             ())]
             ()
         )
@@ -544,7 +556,7 @@
             [(DataStmtSet
                 [(DataImpliedDo
                     [(FuncCallOrArray
-                        iary
+                        iarz
                         []
                         [(()
                         i
@@ -568,6 +580,52 @@
                 9
                 1950]
             )]
+            ()
+        )
+        (If
+            0
+            ()
+            (FuncCallOrArray
+                any
+                []
+                [(()
+                (/= (FuncCallOrArray
+                    iarz
+                    []
+                    [(()
+                    ()
+                    1
+                    0)
+                    (()
+                    1
+                    ()
+                    0)]
+                    []
+                    []
+                    []
+                ) (ArrayInitializer
+                    ()
+                    ()
+                    [1
+                    9
+                    1950]
+                ))
+                ()
+                0)]
+                []
+                []
+                []
+            )
+            [(ErrorStop
+                0
+                ()
+                ()
+                ()
+            )]
+            []
+            .true.
+            ()
+            ()
             ()
         )
         (Print
