@@ -6439,6 +6439,7 @@ RUN(NAME read_item_order_01 LABELS gfortran llvm) # bounds and subscripts of REA
 RUN(NAME read_item_order_02 LABELS gfortran llvm) # ... and are not used after an error
 RUN(NAME read_item_order_03 LABELS llvm) # ... and call no function then (GFortran does)
 RUN(NAME read_item_order_04 LABELS gfortran llvm) # ... and are lowered like any other statement
+RUN(NAME read_item_order_05 LABELS gfortran llvm) # ... and pass a component of an array to a function (#21969)
 RUN(NAME read_formatted_array_loop_01 LABELS gfortran llvm) # a formatted READ into an array in a loop does not use more stack on every iteration (#21414)
 RUN(NAME read_unconnected_unit_01 LABELS gfortran llvm)
 RUN(NAME write_direct_record_01 LABELS gfortran llvm) # REC= and record length of an unformatted direct access WRITE
