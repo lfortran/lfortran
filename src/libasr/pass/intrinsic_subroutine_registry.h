@@ -54,6 +54,7 @@ inline std::string get_intrinsic_subroutine_name(int64_t x) {
         INTRINSIC_SUBROUTINE_NAME_CASE(AtomicDefine)
         INTRINSIC_SUBROUTINE_NAME_CASE(AtomicRef)
         INTRINSIC_SUBROUTINE_NAME_CASE(EventQuery)
+        INTRINSIC_SUBROUTINE_NAME_CASE(RegisterStartupInitializer)
         default : {
             throw LCompilersException("pickle: intrinsic_id not implemented");
         }
@@ -140,6 +141,9 @@ namespace IntrinsicImpureSubroutineRegistry {
             {&AtomicRef::instantiate_AtomicRef, &AtomicRef::verify_args}},
         {static_cast<int64_t>(IntrinsicImpureSubroutines::EventQuery),
             {&EventQuery::instantiate_EventQuery, &EventQuery::verify_args}},
+        {static_cast<int64_t>(IntrinsicImpureSubroutines::RegisterStartupInitializer),
+            {&RegisterStartupInitializer::instantiate_RegisterStartupInitializer,
+                &RegisterStartupInitializer::verify_args}},
         };
         return intrinsic_subroutine_by_id_db;
     }
@@ -233,6 +237,7 @@ namespace IntrinsicImpureSubroutineRegistry {
             case IntrinsicImpureSubroutines::Sleep:
             case IntrinsicImpureSubroutines::Exit:
             case IntrinsicImpureSubroutines::Pause:
+            case IntrinsicImpureSubroutines::RegisterStartupInitializer:
                 return true;
             case IntrinsicImpureSubroutines::Chdir:
                 // name, [status]

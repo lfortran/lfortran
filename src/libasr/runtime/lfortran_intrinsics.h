@@ -361,6 +361,8 @@ LFORTRAN_API void _lfortran_flush_if_connected(int32_t unit_num);
 LFORTRAN_API void _lfortran_rewind(int32_t unit_num, int32_t* iostat, char* iomsg, int64_t iomsg_len);
 LFORTRAN_API void _lfortran_endfile(int32_t unit_num, int32_t *iostat, char *iomsg, int64_t iomsg_len);
 LFORTRAN_API void _lfortran_backspace(int32_t unit_num, int32_t *iostat, char *iomsg,  int64_t iomsg_len);
+// Remember `initializer` until `_lpython_call_initial_functions` runs it.
+LFORTRAN_API void _lfortran_register_startup_initializer(void (*initializer)(void));
 LFORTRAN_API void _lfortran_abort();
 LFORTRAN_API void _lfortran_exit(int32_t status);
 LFORTRAN_API void _lfortran_sleep(int32_t seconds);

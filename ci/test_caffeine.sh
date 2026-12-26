@@ -202,6 +202,7 @@ opencoarrays_unsupported+=" coarrays_116"  # gfortran 13.4 fails to link this wi
 opencoarrays_unsupported+=" coarrays_117"  # OpenCoarrays re-initializes a main-program coarray after other images have already put to it
 opencoarrays_unsupported+=" coarrays_122"  # gfortran 13.4 rejects a coindexed associate name ("is not a coarray")
 opencoarrays_unsupported+=" coarrays_126"  # gfortran 13.4 rejects a coindexed associate name ("is not a coarray")
+opencoarrays_unsupported+=" coarrays_127"  # like coarrays_49, gfortran 13.4 ICEs on the `p => co_a` declaration initializer (record_reference, cgraphbuild.cc:65)
 opencoarrays_unsupported+=" coarrays_130"  # gfortran 13.4 rejects a coindexed associate name ("is not a coarray")
 opencoarrays_unsupported+=" coarrays_140"  # bounds that do not fit in 4 bytes
 

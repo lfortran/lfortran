@@ -13218,6 +13218,36 @@ LFORTRAN_API void _lfortran_flush_if_connected(int32_t unit_num)
     _lfortran_flush(unit_num, &iostat, NULL, 0);
 }
 
+// Object files register these from the target's startup, before main() and
+// before the runtime is set up, so this must not rely on its state.
+static void (**startup_initializers)(void) = NULL;
+static size_t n_startup_initializers = 0;
+
+LFORTRAN_API void _lfortran_register_startup_initializer(void (*initializer)(void))
+{
+    void (**grown)(void) = internal_realloc(startup_initializers,
+        (n_startup_initializers + 1) * sizeof(*grown));
+    if (grown == NULL) {
+        fprintf(stderr, "Out of memory while registering an initializer\n");
+        abort();
+    }
+    startup_initializers = grown;
+    startup_initializers[n_startup_initializers++] = initializer;
+}
+
+// Run the registered initializers in the order of their registration, once.
+static void run_startup_initializers(void)
+{
+    void (**initializers)(void) = startup_initializers;
+    size_t n = n_startup_initializers;
+    startup_initializers = NULL;
+    n_startup_initializers = 0;
+    for (size_t i = 0; i < n; i++) {
+        initializers[i]();
+    }
+    internal_free(initializers);
+}
+
 LFORTRAN_API void _lfortran_abort()
 {
     abort();
@@ -23299,6 +23329,7 @@ LFORTRAN_API void _lfortran_enable_fpe_traps(int32_t trap_mask) {
 LFORTRAN_API void _lpython_call_initial_functions(int32_t argc_1, char *argv_1[]) {
     _lpython_set_argv(argc_1, argv_1);
     _lfortran_init_random_clock();
+    run_startup_initializers();
 }
 
 LFORTRAN_API int32_t _lfortran_command_argument_count() {

@@ -55,6 +55,7 @@ enum class IntrinsicImpureSubroutines : int64_t {
     AtomicRef,
     Dtime,
     EventQuery,
+    RegisterStartupInitializer,
     // ...
 };
 
@@ -2566,6 +2567,46 @@ namespace Mvbits {
     }
 
 } // namespace Mvbits
+
+// Remember the procedure `m_args[0]`, which has no arguments, until a Fortran
+// main program starts, which runs it. A pass creates this for initializers that
+// the target's startup must not run itself; there is no source name.
+namespace RegisterStartupInitializer {
+
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x, diag::Diagnostics& diagnostics) {
+        ASRUtils::require_impl(x.n_args == 1 && ASR::is_a<ASR::FunctionType_t>(
+            *ASRUtils::expr_type(x.m_args[0])),
+            "the argument of register_startup_initializer must be one procedure",
+            x.base.base.loc, diagnostics);
+    }
+
+    static inline ASR::stmt_t* instantiate_RegisterStartupInitializer(Allocator &al,
+            const Location &loc, SymbolTable *scope, Vec<ASR::ttype_t*>& /*arg_types*/,
+            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
+        ASRBuilder b(al, loc);
+        std::string c_func_name = "_lfortran_register_startup_initializer";
+        ASR::symbol_t *fn = scope->get_symbol(c_func_name);
+        if (fn == nullptr) {
+            SetChar dep; dep.reserve(al, 1);
+            Vec<ASR::stmt_t*> body; body.reserve(al, 1);
+            Vec<ASR::expr_t*> no_args; no_args.reserve(al, 1);
+            Vec<ASR::expr_t*> args; args.reserve(al, 1);
+            SymbolTable *fn_symtab = al.make_new<SymbolTable>(scope);
+            SymbolTable *arg_symtab = al.make_new<SymbolTable>(fn_symtab);
+            ASR::symbol_t *arg = make_ASR_Function_t("initializer", arg_symtab,
+                dep, no_args, body, nullptr, ASR::abiType::BindC,
+                ASR::deftypeType::Interface, nullptr);
+            fn_symtab->add_symbol("initializer", arg);
+            args.push_back(al, b.Var(arg));
+            fn = make_ASR_Function_t(c_func_name, fn_symtab, dep, args, body,
+                nullptr, ASR::abiType::BindC, ASR::deftypeType::Interface,
+                s2c(al, c_func_name));
+            scope->add_symbol(c_func_name, fn);
+        }
+        return b.SubroutineCall(fn, new_args);
+    }
+
+} // namespace RegisterStartupInitializer
 
 namespace Abort {
 

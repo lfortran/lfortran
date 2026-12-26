@@ -38,6 +38,8 @@ namespace LCompilers {
     // into the translation unit's startup hook so modules not `use`d by the
     // main program are still initialized, and module guards are kept so any
     // repeated call (across object files or from the program) is a no-op.
+    // An initializer that needs the coarray runtime is only registered by that
+    // hook, and a Fortran main program runs the registered ones first.
     // The guard at the top of a procedure or block body is a different thing —
     // it is the save attribute of an initialized local, so it decides
     // behaviour rather than repeating a call that cannot happen — and is kept
@@ -56,6 +58,11 @@ namespace LCompilers {
         ASR::Function_t* get_or_create_global_init(Allocator &al,
             ASR::TranslationUnit_t &unit, ASR::asr_t *owner,
             bool defined_elsewhere = false);
+
+        // The statement that registers the initializer `init`: the main
+        // program runs the registered ones.
+        ASR::stmt_t* register_init_stmt(Allocator &al, const Location &loc,
+            ASR::symbol_t *init);
 
         // Append `stmt` inside the run-once guard of `fn`.
         void global_init_append_stmt(Allocator &al, ASR::Function_t *fn,

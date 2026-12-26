@@ -4,6 +4,7 @@
 #include <libasr/containers.h>
 #include <libasr/exception.h>
 #include <libasr/pass/global_init.h>
+#include <libasr/pass/intrinsic_subroutine_registry.h>
 #include <libasr/pass/pass_utils.h>
 
 #include <map>
@@ -140,6 +141,17 @@ ASR::Function_t* get_or_create_global_init(Allocator &al,
     scope->add_symbol(fn_name, ASR::down_cast<ASR::symbol_t>(fn));
     *global_init = s2c(al, fn_name);
     return ASR::down_cast<ASR::Function_t>(ASR::down_cast<ASR::symbol_t>(fn));
+}
+
+ASR::stmt_t* register_init_stmt(Allocator &al, const Location &loc,
+        ASR::symbol_t *init) {
+    Vec<ASR::expr_t*> args;
+    args.reserve(al, 1);
+    args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, init)));
+    return ASRUtils::STMT(ASR::make_IntrinsicImpureSubroutine_t(al, loc,
+        static_cast<int64_t>(
+            IntrinsicImpureSubroutines::RegisterStartupInitializer),
+        args.p, args.n, 0));
 }
 
 void global_init_append_stmt(Allocator &al, ASR::Function_t *fn,
@@ -570,6 +582,7 @@ class GlobalInitWireVisitor {
         Allocator &al;
         ASR::TranslationUnit_t &unit;
         bool separate_compilation;
+        bool startup_initializers;
         // One import per (scope, initializer): a scope that calls the same
         // initializer twice must not gain two external symbols for it.
         std::map<std::pair<SymbolTable*, ASR::Function_t*>, ASR::symbol_t*> imports;
@@ -577,13 +590,15 @@ class GlobalInitWireVisitor {
     public:
 
         GlobalInitWireVisitor(Allocator &al_, ASR::TranslationUnit_t &unit_,
-                bool separate_compilation_):
-            al(al_), unit(unit_), separate_compilation(separate_compilation_) {}
+                const PassOptions &options):
+            al(al_), unit(unit_),
+            separate_compilation(options.separate_compilation),
+            startup_initializers(options.startup_initializers) {}
 
-        // A call to `callee` written in `scope`, importing it if it belongs to
-        // another module.
-        ASR::stmt_t* call_of(SymbolTable *scope, ASR::Function_t *callee,
-                             const Location &loc) {
+        // The symbol that names `callee` in `scope`, importing it if it belongs
+        // to another module.
+        ASR::symbol_t* symbol_of(SymbolTable *scope, ASR::Function_t *callee,
+                                 const Location &loc) {
             ASR::symbol_t *sym = &callee->base;
             SymbolTable *decl_scope = callee->m_symtab->parent;
             if (decl_scope != scope && decl_scope->asr_owner &&
@@ -606,6 +621,13 @@ class GlobalInitWireVisitor {
                     imports[{scope, callee}] = sym;
                 }
             }
+            return sym;
+        }
+
+        // A call to `callee` written in `scope`.
+        ASR::stmt_t* call_of(SymbolTable *scope, ASR::Function_t *callee,
+                             const Location &loc) {
+            ASR::symbol_t *sym = symbol_of(scope, callee, loc);
             Vec<ASR::call_arg_t> args; args.reserve(al, 1);
             return ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_util(
                 al, loc, sym, sym, args.p, args.n, nullptr, nullptr, false));
@@ -704,7 +726,8 @@ class GlobalInitWireVisitor {
         // Whether `fn` starts the coarray runtime (`prif_init`). Module
         // initializers that need the coarray runtime must stay called from
         // `main()` rather than wired into `TranslationUnit::m_global_init`
-        // (which runs via startup constructors before `main()`).
+        // (which runs via startup constructors before `main()`). All images
+        // allocate the coarrays together, so they run them in the same order.
         bool calls_prif_init(ASR::Function_t *fn) const {
             ASR::symbol_t *prif_init = unit.m_symtab->get_symbol(
                 "__module_4_prif_prif_init");
@@ -732,37 +755,47 @@ class GlobalInitWireVisitor {
         // when a non-Fortran main calls into a Fortran library). Register a
         // translation-unit startup initializer so each defining object file
         // runs the initializers of the modules it defines, in dependency order,
-        // before main() starts.
+        // before main() starts. Those that need the coarray runtime are only
+        // registered there, and a Fortran main program runs them.
         void wire_translation_unit(
                 const std::vector<std::string> &module_order) {
             std::vector<ASR::Function_t*> all_module_inits;
             std::vector<ASR::Function_t*> local_module_inits;
+            std::vector<ASR::Function_t*> registered_inits;
             std::string first_defined_mod;
             for (const auto &name : module_order) {
                 ASR::symbol_t *sym = unit.m_symtab->get_symbol(name);
                 if (sym == nullptr || !ASR::is_a<ASR::Module_t>(*sym)) continue;
                 ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(sym);
                 ASR::Function_t *fn = global_init_of(sym);
-                if (fn == nullptr || calls_prif_init(fn)) continue;
-                all_module_inits.push_back(fn);
-                if (ASRUtils::is_module_defined_separately(
-                        *m, separate_compilation)) {
-                    continue;
+                if (fn == nullptr) continue;
+                bool defined_here = !ASRUtils::is_module_defined_separately(
+                    *m, separate_compilation);
+                if (calls_prif_init(fn)) {
+                    if (!defined_here || !startup_initializers) continue;
+                    registered_inits.push_back(fn);
+                } else {
+                    all_module_inits.push_back(fn);
+                    if (!defined_here) continue;
+                    local_module_inits.push_back(fn);
                 }
                 if (first_defined_mod.empty()) first_defined_mod = name;
-                local_module_inits.push_back(fn);
             }
 
             const Location &loc = unit.base.base.loc;
             if (unit.m_global_init != nullptr) {
-                if (all_module_inits.empty()) return;
+                if (all_module_inits.empty() && registered_inits.empty()) return;
                 ASR::symbol_t *sym = unit.m_symtab->get_symbol(unit.m_global_init);
                 LCOMPILERS_ASSERT(sym && ASR::is_a<ASR::Function_t>(*sym));
                 ASR::Function_t *tu_fn = ASR::down_cast<ASR::Function_t>(sym);
                 std::vector<ASR::stmt_t*> calls;
-                calls.reserve(all_module_inits.size());
+                calls.reserve(all_module_inits.size() + registered_inits.size());
                 for (ASR::Function_t *fn : all_module_inits) {
                     calls.push_back(call_of(tu_fn->m_symtab, fn, loc));
+                }
+                for (ASR::Function_t *fn : registered_inits) {
+                    calls.push_back(ASRUtils::register_init_stmt(al, loc,
+                        symbol_of(tu_fn->m_symtab, fn, loc)));
                 }
                 if (tu_fn->m_symtab->get_symbol(
                         ASRUtils::global_init_guard_name) != nullptr) {
@@ -780,7 +813,7 @@ class GlobalInitWireVisitor {
                 return;
             }
 
-            if (local_module_inits.empty()) return;
+            if (local_module_inits.empty() && registered_inits.empty()) return;
 
             // Private access gives the translation-unit wrapper internal
             // linkage in the object file so distinct translation units can
@@ -789,9 +822,13 @@ class GlobalInitWireVisitor {
                 ASRUtils::global_init_prefix + "tu_" + first_defined_mod, false);
             SymbolTable *fn_symtab = al.make_new<SymbolTable>(unit.m_symtab);
             Vec<ASR::stmt_t*> body;
-            body.reserve(al, local_module_inits.size());
+            body.reserve(al, local_module_inits.size() + registered_inits.size());
             for (ASR::Function_t *fn : local_module_inits) {
                 body.push_back(al, call_of(fn_symtab, fn, loc));
+            }
+            for (ASR::Function_t *fn : registered_inits) {
+                body.push_back(al, ASRUtils::register_init_stmt(al, loc,
+                    symbol_of(fn_symtab, fn, loc)));
             }
             ASR::asr_t *fn = ASRUtils::make_Function_t_util(al, loc, fn_symtab,
                 s2c(al, fn_name), nullptr, 0, nullptr, 0,
@@ -909,7 +946,7 @@ void strip_run_once_guards(ASR::TranslationUnit_t &unit, Allocator &al,
 
 void pass_global_init_wire(Allocator &al, ASR::TranslationUnit_t &unit,
         const PassOptions &pass_options) {
-    GlobalInitWireVisitor v(al, unit, pass_options.separate_compilation);
+    GlobalInitWireVisitor v(al, unit, pass_options);
     v.visit_TranslationUnit();
     if (pass_options.fast) {
         strip_run_once_guards(unit, al, pass_options.separate_compilation);
