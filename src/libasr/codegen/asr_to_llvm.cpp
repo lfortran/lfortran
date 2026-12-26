@@ -35156,12 +35156,15 @@ public:
     }
 
     void visit_OMPRegion(const ASR::OMPRegion_t &x) {
-        if (x.m_region != ASR::omp_region_typeType::Atomic || x.n_body != 1 ||
-                !ASR::is_a<ASR::Assignment_t>(*x.m_body[0])) {
+        if (x.m_region != ASR::omp_region_typeType::Atomic) {
             for (size_t i = 0; i < x.n_body; i++) {
                 this->visit_stmt(*x.m_body[i]);
             }
             return;
+        }
+        if (x.n_body != 1 || !ASR::is_a<ASR::Assignment_t>(*x.m_body[0])) {
+            throw CodeGenError("this atomic construct is not supported",
+                x.base.base.loc);
         }
         DeallocateStringsScope _scope(this);
         if (compiler_options.emit_debug_info) debug_emit_loc(x);

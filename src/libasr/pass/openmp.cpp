@@ -1995,6 +1995,62 @@ public:
 
 };
 
+// Loads the module `module_name` into the translation unit that holds `scope`.
+static ASR::symbol_t* load_openmp_module(Allocator &al, PassOptions &pass_options,
+        SymbolTable* scope, const Location& loc, const std::string &module_name) {
+    while (scope->parent != nullptr) {
+        scope = scope->parent;
+    }
+    LCompilers::LocationManager lm;
+    lm.file_ends.push_back(0);
+    LCompilers::LocationManager::FileLocations file;
+    file.out_start.push_back(0); file.in_start.push_back(0); file.in_newlines.push_back(0);
+    file.in_filename = "test"; file.current_line = 1; file.preprocessor = false; file.out_start0.push_back(0);
+    file.in_start0.push_back(0); file.in_size0.push_back(0); file.interval_type0.push_back(0);
+    file.in_newlines0.push_back(0);
+    lm.files.push_back(file);
+    std::set<std::string> empty_set;
+    bool is_intrinsic = (module_name == "iso_c_binding");
+    bool prefer_runtime_dir = (module_name == "omp_lib");
+    ASR::symbol_t* module_sym = (ASR::symbol_t*)(ASRUtils::load_module(al, scope,
+        module_name, loc, is_intrinsic, empty_set, pass_options, true,
+        [&](const std::string &/*msg*/, const Location &/*loc*/) { }, lm,
+        false, false, prefer_runtime_dir
+        ));
+    LCOMPILERS_ASSERT(module_sym != nullptr && ASR::is_a<ASR::Module_t>(*module_sym));
+    return module_sym;
+}
+
+// Imports a single runtime procedure from `omp_lib` into `scope` under a
+// compiler-reserved local name so lowered OpenMP constructs never collide with
+// user-declared EXTERNAL OpenMP routines or local symbols.
+static ASR::symbol_t* import_omp_runtime_symbol(Allocator &al,
+        PassOptions &pass_options, SymbolTable* scope, const Location &loc,
+        const std::string &name) {
+    ASR::Module_t* omp_mod = ASR::down_cast<ASR::Module_t>(
+        load_openmp_module(al, pass_options, scope, loc, "omp_lib"));
+    ASR::symbol_t* target = omp_mod->m_symtab->get_symbol(name);
+    LCOMPILERS_ASSERT(target != nullptr);
+    std::string local_name = "__lcompilers_omp_" + name;
+    if (ASR::symbol_t* existing = scope->get_symbol(local_name)) {
+        if (ASRUtils::symbol_get_past_external(existing) == target) {
+            return existing;
+        }
+        local_name = scope->get_unique_name(local_name, false);
+    }
+    ASR::symbol_t* ext = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(
+        al, target->base.loc,
+        scope,
+        s2c(al, local_name),
+        target,
+        omp_mod->m_name,
+        nullptr, 0,
+        ASRUtils::symbol_name(target),
+        ASR::accessType::Public));
+    scope->add_symbol(local_name, ext);
+    return ext;
+}
+
 class ParallelRegionVisitor :
     public ASR::ASRPassBaseWalkVisitor<ParallelRegionVisitor>
 {
@@ -2020,8 +2076,8 @@ class ParallelRegionVisitor :
         std::vector<ASR::stmt_t*> nested_lowered_body={};
         std::vector<std::string> reduction_variables;
         std::map<int,std::vector<ASR::omp_clause_t*>> clauses_heirarchial;
-        ASR::expr_t* tdata_expr_copy;
-        ASR::symbol_t* thread_data_sym_copy;
+        ASR::expr_t* tdata_expr_copy = nullptr;
+        ASR::symbol_t* thread_data_sym_copy = nullptr;
         OpenMPOutlineState program_procedure_copies;
         ProcedureCallIndex procedure_calls;
         // BindReference statements for thread_data frames declared in each scope,
@@ -2413,61 +2469,13 @@ class ParallelRegionVisitor :
         }
 
         ASR::symbol_t* create_module(const Location& loc, std::string module_name) {
-            SymbolTable* current_scope_copy = current_scope;
-            while (current_scope->parent != nullptr) {
-                current_scope = current_scope->parent;
-            }
-            SetChar module_dependencies; module_dependencies.reserve(al, 1);
-            module_dependencies.push_back(al, s2c(al, module_name));
-            LCompilers::LocationManager lm;
-            lm.file_ends.push_back(0);
-            LCompilers::LocationManager::FileLocations file;
-            file.out_start.push_back(0); file.in_start.push_back(0); file.in_newlines.push_back(0);
-            file.in_filename = "test"; file.current_line = 1; file.preprocessor = false; file.out_start0.push_back(0);
-            file.in_start0.push_back(0); file.in_size0.push_back(0); file.interval_type0.push_back(0);
-            file.in_newlines0.push_back(0);
-            lm.files.push_back(file);
-            std::set<std::string> empty_set;
-            bool is_intrinsic = (module_name == "iso_c_binding");
-            bool prefer_runtime_dir = (module_name == "omp_lib");
-            ASR::symbol_t* module_sym = (ASR::symbol_t*)(ASRUtils::load_module(al, current_scope,
-                module_name, loc, is_intrinsic, empty_set, pass_options, true,
-                [&](const std::string &/*msg*/, const Location &/*loc*/) { }, lm,
-                false, false, prefer_runtime_dir
-                ));
-            LCOMPILERS_ASSERT(module_sym != nullptr && ASR::is_a<ASR::Module_t>(*module_sym));
-            current_scope = current_scope_copy;
-            return module_sym;
+            return load_openmp_module(al, pass_options, current_scope, loc, module_name);
         }
 
-        // Imports a single runtime procedure from `omp_lib` into `current_scope`
-        // under a compiler-reserved local name so lowered OpenMP constructs never
-        // collide with user-declared EXTERNAL OpenMP routines or local symbols.
         ASR::symbol_t* import_omp_runtime_symbol(const Location &loc,
                 const std::string &name) {
-            ASR::symbol_t* mod_sym = create_module(loc, "omp_lib");
-            LCOMPILERS_ASSERT(mod_sym != nullptr && ASR::is_a<ASR::Module_t>(*mod_sym));
-            ASR::Module_t* omp_mod = ASR::down_cast<ASR::Module_t>(mod_sym);
-            ASR::symbol_t* target = omp_mod->m_symtab->get_symbol(name);
-            LCOMPILERS_ASSERT(target != nullptr);
-            std::string local_name = "__lcompilers_omp_" + name;
-            if (ASR::symbol_t* existing = current_scope->get_symbol(local_name)) {
-                if (ASRUtils::symbol_get_past_external(existing) == target) {
-                    return existing;
-                }
-                local_name = current_scope->get_unique_name(local_name, false);
-            }
-            ASR::symbol_t* ext = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(
-                al, target->base.loc,
-                current_scope,
-                s2c(al, local_name),
-                target,
-                omp_mod->m_name,
-                nullptr, 0,
-                ASRUtils::symbol_name(target),
-                ASR::accessType::Public));
-            current_scope->add_symbol(local_name, ext);
-            return ext;
+            return LCompilers::import_omp_runtime_symbol(al, pass_options,
+                current_scope, loc, name);
         }
 
         std::vector<ASR::symbol_t*> create_modules_for_lcompilers_function(const Location &loc) {
@@ -2745,6 +2753,30 @@ class ParallelRegionVisitor :
             return false;
         }
 
+        // Lowering a region adds symbols to the translation unit, among them
+        // copies of internal procedures, whose bodies can hold constructs too.
+        // The symbol table is ordered by name, so a walk over it reaches only
+        // the new symbols that happen to sort after the current one. Visit in
+        // rounds until none is new, each symbol once.
+        void visit_TranslationUnit(const ASR::TranslationUnit_t &x) {
+            SymbolTable* current_scope_copy = current_scope;
+            current_scope = x.m_symtab;
+            std::set<ASR::symbol_t*> visited;
+            std::vector<ASR::symbol_t*> pending;
+            do {
+                pending.clear();
+                for (auto &item : x.m_symtab->get_scope()) {
+                    if (visited.insert(item.second).second) {
+                        pending.push_back(item.second);
+                    }
+                }
+                for (ASR::symbol_t* sym : pending) {
+                    visit_symbol(*sym);
+                }
+            } while (!pending.empty() && !failed());
+            current_scope = current_scope_copy;
+        }
+
         void visit_Function(const ASR::Function_t &x) {
             if (failed()) return;
             // The body of a procedure defined elsewhere is lowered where it
@@ -2884,19 +2916,26 @@ class ParallelRegionVisitor :
                     }
                     if (failed()) return;
                 }
-                std::vector<ASR::stmt_t*> body_copy = nested_lowered_body;
-                nested_lowered_body = {};
-                this->visit_stmt(*body[j]);
-                if (failed()) return;
-                if(nested_lowered_body.size()>0) {
-                    for (size_t k = 0; k < nested_lowered_body.size(); k++) {
-                        dest_body.push_back(al, nested_lowered_body[k]);
-                    }
-                } else {
-                    dest_body.push_back(al, body[j]);
+                for (ASR::stmt_t* stmt : lower_nested_stmt(body[j])) {
+                    dest_body.push_back(al, stmt);
                 }
-                nested_lowered_body = body_copy;
+                if (failed()) return;
             }
+        }
+
+        // The statements that replace `stmt`, a statement inside a region,
+        // once the constructs anywhere in it are lowered. A statement that is
+        // not a construct itself is lowered in place and replaces itself.
+        std::vector<ASR::stmt_t*> lower_nested_stmt(ASR::stmt_t* stmt) {
+            std::vector<ASR::stmt_t*> saved_body = std::move(nested_lowered_body);
+            nested_lowered_body = {};
+            this->visit_stmt(*stmt);
+            std::vector<ASR::stmt_t*> lowered = std::move(nested_lowered_body);
+            nested_lowered_body = std::move(saved_body);
+            if (lowered.empty()) {
+                lowered.push_back(stmt);
+            }
+            return lowered;
         }
 
         void visit_OMPBody(const ASR::OMPRegion_t* omp_region, Vec<ASR::stmt_t*>& dest_body) {
@@ -5372,6 +5411,12 @@ class ParallelRegionVisitor :
         void visit_OMPParallel(const ASR::OMPRegion_t &x,
                 std::vector<ASR::stmt_t*> *hoisted_present_target = nullptr,
                 SymbolTable *hoist_scope_override = nullptr) {
+            // An enclosing region still needs its own reductions and thread
+            // data after this one is lowered.
+            std::vector<std::string> outer_reduction_variables = std::move(reduction_variables);
+            reduction_variables.clear();
+            ASR::expr_t* outer_tdata_expr = tdata_expr_copy;
+            ASR::symbol_t* outer_thread_data_sym = thread_data_sym_copy;
             std::set<std::string> hoisted_present_flags = hoist_present_calls(
                 x, hoisted_present_target, hoist_scope_override);
             std::map<std::string, std::pair<ASR::ttype_t*, ASR::expr_t*>> involved_symbols;
@@ -5527,6 +5572,9 @@ class ParallelRegionVisitor :
                                 call_args.p, call_args.n, nullptr, false)));
             ASR::symbol_t* thread_data_sym = thread_data_module.second;
             emit_reduction_writeback(x.base.base.loc, thread_data_sym, data_expr, c);
+            reduction_variables = std::move(outer_reduction_variables);
+            tdata_expr_copy = outer_tdata_expr;
+            thread_data_sym_copy = outer_thread_data_sym;
 
             copy_back_shared_descriptor_arrays(x.base.base.loc, c, thread_data_sym, data_expr);
             deallocate_packed_allocatable_scalars(x.base.base.loc, &c, thread_data_sym,
@@ -6116,20 +6164,10 @@ class ParallelRegionVisitor :
                 
                 // Add the innermost loop's body
                 for (size_t i = 0; i < innermost_loop->n_body; i++) {
-                    if (!ASR::is_a<ASR::OMPRegion_t>(*innermost_loop->m_body[i]) && 
-                        !ASR::is_a<ASR::DoLoop_t>(*innermost_loop->m_body[i]) && 
-                        !ASR::is_a<ASR::If_t>(*innermost_loop->m_body[i])) {
-                        iteration_body.push_back(innermost_loop->m_body[i]);
-                        continue;
+                    for (ASR::stmt_t* stmt : lower_nested_stmt(innermost_loop->m_body[i])) {
+                        iteration_body.push_back(stmt);
                     }
-                    
-                    std::vector<ASR::stmt_t*> body_copy = nested_lowered_body;
-                    this->visit_stmt(*innermost_loop->m_body[i]);
                     if (failed()) return;
-                    for (size_t j = 0; j < nested_lowered_body.size(); j++) {
-                        iteration_body.push_back(nested_lowered_body[j]);
-                    }
-                    nested_lowered_body = body_copy;
                 }
                 
                 // Create the inner loop that processes the assigned chunk
@@ -6324,17 +6362,10 @@ class ParallelRegionVisitor :
 
             // Add the innermost loop's body
             for (size_t i = 0; i < innermost_loop->n_body; i++) {
-                if(!ASR::is_a<ASR::OMPRegion_t>(*innermost_loop->m_body[i]) && !ASR::is_a<ASR::DoLoop_t>(*innermost_loop->m_body[i]) && !ASR::is_a<ASR::If_t>(*innermost_loop->m_body[i])) {
-                    loop_body.push_back(innermost_loop->m_body[i]);
-                    continue;
+                for (ASR::stmt_t* stmt : lower_nested_stmt(innermost_loop->m_body[i])) {
+                    loop_body.push_back(stmt);
                 }
-                std::vector<ASR::stmt_t*> body_copy = nested_lowered_body;
-                this->visit_stmt(*innermost_loop->m_body[i]);
                 if (failed()) return;
-                for (size_t j = 0; j < nested_lowered_body.size(); j++) {
-                    loop_body.push_back(nested_lowered_body[j]);
-                }
-                nested_lowered_body = body_copy;
             }
 
             // Create the DoLoop statement (start to end - 1)
@@ -7791,183 +7822,18 @@ class ParallelRegionVisitor :
             remove_original_statement = true;
         }
 
-        static bool is_pure_atomic_expr(const ASR::expr_t *e) {
-            if (!e) return true;
-            switch (e->type) {
-                case ASR::exprType::Var:
-                case ASR::exprType::IntegerConstant:
-                case ASR::exprType::UnsignedIntegerConstant:
-                case ASR::exprType::RealConstant:
-                case ASR::exprType::LogicalConstant:
-                    return true;
-                case ASR::exprType::IntegerBinOp: {
-                    auto *b = ASR::down_cast<ASR::IntegerBinOp_t>(e);
-                    return is_pure_atomic_expr(b->m_left) && is_pure_atomic_expr(b->m_right);
-                }
-                case ASR::exprType::IntegerUnaryMinus:
-                    return is_pure_atomic_expr(ASR::down_cast<ASR::IntegerUnaryMinus_t>(e)->m_arg);
-                case ASR::exprType::Cast:
-                    return is_pure_atomic_expr(ASR::down_cast<ASR::Cast_t>(e)->m_arg);
-                case ASR::exprType::StructInstanceMember: {
-                    auto *sm = ASR::down_cast<ASR::StructInstanceMember_t>(e);
-                    return is_pure_atomic_expr(sm->m_v);
-                }
-                case ASR::exprType::ArrayItem: {
-                    auto *ai = ASR::down_cast<ASR::ArrayItem_t>(e);
-                    if (!is_pure_atomic_expr(ai->m_v)) return false;
-                    for (size_t i = 0; i < ai->n_args; i++) {
-                        if (ai->m_args[i].m_left || ai->m_args[i].m_step) return false;
-                        if (!is_pure_atomic_expr(ai->m_args[i].m_right)) return false;
-                    }
-                    return true;
-                }
-                default:
-                    return false;
-            }
-        }
-
-        static bool atomic_exprs_equal(const ASR::expr_t *a, const ASR::expr_t *b) {
-            if (a == b) return true;
-            if (!a || !b || a->type != b->type) return false;
-            switch (a->type) {
-                case ASR::exprType::Var:
-                    return ASRUtils::symbol_get_past_external(ASR::down_cast<ASR::Var_t>(a)->m_v) ==
-                           ASRUtils::symbol_get_past_external(ASR::down_cast<ASR::Var_t>(b)->m_v);
-                case ASR::exprType::IntegerConstant:
-                    return ASR::down_cast<ASR::IntegerConstant_t>(a)->m_n ==
-                           ASR::down_cast<ASR::IntegerConstant_t>(b)->m_n;
-                case ASR::exprType::IntegerBinOp: {
-                    auto *ba = ASR::down_cast<ASR::IntegerBinOp_t>(a);
-                    auto *bb = ASR::down_cast<ASR::IntegerBinOp_t>(b);
-                    return ba->m_op == bb->m_op &&
-                           atomic_exprs_equal(ba->m_left, bb->m_left) &&
-                           atomic_exprs_equal(ba->m_right, bb->m_right);
-                }
-                case ASR::exprType::IntegerUnaryMinus:
-                    return atomic_exprs_equal(
-                        ASR::down_cast<ASR::IntegerUnaryMinus_t>(a)->m_arg,
-                        ASR::down_cast<ASR::IntegerUnaryMinus_t>(b)->m_arg);
-                case ASR::exprType::Cast: {
-                    auto *ca = ASR::down_cast<ASR::Cast_t>(a);
-                    auto *cb = ASR::down_cast<ASR::Cast_t>(b);
-                    return ca->m_kind == cb->m_kind && atomic_exprs_equal(ca->m_arg, cb->m_arg);
-                }
-                case ASR::exprType::StructInstanceMember: {
-                    auto *sa = ASR::down_cast<ASR::StructInstanceMember_t>(a);
-                    auto *sb = ASR::down_cast<ASR::StructInstanceMember_t>(b);
-                    return ASRUtils::symbol_get_past_external(sa->m_m) ==
-                           ASRUtils::symbol_get_past_external(sb->m_m) &&
-                           atomic_exprs_equal(sa->m_v, sb->m_v);
-                }
-                case ASR::exprType::ArrayItem: {
-                    auto *aa = ASR::down_cast<ASR::ArrayItem_t>(a);
-                    auto *ab = ASR::down_cast<ASR::ArrayItem_t>(b);
-                    if (aa->n_args != ab->n_args || !atomic_exprs_equal(aa->m_v, ab->m_v)) {
-                        return false;
-                    }
-                    for (size_t i = 0; i < aa->n_args; i++) {
-                        if (!atomic_exprs_equal(aa->m_args[i].m_right, ab->m_args[i].m_right)) {
-                            return false;
-                        }
-                    }
-                    return true;
-                }
-                default:
-                    return false;
-            }
-        }
-
-        static bool is_lockfree_atomic_update(const ASR::OMPRegion_t &x,
-                                              const Vec<ASR::stmt_t*> &atomic_body) {
-            if (x.n_clauses != 0 || atomic_body.size() != 1) return false;
-            if (!ASR::is_a<ASR::Assignment_t>(*atomic_body[0])) return false;
-            ASR::Assignment_t *assign = ASR::down_cast<ASR::Assignment_t>(atomic_body[0]);
-            if (assign->m_overloaded != nullptr || assign->m_move_allocation) return false;
-            ASR::expr_t *tgt = assign->m_target;
-            if (!ASR::is_a<ASR::Var_t>(*tgt) &&
-                !ASR::is_a<ASR::ArrayItem_t>(*tgt) &&
-                !ASR::is_a<ASR::StructInstanceMember_t>(*tgt)) {
-                return false;
-            }
-            if (!is_pure_atomic_expr(tgt)) return false;
-            ASR::ttype_t *raw_t = ASRUtils::expr_type(tgt);
-            if (ASR::is_a<ASR::Allocatable_t>(*raw_t)) return false;
-            ASR::ttype_t *t = ASRUtils::type_get_past_pointer(raw_t);
-            if (ASRUtils::is_array(t)) return false;
-            if (ASR::is_a<ASR::Integer_t>(*t)) {
-                int kind = ASR::down_cast<ASR::Integer_t>(t)->m_kind;
-                if (kind != 4 && kind != 8) return false;
-                if (!ASR::is_a<ASR::IntegerBinOp_t>(*assign->m_value)) return false;
-                auto *bin = ASR::down_cast<ASR::IntegerBinOp_t>(assign->m_value);
-                if (bin->m_op != ASR::binopType::Add &&
-                    bin->m_op != ASR::binopType::Sub &&
-                    bin->m_op != ASR::binopType::Mul) {
-                    return false;
-                }
-                if (atomic_exprs_equal(tgt, bin->m_left)) return true;
-                if ((bin->m_op == ASR::binopType::Add || bin->m_op == ASR::binopType::Mul) &&
-                    atomic_exprs_equal(tgt, bin->m_right)) {
-                    return true;
-                }
-                return false;
-            }
-            if (ASR::is_a<ASR::Real_t>(*t)) {
-                int kind = ASR::down_cast<ASR::Real_t>(t)->m_kind;
-                if (kind != 4 && kind != 8) return false;
-                if (!ASR::is_a<ASR::RealBinOp_t>(*assign->m_value)) return false;
-                auto *bin = ASR::down_cast<ASR::RealBinOp_t>(assign->m_value);
-                if (bin->m_op != ASR::binopType::Add &&
-                    bin->m_op != ASR::binopType::Sub &&
-                    bin->m_op != ASR::binopType::Mul &&
-                    bin->m_op != ASR::binopType::Div) {
-                    return false;
-                }
-                if (atomic_exprs_equal(tgt, bin->m_left)) return true;
-                if ((bin->m_op == ASR::binopType::Add || bin->m_op == ASR::binopType::Mul) &&
-                    atomic_exprs_equal(tgt, bin->m_right)) {
-                    return true;
-                }
-                return false;
-            }
-            return false;
-        }
-
+        // Rewrites the statements of the construct for the procedure they end up
+        // in. `LowerAtomicRegions` lowers the construct itself afterwards.
         void visit_OMPAtomic(const ASR::OMPRegion_t &x) {
             nested_lowered_body = {};
-            Location loc = x.base.base.loc;
-            ASRUtils::ASRBuilder b(al, loc);
-
-            // Process the atomic section body first so any variables captured
-            // by an enclosing outlined parallel region are rewritten.
             Vec<ASR::stmt_t*> atomic_body;
             atomic_body.reserve(al, 1);
             visit_OMPBody(&x, atomic_body);
             if (failed()) return;
-
-            if (is_lockfree_atomic_update(x, atomic_body)) {
-                nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_OMPRegion_t(
-                    al, loc, ASR::omp_region_typeType::Atomic,
-                    nullptr, 0, atomic_body.p, atomic_body.n, x.m_exec_target)));
-                clauses_heirarchial[nesting_lvl].clear();
-                remove_original_statement = true;
-                return;
-            }
-
-            // Fallback: wrap general atomic constructs in gomp_atomic_start/end.
-            Vec<ASR::call_arg_t> start_args;
-            start_args.reserve(al, 0);
-            nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-                import_omp_runtime_symbol(loc, "gomp_atomic_start"), nullptr, start_args.p, start_args.n, nullptr, false)));
-
-            for (size_t i = 0; i < atomic_body.size(); i++) {
-                nested_lowered_body.push_back(atomic_body[i]);
-            }
-
-            Vec<ASR::call_arg_t> end_args;
-            end_args.reserve(al, 0);
-            nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-                import_omp_runtime_symbol(loc, "gomp_atomic_end"), nullptr, end_args.p, end_args.n, nullptr, false)));
-
+            nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_OMPRegion_t(
+                al, x.base.base.loc, ASR::omp_region_typeType::Atomic,
+                x.m_clauses, x.n_clauses, atomic_body.p, atomic_body.n,
+                x.m_exec_target)));
             clauses_heirarchial[nesting_lvl].clear();
             remove_original_statement = true;
         }
@@ -8500,20 +8366,14 @@ class ParallelRegionVisitor :
 
             // Add innermost loop's body
             for (size_t i = 0; i < innermost_loop->n_body; i++) {
-                if(!lower_body ||
-                (!ASR::is_a<ASR::OMPRegion_t>(*innermost_loop->m_body[i]) &&
-                !ASR::is_a<ASR::DoLoop_t>(*innermost_loop->m_body[i]) &&
-                !ASR::is_a<ASR::If_t>(*innermost_loop->m_body[i]))) {
+                if (!lower_body) {
                     loop_body.push_back(innermost_loop->m_body[i]);
                     continue;
                 }
-                std::vector<ASR::stmt_t*> body_copy = nested_lowered_body;
-                this->visit_stmt(*innermost_loop->m_body[i]);
-                if (failed()) return nullptr;
-                for (size_t j = 0; j < nested_lowered_body.size(); j++) {
-                    loop_body.push_back(nested_lowered_body[j]);
+                for (ASR::stmt_t* stmt : lower_nested_stmt(innermost_loop->m_body[i])) {
+                    loop_body.push_back(stmt);
                 }
-                nested_lowered_body = body_copy;
+                if (failed()) return nullptr;
             }
             
             // Create the distributed DoLoop
@@ -8874,6 +8734,253 @@ public:
     }
 };
 
+// Lowers every atomic construct, wherever it is nested. It runs after the
+// parallel regions are outlined, so that the temporaries it makes are local to
+// each thread. An update that the backend can do with an atomic instruction or a
+// compare-exchange loop stays an `Atomic` region with one assignment. Any other
+// construct becomes its statements between GOMP_atomic_start and GOMP_atomic_end.
+class LowerAtomicRegions: public PassUtils::PassVisitor<LowerAtomicRegions> {
+    PassOptions pass_options;
+
+    static bool is_pure_atomic_expr(const ASR::expr_t *e) {
+        if (!e) return true;
+        switch (e->type) {
+            case ASR::exprType::Var:
+            case ASR::exprType::IntegerConstant:
+            case ASR::exprType::UnsignedIntegerConstant:
+            case ASR::exprType::RealConstant:
+            case ASR::exprType::LogicalConstant:
+                return true;
+            case ASR::exprType::IntegerBinOp: {
+                auto *b = ASR::down_cast<ASR::IntegerBinOp_t>(e);
+                return is_pure_atomic_expr(b->m_left) && is_pure_atomic_expr(b->m_right);
+            }
+            case ASR::exprType::IntegerUnaryMinus:
+                return is_pure_atomic_expr(ASR::down_cast<ASR::IntegerUnaryMinus_t>(e)->m_arg);
+            case ASR::exprType::Cast:
+                return is_pure_atomic_expr(ASR::down_cast<ASR::Cast_t>(e)->m_arg);
+            case ASR::exprType::StructInstanceMember: {
+                auto *sm = ASR::down_cast<ASR::StructInstanceMember_t>(e);
+                return is_pure_atomic_expr(sm->m_v);
+            }
+            case ASR::exprType::ArrayItem: {
+                auto *ai = ASR::down_cast<ASR::ArrayItem_t>(e);
+                if (!is_pure_atomic_expr(ai->m_v)) return false;
+                for (size_t i = 0; i < ai->n_args; i++) {
+                    if (ai->m_args[i].m_left || ai->m_args[i].m_step) return false;
+                    if (!is_pure_atomic_expr(ai->m_args[i].m_right)) return false;
+                }
+                return true;
+            }
+            default:
+                return false;
+        }
+    }
+
+    static bool atomic_exprs_equal(const ASR::expr_t *a, const ASR::expr_t *b) {
+        if (a == b) return true;
+        if (!a || !b || a->type != b->type) return false;
+        switch (a->type) {
+            case ASR::exprType::Var:
+                return ASRUtils::symbol_get_past_external(ASR::down_cast<ASR::Var_t>(a)->m_v) ==
+                       ASRUtils::symbol_get_past_external(ASR::down_cast<ASR::Var_t>(b)->m_v);
+            case ASR::exprType::IntegerConstant:
+                return ASR::down_cast<ASR::IntegerConstant_t>(a)->m_n ==
+                       ASR::down_cast<ASR::IntegerConstant_t>(b)->m_n;
+            case ASR::exprType::IntegerBinOp: {
+                auto *ba = ASR::down_cast<ASR::IntegerBinOp_t>(a);
+                auto *bb = ASR::down_cast<ASR::IntegerBinOp_t>(b);
+                return ba->m_op == bb->m_op &&
+                       atomic_exprs_equal(ba->m_left, bb->m_left) &&
+                       atomic_exprs_equal(ba->m_right, bb->m_right);
+            }
+            case ASR::exprType::IntegerUnaryMinus:
+                return atomic_exprs_equal(
+                    ASR::down_cast<ASR::IntegerUnaryMinus_t>(a)->m_arg,
+                    ASR::down_cast<ASR::IntegerUnaryMinus_t>(b)->m_arg);
+            case ASR::exprType::Cast: {
+                auto *ca = ASR::down_cast<ASR::Cast_t>(a);
+                auto *cb = ASR::down_cast<ASR::Cast_t>(b);
+                return ca->m_kind == cb->m_kind && atomic_exprs_equal(ca->m_arg, cb->m_arg);
+            }
+            case ASR::exprType::StructInstanceMember: {
+                auto *sa = ASR::down_cast<ASR::StructInstanceMember_t>(a);
+                auto *sb = ASR::down_cast<ASR::StructInstanceMember_t>(b);
+                return ASRUtils::symbol_get_past_external(sa->m_m) ==
+                       ASRUtils::symbol_get_past_external(sb->m_m) &&
+                       atomic_exprs_equal(sa->m_v, sb->m_v);
+            }
+            case ASR::exprType::ArrayItem: {
+                auto *aa = ASR::down_cast<ASR::ArrayItem_t>(a);
+                auto *ab = ASR::down_cast<ASR::ArrayItem_t>(b);
+                if (aa->n_args != ab->n_args || !atomic_exprs_equal(aa->m_v, ab->m_v)) {
+                    return false;
+                }
+                for (size_t i = 0; i < aa->n_args; i++) {
+                    if (!atomic_exprs_equal(aa->m_args[i].m_right, ab->m_args[i].m_right)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            default:
+                return false;
+        }
+    }
+
+    static bool is_lockfree_atomic_update(const ASR::OMPRegion_t &x) {
+        if (x.n_clauses != 0 || x.n_body != 1) return false;
+        if (!ASR::is_a<ASR::Assignment_t>(*x.m_body[0])) return false;
+        ASR::Assignment_t *assign = ASR::down_cast<ASR::Assignment_t>(x.m_body[0]);
+        if (assign->m_overloaded != nullptr || assign->m_move_allocation) return false;
+        ASR::expr_t *tgt = assign->m_target;
+        if (!ASR::is_a<ASR::Var_t>(*tgt) &&
+            !ASR::is_a<ASR::ArrayItem_t>(*tgt) &&
+            !ASR::is_a<ASR::StructInstanceMember_t>(*tgt)) {
+            return false;
+        }
+        if (!is_pure_atomic_expr(tgt)) return false;
+        ASR::ttype_t *raw_t = ASRUtils::expr_type(tgt);
+        if (ASR::is_a<ASR::Allocatable_t>(*raw_t)) return false;
+        ASR::ttype_t *t = ASRUtils::type_get_past_pointer(raw_t);
+        if (ASRUtils::is_array(t)) return false;
+        if (ASR::is_a<ASR::Integer_t>(*t)) {
+            int kind = ASR::down_cast<ASR::Integer_t>(t)->m_kind;
+            if (kind != 4 && kind != 8) return false;
+            if (!ASR::is_a<ASR::IntegerBinOp_t>(*assign->m_value)) return false;
+            auto *bin = ASR::down_cast<ASR::IntegerBinOp_t>(assign->m_value);
+            if (bin->m_op != ASR::binopType::Add &&
+                bin->m_op != ASR::binopType::Sub &&
+                bin->m_op != ASR::binopType::Mul) {
+                return false;
+            }
+            if (atomic_exprs_equal(tgt, bin->m_left)) return true;
+            if ((bin->m_op == ASR::binopType::Add || bin->m_op == ASR::binopType::Mul) &&
+                atomic_exprs_equal(tgt, bin->m_right)) {
+                return true;
+            }
+            return false;
+        }
+        if (ASR::is_a<ASR::Real_t>(*t)) {
+            int kind = ASR::down_cast<ASR::Real_t>(t)->m_kind;
+            if (kind != 4 && kind != 8) return false;
+            if (!ASR::is_a<ASR::RealBinOp_t>(*assign->m_value)) return false;
+            auto *bin = ASR::down_cast<ASR::RealBinOp_t>(assign->m_value);
+            if (bin->m_op != ASR::binopType::Add &&
+                bin->m_op != ASR::binopType::Sub &&
+                bin->m_op != ASR::binopType::Mul &&
+                bin->m_op != ASR::binopType::Div) {
+                return false;
+            }
+            if (atomic_exprs_equal(tgt, bin->m_left)) return true;
+            if ((bin->m_op == ASR::binopType::Add || bin->m_op == ASR::binopType::Mul) &&
+                atomic_exprs_equal(tgt, bin->m_right)) {
+                return true;
+            }
+            return false;
+        }
+        return false;
+    }
+
+    // An operand that the backend evaluates in place. Later passes can put
+    // statements in front of the assignment for any other operand, such as
+    // a function reference with an array argument.
+    static bool is_atomic_operand_evaluated_in_place(const ASR::expr_t *e) {
+        switch (e->type) {
+            case ASR::exprType::IntegerBinOp: {
+                auto *b = ASR::down_cast<ASR::IntegerBinOp_t>(e);
+                return b->m_op != ASR::binopType::Pow &&
+                    is_atomic_operand_evaluated_in_place(b->m_left) &&
+                    is_atomic_operand_evaluated_in_place(b->m_right);
+            }
+            case ASR::exprType::RealBinOp: {
+                auto *b = ASR::down_cast<ASR::RealBinOp_t>(e);
+                return b->m_op != ASR::binopType::Pow &&
+                    is_atomic_operand_evaluated_in_place(b->m_left) &&
+                    is_atomic_operand_evaluated_in_place(b->m_right);
+            }
+            case ASR::exprType::IntegerUnaryMinus:
+                return is_atomic_operand_evaluated_in_place(
+                    ASR::down_cast<ASR::IntegerUnaryMinus_t>(e)->m_arg);
+            case ASR::exprType::RealUnaryMinus:
+                return is_atomic_operand_evaluated_in_place(
+                    ASR::down_cast<ASR::RealUnaryMinus_t>(e)->m_arg);
+            case ASR::exprType::Cast:
+                return is_atomic_operand_evaluated_in_place(
+                    ASR::down_cast<ASR::Cast_t>(e)->m_arg);
+            default:
+                return is_pure_atomic_expr(e);
+        }
+    }
+
+    // For the lock-free update `x = x op expr` or `x = expr op x`,
+    // evaluates `expr` into a scalar temporary before the atomic region
+    // unless the backend can evaluate it in place. Only the read and the
+    // write of `x` have to be atomic. The temporary is a local variable of
+    // the procedure that holds the region, so each thread has its own.
+    void evaluate_atomic_operand(ASR::Assignment_t *assign) {
+        ASR::expr_t **left = nullptr, **right = nullptr;
+        if (ASR::is_a<ASR::IntegerBinOp_t>(*assign->m_value)) {
+            auto *bin = ASR::down_cast<ASR::IntegerBinOp_t>(assign->m_value);
+            left = &bin->m_left;
+            right = &bin->m_right;
+        } else {
+            auto *bin = ASR::down_cast<ASR::RealBinOp_t>(assign->m_value);
+            left = &bin->m_left;
+            right = &bin->m_right;
+        }
+        ASR::expr_t **operand = atomic_exprs_equal(assign->m_target, *left)
+            ? right : left;
+        if (is_atomic_operand_evaluated_in_place(*operand)) return;
+        Location loc = (*operand)->base.loc;
+        ASRUtils::ASRBuilder b(al, loc);
+        ASR::expr_t *value = b.Variable(current_scope,
+            current_scope->get_unique_name("omp_atomic_operand"),
+            ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(*operand)), ASR::intentType::Local);
+        pass_result.push_back(al, b.Assignment(value, *operand));
+        *operand = value;
+    }
+
+    ASR::stmt_t *call_runtime(const Location &loc, const std::string &name) {
+        return ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+            import_omp_runtime_symbol(al, pass_options, current_scope, loc, name),
+            nullptr, nullptr, 0, nullptr, false));
+    }
+
+public:
+    LowerAtomicRegions(Allocator &al_, const PassOptions &pass_options_):
+        PassVisitor(al_, nullptr), pass_options(pass_options_) {}
+
+    void visit_Function(const ASR::Function_t &x) {
+        if (pass_options.skip_bodies_defined_elsewhere
+                && ASRUtils::is_defined_elsewhere(x)) {
+            return;
+        }
+        PassVisitor::visit_Function(x);
+    }
+
+    void visit_OMPRegion(const ASR::OMPRegion_t &x) {
+        if (x.m_region != ASR::omp_region_typeType::Atomic) {
+            PassVisitor::visit_OMPRegion(x);
+            return;
+        }
+        Location loc = x.base.base.loc;
+        pass_result.reserve(al, x.n_body + 2);
+        if (is_lockfree_atomic_update(x)) {
+            evaluate_atomic_operand(
+                ASR::down_cast<ASR::Assignment_t>(x.m_body[0]));
+            retain_original_stmt = true;
+            return;
+        }
+        pass_result.push_back(al, call_runtime(loc, "gomp_atomic_start"));
+        for (size_t i = 0; i < x.n_body; i++) {
+            pass_result.push_back(al, x.m_body[i]);
+        }
+        pass_result.push_back(al, call_runtime(loc, "gomp_atomic_end"));
+    }
+};
+
 // Under --fast, privatize loop-invariant scalar `!$OMP ATOMIC` additive
 // updates inside outlined OpenMP parallel region functions:
 //   DO i = ...
@@ -9106,6 +9213,11 @@ class PrivatizeLoopScalarAtomicAdds {
             } else if (ASR::is_a<ASR::Select_t>(*s)) {
                 auto *sel = ASR::down_cast<ASR::Select_t>(s);
                 for (size_t j = 0; j < sel->n_body; j++) {
+                    if (ASR::is_a<ASR::CaseStmt_Range_t>(*sel->m_body[j])) {
+                        auto *range = ASR::down_cast<ASR::CaseStmt_Range_t>(sel->m_body[j]);
+                        rewrite_stmts_in_loop(range->m_body, range->n_body, acc_vars);
+                        continue;
+                    }
                     auto *cb = ASR::down_cast<ASR::CaseStmt_t>(sel->m_body[j]);
                     rewrite_stmts_in_loop(cb->m_body, cb->n_body, acc_vars);
                 }
@@ -9347,6 +9459,8 @@ void pass_replace_openmp(Allocator &al, ASR::TranslationUnit_t &unit,
             v.visit_TranslationUnit(unit);
         });
         if (v.failed()) return;
+        LowerAtomicRegions atomics(al, pass_options);
+        atomics.visit_TranslationUnit(unit);
         if (pass_options.fast) {
             PrivatizeLoopScalarAtomicAdds privatizer(al);
             privatizer.run(unit);
