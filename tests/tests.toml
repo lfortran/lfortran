@@ -9497,3 +9497,6 @@ options = "--std=f23"
 filename = "errors/c_ptr_assign_mismatch.f90"
 semantics_only_cc = true
 
+[[test]]
+filename = "../integration_tests/data_main_program_03.f90"
+llvm = true
