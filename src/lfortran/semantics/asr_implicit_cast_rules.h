@@ -144,6 +144,40 @@ public:
           new_data, new_array_type, array->m_storage_format));
   }
 
+  // The conversion `cast_kind` of the constant array `value` to elements of
+  // the type `dest_type`, or nullptr if it cannot be folded.
+  static ASR::expr_t* fold_array_cast(Allocator &al,
+      const Location &loc, ASR::expr_t *value, ASR::cast_kindType cast_kind,
+      ASR::ttype_t *dest_type) {
+    if (!ASR::is_a<ASR::ArrayConstant_t>(*value) ||
+        !ASRUtils::is_array_constant_element_type(dest_type)) {
+      return nullptr;
+    }
+    ASR::ArrayConstant_t *array = ASR::down_cast<ASR::ArrayConstant_t>(value);
+    int64_t n = ASRUtils::get_fixed_size_of_array(array->m_type);
+    Vec<ASR::expr_t*> elements;
+    elements.reserve(al, n);
+    for (int64_t i = 0; i < n; i++) {
+      ASR::expr_t *element = ASRUtils::expr_value(ASRUtils::EXPR(
+          ASRUtils::make_Cast_t_value(al, loc,
+              ASRUtils::fetch_ArrayConstant_value(al, array, i), cast_kind,
+              dest_type)));
+      if (element == nullptr) {
+        return nullptr;
+      }
+      elements.push_back(al, element);
+    }
+    ASR::Array_t *array_type = ASR::down_cast<ASR::Array_t>(
+        ASRUtils::type_get_past_allocatable_pointer(array->m_type));
+    ASR::ttype_t *type = ASRUtils::TYPE(ASR::make_Array_t(al,
+        dest_type->base.loc, dest_type, array_type->m_dims, array_type->n_dims,
+        ASR::array_physical_typeType::FixedSizeArray,
+        ASR::memory_spaceType::Global));
+    return ASRUtils::EXPR(ASRUtils::make_ArrayConstant_t_util(al,
+        value->base.loc, ASRUtils::set_ArrayConstant_data(elements.p, n,
+        dest_type), type, array->m_storage_format));
+  }
+
   /*
    * Adds ImplicitCast node if necessary.
    *
@@ -563,7 +597,8 @@ public:
                       ASR::down_cast<ASR::ComplexConstant_t>(value),
                       ASR::cast_kindType::ComplexToReal, dest_type2);
                 } else {
-                  value = nullptr;
+                  value = fold_array_cast(al, a_loc, value,
+                      ASR::cast_kindType::ComplexToReal, dest_type2);
                 }
             }
         } else if ((ASR::cast_kindType)cast_kind == ASR::cast_kindType::ComplexToInteger) {
@@ -586,7 +621,8 @@ public:
                         ival, dest_type2);
                   }
                 } else {
-                  value = nullptr;
+                  value = fold_array_cast(al, a_loc, value,
+                      ASR::cast_kindType::ComplexToInteger, dest_type2);
                 }
             }
         } else if ((ASR::cast_kindType)cast_kind == ASR::cast_kindType::IntegerToInteger) {
