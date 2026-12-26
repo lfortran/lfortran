@@ -1,0 +1,13 @@
+{
+    "basename": "llvm-global_struct_setup_01-14f2403",
+    "cmd": "lfortran --no-color --show-llvm {infile} -o {outfile}",
+    "infile": "tests/global_struct_setup_01.f90",
+    "infile_hash": "92837186561829cfd6f65c851c47cd4c6f881b4c0ef7679f43bbaa51",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "llvm-global_struct_setup_01-14f2403.stdout",
+    "stdout_hash": "5236c94dfc29c11afcadbe09253f956fe7f6cc86bfd3e90033e65fd3",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}
