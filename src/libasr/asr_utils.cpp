@@ -4693,11 +4693,15 @@ ASR::symbol_t* resolve_defined_io_procedure(std::string &read_write, ASR::expr_t
             err("Only generic procedures can be used for overloaded read/write statement, found " + std::to_string(orig_sym->type), loc);
         }
     };
-    // The generic interface visible in the scope, then the type-bound generic
-    // of the item's type.
+    // The generic interface visible in the scope, or else one that it hides
+    // in a scope around it (F2023 15.5.5.2), then the type-bound generic of the
+    // item's type.
     ASR::symbol_t* sym = curr_scope->resolve_symbol(read_write);
-    if (sym) {
+    while (sym != nullptr && a_name == nullptr) {
         resolve_generic(sym);
+        if (a_name == nullptr) {
+            sym = host_generic(sym, read_write, false);
+        }
     }
     if (a_name == nullptr && ASR::is_a<ASR::StructType_t>(*arg_type)) {
         ASR::Struct_t* arg_struct = ASR::down_cast<ASR::Struct_t>(ASRUtils::symbol_get_past_external(ASRUtils::get_struct_sym_from_struct_expr(item)));
