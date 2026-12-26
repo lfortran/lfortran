@@ -1848,7 +1848,12 @@ end module
                 }, stack);
         }
         for (auto& calls: heap_calls) {
-            CHECK(calls[1] < calls[0]);
+            if (fast) {
+                CHECK(calls[0] == 0);
+                CHECK(calls[1] == 0);
+            } else {
+                CHECK(calls[1] < calls[0]);
+            }
         }
     }
 }
@@ -4171,8 +4176,9 @@ end module
                 CAPTURE(procedure);
                 CAPTURE(allocations);
                 CHECK(evaluate_calls > 0);
-                CHECK(allocations == evaluate_calls *
-                    ((procedure == "derivative" || fast) ? 1 : 2));
+                // With --fast the results are not on the heap
+                CHECK(allocations == (fast ? 0 : evaluate_calls *
+                    (procedure == "derivative" ? 1 : 2)));
             });
     }
 }

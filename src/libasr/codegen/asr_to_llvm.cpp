@@ -1685,27 +1685,23 @@ public:
         void check_call_args(ASR::symbol_t* callee_sym, ASR::call_arg_t* args, size_t n_args) {
             ASR::symbol_t* s = callee_sym ? ASRUtils::symbol_get_past_external(callee_sym) : nullptr;
             // An overriding procedure has the same dummy arguments as the
-            // procedure bound to the declared type, except for the passed
-            // object, which is not among `args` (F2018 7.5.7.3)
-            const ASR::StructMethodDeclaration_t* method = nullptr;
+            // procedure bound to the declared type, except for the type of
+            // the passed object (F2018 7.5.7.3), which is among `args`
             if (s && ASR::is_a<ASR::StructMethodDeclaration_t>(*s)) {
-                method = ASR::down_cast<ASR::StructMethodDeclaration_t>(s);
-                s = ASRUtils::symbol_get_past_external(method->m_proc);
+                s = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::StructMethodDeclaration_t>(s)->m_proc);
             }
             ASR::Function_t* callee = (s && ASR::is_a<ASR::Function_t>(*s))
                 ? ASR::down_cast<ASR::Function_t>(s) : nullptr;
-            size_t passed_object = callee && method
-                ? ASRUtils::passed_object_index(*method, callee) : n_args;
             for (size_t i = 0; i < n_args; i++) {
                 if (!args[i].m_value) continue;
                 const ASR::Variable_t* v = as_candidate(args[i].m_value, true);
                 if (!v) continue;
-                size_t j = i < passed_object ? i : i + 1;
-                if (!callee || j >= callee->n_args || !ASR::is_a<ASR::Var_t>(*callee->m_args[j])) {
+                if (!callee || i >= callee->n_args || !ASR::is_a<ASR::Var_t>(*callee->m_args[i])) {
                     disqualified.insert(v);
                     continue;
                 }
-                ASR::Variable_t* dummy = EXPR2VAR(callee->m_args[j]);
+                ASR::Variable_t* dummy = EXPR2VAR(callee->m_args[i]);
                 if (ASRUtils::is_allocatable(dummy->m_type) ||
                         ASRUtils::is_pointer(dummy->m_type) ||
                         dummy->m_target_attr) {

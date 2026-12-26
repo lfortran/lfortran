@@ -7868,6 +7868,7 @@ RUN(NAME array_section_copy_in_01 LABELS gfortran llvm)
 RUN(NAME allocatable_loop_01 LABELS gfortran llvm)
 RUN(NAME arena_associate_01 LABELS gfortran llvm) # reallocated in ASSOCIATE
 RUN(NAME arena_associate_02 LABELS gfortran llvm) # nested constructs
+RUN(NAME type_bound_allocatable_dummy_01 LABELS gfortran llvm)
 RUN(NAME segment_sum_01 LABELS gfortran llvm) # segments whose bounds reference a function with side effects
 RUN(NAME vector_subscript_05 LABELS gfortran llvm) # reductions of x(idx) without a temporary
 RUN(NAME vector_subscript_06 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays) # elementwise value with x(idx) operands
