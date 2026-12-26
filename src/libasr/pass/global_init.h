@@ -29,8 +29,13 @@ namespace LCompilers {
     // own initializer correct, which a target startup hook calls with no
     // ordering at all.
     //
-    // Nothing calls any of them twice, so under `--fast` the guard is dropped
-    // and the body is the initialization statements themselves. The guard at
+    // With separate compilation, the initializer of a module first calls those
+    // of the modules it depends on, inside its guard, so that it can be called
+    // from any object file.
+    //
+    // Otherwise nothing calls any of them twice, so under `--fast` the guard is
+    // dropped and the body is the initialization statements themselves. The
+    // guards of modules stay with separate compilation. The guard at
     // the top of a procedure or block body is a different thing — it is the
     // save attribute of an initialized local, so it decides behaviour rather
     // than repeating a call that cannot happen — and is kept in every mode.

@@ -1,0 +1,13 @@
+{
+    "basename": "fortran-global_init_dependencies_02-cd1aa6d",
+    "cmd": "lfortran --pass=global_init,global_init_wire --show-fortran --no-color {infile} -o {outfile} --no-error-banner  --line=-1 --column=-1 --separate-compilation --fast",
+    "infile": "tests/global_init_dependencies_02.f90",
+    "infile_hash": "6ff8fab66ee74fb1b51b4f3545d675520313c744a21133edd4b34f8b",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "fortran-global_init_dependencies_02-cd1aa6d.f90",
+    "stdout_hash": "4b67cde02a76c3db9e7ceff488d061aa336e7260106ab49c4d8d7dd1",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

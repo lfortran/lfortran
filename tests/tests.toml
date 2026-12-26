@@ -8973,6 +8973,21 @@ filename = "../integration_tests/global_init_01.f90"
 pass = "global_init,global_init_wire"
 
 [[test]]
+filename = "global_init_dependencies_01.f90"
+fortran = true
+# With separate compilation, the initializer of a module or submodule first
+# calls those of the modules it uses, directly or not, in dependency order.
+pass = "global_init,global_init_wire"
+options = "--separate-compilation"
+
+[[test]]
+filename = "global_init_dependencies_02.f90"
+fortran = true
+# The guards of modules stay, since an initializer is called more than once.
+pass = "global_init,global_init_wire"
+options = "--separate-compilation --fast"
+
+[[test]]
 filename = "../integration_tests/coarrays_50.f90"
 fortran = true
 # Saved coarrays declared by procedures -- one a module procedure, one an
