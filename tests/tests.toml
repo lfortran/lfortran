@@ -9505,3 +9505,7 @@ options = "--std=f23"
 filename = "errors/c_ptr_assign_mismatch.f90"
 semantics_only_cc = true
 
+[[test]]
+filename = "parenthesized_argument_01.f90"
+asr = true
+fortran = true
