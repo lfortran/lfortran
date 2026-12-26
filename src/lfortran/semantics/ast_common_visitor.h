@@ -3563,6 +3563,10 @@ public:
     // and the scope that owns them. Null outside of a statement body.
     Vec<ASR::stmt_t*> *current_body = nullptr;
     SymbolTable *current_body_scope = nullptr;
+    // The statements that DATA statements of the main program need at run
+    // time. They run before its first executable statement, wherever the DATA
+    // statement is.
+    Vec<ASR::stmt_t*> *main_program_data_stmts = nullptr;
 
     // Makes `body`, a statement list of `scope`, current and restores the
     // previous one even when the visit throws SemanticAbort, which would
@@ -7010,31 +7014,40 @@ public:
             || ASR::is_a<ASR::Block_t>(*owner));
     }
 
-    // Whether a DATA object is held in a local's initialized SAVE storage.
-    bool data_object_has_saved_initializer(ASR::expr_t* object) {
+    // Whether the initial value of a DATA object needs no assignment. The
+    // variables of the main program have the SAVE attribute (F2018 8.5.16),
+    // whatever their storage type is here: they get their initial values once,
+    // before the first statement.
+    bool data_object_has_initial_value(ASR::expr_t* object) {
         if (ASR::is_a<ASR::ArrayItem_t>(*object)) {
-            return data_object_has_saved_initializer(
+            return data_object_has_initial_value(
                 ASR::down_cast<ASR::ArrayItem_t>(object)->m_v);
         }
         if (ASR::is_a<ASR::ArraySection_t>(*object)) {
-            return data_object_has_saved_initializer(
+            return data_object_has_initial_value(
                 ASR::down_cast<ASR::ArraySection_t>(object)->m_v);
         }
         if (ASR::is_a<ASR::StructInstanceMember_t>(*object)) {
-            return data_object_has_saved_initializer(
+            return data_object_has_initial_value(
                 ASR::down_cast<ASR::StructInstanceMember_t>(object)->m_v);
         }
         if (ASR::is_a<ASR::StringSection_t>(*object)) {
-            return data_object_has_saved_initializer(
+            return data_object_has_initial_value(
                 ASR::down_cast<ASR::StringSection_t>(object)->m_arg);
         }
         ASR::Variable_t* v = ASRUtils::expr_to_variable_or_null(object);
         if (!v) return false;
+        if (v->m_symbolic_value == nullptr) return false;
         ASR::symbol_t* owner = ASRUtils::get_asr_owner(&v->base);
+        if (owner && ASR::is_a<ASR::Program_t>(*owner)) {
+            // Also of a variable in a common block, whose static storage
+            // gets the value
+            return v->m_storage != ASR::storage_typeType::Parameter;
+        }
         return is_data_saved_local_owner(owner)
             && (v->m_storage == ASR::storage_typeType::Save
                 || v->m_storage == ASR::storage_typeType::Threadprivate)
-            && v->m_symbolic_value != nullptr && v->m_common_block == nullptr;
+            && v->m_common_block == nullptr;
     }
 
     // The elements of an array that an array section in a DATA statement
@@ -7442,7 +7455,7 @@ public:
                                 body.p, body.size(), arr_type,
                                 ASR::arraystorageType::ColMajor));
                         set_data_initial_value(v2, arr_const);
-                        if (data_object_has_saved_initializer(object)) return;
+                        if (data_object_has_initial_value(object)) return;
                     }
                 }
                 ASRUtils::make_ArrayBroadcast_t_util(al, x.base.base.loc, object, expression_value);
@@ -8106,7 +8119,7 @@ public:
     }
 
     // Gives each array of `elements` its initial value once. The elements of
-    // an array that this does not save are also assigned on every execution.
+    // an array for which this is not enough are assigned at run time.
     void set_data_local_elements_value(const AST::DataStmt_t &data_stmt,
             const std::vector<DataLocalElement> &elements) {
         std::vector<ASR::Variable_t*> arrays;
@@ -8122,7 +8135,7 @@ public:
         }
         std::map<ASR::Variable_t*, std::vector<ASR::stmt_t*>> array_stmts;
         for (const DataLocalElement &e : elements) {
-            if (!data_object_has_saved_initializer(&e.target->base)) {
+            if (!data_object_has_initial_value(&e.target->base)) {
                 ASR::expr_t* target = &e.target->base;
                 ASR::expr_t* rhs = e.value;
                 ASRUtils::make_ArrayBroadcast_t_util(al, data_stmt.base.base.loc,
@@ -8190,7 +8203,7 @@ public:
             module_elements = &statement_module_elements;
             component_elements = &statement_component_elements;
         }
-        // In a procedure or BLOCK, the elements of local arrays are collected
+        // Outside of modules, the elements of local arrays are collected
         // for the whole statement, so that each array gets its initial value
         // once instead of once per element.
         std::vector<DataLocalElement> statement_local_elements;
@@ -8310,8 +8323,11 @@ public:
                         ASR::Variable_t* arr_var = nullptr;
                         int64_t flat = 0;
                         ASR::expr_t* element_value = ASRUtils::expr_value(value);
-                        if (array_item_expr && element_value && is_data_saved_local_owner(
-                                    ASRUtils::get_asr_owner(array_item_expr->m_v))
+                        ASR::symbol_t* array_owner = array_item_expr
+                            ? ASRUtils::get_asr_owner(array_item_expr->m_v) : nullptr;
+                        if (array_item_expr && element_value
+                                && (is_data_saved_local_owner(array_owner)
+                                    || (array_owner && ASR::is_a<ASR::Program_t>(*array_owner)))
                                 && data_array_element_position(array_item_expr,
                                     arr_var, flat)) {
                             local_elements->push_back({arr_var, flat,
@@ -9385,7 +9401,7 @@ public:
             // as it causes issues in LLVM codegen - rely on assignment instead
             if (!ASR::is_a<ASR::Pointer_t>(*v2->m_type)) {
                 set_data_initial_value(v2, symbolic_expr);
-                if (data_object_has_saved_initializer(object)) return;
+                if (data_object_has_initial_value(object)) return;
             }
         } else if (ASR::is_a<ASR::ArrayItem_t>(*object)) {
             // This is the following case:
@@ -9401,7 +9417,7 @@ public:
             // initialization (e.g. in BLOCK DATA) works correctly.
             if (set_data_array_element_value(ASR::down_cast<ASR::ArrayItem_t>(object),
                 [&](ASR::expr_t* /*previous*/) { return symbolic_expr; },
-                x.base.base.loc) && data_object_has_saved_initializer(object)) {
+                x.base.base.loc) && data_object_has_initial_value(object)) {
                 return;
             }
         } else if (ASR::is_a<ASR::StringSection_t>(*object)) {
@@ -9412,7 +9428,7 @@ public:
             if (set_data_substring_value(
                     ASR::down_cast<ASR::StringSection_t>(object),
                     symbolic_expr, x.base.base.loc)) {
-                if (data_object_has_saved_initializer(object)) return;
+                if (data_object_has_initial_value(object)) return;
             } else if (in_block_data) {
                 diag.add(Diagnostic(
                     "a DATA statement of a BLOCK DATA program unit can only "
@@ -9613,6 +9629,33 @@ public:
         }
     }
 
+    // Whether the variables declared or implicitly typed in `scope` are those
+    // of the main program: it is its scope or that of an ASSOCIATE in it.
+    bool is_main_program_scope(SymbolTable *scope) const {
+        if (main_program_data_stmts == nullptr) return false;
+        while (scope->asr_owner != nullptr
+                && ASR::is_a<ASR::symbol_t>(*scope->asr_owner)
+                && ASR::is_a<ASR::AssociateBlock_t>(
+                    *ASR::down_cast<ASR::symbol_t>(scope->asr_owner))) {
+            scope = scope->parent;
+        }
+        return scope->asr_owner != nullptr
+            && ASR::is_a<ASR::symbol_t>(*scope->asr_owner)
+            && ASR::is_a<ASR::Program_t>(
+                *ASR::down_cast<ASR::symbol_t>(scope->asr_owner));
+    }
+
+    // Whether DATA assigns to the equivalence alias `v` of a main program at
+    // run time: when its storage is not known, or is so large that its values
+    // are kept out of the executable.
+    static bool data_assigns_to_equivalence_alias(ASR::Variable_t *v,
+            const EquivalenceAlias &alias) {
+        return ASR::is_a<ASR::Program_t>(*ASRUtils::get_asr_owner(&v->base))
+            && (alias.storage == nullptr
+                || ASRUtils::get_type_byte_size(alias.storage->m_type)
+                    > MAX_STATIC_DATA_ARRAY_BYTES);
+    }
+
     // A DATA statement gives an equivalence alias its values as if it were
     // not associated, starting from the initial value of its part of the
     // storage. What the statement changes is then set in the initial value of
@@ -9635,10 +9678,8 @@ public:
         try {
             for (ASR::Variable_t *v : variables) {
                 auto it = equivalence_aliases.find(v);
-                // In a main program, which is executed once, DATA assigns to
-                // the alias.
                 if (it == equivalence_aliases.end()
-                        || ASR::is_a<ASR::Program_t>(*ASRUtils::get_asr_owner(&v->base))
+                        || data_assigns_to_equivalence_alias(v, it->second)
                         || std::any_of(aliases.begin(), aliases.end(),
                             [&](const DataAlias &a) { return a.variable == v; })) {
                     continue;
@@ -9668,7 +9709,13 @@ public:
                     x.base.base.loc, false);
                 aliases.back().previous = initial_storage_bytes(*v);
             }
-            initialize_data_objects(x);
+            {
+                CurrentBodyScope body_scope(*this,
+                    is_main_program_scope(current_scope)
+                        ? main_program_data_stmts : current_body,
+                    current_body_scope);
+                initialize_data_objects(x);
+            }
             std::vector<std::vector<uint8_t>> bytes;
             for (DataAlias &a : aliases) {
                 bytes.push_back(initial_storage_bytes(*a.variable));

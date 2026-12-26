@@ -1,0 +1,120 @@
+; ModuleID = 'LFortran'
+source_filename = "LFortran"
+target datalayout = "..."
+
+%point.3 = type { i32, i32 }
+%string_descriptor = type { i8*, i64 }
+%point.3_class = type <{ i32 (...)**, %point.3* }>
+
+@data_main_program_03.points = internal global [3 x %point.3] [%point.3 { i32 1, i32 2 }, %point.3 { i32 1, i32 2 }, %point.3 { i32 1, i32 2 }]
+@data_main_program_03.points.__struct_init = internal global i1 false
+@_data = private global [6 x i8] c"x x x "
+@words = private global %string_descriptor { i8* getelementptr inbounds ([6 x i8], [6 x i8]* @_data, i32 0, i32 0), i64 2 }
+@string_const_data = private constant [1 x i8] c"x"
+@string_const = private global %string_descriptor { i8* getelementptr inbounds ([1 x i8], [1 x i8]* @string_const_data, i32 0, i32 0), i64 1 }
+@string_const_data.1 = private constant [1 x i8] c"x"
+@string_const.2 = private global %string_descriptor { i8* getelementptr inbounds ([1 x i8], [1 x i8]* @string_const_data.1, i32 0, i32 0), i64 1 }
+@"ERROR STOP" = private unnamed_addr constant [11 x i8] c"ERROR STOP\00", align 1
+@0 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
+@1 = private unnamed_addr constant [8 x i8] c"%s %d%s\00", align 1
+@2 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
+@3 = private unnamed_addr constant [8 x i8] c"%s %d%s\00", align 1
+
+define i32 @main(i32 %0, i8** %1) {
+.entry:
+  %arr_element1 = alloca %string_descriptor, align 8
+  %arr_element = alloca %string_descriptor, align 8
+  call void @_lpython_call_initial_functions(i32 %0, i8** %1)
+  %2 = load i1, i1* @data_main_program_03.points.__struct_init, align 1
+  br i1 %2, label %struct_init_done, label %struct_init
+
+struct_init:                                      ; preds = %.entry
+  store i1 true, i1* @data_main_program_03.points.__struct_init, align 1
+  br label %struct_init_done
+
+struct_init_done:                                 ; preds = %struct_init, %.entry
+  %3 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @words, i32 0, i32 0), align 8
+  %4 = getelementptr i8, i8* %3, i64 0
+  %5 = getelementptr %string_descriptor, %string_descriptor* %arr_element, i32 0, i32 0
+  store i8* %4, i8** %5, align 8
+  %6 = getelementptr %string_descriptor, %string_descriptor* %arr_element, i32 0, i32 1
+  store i64 2, i64* %6, align 8
+  %7 = getelementptr %string_descriptor, %string_descriptor* %arr_element, i32 0, i32 0
+  %8 = load i8*, i8** %7, align 8
+  %9 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const, i32 0, i32 0), align 8
+  %10 = call i32 @_lfortran_str_compare(i8* %8, i64 2, i8* %9, i64 1)
+  %11 = icmp ne i32 %10, 0
+  %12 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @words, i32 0, i32 0), align 8
+  %13 = getelementptr i8, i8* %12, i64 4
+  %14 = getelementptr %string_descriptor, %string_descriptor* %arr_element1, i32 0, i32 0
+  store i8* %13, i8** %14, align 8
+  %15 = getelementptr %string_descriptor, %string_descriptor* %arr_element1, i32 0, i32 1
+  store i64 2, i64* %15, align 8
+  %16 = getelementptr %string_descriptor, %string_descriptor* %arr_element1, i32 0, i32 0
+  %17 = load i8*, i8** %16, align 8
+  %18 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.2, i32 0, i32 0), align 8
+  %19 = call i32 @_lfortran_str_compare(i8* %17, i64 2, i8* %18, i64 1)
+  %20 = icmp ne i32 %19, 0
+  %21 = or i1 %11, %20
+  br i1 %21, label %then, label %else
+
+then:                                             ; preds = %struct_init_done
+  call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([8 x i8], [8 x i8]* @1, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i32 1, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @0, i32 0, i32 0))
+  call void @_lfortran_internal_alloc_finalize()
+  call void @exit(i32 1)
+  br label %ifcont
+
+else:                                             ; preds = %struct_init_done
+  br label %ifcont
+
+ifcont:                                           ; preds = %else, %then
+  %22 = load i32, i32* getelementptr inbounds ([3 x %point.3], [3 x %point.3]* @data_main_program_03.points, i32 0, i64 0, i32 0), align 4
+  %23 = icmp ne i32 %22, 1
+  %24 = load i32, i32* getelementptr inbounds ([3 x %point.3], [3 x %point.3]* @data_main_program_03.points, i32 0, i64 2, i32 1), align 4
+  %25 = icmp ne i32 %24, 2
+  %26 = or i1 %23, %25
+  br i1 %26, label %then2, label %else3
+
+then2:                                            ; preds = %ifcont
+  call void (i8*, ...) @_lcompilers_print_error(i8* getelementptr inbounds ([8 x i8], [8 x i8]* @3, i32 0, i32 0), i8* getelementptr inbounds ([11 x i8], [11 x i8]* @"ERROR STOP", i32 0, i32 0), i32 2, i8* getelementptr inbounds ([2 x i8], [2 x i8]* @2, i32 0, i32 0))
+  call void @_lfortran_internal_alloc_finalize()
+  call void @exit(i32 2)
+  br label %ifcont4
+
+else3:                                            ; preds = %ifcont
+  br label %ifcont4
+
+ifcont4:                                          ; preds = %else3, %then2
+  br label %return
+
+return:                                           ; preds = %ifcont4
+  br label %FINALIZE_SYMTABLE_data_main_program_03
+
+FINALIZE_SYMTABLE_data_main_program_03:           ; preds = %return
+  call void @_lfortran_internal_alloc_finalize()
+  ret i32 0
+}
+
+define internal void @data_main_program_03.__libasr_intent_out_reset_point(%point.3_class* %self) {
+.entry:
+  br label %return
+
+return:                                           ; preds = %.entry
+  br label %FINALIZE_SYMTABLE___libasr_intent_out_reset_point
+
+FINALIZE_SYMTABLE___libasr_intent_out_reset_point: ; preds = %return
+  ret void
+}
+
+declare void @_lpython_call_initial_functions(i32, i8**)
+
+; Function Attrs: nounwind readonly willreturn
+declare i32 @_lfortran_str_compare(i8*, i64, i8*, i64) #0
+
+declare void @_lcompilers_print_error(i8*, ...)
+
+declare void @_lfortran_internal_alloc_finalize()
+
+declare void @exit(i32)
+
+attributes #0 = { nounwind readonly willreturn }

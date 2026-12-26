@@ -282,16 +282,24 @@ class InitExprVisitor : public ASR::CallReplacerOnExpressionsVisitor<InitExprVis
                     !x.m_symbolic_value || !x.m_value ||
                     !ASR::is_a<ASR::ArrayConstant_t>(*x.m_symbolic_value) ||
                     !ASR::is_a<ASR::ArrayConstant_t>(*x.m_value) ||
-                    !ASR::is_a<ASR::Array_t>(*x.m_type) ||
-                    ASRUtils::extract_physical_type(x.m_type)
-                        != ASR::array_physical_typeType::FixedSizeArray) {
+                    !ASR::is_a<ASR::Array_t>(*x.m_type)) {
                 return false;
             }
+            ASR::array_physical_typeType physical_type =
+                ASRUtils::extract_physical_type(x.m_type);
             ASR::ttype_t* element_type = ASRUtils::type_get_past_array(x.m_type);
+            if (ASR::is_a<ASR::String_t>(*element_type)) {
+                return physical_type == ASR::array_physical_typeType::PointerArray
+                    && ASRUtils::get_fixed_size_of_array(x.m_type) > 0;
+            }
+            if (physical_type != ASR::array_physical_typeType::FixedSizeArray) {
+                return false;
+            }
             return ASR::is_a<ASR::Integer_t>(*element_type)
                 || ASR::is_a<ASR::Real_t>(*element_type)
                 || ASR::is_a<ASR::Logical_t>(*element_type)
-                || ASR::is_a<ASR::Complex_t>(*element_type);
+                || ASR::is_a<ASR::Complex_t>(*element_type)
+                || ASR::is_a<ASR::StructType_t>(*element_type);
         }
 
         void visit_Variable(const ASR::Variable_t &x) {
