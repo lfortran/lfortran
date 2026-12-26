@@ -2851,6 +2851,42 @@ end module
         }, false, false, false, enable_fast_safe);
 }
 
+TEST_CASE("LLVM generated helpers have the fast-math attributes under --fast") {
+    std::string source = R"(program p
+implicit none
+call run(1000)
+contains
+subroutine run(n)
+integer, intent(in) :: n
+real, allocatable :: a(:)
+allocate(a(n))
+call random_number(a)
+print *, maxval(a)
+end subroutine
+end program
+)";
+    // Inlining the finalizer of `a` keeps the attributes of the caller
+    // only if the finalizer has them too.
+    std::vector<std::pair<std::string, std::string>> procedures =
+        {{"run", "p.run"},
+         {"finalizer", "finalize_allocatable__Array_1_r32"}};
+    for (bool fast_math: {true, false}) {
+        inspect_definitions(source, true, procedures,
+            [&](const std::string &procedure, llvm::Function &fn) {
+                CAPTURE(procedure);
+                CHECK(fn.hasFnAttribute("no-nans-fp-math") == fast_math);
+                CHECK(fn.hasFnAttribute("unsafe-fp-math") == fast_math);
+            }, false, false, false,
+            [&](CompilerOptions &co) { co.po.no_fast_math = !fast_math; });
+    }
+    // The loop of MAXVAL ends up in `main`.
+    inspect_definitions(source, true, {{"main", "main"}},
+        [](const std::string &, llvm::Function &fn) {
+            CHECK(fn.getFnAttribute("no-nans-fp-math").getValueAsString()
+                == "true");
+        }, false, true);
+}
+
 TEST_CASE("LLVM loops are not runtime unrolled under --fast-safe") {
     std::string source = R"(module runtime_unroll_safe_m
 implicit none

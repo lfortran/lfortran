@@ -11662,13 +11662,6 @@ public:
                 command_line_args, false);
         llvm::Function *F = llvm::Function::Create(function_type,
                 llvm::Function::ExternalLinkage, program_fn_name, module.get());
-        if (compiler_options.po.assume_no_runtime_errors()
-                && !compiler_options.po.no_fast_math) {
-            F->addFnAttr("no-nans-fp-math", "true");
-            F->addFnAttr("no-infs-fp-math", "true");
-            F->addFnAttr("no-signed-zeros-fp-math", "true");
-            F->addFnAttr("unsafe-fp-math", "true");
-        }
         llvm::BasicBlock *BB = llvm::BasicBlock::Create(context,
                 ".entry", F);
         if (compiler_options.emit_debug_info) {
@@ -14979,6 +14972,24 @@ public:
         }
     }
 
+    // Adds the fast-math attributes to every function of the module, also to
+    // the generated helpers such as finalizers. Inlining a function without
+    // them clears them in the caller, and LLVM 11 vectorizes the maximum or
+    // minimum of an array only in a function that has "no-nans-fp-math".
+    void add_fast_math_attributes() {
+        if (!compiler_options.po.assume_no_runtime_errors()
+                || compiler_options.po.no_fast_math) {
+            return;
+        }
+        for (llvm::Function &fn: *module) {
+            if (fn.isDeclaration()) continue;
+            fn.addFnAttr("no-nans-fp-math", "true");
+            fn.addFnAttr("no-infs-fp-math", "true");
+            fn.addFnAttr("no-signed-zeros-fp-math", "true");
+            fn.addFnAttr("unsafe-fp-math", "true");
+        }
+    }
+
     void mark_allocator_accessors_pure() {
         if (!alias_info_enabled()) {
             return;
@@ -16722,13 +16733,6 @@ public:
         convert_call_args_depth = 0;
         list_call_arg_to_finalize.clear();
         bindc_stride_exits.clear();
-        if (compiler_options.po.assume_no_runtime_errors()
-                && !compiler_options.po.no_fast_math) {
-            F->addFnAttr("no-nans-fp-math", "true");
-            F->addFnAttr("no-infs-fp-math", "true");
-            F->addFnAttr("no-signed-zeros-fp-math", "true");
-            F->addFnAttr("unsafe-fp-math", "true");
-        }
         if (compiler_options.emit_debug_info) {
             llvm::DISubprogram *SP = nullptr;
             debug_emit_function(x, SP);
@@ -41488,6 +41492,7 @@ Result<std::unique_ptr<LLVMModule>> asr_to_llvm(ASR::TranslationUnit_t &asr,
         v.add_variable_alias_scopes();
         v.mark_fresh_allocations_noalias();
         v.mark_allocator_accessors_pure();
+        v.add_fast_math_attributes();
     } catch (const CodeGenError &e) {
         Error error;
         diagnostics.diagnostics.push_back(e.d);
