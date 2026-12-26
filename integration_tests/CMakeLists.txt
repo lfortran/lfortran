@@ -4282,6 +4282,9 @@ RUN(NAME defined_assignment_11 LABELS llvm) # GFortran 16.2 has an internal comp
 RUN(NAME defined_assignment_12 LABELS gfortran llvm)
 RUN(NAME defined_assignment_13 LABELS gfortran llvm)
 RUN(NAME defined_assignment_14 LABELS gfortran llvm)
+RUN(NAME defined_assignment_15 LABELS gfortran llvm)
+# gfortran 16 passes the variable on the right side itself
+RUN(NAME defined_assignment_16 LABELS llvm)
 RUN(NAME defined_assignment_elemental_01 LABELS gfortran llvm)
 RUN(NAME defined_assignment_elemental_02 LABELS gfortran llvm)
 RUN(NAME defined_assignment_elemental_03 LABELS gfortran llvm)

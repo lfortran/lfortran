@@ -75,6 +75,7 @@ the cases in the next section applies. The variable can be:
 | the real or imaginary part of a complex variable | `call f(z%re)` |
 | an allocatable variable, a pointer or its target | `call f(p)` |
 | a pointer that a function returns: its target is a variable | `call f(get_pointer())` |
+| the variable that a conditional argument chooses | `x` or `y` in `call f((c ? x : y))`, but not `(x)` in `call f((c ? (x) : y))` |
 | the object of a type-bound call | `s` in `call s%method()` |
 | an operand of a defined operator | `x` and `y` in `x .op. y` |
 | the left side of a defined assignment | `a` in `a = b` |
@@ -98,7 +99,7 @@ promises that the procedure does not change it.
 | an operand in parentheses of a defined operator | `(x) .op. y` | the same: it is the call `op((x), y)` |
 | the right side of a defined assignment | `b` in `a = b` | it is defined as `call assign(a, (b))` (F2023 15.4.3.4.3) |
 | the dummy argument has the VALUE attribute | `call f(x)` with `integer, value :: a` | that is what VALUE means |
-| an array section with a vector subscript | `call f(arr([1, 3]))` | the elements are gathered into a temporary, and the procedure must not change them. An elemental procedure gets each element by reference instead. |
+| an array section with a vector subscript | `call f(arr([1, 3]))` | the elements are gathered into a temporary, and the procedure must not change them |
 
 **`value` is not a variable:**
 
@@ -106,6 +107,7 @@ promises that the procedure does not change it.
 |------|---------|
 | a constant | `call f(5)`, or `call f(n)` with `integer, parameter :: n = 5` |
 | the result of an operation or a conversion | `call f(x + 1)`, `call f(real(x))` |
+| a unary plus: ASR has no node for it, so `value` is the variable, as for `(x)` | `call f(+x)` |
 | the result of a function that is not a pointer | `call f(g(x))` |
 | a constructor | `call f([1, 2, 3])`, `call f(t(1))` |
 | `null()` | `call f(null())` |
@@ -181,19 +183,40 @@ call look(tmp, arr)
 **Who makes the copy.** The `array_struct_temporary` pass copies arrays,
 characters and derived types into a temporary before the statement. The
 argument is then the temporary, and `by_reference` is `true`: the dummy argument
-is that temporary. Where nothing can tell the difference, the pass makes no copy
-and passes the variable itself, again with `by_reference` set to `true`: for a
-reference to a pure function, and for a defined assignment whose two sides cannot
-share storage.
+is that temporary.
+
+If an argument is in an arm of a conditional expression, the copy is made only
+if that arm is chosen: `(allocated(a) ? f((a)) : 0)` does not read `a` if it is
+not allocated.
+
+An elemental procedure with an array argument is called once per element, but a
+scalar argument that is passed by value has the same value in each of these
+calls. With `x = [1, 2, 3]`, `call add((x(2)), x)` adds 2 to each element, also
+to those after `x(2)`, which is 4 by then. So the pass stores the scalar in a
+temporary before the first call.
+
+Where nothing can tell the difference, the pass makes no copy and passes the
+variable itself, again with `by_reference` set to `true`. That is the case for:
+
+- a reference to a pure function, which cannot change any variable;
+- a defined assignment `a = b` whose two sides cannot share storage, if the
+  procedure cannot change `b` in any other way either: because it is pure, or
+  because `b` is a local variable that it has no access to. A variable of a
+  module, a dummy argument, a target and a variable of a scoping unit with
+  internal procedures are copied, because the procedure may define them. (A
+  defined assignment in a WHERE construct is not copied yet; the LLVM backend
+  cannot compile it either.)
 
 The same holds for an argument that is not a variable: once a pass has stored
 the value of `[1, 2, 3]` in a temporary, the argument is that temporary, passed
 by reference. It needs no second copy.
 
-The backend copies the other scalars at the call, because the call may not be
-evaluated: in `i <= n .and. f((a(i)))`, a copy made before the statement would
-read `a(i)` out of bounds. It also copies the argument of a VALUE dummy
-argument, by passing the value itself.
+The LLVM backend copies the scalars of the other types at the call, because the
+call may not be evaluated: in `i <= n .and. f((a(i)))`, a copy made before the
+statement would read `a(i)` out of bounds. It also copies the argument of a VALUE dummy
+argument, by passing the value itself. The other backends do not look at
+`by_reference` yet, so they pass these scalars by reference. (The Fortran backend
+prints the parentheses.)
 
 ### What the verifier checks
 

@@ -4241,6 +4241,49 @@ bool may_defined_assignment_value_share_target(ASR::expr_t* target,
         dummies_sharing_actual.count(target_root) > 0;
 }
 
+// Whether `procedure` may define the variable `value`, which is not one of its
+// actual arguments. A pure procedure defines no other variable. No procedure
+// can access a local variable that is not associated with any other variable
+// (see is_unaliased_designator), except for the internal procedures of its
+// scoping unit and, if it is saved, a recursive call.
+bool may_be_defined_by_procedure(ASR::expr_t* value, ASR::symbol_t* procedure) {
+    ASR::Function_t* function = ASRUtils::get_function(procedure);
+    if( function != nullptr && ASRUtils::get_FunctionType(function)->m_pure ) {
+        return false;
+    }
+    ASR::symbol_t* root = get_root_var(get_past_substring_and_complex_part(
+        ASRUtils::get_past_array_physical_cast(value)));
+    if( root == nullptr || !ASR::is_a<ASR::Variable_t>(*root) ) {
+        return true;
+    }
+    ASR::Variable_t* variable = ASR::down_cast<ASR::Variable_t>(root);
+    ASR::asr_t* owner = variable->m_parent_symtab->asr_owner;
+    if( owner == nullptr || !ASR::is_a<ASR::symbol_t>(*owner) ||
+            variable->m_intent != ASR::intentType::Local ||
+            !is_unaliased_designator(ASRUtils::get_past_array_physical_cast(value)) ) {
+        return true;
+    }
+    ASR::symbol_t* scope = ASR::down_cast<ASR::symbol_t>(owner);
+    bool is_program = ASR::is_a<ASR::Program_t>(*scope);
+    if( !is_program && !ASR::is_a<ASR::Function_t>(*scope) &&
+            !ASR::is_a<ASR::Block_t>(*scope) ) {
+        return true;
+    }
+    if( variable->m_storage != ASR::storage_typeType::Default &&
+            variable->m_storage != ASR::storage_typeType::TemporaryValue &&
+            !(is_program && variable->m_storage == ASR::storage_typeType::Save) ) {
+        return true;
+    }
+    for( const auto& item: variable->m_parent_symtab->get_scope() ) {
+        if( ASR::is_a<ASR::Function_t>(*item.second) &&
+            ASRUtils::get_FunctionType(ASR::down_cast<ASR::Function_t>(
+                item.second))->m_deftype == ASR::deftypeType::Implementation ) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Whether `x` is an array of integer, real or complex numbers whose element
 // type is that of `y`.
 bool is_numeric_array_of_element_type(ASR::ttype_t* x, ASR::ttype_t* y) {
@@ -7459,10 +7502,11 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
     }
 
     // The defined assignment `x1 = x2` passes `x2` by value. It is
-    // copied into a temporary before the call only if it may share storage
-    // with `x1`, such as `b` in `b = b` or `b%n` in `b = b%n`, so that
-    // defining the first dummy argument does not change the second.
-    void copy_defined_assignment_value_sharing_target(ASR::Assignment_t& x) {
+    // copied into a temporary before the call only if the call may change it:
+    // because it may share storage with `x1`, such as `b` in `b = b` or `b%n`
+    // in `b = b%n`, or because the procedure may define it itself, such as a
+    // variable of its module.
+    void copy_defined_assignment_value_changed_by_call(ASR::Assignment_t& x) {
         ASR::SubroutineCall_t* call = ASR::down_cast<ASR::SubroutineCall_t>(
             x.m_overloaded);
         if( call->n_args != 2 || call->m_args[1].m_by_reference ||
@@ -7473,17 +7517,21 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         // To the temporary, or to `x2` itself if nothing can tell the difference
         call->m_args[1].m_by_reference = true;
         if( inside_where || call->m_args[0].m_value == nullptr ||
-                !may_defined_assignment_value_share_target(call->m_args[0].m_value,
-                    value, dummies_sharing_actual) ) {
+                (!may_defined_assignment_value_share_target(call->m_args[0].m_value,
+                    value, dummies_sharing_actual) &&
+                 !may_be_defined_by_procedure(value, call->m_name)) ) {
             ASRUtils::set_by_reference(call->m_args, call->n_args, call->m_name);
             return;
         }
-        ASR::expr_t* designator = ASRUtils::get_past_array_physical_cast(value);
+        ASR::expr_t* designator = get_past_view_of_same_rank(value);
         ASR::expr_t* uncast_temporary = copy_value_of_designator(designator,
             "_defined_assignment_value_");
         ASR::expr_t* temporary = match_physical_type_of_actual(uncast_temporary,
             value, ASRUtils::is_elemental(call->m_name));
         call->m_args[1].m_value = temporary;
+        if( call->m_dt == value ) {
+            call->m_dt = temporary;
+        }
         ASRUtils::set_by_reference(call->m_args, call->n_args, call->m_name);
         if( x.m_value == value ) {
             x.m_value = temporary;
@@ -7737,7 +7785,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         }
         if( xx.m_overloaded != nullptr &&
                 ASR::is_a<ASR::SubroutineCall_t>(*xx.m_overloaded) ) {
-            copy_defined_assignment_value_sharing_target(xx);
+            copy_defined_assignment_value_changed_by_call(xx);
         }
         ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>::visit_Assignment(x);
         lhs_var = nullptr;
@@ -8717,8 +8765,10 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         }
         std::vector<ASR::expr_t*> original_args;
         original_args.reserve(x.n_args);
+        std::vector<bool> by_value(x.n_args);
         for (size_t i = 0; i < x.n_args; i++) {
             original_args.push_back(x.m_args[i].m_value);
+            by_value[i] = ASRUtils::is_variable_passed_by_value(x.m_args, i, x.m_name);
         }
         traverse_call_args(x_m_args, x.m_args, x.n_args, orig_args,
             name_hint + ASRUtils::symbol_name(x.m_name), x.m_name,
@@ -8726,8 +8776,13 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             std::is_same_v<T, ASR::SubroutineCall_t>);
         T& xx = const_cast<T&>(x);
         for (size_t i = 0; i < x_m_args.size(); i++) {
-            xx.m_dt = passed_object_dispatch(xx.m_dt, original_args[i],
-                x_m_args[i].m_value);
+            if (by_value[i] && xx.m_dt == original_args[i]) {
+                // The passed object is the copy
+                xx.m_dt = x_m_args[i].m_value;
+            } else {
+                xx.m_dt = passed_object_dispatch(xx.m_dt, original_args[i],
+                    x_m_args[i].m_value);
+            }
         }
         xx.m_args = x_m_args.p;
         xx.n_args = x_m_args.size();

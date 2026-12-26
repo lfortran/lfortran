@@ -12154,7 +12154,8 @@ public:
                 target = ASR::down_cast<ASR::Function_t>(sym)->m_return_var;
             }
         }
-        if( ASRUtils::use_overloaded_assignment(target, value,
+        ASR::expr_t *passed_value = ASRUtils::EXPR(selector_value(&value->base));
+        if( ASRUtils::use_overloaded_assignment(target, passed_value,
             current_scope, asr, al, x.base.base.loc, current_function_dependencies,
             current_module_dependencies,
             [&](const std::string &msg, const Location &loc) {
@@ -12166,6 +12167,7 @@ public:
                 throw SemanticAbort();
                 }) ) {
             overloaded_stmt = ASRUtils::STMT(asr);
+            value = passed_value;
         }
         // The value assigned to a complex part (`z%re = y`) is converted to
         // the real type of that part. A deferred type of a template has no
