@@ -1788,6 +1788,12 @@ RUN(NAME gpu_inline_loop_calls_01 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_inline_loop_calls_02 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_inline_loop_subroutine_01 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_parenthesized_argument_01 LABELS gfortran llvm metal cuda)
+RUN(NAME gpu_parenthesized_argument_02 LABELS gfortran llvm metal cuda)
+RUN(NAME gpu_parenthesized_argument_03 LABELS gfortran llvm metal cuda)
+# GFortran 16 does not copy the argument of a polymorphic VALUE dummy argument, and
+# does not support VALUE arrays
+RUN(NAME gpu_parenthesized_argument_04 LABELS llvm metal cuda)
+RUN(NAME gpu_parenthesized_argument_05 LABELS llvm metal cuda)
 RUN(NAME dot_product_01 LABELS gfortran llvm)
 RUN(NAME dot_product_02 LABELS gfortran llvm)
 RUN(NAME dot_product_03 LABELS gfortran llvm)

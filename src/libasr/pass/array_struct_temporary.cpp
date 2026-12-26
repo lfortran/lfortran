@@ -6674,6 +6674,26 @@ class ElementalValueDummyCopy {
 
 };
 
+// Whether a kernel can pass the variable itself to the VALUE dummy argument `i`
+// of `procedure` that the caller copies: nothing changes the variable during the
+// call and the procedure does not define its dummy argument, so that nothing can
+// tell the difference. A kernel cannot copy a type with allocatable components,
+// nor an array whose size the host cannot compute.
+static bool is_value_dummy_only_read(const ASR::call_arg_t* args, size_t n_args,
+        size_t i, ASR::symbol_t* procedure,
+        const DummiesSharingActualType& dummies_sharing_actual) {
+    ASR::Function_t* function = ASRUtils::get_function(procedure);
+    if( function == nullptr || i >= function->n_args ||
+            !ASRUtils::get_FunctionType(function)->m_pure ) {
+        return false;
+    }
+    ASR::Variable_t* dummy = ASRUtils::expr_to_variable_or_null(function->m_args[i]);
+    return dummy != nullptr && dummy->m_value_attr &&
+        !may_define_dummy(*function, dummy) &&
+        !may_pure_procedure_change_value(args, n_args, i, *function,
+            dummies_sharing_actual);
+}
+
 // Whether `x` is the characters of a variable, seen as another character type:
 // `transfer(v, c)` does not store its result in memory of its own
 static bool is_character_view_of_variable(ASR::expr_t* x) {
@@ -7428,11 +7448,14 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
 
     // Whether the argument `i` of a call of `procedure` is copied into a temporary
     // before the current statement
-    bool is_argument_copied(const ASR::call_arg_t* args, size_t i,
+    bool is_argument_copied(const ASR::call_arg_t* args, size_t n_args, size_t i,
             ASR::symbol_t* procedure, bool is_elemental_array_call) {
         return is_copied_before_statement(args, i, procedure,
                 is_elemental_array_call) &&
-            !call_preparation.is_argument_copy(args[i].m_value);
+            !call_preparation.is_argument_copy(args[i].m_value) &&
+            !(is_device_scope(current_scope) &&
+              is_value_dummy_only_read(args, n_args, i, procedure,
+                dummies_sharing_actual));
     }
 
     // The arguments are those of a call of `procedure`, which may define them,
@@ -7462,8 +7485,8 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             };
             ASR::Variable_t* dummy = (orig_args && arg_item.m_value) ?
                 ASRUtils::expr_to_variable_or_null(orig_args[i]) : nullptr;
-            if( is_call && current_body && is_argument_copied(x_m_args, i,
-                    procedure, is_elemental_array_call) ) {
+            if( is_call && current_body && is_argument_copied(x_m_args, x_n_args,
+                    i, procedure, is_elemental_array_call) ) {
                 visit_call_arg(arg_item);
                 // A character variable passed to an array dummy argument or
                 // to one of another physical type is converted after the copy
@@ -7949,7 +7972,9 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
     }
 
     // Whether an assignment to a variable copies the scalar `value` of derived
-    // type. It does if the type is small and a bytewise copy does.
+    // type. It does if the type is small and a bytewise copy does, and on a device,
+    // where a polymorphic variable has its declared type and there is no heap for an
+    // allocatable temporary.
     bool is_copied_by_assignment(ASR::expr_t* value) {
         ASR::ttype_t* type = ASRUtils::type_get_past_allocatable_pointer(
             ASRUtils::expr_type(value));
@@ -7960,11 +7985,12 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         ASR::symbol_t* struct_sym = ASRUtils::symbol_get_past_external(
             ASRUtils::get_struct_sym_from_struct_expr(value));
         int64_t size = ASRUtils::get_struct_expr_byte_size(value);
-        return !ASRUtils::is_class_type(type) && struct_sym != nullptr &&
-            size >= 0 && size <= MAX_STACK_TEMP_STRUCT_BYTES &&
-            ASR::is_a<ASR::Struct_t>(*struct_sym) &&
-            !ASRUtils::struct_has_owning_component(ASR::down_cast<ASR::Struct_t>(struct_sym)) &&
-            !ASRUtils::struct_assignment_is_more_than_a_copy(struct_sym);
+        return is_device_scope(current_scope) ||
+            (!ASRUtils::is_class_type(type) && struct_sym != nullptr &&
+             size >= 0 && size <= MAX_STACK_TEMP_STRUCT_BYTES &&
+             ASR::is_a<ASR::Struct_t>(*struct_sym) &&
+             !ASRUtils::struct_has_owning_component(ASR::down_cast<ASR::Struct_t>(struct_sym)) &&
+             !ASRUtils::struct_assignment_is_more_than_a_copy(struct_sym));
     }
 
     // The derived type `type`, which is not polymorphic if `type` is
@@ -8010,6 +8036,34 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                 al, n_dims, type), nullptr));
     }
 
+    // The array `designator` of derived type, or a pointer to it if it is a
+    // section, so that an assignment reads it in place
+    ASR::expr_t* associate_section_with_pointer(ASR::expr_t* designator) {
+        bool is_section = ASR::is_a<ASR::ArraySection_t>(*designator) &&
+            !ASRUtils::is_array_indexed_with_array_indices(
+                ASR::down_cast<ASR::ArraySection_t>(designator));
+        bool is_section_item = ASR::is_a<ASR::ArrayItem_t>(*designator) &&
+            !ASRUtils::is_array_indexed_with_array_indices(
+                ASR::down_cast<ASR::ArrayItem_t>(designator)) &&
+            ASRUtils::struct_base_lending_shape(
+                ASR::down_cast<ASR::ArrayItem_t>(designator)) == nullptr;
+        if( !is_section && !is_section_item ) {
+            return designator;
+        }
+        const Location& loc = designator->base.loc;
+        ASR::ttype_t* type = ASRUtils::expr_type(designator);
+        ASR::ttype_t* pointer_type = ASRUtils::TYPE(ASR::make_Pointer_t(al, loc,
+            ASRUtils::create_array_type_with_empty_dims(al,
+                ASRUtils::extract_n_dims_from_ttype(type), type)));
+        ASR::expr_t* pointer = create_temporary_variable_for_array(al, loc,
+            current_scope, "_array_section_pointer_", pointer_type, designator);
+        current_body->push_back(al, ASRUtils::STMT(ASR::make_Associate_t(al, loc,
+            pointer, designator, ASR::pointer_bounds_formType::NoPointerBounds)));
+        exprs_with_target[designator] = std::make_pair(pointer,
+            targetType::GeneratedTarget);
+        return pointer;
+    }
+
     // Copies the value of the variable `designator` into a temporary before
     // the current statement and returns the temporary. The temporary is not a
     // Fortran variable: copying into it must not invoke component/parent
@@ -8049,7 +8103,10 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                 &exprs_with_target, constant_dims) &&
                 constant_dims.size() == (size_t) ASRUtils::extract_n_dims_from_ttype(type);
             if( has_constant_shape && !ASRUtils::is_character(*type) &&
-                    is_constant ) {
+                    (is_constant || (is_device_scope(current_scope) &&
+                      ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(type)))) ) {
+                // The storage of an array of derived type in a kernel has a
+                // constant size
                 const Location& loc = designator->base.loc;
                 ASR::ttype_t* element_type = ASRUtils::extract_type(type);
                 if( ASR::is_a<ASR::StructType_t>(*element_type) ) {
@@ -8062,8 +8119,10 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                         ASR::array_physical_typeType::FixedSizeArray,
                         ASR::memory_spaceType::Global)), ASR::intentType::Local,
                     ASRUtils::get_struct_sym_from_struct_expr(designator), designator);
+                ASR::expr_t* value = ASR::is_a<ASR::StructType_t>(*element_type) ?
+                    associate_section_with_pointer(designator) : designator;
                 current_body->push_back(al, ASRUtils::STMT(
-                    ASRUtils::make_Assignment_t_util(al, loc, temporary, designator,
+                    ASRUtils::make_Assignment_t_util(al, loc, temporary, value,
                         nullptr, false, false, true)));
             } else if( ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(type)) ||
                     (is_constant && ASRUtils::is_character(*type)) ) {
@@ -8095,35 +8154,17 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                     ASRUtils::make_Variable_t_util(
                         al, loc, current_scope, s2c(al, var_name), nullptr, 0,
                         ASR::intentType::Local, nullptr, nullptr,
-                        ASR::storage_typeType::TemporaryValue, temp_type,
+                        is_device_scope(current_scope) ?
+                            ASR::storage_typeType::Default :
+                            ASR::storage_typeType::TemporaryValue, temp_type,
                         ASRUtils::get_struct_sym_from_struct_expr(designator),
                         ASR::abiType::Source, ASR::accessType::Public,
                         ASR::presenceType::Required, false));
                 current_scope->add_symbol(var_name, temp_sym);
                 temporary = ASRUtils::EXPR(ASR::make_Var_t(al, loc, temp_sym));
-                ASR::expr_t* rhs = designator;
-                if( (ASR::is_a<ASR::ArraySection_t>(*rhs) &&
-                     !ASRUtils::is_array_indexed_with_array_indices(
-                         ASR::down_cast<ASR::ArraySection_t>(rhs))) ||
-                    (ASR::is_a<ASR::ArrayItem_t>(*rhs) &&
-                     !ASRUtils::is_array_indexed_with_array_indices(
-                         ASR::down_cast<ASR::ArrayItem_t>(rhs)) &&
-                     ASRUtils::struct_base_lending_shape(
-                         ASR::down_cast<ASR::ArrayItem_t>(rhs)) == nullptr) ) {
-                    ASR::ttype_t* ptr_type = ASRUtils::TYPE(ASR::make_Pointer_t(
-                        al, loc, ASRUtils::create_array_type_with_empty_dims(
-                            al, value_n_dims, ASRUtils::expr_type(rhs))));
-                    ASR::expr_t* array_expr_ptr = create_temporary_variable_for_array(
-                        al, rhs->base.loc, current_scope,
-                        "_array_section_pointer_", ptr_type, rhs);
-                    current_body->push_back(al, ASRUtils::STMT(ASR::make_Associate_t(
-                        al, loc, array_expr_ptr, rhs,
-                        ASR::pointer_bounds_formType::NoPointerBounds)));
-                    exprs_with_target[rhs] = std::make_pair(
-                        array_expr_ptr, targetType::GeneratedTarget);
-                    rhs = array_expr_ptr;
-                }
-                if( ASRUtils::is_class_type(ASRUtils::extract_type(type)) ) {
+                ASR::expr_t* rhs = associate_section_with_pointer(designator);
+                if( ASRUtils::is_class_type(ASRUtils::extract_type(type)) &&
+                        !is_device_scope(current_scope) ) {
                     // Polymorphic arrays (class(T) and class(*)) need SOURCE=
                     // so array_op preserves the dynamic type via mold
                     // allocation and copies elements with m_new_target = true.
@@ -9611,7 +9652,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         std::vector<bool> by_value(x.n_args);
         for (size_t i = 0; i < x.n_args; i++) {
             original_args.push_back(x.m_args[i].m_value);
-            by_value[i] = is_argument_copied(x.m_args, i, x.m_name,
+            by_value[i] = is_argument_copied(x.m_args, x.n_args, i, x.m_name,
                 is_elemental_array_call);
         }
         traverse_call_args(x_m_args, x.m_args, x.n_args, orig_args,
