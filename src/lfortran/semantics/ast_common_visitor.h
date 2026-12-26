@@ -23196,28 +23196,6 @@ public:
             ASR::arraystorageType::ColMajor));
     }
 
-    int64_t get_based_indexing(ASR::symbol_t* v) {
-        if (v != nullptr && ASR::is_a<ASR::Variable_t>(*ASRUtils::symbol_get_past_external(v))) {
-            ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(ASRUtils::symbol_get_past_external(v));
-            if (ASRUtils::is_array(var->m_type) && var->m_value && var->m_storage == ASR::storage_typeType::Parameter) {
-                ASR::Array_t* arr = ASR::down_cast<ASR::Array_t>(var->m_type);
-                for (size_t i = 0; i < arr->n_dims; i++) {
-                    ASR::dimension_t dim = arr->m_dims[i];
-                    if (dim.m_start != nullptr) {
-                        ASR::expr_t *start = ASRUtils::expr_value(dim.m_start);
-                        if (start) {
-                            int64_t start_val = 1;
-                            if (ASRUtils::extract_int64_from_constant(start, start_val)) {
-                                return start_val;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        return 1; // default
-    }
-
     // True when `expr` is a BOZ literal constant. BOZ literals are represented
     // as an IntegerConstant carrying a non-Decimal boz kind, which is what
     // marks them as typeless.
@@ -24020,6 +23998,7 @@ public:
                 ASR::expr_t* do_lb = nullptr;
                 ASR::expr_t* do_ub = nullptr;
                 ASR::expr_t* do_step = nullptr;
+                size_t range_dim = 0;
                 for (size_t i = 0; i < n_args; i++) {
                     ASR::array_index_t ai;
                     ai.loc = loc;
@@ -24031,6 +24010,7 @@ public:
                         do_lb = args.p[i].m_left;
                         do_ub = args.p[i].m_right;
                         do_step = args.p[i].m_step;
+                        range_dim = i;
                     } else {
                         // Scalar index — pass through
                         ai.m_left = args.p[i].m_left;
@@ -24091,82 +24071,48 @@ public:
                 ASR::ttype_t* result_type = ASRUtils::duplicate_type(
                     al, string_tt, &result_dims);
 
+                // The value for a named constant: the substring of each
+                // element. It needs every subscript, not only the range.
                 ASR::expr_t* arr_ref_val = nullptr;
-                ASR::expr_t* val_expr = ASRUtils::expr_value(v_Var);
-                
-                ASR::expr_t* l_val = l ? ASRUtils::expr_value(l) : nullptr;
-                ASR::expr_t* r_val = r ? ASRUtils::expr_value(r) : nullptr;
-                ASR::expr_t* do_lb_val = do_lb ? ASRUtils::expr_value(do_lb) : nullptr;
-                ASR::expr_t* do_ub_val = do_ub ? ASRUtils::expr_value(do_ub) : nullptr;
-                ASR::expr_t* do_step_val = do_step ? ASRUtils::expr_value(do_step) : nullptr;
-                ASR::expr_t* sub_step_val = step ? ASRUtils::expr_value(step) : nullptr;
-
-                int64_t start_l = 0, end_r = 0, lb = 0, ub = 0, step_i = 0, sub_step = 1;
-                if (val_expr && ASR::is_a<ASR::ArrayConstant_t>(*val_expr) &&
-                    ASRUtils::extract_int64_from_constant(l_val, start_l) &&
-                    ASRUtils::extract_int64_from_constant(r_val, end_r) &&
-                    ASRUtils::extract_int64_from_constant(do_lb_val, lb) &&
-                    ASRUtils::extract_int64_from_constant(do_ub_val, ub) &&
-                    ASRUtils::extract_int64_from_constant(do_step_val, step_i) &&
-                    (!step || ASRUtils::extract_int64_from_constant(sub_step_val, sub_step))) {
-
-                    ASR::ArrayConstant_t* arr_const = ASR::down_cast<ASR::ArrayConstant_t>(val_expr);
-                    Vec<ASR::expr_t*> sliced_elements;
-                    sliced_elements.reserve(al, (ub - lb)/step_i + 1);
-                    int64_t based_indexing = get_based_indexing(v);
-                    bool all_valid = true;
-                    
-                    for (int64_t i = lb; i <= ub; i += step_i) {
-                        int64_t idx = i - based_indexing;
-                        if (idx < 0 || idx >= (int64_t)arr_const->m_n_data) {
-                            all_valid = false;
-                            break;
-                        }
-                        ASR::expr_t* elem = ASRUtils::fetch_ArrayConstant_value(al, arr_const, idx);
-                        if (elem && ASR::is_a<ASR::StringConstant_t>(*elem)) {
-                            ASR::StringConstant_t* s_const = ASR::down_cast<ASR::StringConstant_t>(elem);
-                            std::vector<std::string> chars = ASRUtils::string_value_characters(
-                                s_const);
-                            int64_t orig_len = 0;
-                            if (ASRUtils::extract_value(ASRUtils::get_string_type(s_const->m_type)->m_len, orig_len)) {
-                                chars.resize(orig_len, " ");
-                            } else {
-                                all_valid = false;
-                                break;
-                            }
-                            if (start_l < 1 || end_r > orig_len) {
-                                all_valid = false;
-                                break;
-                            }
-                            std::string sliced_str;
-                            for (int64_t c = start_l - 1; c < end_r; c += sub_step) {
-                                sliced_str += chars[c];
-                            }
-                            Str str;
-                            str.from_str(al, sliced_str);
-                            ASR::expr_t* sliced_elem = ASRUtils::EXPR(ASR::make_StringConstant_t(al, loc, str.c_str(al), string_tt));
-                            sliced_elements.push_back(al, sliced_elem);
-                        } else {
-                            all_valid = false;
-                            break;
-                        }
+                ASR::expr_t* v_value = ASRUtils::expr_value(v_Var);
+                int64_t first = 0, last = 0, stride = 0;
+                if (v_value && ASR::is_a<ASR::ArrayConstant_t>(*v_value) &&
+                    ASRUtils::extract_value(ASRUtils::expr_value(do_lb), first) &&
+                    ASRUtils::extract_value(ASRUtils::expr_value(do_ub), last) &&
+                    ASRUtils::extract_value(ASRUtils::expr_value(do_step), stride) &&
+                    stride != 0) {
+                    int64_t n_elements = std::max(int64_t(0),
+                        (last - first + stride) / stride);
+                    Vec<ASR::array_index_t> element_args;
+                    element_args.from_pointer_n_copy(al, item_args.p, item_args.size());
+                    Vec<ASR::expr_t*> substrings;
+                    substrings.reserve(al, 1);
+                    bool is_constant = true;
+                    for (int64_t i = 0; i < n_elements && is_constant; i++) {
+                        element_args.p[range_dim].m_right = ASRUtils::EXPR(
+                            ASR::make_IntegerConstant_t(al, loc,
+                                first + i * stride, int_type));
+                        ASR::expr_t* substring = fold_substring_value(loc,
+                            ASRUtils::fold_ArrayItem_value(al, v_Var,
+                                element_args.p, element_args.size()), l, r, step);
+                        is_constant = substring != nullptr;
+                        substrings.push_back(al, substring);
                     }
-                    if (all_valid) {
-                        Vec<ASR::dimension_t> arr_const_dims;
-                        arr_const_dims.reserve(al, 1);
-                        ASR::dimension_t arr_dim;
-                        arr_dim.loc = loc;
-                        ASR::ttype_t* sub_int_type = ASRUtils::TYPE(ASR::make_Integer_t(
-                            al, loc, compiler_options.po.default_integer_kind));
-                        arr_dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, sub_int_type));
-                        arr_dim.m_length = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, sliced_elements.size(), sub_int_type));
-                        arr_const_dims.push_back(al, arr_dim);
-                        ASR::ttype_t* arr_const_type = ASRUtils::duplicate_type(al, string_tt, &arr_const_dims);
-                        void* new_data = ASRUtils::set_ArrayConstant_data(
-                            sliced_elements.p, sliced_elements.size(), string_tt);
-                        
+                    if (is_constant) {
+                        Vec<ASR::dimension_t> value_dims;
+                        value_dims.reserve(al, 1);
+                        ASR::dimension_t value_dim;
+                        value_dim.loc = loc;
+                        value_dim.m_start = ASRUtils::EXPR(
+                            ASR::make_IntegerConstant_t(al, loc, 1, int_type));
+                        value_dim.m_length = ASRUtils::EXPR(
+                            ASR::make_IntegerConstant_t(al, loc, n_elements, int_type));
+                        value_dims.push_back(al, value_dim);
                         arr_ref_val = ASRUtils::EXPR(ASRUtils::make_ArrayConstant_t_util(al, loc,
-                            new_data, arr_const_type, ASR::arraystorageType::ColMajor));
+                            ASRUtils::set_ArrayConstant_data(substrings.p,
+                                substrings.size(), string_tt),
+                            ASRUtils::duplicate_type(al, string_tt, &value_dims),
+                            ASR::arraystorageType::ColMajor));
                     }
                 }
                 return ASR::make_ArrayConstructor_t(al, loc,
