@@ -30271,6 +30271,20 @@ public:
         return group;
     }
 
+    // The runtime function reads one or more logicals of any kind:
+    // (void *p, int size, int kind, int stride, int unit, int32_t *iostat)
+    llvm::Function* get_read_logicals_function() {
+        return LLVM::get_or_declare_function(*module, "_lfortran_read_array_logical",
+            llvm_utils->void_type, {
+                character_type,
+                llvm_utils->i32,
+                llvm_utils->i32,
+                llvm_utils->i32,
+                llvm_utils->i32,
+                llvm_utils->i32->getPointerTo()
+            });
+    }
+
     // All read functions now have a unified signature with iostat as the last parameter.
     // Pass NULL for iostat when not needed (will exit on error), or a valid pointer
     // (will set iostat and return on error).
@@ -30323,17 +30337,7 @@ public:
             }
 
             case (ASR::ttypeType::Logical):{
-                // All logical kinds use the same runtime function - it reads T/F
-                // into a bool. The LLVM type is i1 regardless of Fortran kind.
-                std::string runtime_func_name = "_lfortran_read_logical";
-                llvm::Type *type_arg = llvm::Type::getInt1Ty(context);
-
-                fn = LLVM::get_or_declare_function(*module, runtime_func_name,
-                    llvm_utils->void_type, {
-                        type_arg->getPointerTo(),
-                        llvm::Type::getInt32Ty(context),
-                        llvm::Type::getInt32Ty(context)->getPointerTo()
-                    });
+                fn = get_read_logicals_function();
                 break;
             }
             case (ASR::ttypeType::Real): {
@@ -30446,26 +30450,17 @@ public:
                     runtime_func_name = "_lfortran_read_array_char";
                     type_arg = llvm::Type::getInt8Ty(context);
                 } else if (ASR::is_a<ASR::Logical_t>(*type)) {
-                    runtime_func_name = "_lfortran_read_array_logical";
-                    type_arg = llvm_utils->getIntType(a_kind);
+                    fn = get_read_logicals_function();
+                    break;
                 } else {
                     throw CodeGenError("Type not supported.");
                 }
                 std::vector<llvm::Type*> types;
                 if (runtime_func_name == "_lfortran_read_array_char") {
-                    // (char *p, int64_t len, int size, int unit, int32_t *iostat)
+                    // (char *p, int64_t len, int size, int stride, int unit, int32_t *iostat)
                     types = {
                         type_arg->getPointerTo(),
                         llvm_utils->i64,
-                        llvm_utils->i32,
-                        llvm_utils->i32,
-                        llvm_utils->i32->getPointerTo()
-                    };
-                } else if (runtime_func_name == "_lfortran_read_array_logical") {
-                    // (void *p, int size, int kind, int stride, int unit, int32_t *iostat)
-                    types = {
-                        type_arg->getPointerTo(),
-                        llvm_utils->i32,
                         llvm_utils->i32,
                         llvm_utils->i32,
                         llvm_utils->i32,
@@ -30493,61 +30488,61 @@ public:
         return fn;
     }
 
-    void emit_string_read_loop(ASR::ttype_t* elem_type, llvm::Type* llvm_elem_type,
-            llvm::Value* section_ptr, llvm::Value* size,
+    void emit_string_read_loop(ASR::ttype_t* elem_type, llvm::Value* section_ptr, llvm::Value* size,
             llvm::Value* str_src_data, llvm::Value* str_src_len,
             llvm::Value* iostat, llvm::Value* str_offset,
             ASR::expr_t* value_expr) {
-        std::string rt_name = "_lfortran_string_read_" +
-            ASRUtils::type_to_str_python_expr(elem_type, value_expr);
-        llvm::Function* str_fn = LLVM::get_or_declare_function(*module, rt_name,
-            llvm_utils->void_type,
-            { character_type,
-              llvm_utils->i64,
-              character_type,
-              llvm_elem_type->getPointerTo(),
-              llvm_utils->i32->getPointerTo(),
-              llvm_utils->i64->getPointerTo()
-            });
-        llvm::Value* fmt = nullptr;
-        if (ASR::is_a<ASR::Real_t>(*elem_type)) {
-            int a_kind = checked_integer_cast<int>(ASR::down_cast<ASR::Real_t>(elem_type)->m_kind);
-            fmt = a_kind == 4 ?
-                LCompilers::create_global_string_ptr(context, *module, *builder, "%f") :
-                LCompilers::create_global_string_ptr(context, *module, *builder, "%lf");
-        } else if (ASR::is_a<ASR::Integer_t>(*elem_type)) {
-            int a_kind = checked_integer_cast<int>(ASR::down_cast<ASR::Integer_t>(elem_type)->m_kind);
-            fmt = a_kind == 4 ?
-                LCompilers::create_global_string_ptr(context, *module, *builder, "%d") :
-                LCompilers::create_global_string_ptr(context, *module, *builder, "%ld");
-        } else if (ASR::is_a<ASR::Logical_t>(*elem_type)) {
-            fmt = LCompilers::create_global_string_ptr(context, *module, *builder, "%d");
-        } else if (ASR::is_a<ASR::Complex_t>(*elem_type)) {
-            int a_kind = checked_integer_cast<int>(ASR::down_cast<ASR::Complex_t>(elem_type)->m_kind);
-            fmt = a_kind == 4 ?
-                LCompilers::create_global_string_ptr(context, *module, *builder, " (%f,%f)") :
-                LCompilers::create_global_string_ptr(context, *module, *builder, " (%lf,%lf)");
+        llvm::Function* fn = LLVM::get_or_declare_function(*module,
+            "_lfortran_string_read_" + ASRUtils::type_to_str_python_expr(
+                elem_type, value_expr) + "_array",
+            get_string_read_array_function_type(value_expr, elem_type));
+        call_string_read_array(fn, elem_type, section_ptr, nullptr, size,
+            llvm::ConstantInt::get(llvm_utils->i64, 1),
+            llvm::Constant::getNullValue(character_type), str_src_data,
+            str_src_len, iostat, str_offset);
+    }
+
+    // Calls the runtime function `fn` for an unformatted or list-directed READ
+    // of the `n_elems` elements of type `elem_type` that start at `first`, at
+    // a distance of `stride` elements. `elem_len` is the length of a character
+    // element.
+    void call_read_array(llvm::Function* fn, ASR::ttype_t* elem_type,
+            llvm::Value* first, llvm::Value* elem_len, llvm::Value* n_elems,
+            llvm::Value* stride, llvm::Value* unit_val, llvm::Value* iostat) {
+        std::vector<llvm::Value*> args = {builder->CreateBitCast(first,
+            fn->getFunctionType()->getParamType(0))};
+        if (elem_len) {
+            args.push_back(builder->CreateSExtOrTrunc(elem_len, llvm_utils->i64));
         }
-        llvm::Function* parent_fn = builder->GetInsertBlock()->getParent();
-        llvm::Value* idx = llvm_utils->CreateAlloca(
-            llvm::Type::getInt32Ty(context), nullptr, "str_read_idx");
-        builder->CreateStore(llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 0), idx);
-        llvm::BasicBlock* loop_cond = llvm::BasicBlock::Create(context, "str_idl.cond", parent_fn);
-        llvm::BasicBlock* loop_body = llvm::BasicBlock::Create(context, "str_idl.body", parent_fn);
-        llvm::BasicBlock* loop_end = llvm::BasicBlock::Create(context, "str_idl.end", parent_fn);
-        builder->CreateBr(loop_cond);
-        builder->SetInsertPoint(loop_cond);
-        llvm::Value* cur_idx = builder->CreateLoad(llvm::Type::getInt32Ty(context), idx);
-        llvm::Value* cond = builder->CreateICmpSLT(cur_idx, size);
-        builder->CreateCondBr(cond, loop_body, loop_end);
-        builder->SetInsertPoint(loop_body);
-        llvm::Value* elem_ptr = llvm_utils->create_ptr_gep2(llvm_elem_type, section_ptr, cur_idx);
-        builder->CreateCall(str_fn, {str_src_data, str_src_len, fmt, elem_ptr, iostat, str_offset});
-        llvm::Value* next_idx = builder->CreateAdd(cur_idx,
-            llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), 1));
-        builder->CreateStore(next_idx, idx);
-        builder->CreateBr(loop_cond);
-        builder->SetInsertPoint(loop_end);
+        args.push_back(builder->CreateSExtOrTrunc(n_elems, llvm_utils->i32));
+        if (ASR::is_a<ASR::Logical_t>(*elem_type)) {
+            args.push_back(llvm::ConstantInt::get(llvm_utils->i32,
+                ASRUtils::extract_kind_from_ttype_t(elem_type)));
+        }
+        args.push_back(builder->CreateSExtOrTrunc(stride, llvm_utils->i32));
+        args.push_back(unit_val);
+        args.push_back(iostat);
+        builder->CreateCall(fn, args);
+    }
+
+    // The same for a list-directed READ from an internal file, which continues
+    // in the record at `str_offset`, the position after the previous item.
+    void call_string_read_array(llvm::Function* fn, ASR::ttype_t* elem_type,
+            llvm::Value* first, llvm::Value* elem_len, llvm::Value* n_elems,
+            llvm::Value* stride, llvm::Value* fmt, llvm::Value* str_src_data,
+            llvm::Value* str_src_len, llvm::Value* iostat, llvm::Value* str_offset) {
+        std::vector<llvm::Value*> args = {str_src_data, str_src_len, fmt,
+            builder->CreateBitCast(first, fn->getFunctionType()->getParamType(3))};
+        if (elem_len) args.push_back(elem_len);
+        if (ASR::is_a<ASR::Logical_t>(*elem_type)) {
+            args.push_back(llvm::ConstantInt::get(llvm_utils->i32,
+                ASRUtils::extract_kind_from_ttype_t(elem_type)));
+        }
+        args.push_back(builder->CreateSExtOrTrunc(n_elems, llvm_utils->i64));
+        args.push_back(builder->CreateSExtOrTrunc(stride, llvm_utils->i64));
+        args.push_back(iostat);
+        args.push_back(str_offset);
+        builder->CreateCall(fn, args);
     }
 
     // Signature of the `_lfortran_string_read_*_array` runtime functions.
@@ -30566,13 +30561,17 @@ public:
         }
         llvm::Type* el_type = llvm_utils->get_el_type(item,
             ASRUtils::extract_type(type), module.get());
-        return llvm::FunctionType::get(llvm::Type::getVoidTy(context),
-            { character_type /*src_data*/, i64_type /*src_length*/,
-              character_type /*format*/, el_type->getPointerTo() /*first element*/,
-              i64_type /*array_size*/, i64_type /*stride*/,
-              llvm::Type::getInt32Ty(context)->getPointerTo() /*iostat*/,
-              i64_type->getPointerTo() /*offset*/ },
-            false);
+        std::vector<llvm::Type*> params = { character_type /*src_data*/,
+            i64_type /*src_length*/, character_type /*format*/,
+            el_type->getPointerTo() /*first element*/, i64_type /*array_size*/,
+            i64_type /*stride*/, llvm::Type::getInt32Ty(context)->getPointerTo() /*iostat*/,
+            i64_type->getPointerTo() /*offset*/ };
+        if (ASRUtils::is_logical(*ASRUtils::extract_type(type))) {
+            // The runtime function reads logicals of every kind.
+            params[3] = character_type;
+            params.insert(params.begin() + 4, llvm::Type::getInt32Ty(context) /*kind*/);
+        }
+        return llvm::FunctionType::get(llvm::Type::getVoidTy(context), params, false);
     }
 
     // The descriptor of the array input item `item`, from `ptr`, its value
@@ -30716,21 +30715,13 @@ public:
         }
         auto emit_call = [&](llvm::Value* offset, llvm::Value* n_elems,
                 llvm::Value* stride) {
-            n_elems = builder->CreateSExtOrTrunc(n_elems, i64_type);
-            stride = builder->CreateSExtOrTrunc(stride, i64_type);
-            if (is_string_array) {
-                llvm::Value* first = llvm_utils->create_ptr_gep2(
+            llvm::Value* first = is_string_array ? llvm_utils->create_ptr_gep2(
                     llvm::Type::getInt8Ty(context), data,
-                    builder->CreateMul(offset, elem_len));
-                builder->CreateCall(fn, { str_src_data, str_src_len, fmt, first,
-                    elem_len, n_elems, stride, iostat, str_offset });
-            } else {
-                llvm::Value* first = builder->CreateBitCast(
-                    llvm_utils->create_ptr_gep2(el_type, data, offset),
-                    fn->getFunctionType()->getParamType(3));
-                builder->CreateCall(fn, { str_src_data, str_src_len, fmt, first,
-                    n_elems, stride, iostat, str_offset });
-            }
+                    builder->CreateMul(offset, elem_len)) :
+                llvm_utils->create_ptr_gep2(el_type, data, offset);
+            call_string_read_array(fn, ASRUtils::extract_type(type), first,
+                elem_len, n_elems, stride, fmt, str_src_data, str_src_len,
+                iostat, str_offset);
         };
         if (is_pointer_array) {
             emit_call(llvm::ConstantInt::get(i64_type, 0),
@@ -30770,7 +30761,6 @@ public:
     // is read, and the transfer stops at the first error.
     void emit_descriptor_read(ASR::expr_t* item, llvm::Value* ptr,
             llvm::Function* fn, llvm::Value* unit_val, llvm::Value* iostat) {
-        llvm::Type* i32_type = llvm::Type::getInt32Ty(context);
         llvm::Type* i64_type = llvm::Type::getInt64Ty(context);
         ASR::ttype_t* type = ASRUtils::expr_type(item);
         ASR::ttype_t* elem_type = ASRUtils::extract_type(type);
@@ -30797,38 +30787,36 @@ public:
         llvm::Type* el_type = llvm_utils->get_el_type(item, elem_type, module.get());
         llvm::Value* data = llvm_utils->CreateLoad2(el_type->getPointerTo(),
             arr_descr->get_pointer_to_data(desc_type, desc));
-        bool is_logical = ASR::is_a<ASR::Logical_t>(*elem_type);
         if (is_rank_1_descriptor(item)) {
             llvm::Value* first = llvm_utils->create_ptr_gep2(el_type, data,
                 arr_descr->get_offset(desc_type, desc));
             llvm::Value* n_elems = arr_descr->get_array_size(desc_type, desc, nullptr, 4);
-            llvm::Value* stride = builder->CreateSExtOrTrunc(
-                rank_1_descriptor_stride(desc_type, desc), i32_type);
-            if (is_logical) {
-                llvm::Value* kind_val = llvm::ConstantInt::get(i32_type,
-                    ASRUtils::extract_kind_from_ttype_t(elem_type));
-                builder->CreateCall(fn, {first, n_elems, kind_val, stride, unit_val, iostat});
-            } else {
-                builder->CreateCall(fn, {first, n_elems, stride, unit_val, iostat});
-            }
+            call_read_array(fn, elem_type, first, nullptr, n_elems,
+                rank_1_descriptor_stride(desc_type, desc), unit_val, iostat);
+            return;
+        }
+        llvm::Function* read_fn = get_read_function(elem_type);
+        if (ASR::is_a<ASR::Logical_t>(*elem_type)) {
+            llvm::Value* one = llvm::ConstantInt::get(i64_type, 1);
+            for_each_descriptor_element(desc_type, desc,
+                [&](llvm::Value* offset, llvm::BasicBlock* loop_end) {
+                    call_read_array(read_fn, elem_type,
+                        llvm_utils->create_ptr_gep2(el_type, data, offset),
+                        nullptr, one, one, unit_val, iostat);
+                    stop_read_loop_on_error(iostat, loop_end);
+                });
             return;
         }
         // An element is read into a temporary, which starts as its value, and
         // stored once it is read.
-        llvm::Function* read_fn = get_read_function(elem_type);
-        llvm::Type* read_type = is_logical ? llvm::Type::getInt1Ty(context) : el_type;
-        llvm::Value* elem_tmp = llvm_utils->CreateAlloca(read_type, nullptr, "read_elem_value");
+        llvm::Value* elem_tmp = llvm_utils->CreateAlloca(el_type, nullptr, "read_elem_value");
         for_each_descriptor_element(desc_type, desc,
             [&](llvm::Value* offset, llvm::BasicBlock* loop_end) {
                 llvm::Value* elem_ptr = llvm_utils->create_ptr_gep2(el_type, data, offset);
-                llvm::Value* value = llvm_utils->CreateLoad2(el_type, elem_ptr);
-                builder->CreateStore(is_logical ? builder->CreateICmpNE(value,
-                    llvm::Constant::getNullValue(el_type)) : value, elem_tmp);
+                builder->CreateStore(llvm_utils->CreateLoad2(el_type, elem_ptr), elem_tmp);
                 builder->CreateCall(read_fn, {elem_tmp, unit_val, iostat});
                 stop_read_loop_on_error(iostat, loop_end);
-                value = llvm_utils->CreateLoad2(read_type, elem_tmp);
-                builder->CreateStore(is_logical ? builder->CreateZExt(value, el_type)
-                    : value, elem_ptr);
+                builder->CreateStore(llvm_utils->CreateLoad2(el_type, elem_tmp), elem_ptr);
             });
     }
 
@@ -30956,29 +30944,16 @@ public:
                     builder->CreateCall(str_fn, {str_src_data, str_src_len,
                         dest_data, dest_len, iostat, str_offset});
                 } else if (is_string) {
-                    llvm::Type* llvm_elem_type = llvm_utils->get_type_from_ttype_t_util(
-                        idl->m_values[vi], elem_type, module.get());
                     llvm::Value* size_one = llvm::ConstantInt::get(
                         llvm::Type::getInt32Ty(context), 1);
-                    emit_string_read_loop(elem_type, llvm_elem_type,
-                        elem_ptr, size_one, str_src_data, str_src_len,
+                    emit_string_read_loop(elem_type, elem_ptr, size_one, str_src_data, str_src_len,
                         iostat, str_offset, idl->m_values[vi]);
                 } else {
                     llvm::Function* read_fn = get_read_function(elem_type);
                     if (ASRUtils::is_logical(*elem_type)) {
-                        // The item keeps its value when nothing is read into it.
-                        int kind = ASRUtils::extract_kind_from_ttype_t(elem_type);
-                        llvm::Value* tmp_bool = llvm_utils->CreateAlloca(
-                            llvm::Type::getInt1Ty(context));
-                        builder->CreateStore(builder->CreateTrunc(
-                            llvm_utils->CreateLoad2(llvm_utils->getIntType(kind), elem_ptr),
-                            llvm::Type::getInt1Ty(context)), tmp_bool);
-                        builder->CreateCall(read_fn, {tmp_bool, unit_val, iostat});
-                        llvm::Value* loaded = llvm_utils->CreateLoad2(
-                            llvm::Type::getInt1Ty(context), tmp_bool);
-                        llvm::Value* widened = builder->CreateZExt(loaded,
-                            llvm_utils->getIntType(kind));
-                        builder->CreateStore(widened, elem_ptr);
+                        llvm::Value* one = llvm::ConstantInt::get(llvm_utils->i32, 1);
+                        call_read_array(read_fn, elem_type, elem_ptr, nullptr, one,
+                            one, unit_val, iostat);
                     } else if (ASRUtils::is_character(*elem_type)) {
                         llvm::Value* str_data, *str_len;
                         std::tie(str_data, str_len) = llvm_utils->get_string_length_data(
@@ -31509,20 +31484,14 @@ public:
                                     size = builder->CreateIntCast(size, llvm::Type::getInt32Ty(context), true);
 
                                     if (is_string) {
-                                        emit_string_read_loop(elem_type, llvm_elem_type,
-                                            section_ptr, size, str_src_data, str_src_len,
+                                        emit_string_read_loop(elem_type, section_ptr, size, str_src_data, str_src_len,
                                             iostat, str_offset, idl->m_values[0]);
                                     } else {
                                         llvm::Function* fn = get_read_function(arr_type);
                                         llvm::Value* stride_val = llvm::ConstantInt::get(
                                             llvm::Type::getInt32Ty(context), 1);
-                                        if (ASR::is_a<ASR::Logical_t>(*elem_type)) {
-                                            int a_kind = ASRUtils::extract_kind_from_ttype_t(elem_type);
-                                            llvm::Value* kind_val = llvm::ConstantInt::get(context, llvm::APInt(32, a_kind));
-                                            builder->CreateCall(fn, {section_ptr, size, kind_val, stride_val, unit_val, iostat});
-                                        } else {
-                                            builder->CreateCall(fn, {section_ptr, size, stride_val, unit_val, iostat});
-                                        }
+                                        call_read_array(fn, elem_type, section_ptr, nullptr, size,
+                                            stride_val, unit_val, iostat);
                                     }
                                     continue;
                                 }
@@ -31614,20 +31583,13 @@ public:
                                 size = builder->CreateIntCast(size, llvm::Type::getInt32Ty(context), true);
 
                                 if (is_string) {
-                                    emit_string_read_loop(elem_type, llvm_elem_type,
-                                        section_ptr, size, str_src_data, str_src_len,
+                                    emit_string_read_loop(elem_type, section_ptr, size, str_src_data, str_src_len,
                                         iostat, str_offset, idl->m_values[0]);
                                 } else {
                                     llvm::Function* fn = get_read_function(arr_type);
-                                    if (ASR::is_a<ASR::Logical_t>(*elem_type)) {
-                                        int a_kind = ASRUtils::extract_kind_from_ttype_t(elem_type);
-                                        llvm::Value* kind_val = llvm::ConstantInt::get(context, llvm::APInt(32, a_kind));
-                                        builder->CreateCall(fn, {section_ptr, size, kind_val, stride_val, unit_val, iostat});
-                                    } else if (is_string_elem) {
-                                        builder->CreateCall(fn, {section_ptr, elem_len, size, unit_val, iostat});
-                                    } else {
-                                        builder->CreateCall(fn, {section_ptr, size, stride_val, unit_val, iostat});
-                                    }
+                                    call_read_array(fn, elem_type, section_ptr,
+                                        is_string_elem ? elem_len : nullptr, size,
+                                        stride_val, unit_val, iostat);
                                 }
                                 continue;
                             }
@@ -31681,7 +31643,9 @@ public:
                 if (is_string) {
                     std::string runtime_func_name = "_lfortran_string_read_" +
                                             ASRUtils::type_to_str_python_expr(ASRUtils::extract_type(type), x.m_values[i]);
-                    if (ASRUtils::is_array(type)) {
+                    // The array function reads logicals of every kind
+                    bool read_logicals = ASRUtils::is_logical(*ASRUtils::extract_type(type));
+                    if (ASRUtils::is_array(type) || read_logicals) {
                         runtime_func_name += "_array";
                     }
                     llvm::FunctionType *function_type;
@@ -31697,7 +31661,7 @@ public:
                                 llvm_utils->i64->getPointerTo() /*offset*/
                             },
                             false);
-                    } else if (ASRUtils::is_array(type)) {
+                    } else if (ASRUtils::is_array(type) || read_logicals) {
                         function_type = get_string_read_array_function_type(
                             x.m_values[i], type);
                     } else {
@@ -31764,7 +31728,13 @@ public:
                                 module.get())->getPointerTo();
                             var_to_read_into = llvm_utils->CreateLoad2(t, var_to_read_into);
                         }
-                        builder->CreateCall(fn, { str_src_data, str_src_len, fmt, var_to_read_into, iostat, str_offset });
+                        if (read_logicals) {
+                            llvm::Value* one = llvm::ConstantInt::get(llvm_utils->i64, 1);
+                            call_string_read_array(fn, ASRUtils::extract_type(type), var_to_read_into,
+                                nullptr, one, one, fmt, str_src_data, str_src_len, iostat, str_offset);
+                        } else {
+                            builder->CreateCall(fn, { str_src_data, str_src_len, fmt, var_to_read_into, iostat, str_offset });
+                        }
                     }
                     // Copy temporary i32 iostat back to user's variable
                     if (iostat_user && iostat_kind != 4) {
@@ -31790,21 +31760,12 @@ public:
                         contiguous_array_size(x.m_values[i]), llvm_utils->i32);
                     llvm::Value* stride = llvm::ConstantInt::get(
                         llvm::Type::getInt32Ty(context), 1);
-                    ASR::ttype_t* elem_type = ASRUtils::extract_type(type);
-                    if (ASRUtils::is_array_of_strings(type)) {
-                        builder->CreateCall(fn, {
-                            llvm_utils->get_stringArray_data(type, var_to_read_into),
-                            llvm_utils->get_stringArray_length(type, var_to_read_into),
-                            n_elems, unit_val, iostat});
-                    } else if (ASR::is_a<ASR::Logical_t>(*elem_type)) {
-                        llvm::Value* kind_val = llvm::ConstantInt::get(context, llvm::APInt(32,
-                            ASRUtils::extract_kind_from_ttype_t(elem_type)));
-                        builder->CreateCall(fn, {var_to_read_into, n_elems, kind_val,
-                            stride, unit_val, iostat});
-                    } else {
-                        builder->CreateCall(fn, {var_to_read_into, n_elems, stride,
-                            unit_val, iostat});
-                    }
+                    bool is_string_array = ASRUtils::is_array_of_strings(type);
+                    call_read_array(fn, ASRUtils::extract_type(type), is_string_array ?
+                            llvm_utils->get_stringArray_data(type, var_to_read_into) : var_to_read_into,
+                        is_string_array ? llvm_utils->get_stringArray_length(type, var_to_read_into)
+                            : nullptr,
+                        n_elems, stride, unit_val, iostat);
                 } else {
                     if(ASRUtils::is_string_only(type)){
                         llvm::Value* dest = inline_char_member_as_string_descriptor(
@@ -31821,32 +31782,12 @@ public:
                                 module.get())->getPointerTo();
                             var_to_read_into = llvm_utils->CreateLoad2(t, var_to_read_into);
                         }
-                        llvm::Value* read_ptr = var_to_read_into;
-                        ASR::ttype_t* val_type = ASRUtils::expr_type(x.m_values[i]);
-                        if (ASRUtils::is_logical(*ASRUtils::type_get_past_allocatable_pointer(val_type))) {
-                            // The runtime _lfortran_read_logical writes a C bool (1 byte),
-                            // but the Fortran logical variable is wider (i8/i16/i32/i64).
-                            // Use a temporary i1 alloca, call the function,
-                            // then widen and store back.
-                            // Initialize tmp_bool with the current value so that null
-                            // fields in list-directed I/O preserve the existing value.
-                            int kind = ASRUtils::extract_kind_from_ttype_t(
-                                ASRUtils::type_get_past_allocatable_pointer(val_type));
-                            llvm::Value* tmp_bool = llvm_utils->CreateAlloca(
-                                llvm::Type::getInt1Ty(context));
-                            llvm::Value* cur_val = llvm_utils->CreateLoad2(
-                                llvm_utils->getIntType(kind), var_to_read_into);
-                            llvm::Value* cur_bool = builder->CreateTrunc(cur_val,
-                                llvm::Type::getInt1Ty(context));
-                            builder->CreateStore(cur_bool, tmp_bool);
-                            builder->CreateCall(fn, {tmp_bool, unit_val, iostat});
-                            llvm::Value* loaded = llvm_utils->CreateLoad2(
-                                llvm::Type::getInt1Ty(context), tmp_bool);
-                            llvm::Value* widened = builder->CreateZExt(loaded,
-                                llvm_utils->getIntType(kind));
-                            builder->CreateStore(widened, var_to_read_into);
+                        if (ASRUtils::is_logical(*ASRUtils::extract_type(type))) {
+                            llvm::Value* one = llvm::ConstantInt::get(llvm_utils->i32, 1);
+                            call_read_array(fn, ASRUtils::extract_type(type), var_to_read_into,
+                                nullptr, one, one, unit_val, iostat);
                         } else {
-                            builder->CreateCall(fn, {read_ptr, unit_val, iostat});
+                            builder->CreateCall(fn, {var_to_read_into, unit_val, iostat});
                         }
                     }
                 }
