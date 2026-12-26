@@ -3834,6 +3834,7 @@ RUN(NAME complex_array_member_access LABELS gfortran llvm llvm_wasm llvm_wasm_em
 RUN(NAME complex_implicit_cast LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME complex_array_initializer_01 LABELS gfortran llvm)
 RUN(NAME real_array_initializer_01 LABELS gfortran llvm)
+RUN(NAME array_conversion_overflow_01 LABELS gfortran llvm)
 RUN(NAME complex_sub_test LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm fortran)
 RUN(NAME complex_mul_test LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm fortran)
 RUN(NAME complex_div_test LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)

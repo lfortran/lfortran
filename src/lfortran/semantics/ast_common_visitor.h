@@ -4434,6 +4434,26 @@ public:
         }
     }
 
+    // Reports an error if `init_expr`, the initial value of a declaration, is
+    // the conversion of a constant array with an element that is not
+    // representable in the integer type
+    void check_array_conversion_overflow(ASR::expr_t *init_expr) {
+        if (!ImplicitCastRules::is_overflowing_array_cast(al, init_expr)) {
+            return;
+        }
+        ASR::expr_t *arg = ASR::down_cast<ASR::Cast_t>(init_expr)->m_arg;
+        diag.add(Diagnostic(
+            "Overflow in conversion from '" +
+            ASRUtils::type_to_str_fortran_symbol(
+                ASRUtils::extract_type(ASRUtils::expr_type(arg)), nullptr, true) +
+            "' to '" + ASRUtils::type_to_str_fortran_symbol(
+                ASRUtils::extract_type(ASRUtils::expr_type(init_expr)), nullptr, true) + "'",
+            Level::Error, Stage::Semantic, {
+                Label("", {arg->base.loc})
+            }));
+        throw SemanticAbort();
+    }
+
     static bool is_valid_fortran_identifier(const std::string &name) {
         if (name.empty()) return false;
         if (!(name[0] >= 'a' && name[0] <= 'z')) return false;
@@ -14363,6 +14383,7 @@ public:
                                                     if (ASRUtils::expr_value(init_val)) {
                                                         ImplicitCastRules::set_converted_value(al, x.base.base.loc,
                                                             &init_val, ASRUtils::expr_type(init_val), v->m_type, diag);
+                                                        check_array_conversion_overflow(init_val);
                                                     }
                                                 }
                                                 v->m_symbolic_value = init_val;
@@ -18382,6 +18403,7 @@ public:
                         }
                         ImplicitCastRules::set_converted_value(al, x.base.base.loc, &init_expr, init_type, type, diag);
                         LCOMPILERS_ASSERT(init_expr != nullptr);
+                        check_array_conversion_overflow(init_expr);
                         if (!check_and_cast_proc_ptr_initializer(type,
                                 type_declaration, init_expr, init_type)) {
                             throw SemanticAbort();
