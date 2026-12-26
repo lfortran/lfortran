@@ -174,8 +174,9 @@ static std::string compute_llvm_function_name(
             // bind(c, name='foo') — use the explicit name
             fn_name = ftype->m_bindc_name;
         } else if (!ftype->m_bindc_name) {
-            // bind(c) without name= — use the Fortran name
-            fn_name = sym_name;
+            // bind(c) without name= — use the Fortran name, without the
+            // internal suffix of a procedure that shares its generic's name
+            fn_name = ASRUtils::strip_genericprocedure_suffix(sym_name);
         } else {
             // bind(c, name='') — empty name, use mangled name
             fn_name = mangle_prefix + sym_name;
@@ -15928,7 +15929,7 @@ public:
                             ASRUtils::get_FunctionType(*var)->m_bindc_name[0] != '\0') {
                             fn_name = ASRUtils::get_FunctionType(*var)->m_bindc_name;
                         } else if (!ASRUtils::get_FunctionType(*var)->m_bindc_name) {
-                            fn_name = sym_name;
+                            fn_name = ASRUtils::strip_genericprocedure_suffix(sym_name);
                         } else {
                             fn_name = mangle_prefix + sym_name;
                         }
