@@ -8811,6 +8811,9 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         if (!is_directly_addressable_expr(xx.m_arg)) {
             replace_expr_with_temporary_variable(xx.m_arg, x.m_arg, "_complex_re_");
             PassUtils::restore_complex_part_array_descriptor(al, &xx);
+        } else {
+            // The subscripts of an array element
+            visit_expr(*x.m_arg);
         }
     }
 
@@ -8819,6 +8822,9 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         if (!is_directly_addressable_expr(xx.m_arg)) {
             replace_expr_with_temporary_variable(xx.m_arg, x.m_arg, "_complex_im_");
             PassUtils::restore_complex_part_array_descriptor(al, &xx);
+        } else {
+            // The subscripts of an array element
+            visit_expr(*x.m_arg);
         }
     }
 
@@ -10487,8 +10493,24 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
         replace_OverloadedOperator(x);
     }
 
+    // The part of an array element is read in place, but its subscripts are
+    // expressions like any other
+    void replace_subscripts_of_element(ASR::expr_t* designator) {
+        if (!ASR::is_a<ASR::ArrayItem_t>(*designator)) {
+            return;
+        }
+        ASR::ArrayItem_t* item = ASR::down_cast<ASR::ArrayItem_t>(designator);
+        ASR::expr_t** current_expr_copy = current_expr;
+        for (size_t i = 0; i < item->n_args; i++) {
+            current_expr = &item->m_args[i].m_right;
+            replace_expr(item->m_args[i].m_right);
+        }
+        current_expr = current_expr_copy;
+    }
+
     void replace_ComplexRe(ASR::ComplexRe_t* x) {
         if (is_directly_addressable_expr(x->m_arg)) {
+            replace_subscripts_of_element(x->m_arg);
             return;
         }
         replace_current_expr(x, "_complex_re_");
@@ -10496,6 +10518,7 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
 
     void replace_ComplexIm(ASR::ComplexIm_t* x) {
         if (is_directly_addressable_expr(x->m_arg)) {
+            replace_subscripts_of_element(x->m_arg);
             return;
         }
         replace_current_expr(x, "_complex_im_");
