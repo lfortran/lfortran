@@ -4,7 +4,7 @@ program infer_walrus_loop_01_oracle
         integer :: x
     end type
     integer :: calls = 0, total = 0
-    integer :: i, j, l, m, n, ptr_sum
+    integer :: c, i, j, l, m, n, ptr_sum
     integer(8) :: k, q
     integer, target :: ptr_start = 1
     integer, pointer :: p
@@ -61,7 +61,7 @@ program infer_walrus_loop_01_oracle
     if (any(items%x /= [1, 2, 3])) error stop 15
 
     ptr_arr = 0
-    do concurrent (integer :: c = 1:3)
+    do concurrent (c = 1:3)
         inner: do n = 1, 5
             if (n > c) exit inner
             ptr_arr(c) = ptr_arr(c) + n
