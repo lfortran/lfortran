@@ -16648,12 +16648,29 @@ static int read_complex_expr(FILE *filep, char *buffer, size_t bufsize,
         return -1;
     }
     if (ch == '(') {
+        bool pending_blank = false;
         buffer[i++] = (char)ch;
-        while (i < bufsize - 1 && (ch = input_getc(filep)) != EOF) {
+        // Blanks around the parts of a complex constant are insignificant
+        // (F2018 13.10.3.1), so keep at most one blank between two tokens and
+        // drop the rest: a constant padded with blanks may be longer than the
+        // buffer.
+        while ((ch = input_getc(filep)) != EOF) {
             if (!complex_constant_continues(ch, &last, &record_ended)) {
                 input_ungetc(ch, filep);
                 return 0;
             }
+            if (isspace(ch)) {
+                pending_blank = true;
+                continue;
+            }
+            bool needs_blank = pending_blank && !strchr("(,", buffer[i - 1])
+                && !strchr(",)", ch);
+            pending_blank = false;
+            if (i + (needs_blank ? 1 : 0) >= bufsize - 1) {
+                input_ungetc(ch, filep);
+                return 0;
+            }
+            if (needs_blank) buffer[i++] = ' ';
             buffer[i++] = (char)ch;
             if (ch == ')') break;
         }
