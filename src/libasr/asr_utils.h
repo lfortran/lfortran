@@ -4739,12 +4739,38 @@ class ExprStmtWithScopeDuplicator: public ASR::BaseExprStmtDuplicator<ExprStmtWi
     public:
     SymbolTable* current_scope;
     bool use_resolve_symbol = false;
+    // The scope of the block that `current_scope` is a copy of
+    SymbolTable* original_scope = nullptr;
     ExprStmtWithScopeDuplicator(Allocator &al, SymbolTable* current_scope): BaseExprStmtDuplicator(al), current_scope(current_scope) {}
+
+    // The scope to look up the name of `symbol` from. The copied blocks whose
+    // originals lie between the reference and the declaration of `symbol` are
+    // skipped: they can declare another symbol of the same name, such as the
+    // associate name in the block `x => x` of a SELECT TYPE (x) construct.
+    SymbolTable* lookup_scope(ASR::symbol_t* symbol) {
+        auto is_block = [](SymbolTable* scope) {
+            if (scope == nullptr || scope->asr_owner == nullptr ||
+                    !ASR::is_a<ASR::symbol_t>(*scope->asr_owner)) {
+                return false;
+            }
+            ASR::symbol_t* owner = ASR::down_cast<ASR::symbol_t>(scope->asr_owner);
+            return ASR::is_a<ASR::Block_t>(*owner) ||
+                ASR::is_a<ASR::AssociateBlock_t>(*owner);
+        };
+        SymbolTable* declared_in = ASRUtils::symbol_parent_symtab(symbol);
+        SymbolTable* copy = current_scope;
+        for (SymbolTable* scope = original_scope;
+                scope != declared_in && is_block(scope) && is_block(copy);
+                scope = scope->parent) {
+            copy = copy->parent;
+        }
+        return copy;
+    }
 
     ASR::asr_t* duplicate_Var(ASR::Var_t* x) {
         std::string name = ASRUtils::symbol_name(x->m_v);
         ASR::symbol_t* m_v = use_resolve_symbol
-            ? current_scope->resolve_symbol(name)
+            ? lookup_scope(x->m_v)->resolve_symbol(name)
             : current_scope->get_symbol(name);
         if (m_v == nullptr) {
             return ASR::make_Var_t(al, x->base.base.loc, x->m_v);
@@ -4921,10 +4947,11 @@ class SymbolDuplicator {
         SymbolTable* destination_symtab);
 
     // Re-duplicate the statements of a Block/AssociateBlock body inside
-    // the new scope `new_symtab`, resolving every symbol reference
-    // through the new scope chain. Returns false (leaving `new_body`
-    // unusable) if any statement could not be duplicated.
+    // the new scope `new_symtab`, a copy of `orig_symtab`, resolving every
+    // symbol reference through the new scope chain. Returns false (leaving
+    // `new_body` unusable) if any statement could not be duplicated.
     bool reduplicate_body_in_scope(SymbolTable *new_symtab,
+            SymbolTable *orig_symtab,
             ASR::stmt_t **orig_body, size_t orig_n_body,
             Vec<ASR::stmt_t*> &new_body);
 

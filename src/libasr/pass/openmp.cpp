@@ -1124,7 +1124,7 @@ class DoConcurrentStatementVisitor : public ASR::CallReplacerOnExpressionsVisito
             duplicator.fixup_nested_block_bodies(copy->m_symtab, block->m_symtab);
             Vec<ASR::stmt_t*> body;
             if (!duplicator.reduplicate_body_in_scope(copy->m_symtab,
-                    block->m_body, block->n_body, body)) {
+                    block->m_symtab, block->m_body, block->n_body, body)) {
                 copies.failed = true;
                 copies.diagnostics.message_label(
                     "could not copy block body while outlining an openmp region",
@@ -1165,7 +1165,7 @@ class DoConcurrentStatementVisitor : public ASR::CallReplacerOnExpressionsVisito
             duplicator.fixup_nested_block_bodies(copy->m_symtab, block->m_symtab);
             Vec<ASR::stmt_t*> body;
             if (!duplicator.reduplicate_body_in_scope(copy->m_symtab,
-                    block->m_body, block->n_body, body)) {
+                    block->m_symtab, block->m_body, block->n_body, body)) {
                 copies.failed = true;
                 copies.diagnostics.message_label(
                     "could not copy associate block body while outlining an openmp region",
