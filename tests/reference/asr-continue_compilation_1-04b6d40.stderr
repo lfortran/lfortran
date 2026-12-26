@@ -2856,6 +2856,30 @@ semantic error: the bounds of a substring in EQUIVALENCE must be constant
 7758 |     equivalence (s(:n), b)  ! {Error} the bounds of a substring in EQUIVALENCE must be constant
      |                  ^^^^^ not a constant substring
 
+semantic error: Overflow in conversion from 'real(4)' to 'integer(1)'
+    --> tests/errors/continue_compilation_1.f90:7763:38
+     |
+7763 |     integer(1), parameter :: k1(2) = [300.5, 1.0]  ! {Error} Overflow in conversion from 'real(4)' to 'integer(1)'
+     |                                      ^^^^^^^^^^^^ 
+
+semantic error: Overflow in conversion from 'complex(4)' to 'integer(4)'
+    --> tests/errors/continue_compilation_1.f90:7764:30
+     |
+7764 |     integer, save :: k4(2) = [(1.0e10, 0.0), (1.0, 2.0)]  ! {Error} Overflow in conversion from 'complex(4)' to 'integer(4)'
+     |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: Assuming implicit save attribute for variable declaration [--warnings=implicit-save]
+    --> tests/errors/continue_compilation_1.f90:7765:19
+     |
+7765 |     integer(2) :: k2(2) = [32767.5, -32768.5]
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: add explicit save attribute or parameter attribute or initialize in a separate statement
+
+semantic error: Overflow in conversion from 'real(4)' to 'integer(2)'
+    --> tests/errors/continue_compilation_1.f90:7767:21
+     |
+7767 |     parameter (k3 = [1.0, 7.0e4])  ! {Error} Overflow in conversion from 'real(4)' to 'integer(2)'
+     |                     ^^^^^^^^^^^^ 
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |

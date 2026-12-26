@@ -3835,6 +3835,22 @@ RUN(NAME complex_implicit_cast LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME complex_array_initializer_01 LABELS gfortran llvm)
 RUN(NAME real_array_initializer_01 LABELS gfortran llvm)
 RUN(NAME array_conversion_overflow_01 LABELS gfortran llvm)
+RUN(NAME array_conversion_precision_01 LABELS gfortran llvm) # real(16) values are not rounded to double
+# The elements of a large array must not be in the generated code
+RUN(NAME converted_initializer_loop_01 LABELS gfortran llvm)
+list(APPEND LFORTRAN_REGISTERED_TESTS converted_initializer_loop_01_size)
+if (LFORTRAN_BACKEND STREQUAL "llvm" AND NOT LFORTRAN_SMOKE
+        AND NOT "converted_initializer_loop_01_size" IN_LIST LFORTRAN_EXCLUDE_TESTS)
+    add_test(NAME converted_initializer_loop_01_size
+        COMMAND ${CMAKE_COMMAND}
+            -DCOMPILER=lfortran
+            -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/converted_initializer_loop_01.f90
+            -DLIMIT=100000
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/converted_initializer_loop_01_size.cmake)
+    set_tests_properties(converted_initializer_loop_01_size PROPERTIES
+        LABELS "llvm"
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+endif()
 RUN(NAME complex_sub_test LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm fortran)
 RUN(NAME complex_mul_test LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm fortran)
 RUN(NAME complex_div_test LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)

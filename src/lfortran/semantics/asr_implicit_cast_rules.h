@@ -126,36 +126,70 @@ public:
               && (dest_kind == 1 || dest_kind == 2));
   }
 
+  // Truncates `v` to an integer, without a loss of precision. Returns false
+  // if the result is not in the int64_t range, or `v` is NaN.
+  static bool real16_to_int64(lf_float128 v, int64_t &out) {
+      return ASRUtils::real16_integral_to_int64(_lfortran_f128_signbit(v)
+          ? _lfortran_f128_ceiling(v) : _lfortran_f128_floor(v), out);
+  }
+
+  // `v` truncated to an integer; a value out of range is converted as double
+  static int64_t truncate_real16(lf_float128 v) {
+      int64_t i = 0;
+      return real16_to_int64(v, i) ? i
+          : static_cast<int64_t>(_lfortran_f128_to_double(v));
+  }
+
+  enum class Representable { Yes, No, NaN };
+
   // Whether the real or complex constant `value`, truncated to an integer, is
-  // a value of the integer type `dest_type`. NaN and infinities are not.
+  // a value of the integer type `dest_type`. Infinities are not.
   // The conversion to integer(16) saturates, as when the program runs, and
   // conversions between other types always give a value.
-  static bool is_representable(ASR::expr_t *value, ASR::ttype_t *dest_type) {
+  static Representable is_representable(ASR::expr_t *value, ASR::ttype_t *dest_type) {
       int dest_kind = ASRUtils::extract_kind_from_ttype_t(dest_type);
       if (!ASR::is_a<ASR::Integer_t>(*dest_type) || dest_kind == 16) {
-          return true;
+          return Representable::Yes;
       }
-      long double v = 0;
+      int64_t i = 0;
+      bool is_nan = false, in_range = false;
+      auto convert_r16 = [&](lf_float128 v) {
+          double d = _lfortran_f128_to_double(v);
+          is_nan = d != d;
+          in_range = real16_to_int64(v, i);
+      };
+      auto convert = [&](long double v) {
+          is_nan = v != v;
+          in_range = ASRUtils::real10_integral_to_int64(v, i);
+      };
       if (ASR::is_a<ASR::RealConstant_t>(*value)) {
           ASR::RealConstant_t *r = ASR::down_cast<ASR::RealConstant_t>(value);
           int kind = ASRUtils::extract_kind_from_ttype_t(r->m_type);
-          v = kind == 10 ? ASRUtils::real_constant_get_r10(r)
-              : kind == 16 ? _lfortran_f128_to_double(ASRUtils::real_constant_get_r16(r))
-              : r->m_r;
+          if (kind == 16) {
+              convert_r16(ASRUtils::real_constant_get_r16(r));
+          } else {
+              convert(kind == 10 ? ASRUtils::real_constant_get_r10(r) : r->m_r);
+          }
       } else if (ASR::is_a<ASR::ComplexConstant_t>(*value)) {
           ASR::ComplexConstant_t *c = ASR::down_cast<ASR::ComplexConstant_t>(value);
-          v = ASRUtils::complex_constant_is_r16(c)
-              ? _lfortran_f128_to_double(ASRUtils::complex_constant_re_r16(c))
-              : ASRUtils::complex_constant_re(c);
+          if (ASRUtils::complex_constant_is_r16(c)) {
+              convert_r16(ASRUtils::complex_constant_re_r16(c));
+          } else {
+              convert(ASRUtils::complex_constant_re(c));
+          }
       } else {
-          return true;
+          return Representable::Yes;
       }
-      return v >= -0x1p63L && v < 0x1p63L
-          && ASRUtils::int64_fits_integer_kind(static_cast<int64_t>(v), dest_kind);
+      if (is_nan) {
+          return Representable::NaN;
+      }
+      return in_range && ASRUtils::int64_fits_integer_kind(i, dest_kind)
+          ? Representable::Yes : Representable::No;
   }
 
   // Whether `expr` is the conversion of a constant array that was not folded
-  // because an element is not representable in the destination type.
+  // because an element is out of the range of the destination type. NaN is
+  // accepted; it is converted when the program runs.
   static bool is_overflowing_array_cast(Allocator &al, ASR::expr_t *expr) {
       if (!ASR::is_a<ASR::Cast_t>(*expr) || ASRUtils::expr_value(expr) != nullptr) {
           return false;
@@ -169,8 +203,8 @@ public:
       ASR::ArrayConstant_t *array = ASR::down_cast<ASR::ArrayConstant_t>(arg);
       int64_t n = ASRUtils::get_fixed_size_of_array(array->m_type);
       for (int64_t i = 0; i < n; i++) {
-          if (!is_representable(ASRUtils::fetch_ArrayConstant_value(al, array, i),
-                  dest_type)) {
+          if (is_representable(ASRUtils::fetch_ArrayConstant_value(al, array, i),
+                  dest_type) == Representable::No) {
               return true;
           }
       }
@@ -192,7 +226,7 @@ public:
       Vec<ASR::expr_t*> elements; elements.reserve(al, array_size);
       for (size_t i = 0; i < array_size; i++) {
           ASR::expr_t *element = ASRUtils::fetch_ArrayConstant_value(al, array, i);
-          if (!is_representable(element, dest_type)) {
+          if (is_representable(element, dest_type) != Representable::Yes) {
               return nullptr;
           }
           set_converted_value(al, a_loc, &element, ASRUtils::expr_type(element),
@@ -329,8 +363,7 @@ public:
                         int64_t i = src_kind == 10
                             ? static_cast<int64_t>(ASRUtils::real_constant_get_r10(r))
                             : src_kind == 16
-                            ? static_cast<int64_t>(_lfortran_f128_to_double(
-                                ASRUtils::real_constant_get_r16(r)))
+                            ? truncate_real16(ASRUtils::real_constant_get_r16(r))
                             : static_cast<int64_t>(r->m_r);
                         value = (ASR::expr_t *)ASR::make_IntegerConstant_t(al, a_loc,
                             i, dest_type2);
@@ -649,8 +682,9 @@ public:
                         : lf_i128_from_f64(ASRUtils::complex_constant_re(r));
                     value = ASRUtils::make_IntegerConstant_i16(al, a_loc, i128, dest_type2);
                   } else {
-                    double rval = ASRUtils::complex_constant_re(r);
-                    int64_t ival = (int64_t)rval;
+                    int64_t ival = ASRUtils::complex_constant_is_r16(r)
+                        ? truncate_real16(ASRUtils::complex_constant_re_r16(r))
+                        : static_cast<int64_t>(ASRUtils::complex_constant_re(r));
                     value = (ASR::expr_t *)ASR::make_IntegerConstant_t(al, a_loc,
                         ival, dest_type2);
                   }
