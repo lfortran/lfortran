@@ -19014,7 +19014,11 @@ static bool read_field(InputSource *inputSource, int read_width, bool advance_no
         && !ended_by_comma && in_unterminated_record(inputSource)
         && input_eof(inputSource->file));
     if (advance_no && record_ended && *field_len != read_width) {
-        if (iostat) *iostat = -2;
+        if (!iostat) {
+            fprintf(stderr, "Runtime Error: End of record\n");
+            error_exit();
+        }
+        *iostat = -2;
     }
 
     // PAD='NO': no blank padding, so a short record is an end-of-record

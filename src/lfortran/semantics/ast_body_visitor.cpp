@@ -3274,11 +3274,11 @@ public:
     }
 
     // Appends the label branches that follow a READ with END=, ERR= or EOR=.
-    // When the compiler inserted the IOSTAT= variable, an end-of-file or an
-    // error condition without its label ends the program. At the end of the
-    // file the READ runs again without IOSTAT=, so that the runtime library
-    // does it. After an error the file is positioned after the bad record, and
-    // another READ would take the next one.
+    // When the compiler inserted the IOSTAT= variable, an end-of-file, an
+    // end-of-record or an error condition without its label ends the program.
+    // At the end of the file the READ runs again without IOSTAT=, so that the
+    // runtime library does it. After an error or an end of record the file is
+    // positioned after the record, and another READ would take the next one.
     void emit_read_label_branches(ASR::asr_t* read_stmt, int64_t end_label,
             int64_t err_label, int64_t eor_label, ASR::expr_t* a_iostat,
             bool inserted_iostat, const Location& loc,
@@ -3307,19 +3307,11 @@ public:
             }
             return &read->base;
         };
-        if (end_label == -1) {
-            ASR::expr_t* eof_test = ASRUtils::EXPR(ASR::make_IntegerCompare_t(
-                al, loc, a_iostat, ASR::cmpopType::Lt, zero, cmp_type, nullptr));
+        // Ends the program if the status compares so with `value`
+        auto stop_if = [&](ASR::cmpopType op, ASR::expr_t* value, const std::string& message) {
+            ASR::expr_t* test = ASRUtils::EXPR(ASR::make_IntegerCompare_t(
+                al, loc, a_iostat, op, value, cmp_type, nullptr));
             Vec<ASR::stmt_t*> body; body.reserve(al, 1);
-            body.push_back(al, fallback_read());
-            tmp_vec.push_back(ASR::make_If_t(al, loc, nullptr, eof_test,
-                body.p, body.size(), nullptr, 0));
-        }
-        if (err_label == -1) {
-            ASR::expr_t* err_test = ASRUtils::EXPR(ASR::make_IntegerCompare_t(
-                al, loc, a_iostat, ASR::cmpopType::Gt, zero, cmp_type, nullptr));
-            Vec<ASR::stmt_t*> body; body.reserve(al, 1);
-            const std::string message = "error in READ statement";
             ASR::ttype_t* message_type = ASRUtils::TYPE(ASR::make_String_t(al, loc, 1,
                 ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc,
                     (int64_t) message.size(),
@@ -3329,8 +3321,25 @@ public:
             body.push_back(al, ASRUtils::STMT(ASR::make_ErrorStop_t(al, loc,
                 ASRUtils::EXPR(ASR::make_StringConstant_t(al, loc,
                     s2c(al, message), message_type)))));
-            tmp_vec.push_back(ASR::make_If_t(al, loc, nullptr, err_test,
+            tmp_vec.push_back(ASR::make_If_t(al, loc, nullptr, test,
                 body.p, body.size(), nullptr, 0));
+        };
+        // An end of record needs a format, and ADVANCE='NO' or PAD='NO', which
+        // can also be given by the OPEN statement.
+        if (eor_label == -1 && ASR::down_cast<ASR::FileRead_t>(first_read)->m_fmt) {
+            stop_if(ASR::cmpopType::Eq, ASRUtils::make_IntegerConstant_util(
+                al, loc, iostat_eor_value, iostat_type), "end of record in READ statement");
+        }
+        if (end_label == -1) {
+            ASR::expr_t* eof_test = ASRUtils::EXPR(ASR::make_IntegerCompare_t(
+                al, loc, a_iostat, ASR::cmpopType::Lt, zero, cmp_type, nullptr));
+            Vec<ASR::stmt_t*> body; body.reserve(al, 1);
+            body.push_back(al, fallback_read());
+            tmp_vec.push_back(ASR::make_If_t(al, loc, nullptr, eof_test,
+                body.p, body.size(), nullptr, 0));
+        }
+        if (err_label == -1) {
+            stop_if(ASR::cmpopType::Gt, zero, "error in READ statement");
         }
     }
 
