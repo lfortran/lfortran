@@ -3819,6 +3819,11 @@ public:
         if (x.m_m == nullptr || x.m_v == nullptr || diagnostics.has_error()) {
             return;
         }
+        if (ASR::is_a<ASR::ExternalSymbol_t>(*x.m_m)) {
+            require(symtab_in_scope(current_symtab, x.m_m),
+                "StructInstanceMember::m_m '" + std::string(symbol_name(x.m_m)) +
+                "' cannot point outside of its symbol table");
+        }
         verify_struct_member_shape(x);
         verify_reference_designator(x);
         if (!check_external || diagnostics.has_error()) {

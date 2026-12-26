@@ -2758,40 +2758,63 @@ public:
         ASRUtils::SymbolDuplicator symbol_duplicator(al);
         ASRUtils::ExprStmtWithScopeDuplicator exprstmt_duplicator(al, current_scope);
         symbol_duplicator.duplicate_SymbolTable(proc_interface->m_symtab, current_scope);
-        // Fix m_type_declaration references that point to symbols in the
-        // parent module. After duplication, these still point to the original
-        // symbols which are not serialized into the submodule's .smod file.
-        // Redirect them to the corresponding ExternalSymbol in the submodule.
+        // Fix m_type_declaration and expression symbol references (e.g.
+        // specification expressions referencing module variables, getters, or
+        // derived-type members like `dimension(me%n)`) that still point to
+        // symbols in the parent module. After duplication, these point to the
+        // parent module's symtab which is not serialized into the submodule's
+        // .smod file. Redirect them to ExternalSymbols in the submodule.
         if (in_submodule) {
+            std::vector<ASR::Variable_t*> copied_vars;
             for (auto &item : current_scope->get_scope()) {
                 if (ASR::is_a<ASR::Variable_t>(*item.second)) {
-                    ASR::Variable_t *var = ASR::down_cast<ASR::Variable_t>(item.second);
-                    if (var->m_type_declaration != nullptr) {
-                        std::string type_decl_name = ASRUtils::symbol_name(var->m_type_declaration);
-                        ASR::symbol_t *local_sym = current_scope->get_symbol(type_decl_name);
-                        if (local_sym == nullptr) {
-                            // Create ExternalSymbol in the submodule for the type declaration
-                            ASR::symbol_t *orig_sym = ASRUtils::symbol_get_past_external(
-                                var->m_type_declaration);
-                            if (!orig_sym) {
-                                ASR::symbol_t *resolved = parent_scope->resolve_symbol(type_decl_name);
-                                if (!resolved) {
-                                    // Abstract interfaces are skipped by import_all when
-                                    // importing into a submodule scope; fall back to
-                                    // searching the parent module's symbol table directly.
-                                    resolved = interface_module->m_symtab->get_symbol(type_decl_name);
-                                }
-                                orig_sym = resolved
-                                    ? ASRUtils::symbol_get_past_external(resolved) : nullptr;
+                    copied_vars.push_back(ASR::down_cast<ASR::Variable_t>(item.second));
+                }
+            }
+            ASRUtils::ProcedureTypeImporter importer(al, current_scope, true);
+            for (ASR::Variable_t *var : copied_vars) {
+                if (var->m_type_declaration != nullptr) {
+                    std::string type_decl_name = ASRUtils::symbol_name(var->m_type_declaration);
+                    ASR::symbol_t *local_sym = current_scope->get_symbol(type_decl_name);
+                    if (local_sym == nullptr) {
+                        // Create ExternalSymbol in the submodule for the type declaration
+                        ASR::symbol_t *orig_sym = ASRUtils::symbol_get_past_external(
+                            var->m_type_declaration);
+                        if (!orig_sym) {
+                            ASR::symbol_t *resolved = parent_scope->resolve_symbol(type_decl_name);
+                            if (!resolved) {
+                                // Abstract interfaces are skipped by import_all when
+                                // importing into a submodule scope; fall back to
+                                // searching the parent module's symbol table directly.
+                                resolved = interface_module->m_symtab->get_symbol(type_decl_name);
                             }
-                            if (orig_sym) {
-                                local_sym = ASRUtils::import_symbol(al, orig_sym,
-                                    current_scope, dflt_access, "1_");
-                            }
+                            orig_sym = resolved
+                                ? ASRUtils::symbol_get_past_external(resolved) : nullptr;
                         }
-                        if (local_sym != nullptr && local_sym != var->m_type_declaration) {
-                            var->m_type_declaration = local_sym;
+                        if (orig_sym) {
+                            local_sym = ASRUtils::import_symbol(al, orig_sym,
+                                current_scope, dflt_access, "1_");
                         }
+                    }
+                    if (local_sym != nullptr && local_sym != var->m_type_declaration) {
+                        var->m_type_declaration = local_sym;
+                    }
+                }
+                if (var->m_type != nullptr) {
+                    importer.replace_ttype(var->m_type);
+                }
+                if (var->m_symbolic_value != nullptr) {
+                    importer.replace_expr(var->m_symbolic_value);
+                }
+                if (var->m_value != nullptr) {
+                    importer.replace_expr(var->m_value);
+                }
+                for (size_t i = 0; i < var->n_codims; i++) {
+                    if (var->m_codims[i].m_start != nullptr) {
+                        importer.replace_expr(var->m_codims[i].m_start);
+                    }
+                    if (var->m_codims[i].m_end != nullptr) {
+                        importer.replace_expr(var->m_codims[i].m_end);
                     }
                 }
             }
@@ -2803,6 +2826,10 @@ public:
         }
         ASR::expr_t* new_func_return_var = exprstmt_duplicator.duplicate_expr(proc_interface->m_return_var);
         ASR::ttype_t* new_func_signature = exprstmt_duplicator.duplicate_ttype(proc_interface->m_function_signature);
+        if (in_submodule && new_func_signature != nullptr) {
+            ASRUtils::ProcedureTypeImporter(al, current_scope, true)
+                .replace_ttype(new_func_signature);
+        }
 
         for (size_t i=0; i<x.n_items; i++) {
             if (!AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Use)) continue;
