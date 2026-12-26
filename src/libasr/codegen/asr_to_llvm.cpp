@@ -28534,11 +28534,15 @@ public:
     }
 
     // The LLVM type of the procedure called with interface `callee`. A call
-    // through a procedure variable is typed by the variable's interface;
-    // otherwise the declared LLVM function of the called name is used.
+    // through a procedure variable or a bind(C) interface is typed by its own
+    // interface (another bind(C) interface in the same module may have
+    // declared the same link name with a different signature); otherwise the
+    // declared LLVM function of the called name is used.
     llvm::FunctionType* get_callee_llvm_function_type(ASR::FunctionType_t* callee,
             ASR::symbol_t* func_subrout, bool call_through_variable) {
-        if (call_through_variable) {
+        if (call_through_variable ||
+                (callee && callee->m_abi == ASR::abiType::BindC &&
+                 func_subrout && ASR::is_a<ASR::Function_t>(*func_subrout))) {
             return llvm_utils->get_function_type(
                 *ASR::down_cast<ASR::Function_t>(func_subrout), module.get());
         }
@@ -39704,8 +39708,13 @@ public:
                     }
                 }
             }
-            bitcast_args_to_definition(*s, fn, args);
-            builder->CreateCall(fn, args);
+            if (ASRUtils::get_FunctionType(s)->m_abi == ASR::abiType::BindC) {
+                llvm::FunctionType *callee_fntype = llvm_utils->get_function_type(*s, module.get());
+                create_call_with_signature(fn, callee_fntype, args);
+            } else {
+                bitcast_args_to_definition(*s, fn, args);
+                builder->CreateCall(fn, args);
+            }
             fixup_scalar_alloc_after_bind_c_call(x, s, args);
             apply_call_writebacks(s);
         }
@@ -40039,6 +40048,21 @@ public:
         (void)fn;
         (void)args;
 #endif
+    }
+
+    // Emit a call to `fn` using `expected_fntype`. When another interface in
+    // the same module declared the same link name (e.g. bind(C)) with a
+    // different signature, bitcast `fn` to `expected_fntype*` for this call.
+    llvm::CallInst* create_call_with_signature(
+            llvm::Function* fn,
+            llvm::FunctionType* expected_fntype,
+            const std::vector<llvm::Value*>& args) {
+        if (fn->getFunctionType() == expected_fntype) {
+            return builder->CreateCall(fn, args);
+        }
+        llvm::Value* callee = builder->CreateBitCast(
+            fn, expected_fntype->getPointerTo());
+        return builder->CreateCall(expected_fntype, callee, args);
     }
 
     llvm::Value* CreateCallUtil(llvm::FunctionType* fnty, llvm::Function* fn,
@@ -40428,25 +40452,31 @@ public:
             args = convert_call_args(x, false);
             ASR::ttype_t *return_var_type0 = EXPR2VAR(s->m_return_var)->m_type;
             if (ASRUtils::is_bindc_struct_return_function(s)) {
-                tmp = call_bindc_struct_return(fn->getFunctionType(), fn, args, s);
+                llvm::FunctionType *callee_fntype = llvm_utils->get_function_type(*s, module.get());
+                llvm::Value *callee = fn;
+                if (fn->getFunctionType() != callee_fntype) {
+                    callee = builder->CreateBitCast(fn, callee_fntype->getPointerTo());
+                }
+                tmp = call_bindc_struct_return(callee_fntype, callee, args, s);
             } else if (ASRUtils::get_FunctionType(s)->m_abi == ASR::abiType::BindC) {
+                llvm::FunctionType *callee_fntype = llvm_utils->get_function_type(*s, module.get());
                 if (is_a<ASR::Complex_t>(*return_var_type0)) {
                     int a_kind = checked_integer_cast<int>(down_cast<ASR::Complex_t>(return_var_type0)->m_kind);
                     if (a_kind == 8) {
                         if (compiler_options.platform == Platform::Windows) {
                             tmp = llvm_utils->CreateAlloca(complex_type_8, nullptr, "complex_ret_tmp");
                             args.insert(args.begin(), tmp);
-                            builder->CreateCall(fn, args);
+                            create_call_with_signature(fn, callee_fntype, args);
                             // Convert {double,double}* to {double,double}
                             tmp = llvm_utils->CreateLoad2(complex_type_8, tmp);
                         } else {
-                            tmp = builder->CreateCall(fn, args);
+                            tmp = create_call_with_signature(fn, callee_fntype, args);
                         }
                     } else {
-                        tmp = builder->CreateCall(fn, args);
+                        tmp = create_call_with_signature(fn, callee_fntype, args);
                     }
                 } else {
-                    tmp = builder->CreateCall(fn, args);
+                    tmp = create_call_with_signature(fn, callee_fntype, args);
                 }
             } else {
                 bitcast_args_to_definition(*s, fn, args);
