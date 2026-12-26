@@ -109,7 +109,11 @@ __device__ inline T __lfortran_lane_broadcast_block(T v, int lanes, unsigned mas
 
 __device__ inline int _lcompilers_ibits_i32_gpu_55(int x, int y, int z) {
     int _lcompilers_ibits_i32{};
-    _lcompilers_ibits_i32 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i32 = x;
+    } else {
+        _lcompilers_ibits_i32 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i32;
 }
 
@@ -303,7 +307,11 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_20gpu_
 
 __device__ inline int _lcompilers_ibits_i321_gpu_60(int x, int y, int z) {
     int _lcompilers_ibits_i321{};
-    _lcompilers_ibits_i321 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i321 = x;
+    } else {
+        _lcompilers_ibits_i321 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i321;
 }
 
@@ -580,7 +588,11 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_20gpu_
 
 __device__ inline int _lcompilers_ibits_i322_gpu_65(int x, int y, int z) {
     int _lcompilers_ibits_i322{};
-    _lcompilers_ibits_i322 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i322 = x;
+    } else {
+        _lcompilers_ibits_i322 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i322;
 }
 

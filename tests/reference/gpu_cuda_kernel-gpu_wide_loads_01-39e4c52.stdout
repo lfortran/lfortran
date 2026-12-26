@@ -154,97 +154,161 @@ __device__ __forceinline__ void __lfortran_wide_load(bool ok, const T* p, T &a0,
 
 __device__ inline int _lcompilers_ibits_i32_gpu_58(int x, int y, int z) {
     int _lcompilers_ibits_i32{};
-    _lcompilers_ibits_i32 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i32 = x;
+    } else {
+        _lcompilers_ibits_i32 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i32;
 }
 
 __device__ inline int _lcompilers_ibits_i321_gpu_59(int x, int y, int z) {
     int _lcompilers_ibits_i321{};
-    _lcompilers_ibits_i321 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i321 = x;
+    } else {
+        _lcompilers_ibits_i321 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i321;
 }
 
 __device__ inline int _lcompilers_ibits_i322_gpu_60(int x, int y, int z) {
     int _lcompilers_ibits_i322{};
-    _lcompilers_ibits_i322 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i322 = x;
+    } else {
+        _lcompilers_ibits_i322 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i322;
 }
 
 __device__ inline int _lcompilers_ibits_i323_gpu_61(int x, int y, int z) {
     int _lcompilers_ibits_i323{};
-    _lcompilers_ibits_i323 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i323 = x;
+    } else {
+        _lcompilers_ibits_i323 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i323;
 }
 
 __device__ inline int _lcompilers_ibits_i324_gpu_62(int x, int y, int z) {
     int _lcompilers_ibits_i324{};
-    _lcompilers_ibits_i324 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i324 = x;
+    } else {
+        _lcompilers_ibits_i324 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i324;
 }
 
 __device__ inline int _lcompilers_ibits_i325_gpu_63(int x, int y, int z) {
     int _lcompilers_ibits_i325{};
-    _lcompilers_ibits_i325 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i325 = x;
+    } else {
+        _lcompilers_ibits_i325 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i325;
 }
 
 __device__ inline int _lcompilers_ibits_i326_gpu_64(int x, int y, int z) {
     int _lcompilers_ibits_i326{};
-    _lcompilers_ibits_i326 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i326 = x;
+    } else {
+        _lcompilers_ibits_i326 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i326;
 }
 
 __device__ inline int _lcompilers_ibits_i327_gpu_65(int x, int y, int z) {
     int _lcompilers_ibits_i327{};
-    _lcompilers_ibits_i327 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i327 = x;
+    } else {
+        _lcompilers_ibits_i327 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i327;
 }
 
 __device__ inline int _lcompilers_ibits_i328_gpu_66(int x, int y, int z) {
     int _lcompilers_ibits_i328{};
-    _lcompilers_ibits_i328 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i328 = x;
+    } else {
+        _lcompilers_ibits_i328 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i328;
 }
 
 __device__ inline int _lcompilers_ibits_i329_gpu_67(int x, int y, int z) {
     int _lcompilers_ibits_i329{};
-    _lcompilers_ibits_i329 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i329 = x;
+    } else {
+        _lcompilers_ibits_i329 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i329;
 }
 
 __device__ inline int _lcompilers_ibits_i3210_gpu_68(int x, int y, int z) {
     int _lcompilers_ibits_i3210{};
-    _lcompilers_ibits_i3210 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i3210 = x;
+    } else {
+        _lcompilers_ibits_i3210 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i3210;
 }
 
 __device__ inline int _lcompilers_ibits_i3211_gpu_69(int x, int y, int z) {
     int _lcompilers_ibits_i3211{};
-    _lcompilers_ibits_i3211 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i3211 = x;
+    } else {
+        _lcompilers_ibits_i3211 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i3211;
 }
 
 __device__ inline int _lcompilers_ibits_i3212_gpu_70(int x, int y, int z) {
     int _lcompilers_ibits_i3212{};
-    _lcompilers_ibits_i3212 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i3212 = x;
+    } else {
+        _lcompilers_ibits_i3212 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i3212;
 }
 
 __device__ inline int _lcompilers_ibits_i3213_gpu_71(int x, int y, int z) {
     int _lcompilers_ibits_i3213{};
-    _lcompilers_ibits_i3213 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i3213 = x;
+    } else {
+        _lcompilers_ibits_i3213 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i3213;
 }
 
 __device__ inline int _lcompilers_ibits_i3214_gpu_72(int x, int y, int z) {
     int _lcompilers_ibits_i3214{};
-    _lcompilers_ibits_i3214 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i3214 = x;
+    } else {
+        _lcompilers_ibits_i3214 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i3214;
 }
 
 __device__ inline int _lcompilers_ibits_i3215_gpu_73(int x, int y, int z) {
     int _lcompilers_ibits_i3215{};
-    _lcompilers_ibits_i3215 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i3215 = x;
+    } else {
+        _lcompilers_ibits_i3215 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i3215;
 }
 
@@ -420,97 +484,161 @@ extern "C" __global__ void __launch_bounds__(256, 6) __lfortran_gpu_kernel_0_19g
 
 __device__ inline int _lcompilers_ibits_i3232_gpu_154(int x, int y, int z) {
     int _lcompilers_ibits_i3232{};
-    _lcompilers_ibits_i3232 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i3232 = x;
+    } else {
+        _lcompilers_ibits_i3232 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i3232;
 }
 
 __device__ inline int _lcompilers_ibits_i3233_gpu_155(int x, int y, int z) {
     int _lcompilers_ibits_i3233{};
-    _lcompilers_ibits_i3233 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i3233 = x;
+    } else {
+        _lcompilers_ibits_i3233 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i3233;
 }
 
 __device__ inline int _lcompilers_ibits_i3234_gpu_156(int x, int y, int z) {
     int _lcompilers_ibits_i3234{};
-    _lcompilers_ibits_i3234 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i3234 = x;
+    } else {
+        _lcompilers_ibits_i3234 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i3234;
 }
 
 __device__ inline int _lcompilers_ibits_i3235_gpu_157(int x, int y, int z) {
     int _lcompilers_ibits_i3235{};
-    _lcompilers_ibits_i3235 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i3235 = x;
+    } else {
+        _lcompilers_ibits_i3235 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i3235;
 }
 
 __device__ inline int _lcompilers_ibits_i3236_gpu_158(int x, int y, int z) {
     int _lcompilers_ibits_i3236{};
-    _lcompilers_ibits_i3236 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i3236 = x;
+    } else {
+        _lcompilers_ibits_i3236 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i3236;
 }
 
 __device__ inline int _lcompilers_ibits_i3237_gpu_159(int x, int y, int z) {
     int _lcompilers_ibits_i3237{};
-    _lcompilers_ibits_i3237 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i3237 = x;
+    } else {
+        _lcompilers_ibits_i3237 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i3237;
 }
 
 __device__ inline int _lcompilers_ibits_i3238_gpu_160(int x, int y, int z) {
     int _lcompilers_ibits_i3238{};
-    _lcompilers_ibits_i3238 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i3238 = x;
+    } else {
+        _lcompilers_ibits_i3238 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i3238;
 }
 
 __device__ inline int _lcompilers_ibits_i3239_gpu_161(int x, int y, int z) {
     int _lcompilers_ibits_i3239{};
-    _lcompilers_ibits_i3239 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i3239 = x;
+    } else {
+        _lcompilers_ibits_i3239 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i3239;
 }
 
 __device__ inline int _lcompilers_ibits_i3240_gpu_162(int x, int y, int z) {
     int _lcompilers_ibits_i3240{};
-    _lcompilers_ibits_i3240 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i3240 = x;
+    } else {
+        _lcompilers_ibits_i3240 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i3240;
 }
 
 __device__ inline int _lcompilers_ibits_i3241_gpu_163(int x, int y, int z) {
     int _lcompilers_ibits_i3241{};
-    _lcompilers_ibits_i3241 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i3241 = x;
+    } else {
+        _lcompilers_ibits_i3241 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i3241;
 }
 
 __device__ inline int _lcompilers_ibits_i3242_gpu_164(int x, int y, int z) {
     int _lcompilers_ibits_i3242{};
-    _lcompilers_ibits_i3242 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i3242 = x;
+    } else {
+        _lcompilers_ibits_i3242 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i3242;
 }
 
 __device__ inline int _lcompilers_ibits_i3243_gpu_165(int x, int y, int z) {
     int _lcompilers_ibits_i3243{};
-    _lcompilers_ibits_i3243 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i3243 = x;
+    } else {
+        _lcompilers_ibits_i3243 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i3243;
 }
 
 __device__ inline int _lcompilers_ibits_i3244_gpu_166(int x, int y, int z) {
     int _lcompilers_ibits_i3244{};
-    _lcompilers_ibits_i3244 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i3244 = x;
+    } else {
+        _lcompilers_ibits_i3244 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i3244;
 }
 
 __device__ inline int _lcompilers_ibits_i3245_gpu_167(int x, int y, int z) {
     int _lcompilers_ibits_i3245{};
-    _lcompilers_ibits_i3245 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i3245 = x;
+    } else {
+        _lcompilers_ibits_i3245 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i3245;
 }
 
 __device__ inline int _lcompilers_ibits_i3246_gpu_168(int x, int y, int z) {
     int _lcompilers_ibits_i3246{};
-    _lcompilers_ibits_i3246 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i3246 = x;
+    } else {
+        _lcompilers_ibits_i3246 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i3246;
 }
 
 __device__ inline int _lcompilers_ibits_i3247_gpu_169(int x, int y, int z) {
     int _lcompilers_ibits_i3247{};
-    _lcompilers_ibits_i3247 = ((x >> ((int)y)) & ((1 << ((int)z)) - 1));
+    if ((z == 32)) {
+        _lcompilers_ibits_i3247 = x;
+    } else {
+        _lcompilers_ibits_i3247 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+    }
     return _lcompilers_ibits_i3247;
 }
 

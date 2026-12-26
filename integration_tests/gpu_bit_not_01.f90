@@ -14,7 +14,7 @@ contains
         do concurrent (i = 1:size(w))
             r(1, i) = not(w(i))
             r(2, i) = iand(w(i), not(255))
-            r(3, i) = not(not(w(i)))
+            r(3, i) = ibits(w(i), 0, n(i))
             r(4, i) = maskr(n(i))
             r(5, i) = ibclr(w(i), 3)
             r(6, i) = not(w(i) + 1)/2
@@ -47,7 +47,8 @@ program gpu_bit_not_01
             if (r(3, i) /= w(i)) error stop 3
             if (r(4, i) /= -1) error stop 4
         else
-            if (r(3, i) /= w(i)) error stop 5
+            low = int(modulo(int(w(i), 8), 2_8**n(i)), int32)
+            if (r(3, i) /= low) error stop 5
             if (r(4, i) /= int(2_8**n(i) - 1, int32)) error stop 6
         end if
         low = modulo(w(i), 16)

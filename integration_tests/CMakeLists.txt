@@ -5519,6 +5519,7 @@ RUN(NAME math_llvm_intrinsics_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc f
 RUN(NAME bits_01 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME bits_02 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME bits_03 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
+RUN(NAME bits_10 LABELS gfortran llvm) # ibits with len = bit_size(i) and bit_size(i) - 1
 RUN(NAME bits_04 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc fortran) #bgt, #bge, #blt, #ble
 RUN(NAME bits_05 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran) #ibits
 RUN(NAME bits_06 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
@@ -9018,7 +9019,7 @@ RUN(NAME gpu_rsqrt_01 LABELS gfortran llvm cuda)
 RUN(NAME gpu_rsqrt_01_fast FILE gpu_rsqrt_01 LABELS gfortran llvm cuda EXTRA_ARGS --fast)
 RUN(NAME gpu_type_inquiry_01 LABELS gfortran llvm cuda)
 RUN(NAME gpu_shift_01 LABELS gfortran llvm metal cuda)
-RUN(NAME gpu_bit_not_01 LABELS gfortran llvm metal cuda) # not, maskr and ibclr in a kernel
+RUN(NAME gpu_bit_not_01 LABELS gfortran llvm metal cuda) # not, maskr, ibits and ibclr in a kernel
 RUN(NAME gpu_dp4a_idiom_01 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_byte_perm_01 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_memory_02 LABELS gfortran llvm cuda EXTRA_ARGS --realloc-lhs-arrays)

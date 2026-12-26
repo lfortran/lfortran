@@ -4494,8 +4494,11 @@ namespace Ibits {
             return ASRUtils::make_IntegerConstant_i16(al, loc, res, t1);
         }
         int64_t val1 = ASR::down_cast<ASR::IntegerConstant_t>(args[0])->m_n;
-        int64_t result;
-        result = (val1 >> val2) & ((1 << val3) - 1);
+        int64_t result = val1 >> std::min(val2, int64_t{63});
+        // A field of all bits (`pos` is 0) is the value itself
+        if (val3 < 8 * ASRUtils::extract_kind_from_ttype_t(t1)) {
+            result &= static_cast<int64_t>((uint64_t{1} << val3) - 1);
+        }
         return make_ConstantWithType(make_IntegerConstant_t, result, t1, loc);
     }
 
@@ -4509,9 +4512,20 @@ namespace Ibits {
         auto result = declare(fn_name, return_type, ReturnVar);
         /*
         * r = ibits(x, y, z)
-        * r = ( x >> y ) & ( ( 1 << z ) - 1 )
+        * if (z == bit_size(x)) then   ! y is 0; a shift by z is not defined
+        *     r = x
+        * else
+        *     r = ( x >> y ) & ~( -1 << z )   ! ( 1 << z ) - 1 overflows for z = bit_size(x) - 1
+        * end if
         */
-        body.push_back(al, b.Assignment(result, b.And(b.BitRshift(args[0], b.i2i_t(args[1], arg_types[0]), return_type), b.Sub(b.BitLshift(b.i_t(1, arg_types[0]), b.i2i_t(args[2], arg_types[0]), return_type), b.i_t(1, arg_types[0])))));
+        int bit_size = 8 * ASRUtils::extract_kind_from_ttype_t(arg_types[0]);
+        body.push_back(al, b.If(b.Eq(args[2], b.i_t(bit_size, arg_types[2])), {
+            b.Assignment(result, args[0])
+        }, {
+            b.Assignment(result, b.And(
+                b.BitRshift(args[0], b.i2i_t(args[1], arg_types[0]), return_type),
+                b.Not(b.BitLshift(b.i_t(-1, arg_types[0]), b.i2i_t(args[2], arg_types[0]), return_type))))
+        }));
 
         ASR::symbol_t *f_sym = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
             body, result, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
@@ -7767,7 +7781,7 @@ namespace Ishftc {
             body.push_back(al, b.If(b.Eq(args[2], b.i_t(128, return_type)), {
                 b.Assignment(mask, b.i_t(-1, return_type))
             }, {
-                b.Assignment(mask, b.Sub(b.BitLshift(b.i_t(1, return_type), args[2], return_type), b.i_t(1, return_type)))
+                b.Assignment(mask, b.Not(b.BitLshift(b.i_t(-1, return_type), args[2], return_type)))
             }));
             body.push_back(al, b.Assignment(high, b.And(args[0], b.Not(mask))));
             body.push_back(al, b.Assignment(low, b.And(args[0], mask)));

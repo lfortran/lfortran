@@ -3,7 +3,11 @@ using namespace metal;
 
 inline int _lcompilers_ibits_i324_gpu_28(int x_gpu, int y_gpu, int z_gpu) {
     int _lcompilers_ibits_i324_gpu{};
-    _lcompilers_ibits_i324_gpu = ((x_gpu >> ((int)y_gpu)) & ((1 << ((int)z_gpu)) - 1));
+    if ((z_gpu == 32)) {
+        _lcompilers_ibits_i324_gpu = x_gpu;
+    } else {
+        _lcompilers_ibits_i324_gpu = ((x_gpu >> ((int)y_gpu)) & (~((-1 << ((int)z_gpu)))));
+    }
     return _lcompilers_ibits_i324_gpu;
 }
 
@@ -19,25 +23,41 @@ inline int low_part_gpu_14(int word_gpu, int idx_gpu, thread int& __gpu_stop_sit
 
 inline int _lcompilers_ibits_i32_gpu_22(int x_gpu, int y_gpu, int z_gpu) {
     int _lcompilers_ibits_i32_gpu{};
-    _lcompilers_ibits_i32_gpu = ((x_gpu >> ((int)y_gpu)) & ((1 << ((int)z_gpu)) - 1));
+    if ((z_gpu == 32)) {
+        _lcompilers_ibits_i32_gpu = x_gpu;
+    } else {
+        _lcompilers_ibits_i32_gpu = ((x_gpu >> ((int)y_gpu)) & (~((-1 << ((int)z_gpu)))));
+    }
     return _lcompilers_ibits_i32_gpu;
 }
 
 inline int _lcompilers_ibits_i321_gpu_23(int x_gpu, int y_gpu, int z_gpu) {
     int _lcompilers_ibits_i321_gpu{};
-    _lcompilers_ibits_i321_gpu = ((x_gpu >> ((int)y_gpu)) & ((1 << ((int)z_gpu)) - 1));
+    if ((z_gpu == 32)) {
+        _lcompilers_ibits_i321_gpu = x_gpu;
+    } else {
+        _lcompilers_ibits_i321_gpu = ((x_gpu >> ((int)y_gpu)) & (~((-1 << ((int)z_gpu)))));
+    }
     return _lcompilers_ibits_i321_gpu;
 }
 
 inline int _lcompilers_ibits_i322_gpu_24(int x_gpu, int y_gpu, int z_gpu) {
     int _lcompilers_ibits_i322_gpu{};
-    _lcompilers_ibits_i322_gpu = ((x_gpu >> ((int)y_gpu)) & ((1 << ((int)z_gpu)) - 1));
+    if ((z_gpu == 32)) {
+        _lcompilers_ibits_i322_gpu = x_gpu;
+    } else {
+        _lcompilers_ibits_i322_gpu = ((x_gpu >> ((int)y_gpu)) & (~((-1 << ((int)z_gpu)))));
+    }
     return _lcompilers_ibits_i322_gpu;
 }
 
 inline int _lcompilers_ibits_i323_gpu_25(int x_gpu, int y_gpu, int z_gpu) {
     int _lcompilers_ibits_i323_gpu{};
-    _lcompilers_ibits_i323_gpu = ((x_gpu >> ((int)y_gpu)) & ((1 << ((int)z_gpu)) - 1));
+    if ((z_gpu == 32)) {
+        _lcompilers_ibits_i323_gpu = x_gpu;
+    } else {
+        _lcompilers_ibits_i323_gpu = ((x_gpu >> ((int)y_gpu)) & (~((-1 << ((int)z_gpu)))));
+    }
     return _lcompilers_ibits_i323_gpu;
 }
 
