@@ -18089,18 +18089,15 @@ LFORTRAN_API void _lfortran_read_array_double(double *p, int array_size, int32_t
     }
 }
 
-// The file ended, or could not be read, after `got` characters of a character
-// array: the rest of an element of which a part was read is blank, and an
-// element that is not in the file keeps its value.
-static void end_char_array_read(char *p, int64_t length, size_t got, FILE *filep,
-    int32_t *iostat)
+// The file ended, or could not be read, within a character array: the
+// characters that are not in the file keep their values.
+static void end_char_array_read(FILE *filep, int32_t *iostat)
 {
     if (!iostat) {
         fprintf(stderr, "Error reading data from file.\n");
         error_exit();
     }
     *iostat = input_eof(filep) ? -1 : 1;
-    if (got % length != 0) memset(p + got, ' ', length - got % length);
 }
 
 LFORTRAN_API void _lfortran_read_array_char(char *p, int64_t length, int array_size, int32_t stride, int32_t unit_num, int32_t *iostat)
@@ -18165,11 +18162,11 @@ LFORTRAN_API void _lfortran_read_array_char(char *p, int64_t length, int array_s
                 error_exit();
             }
             size_t got = input_read(p, sizeof(char), want, filep);
-            if (got != want) end_char_array_read(p, length, got, filep, iostat);
+            if (got != want) end_char_array_read(filep, iostat);
             find_unit(unit_num)->seq_unf_pending -= (int32_t)want;
         } else {
             size_t got = input_read(p, sizeof(char), want, filep);
-            if (got != want) end_char_array_read(p, length, got, filep, iostat);
+            if (got != want) end_char_array_read(filep, iostat);
         }
     } else {
         list_directed_input in;
