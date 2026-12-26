@@ -36450,6 +36450,7 @@ public:
 
                                     llvm::Type* load_type = llvm_utils->get_type_from_ttype_t_util(x.m_args[i].m_value, arg->m_type, module.get());
                                     tmp = llvm_utils->CreateLoad2(load_type, tmp);
+                                    data_address_loaded = true;
                                     if ((x_abi == ASR::abiType::Source ||
                                             x_abi == ASR::abiType::ExternalUndefined) &&
                                             ASR::is_a<ASR::CPtr_t>(*orig_arg->m_type) &&
@@ -36465,6 +36466,7 @@ public:
                                     && !ASRUtils::is_class_type(
                                         ASRUtils::extract_type(orig_arg->m_type)) ) {
                                     tmp = convert_class_to_type(x.m_args[i].m_value, nullptr, orig_arg->m_type_declaration, orig_arg->m_type, tmp);
+                                    data_address_loaded = true;
                                 }
                                 if (orig_arg && !orig_arg->m_value_attr && arg->m_value_attr
                                         && arg->m_abi == ASR::abiType::BindC
@@ -36495,6 +36497,7 @@ public:
                                   ASRUtils::is_unlimited_polymorphic_type(orig_arg->m_type)) ) {
                                 llvm::Type* ptr_load_type = llvm_utils->get_type_from_ttype_t_util(x.m_args[i].m_value, arg->m_type, module.get());
                                 tmp = llvm_utils->CreateLoad2(ptr_load_type, tmp);
+                                data_address_loaded = true;
                             }
                             // If both are struct arrays and types don't match, bitcast to orig_arg_type
                             if (!class_to_type_array &&
@@ -36847,6 +36850,7 @@ public:
                     }
                     llvm::Type *el_type = llvm_utils->get_type_from_ttype_t_util(dummy_type, orig_arg->m_type_declaration, module.get());
                     tmp = llvm_utils->CreateLoad2(el_type->getPointerTo(), tmp);
+                    data_address_loaded = true;
                 }
                 // An inline character member is a raw byte blob; a callee taking
                 // a string descriptor needs one materialized over it.
@@ -37163,7 +37167,7 @@ public:
                     llvm::Type* scalar_llvm_type = llvm_utils->get_el_type(
                         x.m_args[i].m_value, elem_asr_type, module.get());
                     llvm::Value* scalar_ptr = tmp;
-                    if (LLVM::is_llvm_pointer(*scalar_type)) {
+                    if (LLVM::is_llvm_pointer(*scalar_type) && !data_address_loaded) {
                         scalar_ptr = llvm_utils->CreateLoad2(
                             scalar_llvm_type->getPointerTo(), tmp);
                     }
@@ -37285,7 +37289,7 @@ public:
                 } else {
                     llvm::Value* raw_ptr = tmp;
                     ASR::ttype_t* arg_type = ASRUtils::expr_type(x.m_args[i].m_value);
-                    if (LLVM::is_llvm_pointer(*arg_type)) {
+                    if (LLVM::is_llvm_pointer(*arg_type) && !data_address_loaded) {
                         ASR::ttype_t* elem_asr_type = ASRUtils::extract_type(arg_type);
                         llvm::Type* elem_llvm_type = llvm_utils->get_el_type(
                             x.m_args[i].m_value, elem_asr_type, module.get());
