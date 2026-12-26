@@ -444,6 +444,11 @@ public:
         }
         ASR::CallReplacerOnExpressionsVisitor<StringFormatArrayArgs>::visit_FileRead(x);
     }
+
+    void visit_FileReadItem(const ASR::FileReadItem_t &x) {
+        input_items(const_cast<ASR::expr_t**>(&x.m_value), 1);
+        ASR::CallReplacerOnExpressionsVisitor<StringFormatArrayArgs>::visit_FileReadItem(x);
+    }
 };
 
 } // namespace
