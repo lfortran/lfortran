@@ -510,10 +510,12 @@ class ArrayVarCollector: public ASR::BaseWalkVisitor<ArrayVarCollector> {
 };
 
 /**
- * 1) AssumedLength strings cannot be used as temporaries, hence use to DeferredLength
+ * 1) AssumedLength strings, and the ImplicitLength ones of a string with another
+ *    physical type, cannot be used as temporaries, hence use to DeferredLength
  * 2) Any DeferredLength string must be allocatable. 
  * 3) A temporary is a local variable, so it holds a descriptor string, also
- *    for a value of C characters (an element of a bind(c) c_char array).
+ *    for a value of C characters (an element of a bind(c) c_char array). An
+ *    array of them is then not one flat buffer of characters.
  */
 ASR::ttype_t* normalize_string_temporary_type(
     Allocator& al, const Location& loc, ASR::ttype_t* var_type,
@@ -532,6 +534,7 @@ ASR::ttype_t* normalize_string_temporary_type(
         str_type->m_len_kind == ASR::string_length_kindType::ExpressionLength &&
         !ASRUtils::is_value_constant(ASRUtils::expr_value(str_type->m_len));
     if (str_type->m_len_kind == ASR::string_length_kindType::AssumedLength ||
+            str_type->m_len_kind == ASR::string_length_kindType::ImplicitLength ||
             runtime_length) {
         str_type->m_len = nullptr;
         str_type->m_len_kind = ASR::string_length_kindType::DeferredLength;
@@ -539,6 +542,12 @@ ASR::ttype_t* normalize_string_temporary_type(
     if (str_type->m_physical_type == ASR::string_physical_typeType::CChar &&
             !ASRUtils::is_pointer(type_duplicated)) {
         str_type->m_physical_type = ASR::string_physical_typeType::DescriptorString;
+        if (ASRUtils::is_array(type_duplicated) &&
+                ASRUtils::extract_physical_type(type_duplicated) ==
+                    ASR::array_physical_typeType::StringArraySinglePointer) {
+            type_duplicated = ASRUtils::duplicate_type(al, type_duplicated, nullptr,
+                ASR::array_physical_typeType::PointerArray, true);
+        }
     }
     if (str_type->m_len_kind == ASR::string_length_kindType::DeferredLength &&
             !ASRUtils::is_allocatable(type_duplicated) &&
@@ -6818,12 +6827,14 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                 ASR::expr_t** designator = &arg_item.m_value;
                 if( ASRUtils::is_stringToArray_cast(actual) ) {
                     designator = &ASR::down_cast<ASR::Cast_t>(actual)->m_arg;
-                } else if( ASR::is_a<ASR::StringPhysicalCast_t>(*actual) ) {
+                } else if( ASR::is_a<ASR::StringPhysicalCast_t>(*actual) &&
+                        ASR::down_cast<ASR::StringPhysicalCast_t>(actual)->m_new !=
+                            ASR::string_physical_typeType::DescriptorString ) {
                     designator = &ASR::down_cast<ASR::StringPhysicalCast_t>(actual)->m_arg;
                 }
                 *designator = match_physical_type_of_actual(
                     copy_value_of_designator(
-                        ASRUtils::get_past_array_physical_cast(*designator), name_hint),
+                        get_past_view_of_same_rank(*designator), name_hint),
                     *designator, is_elemental_array_call);
                 arg_item.m_by_reference = true; // to the temporary
                 replaced_call_arg = true;
@@ -7265,6 +7276,13 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         }
     }
 
+    static bool is_c_char_scalar(ASR::expr_t* value) {
+        ASR::ttype_t* type = ASRUtils::expr_type(value);
+        return !ASRUtils::is_array(type) && ASRUtils::is_character(*type) &&
+            ASRUtils::get_string_type(type)->m_physical_type ==
+                ASR::string_physical_typeType::CChar;
+    }
+
     // Copies the value of the variable `designator` into a temporary before
     // the current statement and returns the temporary. The temporary is not a
     // Fortran variable: copying into it must not invoke component/parent
@@ -7275,6 +7293,12 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
     ASR::expr_t* copy_value_of_designator(ASR::expr_t* designator,
             const std::string& name_hint) {
         evaluate_functions_in_designator_once(designator);
+        if( is_c_char_scalar(designator) ) {
+            // The temporary has a descriptor, also if the variable, such as a
+            // dummy argument of a bind(C) procedure, does not
+            designator = ASRUtils::create_string_physical_cast(al, designator,
+                ASR::string_physical_typeType::DescriptorString);
+        }
         ASR::ttype_t* type = ASRUtils::expr_type(designator);
         ASR::expr_t* temporary = nullptr;
         if( ASRUtils::is_array(type) ) {
@@ -7395,10 +7419,26 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         return temporary;
     }
 
+    // `value` without the casts of its physical type, except for the one that
+    // gives an assumed-rank variable the rank it has in a SELECT RANK block
+    static ASR::expr_t* get_past_view_of_same_rank(ASR::expr_t* value) {
+        while( ASR::is_a<ASR::ArrayPhysicalCast_t>(*value) &&
+                ASR::down_cast<ASR::ArrayPhysicalCast_t>(value)->m_old !=
+                    ASR::array_physical_typeType::AssumedRankArray ) {
+            value = ASR::down_cast<ASR::ArrayPhysicalCast_t>(value)->m_arg;
+        }
+        return value;
+    }
+
     // `temporary`, which holds a copy of the actual argument `value`, with the
     // physical type of `value`.
     ASR::expr_t* match_physical_type_of_actual(ASR::expr_t* temporary,
             ASR::expr_t* value, bool is_elemental) {
+        if( !ASRUtils::is_array(ASRUtils::expr_type(temporary)) ) {
+            return is_c_char_scalar(value) && !is_c_char_scalar(temporary) ?
+                ASRUtils::create_string_physical_cast(al, temporary,
+                    ASR::string_physical_typeType::CChar) : temporary;
+        }
         if( ASR::is_a<ASR::ArrayPhysicalCast_t>(*value) ) {
             temporary = rebuild_array_physical_cast(al,
                 ASR::down_cast<ASR::ArrayPhysicalCast_t>(value), temporary);

@@ -23914,7 +23914,7 @@ public:
                 return (ASR::asr_t*) array_item;
             }
         } else {
-            ASR::ttype_t *v_type = v_sym_type;
+            ASR::ttype_t *v_type = is_assumed_rank ? root_v_type : v_sym_type;
             if (ASR::is_a<ASR::Pointer_t>(*v_type)) {
                 v_type = ASR::down_cast<ASR::Pointer_t>(v_type)->m_type;
             }
@@ -38079,11 +38079,81 @@ public:
 
     void visit_Parenthesis(const AST::Parenthesis_t &x) {
         this->visit_expr(*x.m_operand);
-        if (tmp && ASR::is_a<ASR::expr_t>(*tmp)) {
-            ASR::expr_t *operand = ASRUtils::EXPR(tmp);
-            if (ASRUtils::is_variable_designator(operand)) {
-                parenthesized_designators.insert(operand);
-            }
+        tmp = selector_value(tmp);
+        check_array_has_value(tmp, x.base.base.loc);
+        add_parenthesized_designator(tmp);
+    }
+
+    // The extents of a whole assumed-size array and the rank of an assumed-rank
+    // array outside of a SELECT RANK block are unknown, so the array has no
+    // value (F2023 R1001, C838).
+    void check_array_has_value(ASR::asr_t *x, const Location &loc) {
+        if (x == nullptr || !ASR::is_a<ASR::expr_t>(*x)) {
+            return;
+        }
+        ASR::expr_t *array = ASRUtils::get_past_array_physical_cast(ASRUtils::EXPR(x));
+        ASR::ttype_t *type = ASRUtils::expr_type(ASRUtils::EXPR(x));
+        if (!ASR::is_a<ASR::Var_t>(*array) || !ASRUtils::is_array(type)) {
+            return;
+        }
+        bool is_assumed_rank = ASRUtils::is_assumed_rank_array(type);
+        if (!is_assumed_rank && !ASRUtils::is_assumed_size_array(type)) {
+            return;
+        }
+        std::string name = ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(array)->m_v);
+        auto selector = assumed_rank_arrays.find(name);
+        if (is_assumed_rank && selector != assumed_rank_arrays.end() &&
+                assumed_size_selectors.find(name) == assumed_size_selectors.end()) {
+            return;
+        }
+        diag.add(Diagnostic("the whole " + std::string(is_assumed_rank &&
+            selector == assumed_rank_arrays.end() ? "assumed-rank" : "assumed-size") +
+            " array '" + name + "' cannot be used as an expression",
+            Level::Error, Stage::Semantic, {Label("", {loc})}));
+        throw SemanticAbort();
+    }
+
+    // The value of the variable `x`. If it is the assumed-rank selector of a
+    // SELECT RANK construct, an array in the current block, it is the section
+    // of all its elements, which has the rank of the block also after it is
+    // converted for a dummy argument of another rank.
+    ASR::asr_t* selector_value(ASR::asr_t *x) {
+        if (x == nullptr || !ASR::is_a<ASR::expr_t>(*x)) {
+            return x;
+        }
+        ASR::expr_t *value = ASRUtils::get_past_array_physical_cast(ASRUtils::EXPR(x));
+        if (!ASR::is_a<ASR::Var_t>(*value) ||
+                !ASRUtils::is_assumed_rank_array(ASRUtils::expr_type(value))) {
+            return x;
+        }
+        ASR::symbol_t *selector = ASR::down_cast<ASR::Var_t>(value)->m_v;
+        std::string name = ASRUtils::symbol_name(selector);
+        auto it = assumed_rank_arrays.find(name);
+        if (it == assumed_rank_arrays.end() || it->second <= 0 ||
+                assumed_size_selectors.find(name) != assumed_size_selectors.end()) {
+            return x;
+        }
+        const Location &loc = value->base.loc;
+        Vec<AST::fnarg_t> subscripts;
+        subscripts.reserve(al, it->second);
+        for (int i = 0; i < (int) it->second; i++) {
+            AST::fnarg_t subscript;
+            subscript.loc = loc;
+            subscript.m_label = 0;
+            subscript.m_start = nullptr;
+            subscript.m_end = nullptr;
+            subscript.m_step = AST::down_cast<AST::expr_t>(
+                AST::make_Num_t(al, loc, 1, nullptr));
+            subscripts.push_back(al, subscript);
+        }
+        return create_ArrayRef(loc, subscripts.p, subscripts.size(), nullptr, 0,
+            nullptr, selector, ASRUtils::symbol_get_past_external(selector));
+    }
+
+    void add_parenthesized_designator(ASR::asr_t *x) {
+        if (x && ASR::is_a<ASR::expr_t>(*x) &&
+                ASRUtils::is_variable_designator(ASRUtils::EXPR(x))) {
+            parenthesized_designators.insert(ASRUtils::EXPR(x));
         }
     }
 
