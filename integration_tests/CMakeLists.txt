@@ -6823,6 +6823,7 @@ RUN(NAME data_program_array_01 LABELS gfortran llvm) # static small and runtime-
 RUN(NAME data_main_program_01 LABELS gfortran llvm)
 RUN(NAME data_main_program_02 LABELS gfortran llvm)
 RUN(NAME data_main_program_03 LABELS gfortran llvm)
+RUN(NAME data_main_program_04 LABELS gfortran llvm c fortran lean)
 RUN(NAME data_large_repeat_01 LABELS gfortran llvm) # O(runs) large repeated DATA values
 RUN(NAME data_module_array_01 LABELS gfortran llvm) # large module DATA arrays with static values
 RUN(NAME data_large_saved_01 LABELS gfortran llvm)
