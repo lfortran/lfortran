@@ -3540,6 +3540,8 @@ public:
     // allocated exclusively by DATA statements in this visitor and safe to
     // update in place in O(1) per element.
     std::unordered_set<ASR::Variable_t*> data_owned_array_constants;
+    // The same for the values of array components
+    std::unordered_set<ASR::expr_t*> data_owned_component_constants;
     // Statements that initialize structure components without a constant
     // value, owned by the current Module/Submodule, wired into
     // `m_global_init` in `visit_SubmoduleModuleCommon`.
@@ -8662,54 +8664,40 @@ public:
         return ASRUtils::get_constant_zero_with_given_type(al, elem_type);
     }
 
-    // When the array `arr_var` already has a full-size constant initial
-    // value from an earlier DATA statement and `elements` are constants of
-    // its element type, updates the elements (in place in O(1) when the
-    // ArrayConstant is exclusively owned by DATA statements on `arr_var`,
-    // or in a copy otherwise) and returns true.
-    bool update_data_array_constant(ASR::Variable_t* arr_var,
-            int64_t total_size, ASR::ttype_t* elem_type,
+    // The array constant `prev` of `total_size` elements after its elements
+    // at the positions in `elements` get the constant values there: `prev`
+    // itself, changed in O(1) per element, if `in_place` is set, or a copy.
+    // Returns nullptr if the values or the type are not supported.
+    ASR::expr_t* updated_array_constant(ASR::ArrayConstant_t* prev,
+            bool in_place, int64_t total_size, ASR::ttype_t* elem_type,
             const std::vector<std::pair<int64_t, ASR::expr_t*>> &elements,
             const Location &loc) {
-        if (!arr_var->m_value || !ASR::is_a<ASR::ArrayConstant_t>(*arr_var->m_value)) {
-            return false;
-        }
-        ASR::ArrayConstant_t* prev = ASR::down_cast<ASR::ArrayConstant_t>(arr_var->m_value);
         if (ASRUtils::get_fixed_size_of_array(prev->m_type) != total_size
                 || !ASRUtils::types_equal(ASRUtils::type_get_past_array(prev->m_type),
                     elem_type, nullptr, nullptr)) {
-            return false;
+            return nullptr;
         }
-        bool in_place = data_owned_array_constants.count(arr_var) > 0;
         if (ASR::is_a<ASR::StructType_t>(*elem_type)) {
             for (const auto &element : elements) {
                 ASR::expr_t* value = element.second;
                 if (!ASR::is_a<ASR::StructConstant_t>(*value)
                         || !ASRUtils::types_equal(ASRUtils::expr_type(value),
                             elem_type, nullptr, nullptr)) {
-                    return false;
+                    return nullptr;
                 }
             }
-            if (in_place) {
-                ASR::expr_t** slots = static_cast<ASR::expr_t**>(prev->m_data);
-                for (const auto &element : elements) {
-                    LCOMPILERS_ASSERT(element.first >= 0 && element.first < total_size);
-                    slots[element.first] = element.second;
-                }
-                append_data_element_dependencies(arr_var, elements);
-                return true;
+            ASR::expr_t** data = static_cast<ASR::expr_t**>(prev->m_data);
+            if (!in_place) {
+                data = al.allocate<ASR::expr_t*>(total_size);
+                std::memcpy(data, prev->m_data, total_size * sizeof(ASR::expr_t*));
             }
-            ASR::expr_t** data = al.allocate<ASR::expr_t*>(total_size);
-            std::memcpy(data, prev->m_data, total_size * sizeof(ASR::expr_t*));
             for (const auto &element : elements) {
                 LCOMPILERS_ASSERT(element.first >= 0 && element.first < total_size);
                 data[element.first] = element.second;
             }
-            set_data_initial_value(arr_var, ASRUtils::EXPR(
+            return in_place ? &prev->base : ASRUtils::EXPR(
                 ASRUtils::make_ArrayConstant_t_util(al, loc, data, prev->m_type,
-                    prev->m_storage_format)));
-            data_owned_array_constants.insert(arr_var);
-            return true;
+                    prev->m_storage_format));
         }
         // The layout of the data of an ArrayConstant (set_ArrayConstant_data)
         int kind = ASRUtils::extract_kind_from_ttype_t(elem_type);
@@ -8724,7 +8712,7 @@ public:
         } else if (ASR::is_a<ASR::Logical_t>(*elem_type)) {
             elem_bytes = sizeof(bool);
         } else {
-            return false;
+            return nullptr;
         }
         for (const auto &element : elements) {
             ASR::expr_t* value = element.second;
@@ -8734,7 +8722,7 @@ public:
                         || ASR::is_a<ASR::RealConstant_t>(*value)
                         || ASR::is_a<ASR::ComplexConstant_t>(*value)
                         || ASR::is_a<ASR::LogicalConstant_t>(*value))) {
-                return false;
+                return nullptr;
             }
         }
         char* data = in_place ? static_cast<char*>(prev->m_data)
@@ -8778,11 +8766,35 @@ public:
                 put((bool) ASR::down_cast<ASR::LogicalConstant_t>(value)->m_value, 0);
             }
         }
+        return in_place ? &prev->base : ASRUtils::EXPR(
+            ASRUtils::make_ArrayConstant_t_util(al, loc, data, prev->m_type,
+                prev->m_storage_format));
+    }
+
+    // When the array `arr_var` already has a full-size constant initial
+    // value from an earlier DATA statement and `elements` are constants of
+    // its element type, updates the elements (in place in O(1) when the
+    // ArrayConstant is exclusively owned by DATA statements on `arr_var`,
+    // or in a copy otherwise) and returns true.
+    bool update_data_array_constant(ASR::Variable_t* arr_var,
+            int64_t total_size, ASR::ttype_t* elem_type,
+            const std::vector<std::pair<int64_t, ASR::expr_t*>> &elements,
+            const Location &loc) {
+        if (!arr_var->m_value || !ASR::is_a<ASR::ArrayConstant_t>(*arr_var->m_value)) {
+            return false;
+        }
+        bool in_place = data_owned_array_constants.count(arr_var) > 0;
+        ASR::expr_t* value = updated_array_constant(
+            ASR::down_cast<ASR::ArrayConstant_t>(arr_var->m_value), in_place,
+            total_size, elem_type, elements, loc);
+        if (value == nullptr) {
+            return false;
+        }
         if (!in_place) {
-            set_data_initial_value(arr_var, ASRUtils::EXPR(
-                ASRUtils::make_ArrayConstant_t_util(al, loc, data, prev->m_type,
-                    prev->m_storage_format)));
+            set_data_initial_value(arr_var, value);
             data_owned_array_constants.insert(arr_var);
+        } else if (ASR::is_a<ASR::StructType_t>(*elem_type)) {
+            append_data_element_dependencies(arr_var, elements);
         }
         return true;
     }
@@ -9313,21 +9325,17 @@ public:
             return nullptr;
         }
         ASR::ttype_t* elem_type = ASRUtils::type_get_past_array(array_type);
-        Vec<ASR::expr_t*> elements;
-        elements.reserve(al, total_size);
+        ASR::ArrayConstant_t* ac = nullptr;
+        ASR::expr_t* zero = nullptr;
         if (previous) {
             if (!ASR::is_a<ASR::ArrayConstant_t>(*previous)) {
                 return nullptr;
             }
-            ASR::ArrayConstant_t* ac = ASR::down_cast<ASR::ArrayConstant_t>(previous);
+            ac = ASR::down_cast<ASR::ArrayConstant_t>(previous);
             if (ASRUtils::get_fixed_size_of_array(ac->m_type) != total_size) {
                 return nullptr;
             }
-            for (int64_t i = 0; i < total_size; i++) {
-                elements.push_back(al, ASRUtils::fetch_ArrayConstant_value(al, ac, i));
-            }
         } else {
-            ASR::expr_t* zero = nullptr;
             if (ASR::is_a<ASR::StructType_t>(*elem_type)) {
                 zero = data_default_struct_value(
                     ASRUtils::get_struct_sym_from_struct_expr(arr_expr),
@@ -9348,10 +9356,32 @@ public:
             if (zero == nullptr) {
                 return nullptr;
             }
-            for (int64_t i = 0; i < total_size; i++) {
-                elements.push_back(al, zero);
-            }
         }
+        auto previous_element = [&](int64_t i) {
+            return ac ? ASRUtils::fetch_ArrayConstant_value(al, ac, i) : zero;
+        };
+        // The new values by their column-major position
+        std::vector<std::pair<int64_t, ASR::expr_t*>> updates;
+        auto updated_array = [&]() -> ASR::expr_t* {
+            if (ac) {
+                ASR::expr_t* updated = updated_array_constant(ac,
+                    data_owned_component_constants.count(previous) > 0,
+                    total_size, elem_type, updates, loc);
+                if (updated != nullptr) {
+                    data_owned_component_constants.insert(updated);
+                    return updated;
+                }
+            }
+            Vec<ASR::expr_t*> elements;
+            elements.reserve(al, total_size);
+            for (int64_t i = 0; i < total_size; i++) {
+                elements.push_back(al, previous_element(i));
+            }
+            for (const auto &update : updates) {
+                elements.p[update.first] = update.second;
+            }
+            return data_array_constant(elements, array_type, loc);
+        };
         if (is_section) {
             for (size_t v = first; v < values.size(); v++) {
                 ASR::expr_t* p = values[v]->parts[k];
@@ -9397,16 +9427,16 @@ public:
                     if (linear < 0 || linear >= total_size) {
                         return nullptr;
                     }
-                    elements.p[linear] = val_ac
+                    updates.push_back({linear, val_ac
                         ? ASRUtils::fetch_ArrayConstant_value(al, val_ac, idx)
-                        : val_ctor->m_args[idx];
+                        : val_ctor->m_args[idx]});
                     for (size_t d = 0; d < ndims; d++) {
                         if (++pos[d] < b.subscripts[d].size()) break;
                         pos[d] = 0;
                     }
                 }
             }
-            return data_array_constant(elements, array_type, loc);
+            return updated_array();
         }
         // The values of each element, by its column-major position
         std::map<int64_t, std::vector<const DataComponentValue*>> array_elements;
@@ -9433,13 +9463,14 @@ public:
         }
         for (const auto &array_element : array_elements) {
             ASR::expr_t* element = data_component_updated_value(
-                elements[array_element.first], array_element.second, k + 1, loc);
+                previous_element(array_element.first), array_element.second,
+                k + 1, loc);
             if (element == nullptr) {
                 return nullptr;
             }
-            elements.p[array_element.first] = element;
+            updates.push_back({array_element.first, element});
         }
-        return data_array_constant(elements, array_type, loc);
+        return updated_array();
     }
 
     // Adds to `elements` that a DATA statement gives the structure component
