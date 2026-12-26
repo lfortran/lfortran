@@ -1,0 +1,13 @@
+{
+    "basename": "asr-call_by_value_defined_dummy-df8bc0f",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/asr/verify/call_by_value_defined_dummy.asr",
+    "infile_hash": "e352dd6c438cb105bc664f8627aa0e7d7097ba08ad26827303c7e884",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-call_by_value_defined_dummy-df8bc0f.stderr",
+    "stderr_hash": "31728656108862ba1138aa8abd44eb47c60d8be4a4c7c5bbcb4671ed",
+    "returncode": 2
+}

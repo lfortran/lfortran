@@ -164,9 +164,12 @@
                                     (SubroutineCall
                                         3 toml_parse_string@toml_parse
                                         3 toml_parse
-                                        [((Var 3 table))
-                                        ((Var 3 input))
-                                        (())]
+                                        [((Var 3 table)
+                                        .true.)
+                                        ((Var 3 input)
+                                        .true.)
+                                        (()
+                                        .false.)]
                                         ()
                                         .false.
                                     )]

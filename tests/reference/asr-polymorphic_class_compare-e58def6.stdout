@@ -301,8 +301,10 @@
                                         (FunctionCall
                                             2 map_s_iter_equal
                                             2 ~eq
-                                            [((Var 5 a))
-                                            ((Var 5 b))]
+                                            [((Var 5 a)
+                                            .true.)
+                                            ((Var 5 b)
+                                            .true.)]
                                             (Logical 4)
                                             ()
                                             ()
@@ -586,8 +588,10 @@
                         (FunctionCall
                             6 map_s_iter_not_equal@~noteq
                             6 ~noteq
-                            [((Var 6 iter1))
-                            ((Var 6 iter2))]
+                            [((Var 6 iter1)
+                            .true.)
+                            ((Var 6 iter2)
+                            .true.)]
                             (Logical 4)
                             ()
                             ()

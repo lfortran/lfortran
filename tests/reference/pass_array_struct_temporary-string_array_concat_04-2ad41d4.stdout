@@ -660,7 +660,8 @@
                                         (FunctionCall
                                             4 fm
                                             ()
-                                            [((Var 5 __libasr_created__function_call_fm))]
+                                            [((Var 5 __libasr_created__function_call_fm)
+                                            .true.)]
                                             (Array
                                                 (String 1 (Var 5 __libasr_created__result_metadata_) ExpressionLength DescriptorString)
                                                 [((IntegerConstant 1 (Integer 4) Decimal)
@@ -755,7 +756,8 @@
                                     (SubroutineCall
                                         4 chk
                                         ()
-                                        [((Var 5 __libasr_created__subroutine_call_chk))]
+                                        [((Var 5 __libasr_created__subroutine_call_chk)
+                                        .true.)]
                                         ()
                                         .false.
                                     )]
@@ -783,7 +785,8 @@
                                 Global
                             )
                             ()
-                        ))]
+                        )
+                        .false.)]
                         ()
                         .false.
                     )]

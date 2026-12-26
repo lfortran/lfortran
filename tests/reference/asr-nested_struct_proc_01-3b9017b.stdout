@@ -913,9 +913,12 @@
                                                     .false.
                                                 )
                                                 ()
-                                            ))
-                                            ((Var 14 key))
-                                            ((Var 14 status))]
+                                            )
+                                            .true.)
+                                            ((Var 14 key)
+                                            .true.)
+                                            ((Var 14 status)
+                                            .true.)]
                                             (Pointer
                                                 (Complex 4)
                                             )
@@ -1953,9 +1956,12 @@
                     (SubroutineCall
                         15 1_integer32complex32orderedmap_insert_key_value
                         15 1_insert
-                        [((Var 15 my_map))
-                        ((Var 15 key))
-                        ((Var 15 value))]
+                        [((Var 15 my_map)
+                        .true.)
+                        ((Var 15 key)
+                        .true.)
+                        ((Var 15 value)
+                        .true.)]
                         (Var 15 my_map)
                         .false.
                     )

@@ -351,110 +351,142 @@
                     (SubroutineCall
                         4 sub_1
                         ()
-                        [((Var 4 a))
-                        ((Var 4 b))
+                        [((Var 4 a)
+                        .true.)
+                        ((Var 4 b)
+                        .true.)
                         ((LogicalConstant
                             .true.
                             (Logical 4)
-                        ))
+                        )
+                        .false.)
                         ((RealConstant
                             12.000000
                             (Real 4)
-                        ))
+                        )
+                        .false.)
                         ((LogicalConstant
                             .true.
                             (Logical 4)
-                        ))
-                        ((IntegerConstant 5 (Integer 4) Decimal))
+                        )
+                        .false.)
+                        ((IntegerConstant 5 (Integer 4) Decimal)
+                        .false.)
                         ((LogicalConstant
                             .true.
                             (Logical 4)
-                        ))
+                        )
+                        .false.)
                         ((RealConstant
                             6.000000
                             (Real 4)
-                        ))]
+                        )
+                        .false.)]
                         ()
                         .false.
                     )
                     (SubroutineCall
                         4 sub_1
                         ()
-                        [((Var 4 a))
-                        ((Var 4 b))
+                        [((Var 4 a)
+                        .true.)
+                        ((Var 4 b)
+                        .true.)
                         ((LogicalConstant
                             .false.
                             (Logical 4)
-                        ))
-                        ((Var 4 __libasr_created_variable_1))
+                        )
+                        .false.)
+                        ((Var 4 __libasr_created_variable_1)
+                        .true.)
                         ((LogicalConstant
                             .false.
                             (Logical 4)
-                        ))
-                        ((Var 4 __libasr_created_variable_2))
+                        )
+                        .false.)
+                        ((Var 4 __libasr_created_variable_2)
+                        .true.)
                         ((LogicalConstant
                             .false.
                             (Logical 4)
-                        ))
+                        )
+                        .false.)
                         ((RealConstant
                             6.000000
                             (Real 4)
-                        ))]
+                        )
+                        .false.)]
                         ()
                         .false.
                     )
                     (SubroutineCall
                         4 sub_1
                         ()
-                        [((Var 4 a))
-                        ((Var 4 b))
+                        [((Var 4 a)
+                        .true.)
+                        ((Var 4 b)
+                        .true.)
                         ((LogicalConstant
                             .true.
                             (Logical 4)
-                        ))
-                        ((Var 4 __libasr_created_variable_3))
+                        )
+                        .false.)
+                        ((Var 4 __libasr_created_variable_3)
+                        .true.)
                         ((LogicalConstant
                             .false.
                             (Logical 4)
-                        ))
-                        ((IntegerConstant 78 (Integer 4) Decimal))
+                        )
+                        .false.)
+                        ((IntegerConstant 78 (Integer 4) Decimal)
+                        .false.)
                         ((LogicalConstant
                             .true.
                             (Logical 4)
-                        ))
+                        )
+                        .false.)
                         ((RealConstant
                             117.000000
                             (Real 4)
-                        ))]
+                        )
+                        .false.)]
                         ()
                         .false.
                     )
                     (SubroutineCall
                         4 sub_1
                         ()
-                        [((Var 4 a))
-                        ((Var 4 b))
+                        [((Var 4 a)
+                        .true.)
+                        ((Var 4 b)
+                        .true.)
                         ((LogicalConstant
                             .false.
                             (Logical 4)
-                        ))
+                        )
+                        .false.)
                         ((RealConstant
                             58.000000
                             (Real 4)
-                        ))
+                        )
+                        .false.)
                         ((LogicalConstant
                             .true.
                             (Logical 4)
-                        ))
-                        ((Var 4 __libasr_created_variable_4))
+                        )
+                        .false.)
+                        ((Var 4 __libasr_created_variable_4)
+                        .true.)
                         ((LogicalConstant
                             .false.
                             (Logical 4)
-                        ))
+                        )
+                        .false.)
                         ((RealConstant
                             123.000000
                             (Real 4)
-                        ))]
+                        )
+                        .false.)]
                         ()
                         .false.
                     )
@@ -509,11 +541,13 @@
                             [(FunctionCall
                                 4 f
                                 ()
-                                [((Var 4 __libasr_created_variable_))
+                                [((Var 4 __libasr_created_variable_)
+                                .true.)
                                 ((LogicalConstant
                                     .false.
                                     (Logical 4)
-                                ))]
+                                )
+                                .false.)]
                                 (Logical 4)
                                 ()
                                 ()
@@ -521,11 +555,13 @@
                             (FunctionCall
                                 4 f
                                 ()
-                                [((IntegerConstant 42 (Integer 4) Decimal))
+                                [((IntegerConstant 42 (Integer 4) Decimal)
+                                .false.)
                                 ((LogicalConstant
                                     .true.
                                     (Logical 4)
-                                ))]
+                                )
+                                .false.)]
                                 (Logical 4)
                                 ()
                                 ()

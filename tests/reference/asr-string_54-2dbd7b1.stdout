@@ -111,8 +111,10 @@
                     (SubroutineCall
                         5 foo_sub
                         ()
-                        [((Var 5 x))
-                        ((Var 5 char))]
+                        [((Var 5 x)
+                        .true.)
+                        ((Var 5 char)
+                        .true.)]
                         ()
                         .false.
                     )
@@ -266,7 +268,8 @@
                                                     (String 1 (FunctionCall
                                                         2 double_
                                                         2 double
-                                                        [((Var 4 x))]
+                                                        [((Var 4 x)
+                                                        .true.)]
                                                         (Integer 4)
                                                         ()
                                                         ()
@@ -324,7 +327,8 @@
                                                 0
                                                 (Integer 4)
                                                 ()
-                                            ))]
+                                            )
+                                            .true.)]
                                             (Integer 4)
                                             ()
                                             ()

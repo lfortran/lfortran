@@ -8831,6 +8831,7 @@ public:
             }
             args.push_back(al, arg);
         }
+        ASRUtils::set_by_value(args.p, args.size());
         return ASRUtils::EXPR(ASR::make_StructConstant_t(al, loc, dt_sym,
             args.p, args.size(), type));
     }
@@ -21526,6 +21527,7 @@ public:
             folded_arg.m_value = value;
             folded_args.push_back(al, folded_arg);
         }
+        ASRUtils::set_by_value(folded_args.p, folded_args.size());
         return ASRUtils::EXPR(ASR::make_StructConstant_t(al, loc, dt_sym,
             folded_args.p, folded_args.size(), type));
     }
@@ -22939,6 +22941,7 @@ public:
             }
         }
         ASR::ttype_t* der = ASRUtils::make_StructType_t_util(al, loc, v, true);
+        ASRUtils::set_by_value(vals.p, vals.size());
         if (is_const) {
             // A StructConstant holds constants only: store the folded value of
             // each argument, not the parameter reference or nested constructor
@@ -25091,6 +25094,7 @@ public:
         }
         ASRUtils::insert_module_dependency(v, al, current_module_dependencies);
         cast_procedure_actuals(full_args, func);
+        set_by_value_actuals(full_args.p, full_args.size(), func);
         return ASRUtils::make_FunctionCall_t_util(al, loc,
                 v, nullptr, full_args.p, full_args.size(), type, nullptr,
                 v_expr, current_scope, current_function_dependencies,
@@ -25143,6 +25147,7 @@ public:
         validate_missing_required_arguments(loc, args, func);
         ASRUtils::set_absent_optional_arguments_to_null(args, func, al);
         cast_procedure_actuals(args, func);
+        set_by_value_actuals(args.p, args.size(), func);
         return ASRUtils::make_FunctionCall_t_util(al, loc,
             final_sym, v, args.p, args.size(), type,
             nullptr, nullptr, current_scope, current_function_dependencies,
@@ -25408,6 +25413,7 @@ public:
                 ASRUtils::set_absent_optional_arguments_to_null(args, func, al);
             }
             cast_procedure_actuals(args, func);
+            set_by_value_actuals(args.p, args.size(), func);
             return ASRUtils::make_FunctionCall_t_util(al, loc,
                 cp_s, nullptr, args.p, args.size(), type,
                 nullptr, passed_object, current_scope, current_function_dependencies,
@@ -25422,6 +25428,7 @@ public:
             check_definable_arguments(args, *func);
             ASRUtils::set_absent_optional_arguments_to_null(args, func, al);
             cast_procedure_actuals(args, func);
+            set_by_value_actuals(args.p, args.size(), func);
             return ASRUtils::make_FunctionCall_t_util(al, loc,
                 final_sym, v, args.p, args.size(), type,
                 nullptr, nullptr, current_scope, current_function_dependencies,
@@ -26449,6 +26456,7 @@ public:
         if (!func->m_side_effect_free) {
             current_function_side_effect_free = false;
         }
+        set_by_value_actuals(args.p, args.size(), func);
         return ASRUtils::make_FunctionCall_t_util(al, loc, v, nullptr,
             args.p, args.size(), return_type, value, nullptr, current_scope, current_function_dependencies,
             compiler_options.implicit_argument_casting);
@@ -26535,7 +26543,10 @@ public:
             validate_function_call_argument_count(loc, call_args, interface_func);
             ASRUtils::set_absent_optional_arguments_to_null(call_args, interface_func, al);
             validate_create_function_arguments(call_args, v);
+        } else {
+            interface_func = nullptr;
         }
+        set_by_value_actuals(call_args.p, call_args.size(), interface_func);
         return ASRUtils::make_FunctionCall_t_util(al, loc, v, cast_source,
             call_args.p, call_args.size(), return_type, nullptr, dt, current_scope, current_function_dependencies,
             compiler_options.implicit_argument_casting);
@@ -37180,6 +37191,7 @@ public:
         ensure_not_assumed_rank(left, "Arithmetic", x.base.base.loc);
         ensure_not_assumed_rank(right, "Arithmetic", x.base.base.loc);
         visit_BinOp2(al, x, left, right, tmp, binop2str[x.m_op], current_scope);
+        set_by_value_operands(tmp);
 
         if (ASR::is_a<ASR::IntegerBinOp_t>(*ASRUtils::EXPR(tmp))) {
             ASR::IntegerBinOp_t *bin_op = ASR::down_cast<ASR::IntegerBinOp_t>(ASRUtils::EXPR(tmp));
@@ -37474,6 +37486,7 @@ public:
 
         const std::string op = std::string(x.m_op);
         visit_DefTOp(operand, nullptr, op, x.base.base.loc);
+        set_by_value_operands(tmp);
     }
 
     void visit_DefBinOp(const AST::DefBinOp_t &x) {
@@ -37484,6 +37497,7 @@ public:
 
         std::string op = std::string(x.m_op);
         visit_DefTOp(left, right, op, x.base.base.loc);
+        set_by_value_operands(tmp);
     }
 
     void visit_BoolOp(const AST::BoolOp_t &x) {
@@ -37492,6 +37506,7 @@ public:
         this->visit_expr(*x.m_right);
         ASR::expr_t *right = cast_assumed_rank_selector(ASRUtils::EXPR(tmp));
         CommonVisitorMethods::visit_BoolOp(al, x, left, right, tmp, diag, boolop2str[x.m_op], current_scope, current_function_dependencies, current_module_dependencies);
+        set_by_value_operands(tmp);
     }
 
     void visit_StrOp(const AST::StrOp_t &x) {
@@ -37562,6 +37577,7 @@ public:
             tmp = ASRUtils::make_FunctionCall_t_util(al, x.base.base.loc, v,
                 v, args.p, args.size(), return_type, nullptr, nullptr, current_scope, current_function_dependencies,
                 compiler_options.implicit_argument_casting);
+            set_by_value_operands(tmp);
         }
     }
 
@@ -37597,6 +37613,7 @@ public:
         CommonVisitorMethods::visit_UnaryOp(al, x, operand, tmp,
             current_scope, current_function_dependencies,
             current_module_dependencies, diag);
+        set_by_value_operands(tmp);
     }
 
     // The type of the assumed-rank selector `name` of select rank, in a
@@ -37708,6 +37725,7 @@ public:
                                             current_function_dependencies,
                                             current_module_dependencies,
                                             compiler_options, diag);
+        set_by_value_operands(tmp);
     }
 
     // Designators written in parentheses. `(x)` is an expression, not a
@@ -37743,10 +37761,61 @@ public:
         this->visit_expr(*x.m_operand);
         if (tmp && ASR::is_a<ASR::expr_t>(*tmp)) {
             ASR::expr_t *operand = ASRUtils::EXPR(tmp);
-            if (ASRUtils::is_modifiable_actual_argument_expr(operand)) {
+            if (ASRUtils::is_variable_designator(operand)) {
                 parenthesized_designators.insert(operand);
             }
         }
+    }
+
+    // `(x)` is an expression, not a variable, so a dummy argument is associated
+    // with its value: it does not change when `x` is defined during the call
+    // through another argument, a module variable or a common block.
+    // `interface` is the procedure if its interface is explicit.
+    void set_by_value_actuals(ASR::call_arg_t *args, size_t n_args,
+            const ASR::Function_t *interface) {
+        if (parenthesized_designators.empty()) return;
+        for (size_t i = 0; i < n_args; i++) {
+            if (!is_parenthesized_designator(args[i].m_value)) continue;
+            ASR::Variable_t *dummy = nullptr;
+            if (interface && i < interface->n_args) {
+                dummy = ASRUtils::expr_to_variable_or_null(interface->m_args[i]);
+                if (dummy == nullptr) continue;
+            }
+            ASRUtils::set_by_value(args[i], dummy);
+        }
+    }
+
+    // The operands of the defined operation `operation` are the actual
+    // arguments of its function. An intrinsic operation has only values.
+    void set_by_value_operands(ASR::asr_t *operation) {
+        if (parenthesized_designators.empty() || operation == nullptr ||
+                !ASR::is_a<ASR::expr_t>(*operation)) {
+            return;
+        }
+        ASR::expr_t *call = ASRUtils::EXPR(operation);
+        switch (call->type) {
+            case ASR::exprType::OverloadedBinOp:
+                call = ASR::down_cast<ASR::OverloadedBinOp_t>(call)->m_overloaded;
+                break;
+            case ASR::exprType::OverloadedCompare:
+                call = ASR::down_cast<ASR::OverloadedCompare_t>(call)->m_overloaded;
+                break;
+            case ASR::exprType::OverloadedBoolOp:
+                call = ASR::down_cast<ASR::OverloadedBoolOp_t>(call)->m_overloaded;
+                break;
+            case ASR::exprType::OverloadedUnaryMinus:
+                call = ASR::down_cast<ASR::OverloadedUnaryMinus_t>(call)->m_overloaded;
+                break;
+            case ASR::exprType::OverloadedStringConcat:
+                call = ASR::down_cast<ASR::OverloadedStringConcat_t>(call)->m_overloaded;
+                break;
+            default:
+                break;
+        }
+        if (!ASR::is_a<ASR::FunctionCall_t>(*call)) return;
+        ASR::FunctionCall_t *function_call = ASR::down_cast<ASR::FunctionCall_t>(call);
+        set_by_value_actuals(function_call->m_args, function_call->n_args,
+            ASRUtils::get_function(function_call->m_name));
     }
 
     // A conditional expression is a primary (R1001), but 10.1.11 and 10.1.12

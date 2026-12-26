@@ -360,7 +360,7 @@ public:
                 args.push_back(al, arg);
             }
             ASR::symbol_t *fn = interface(loc, "__byte_perm", byte_perm);
-            *current_expr = ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc,
+            *current_expr = ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_from_args(al, loc,
                 fn, nullptr, args.p, args.n,
                 ASRUtils::duplicate_type(al, x->m_type), nullptr, nullptr));
             return;
@@ -438,7 +438,7 @@ public:
             args.push_back(al, arg);
         }
         ASR::symbol_t *fn = function(loc);
-        *current_expr = ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, fn,
+        *current_expr = ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_from_args(al, loc, fn,
             nullptr, args.p, args.n,
             ASRUtils::duplicate_type(al, x->m_type), nullptr, nullptr));
     }

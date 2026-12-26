@@ -411,7 +411,8 @@
                             [((RealConstant
                                 3.000000
                                 (Real 4)
-                            ))]
+                            )
+                            .false.)]
                             (Real 4)
                             ()
                             ()
@@ -496,7 +497,8 @@
                     [(SubroutineCall
                         1 sub
                         ()
-                        [((Var 6 f))]
+                        [((Var 6 f)
+                        .false.)]
                         ()
                         .false.
                     )]
@@ -628,7 +630,8 @@
                         (FunctionCall
                             1 hinit853
                             ()
-                            [((Var 2 f))]
+                            [((Var 2 f)
+                            .false.)]
                             (Real 4)
                             ()
                             ()

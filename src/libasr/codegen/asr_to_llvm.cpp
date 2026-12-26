@@ -35797,8 +35797,58 @@ public:
             ASRUtils::types_equal(dummy->m_type, element_type, nullptr, nullptr);
     }
 
+    // Whether the backend copies argument `i` of a call to `procedure`: a scalar
+    // of intrinsic type, the others are copied by array_struct_temporary.
+    static bool is_scalar_copied_at_call(const ASR::call_arg_t *args, size_t i,
+            ASR::symbol_t *procedure) {
+        if (!ASRUtils::is_variable_passed_by_value(args, i, procedure)) return false;
+        ASR::ttype_t *type = ASRUtils::type_get_past_allocatable_pointer(
+            ASRUtils::expr_type(args[i].m_value));
+        return !ASRUtils::is_array(type) && !ASRUtils::is_character(*type) &&
+            !ASR::is_a<ASR::StructType_t>(*type);
+    }
+
+    // A local variable that holds the current value of the scalar `value`
+    ASR::expr_t* copy_scalar_to_local_variable(ASR::expr_t *value) {
+        ASR::ttype_t *type = ASRUtils::expr_type(value);
+        this->visit_expr_load_wrapper(value, LLVM::is_llvm_pointer(*type) ? 2 : 1, true);
+        llvm::Value *loaded = tmp;
+        load_non_array_non_character_pointers(value, type, loaded);
+        type = ASRUtils::type_get_past_allocatable_pointer(type);
+        llvm::Type *llvm_type = llvm_utils->get_type_from_ttype_t_util(
+            value, type, module.get());
+        if (loaded->getType()->isIntegerTy() && loaded->getType() != llvm_type) {
+            loaded = builder->CreateZExtOrTrunc(loaded, llvm_type);
+        }
+        llvm::Value *storage = llvm_utils->CreateAlloca(llvm_type, nullptr, "argument_value");
+        builder->CreateStore(loaded, storage);
+        ASR::symbol_t *variable = ASR::down_cast<ASR::symbol_t>(
+            ASRUtils::make_Variable_t_util(al, value->base.loc, current_scope,
+                s2c(al, "argument_value"), nullptr, 0, ASR::intentType::Local,
+                nullptr, nullptr, ASR::storage_typeType::Default, type, nullptr,
+                ASR::abiType::Source, ASR::accessType::Private,
+                ASR::presenceType::Required, false));
+        llvm_symtab[get_hash((ASR::asr_t*)variable)] = storage;
+        return ASRUtils::EXPR(ASR::make_Var_t(al, value->base.loc, variable));
+    }
+
     template <typename T>
     std::vector<llvm::Value*> convert_call_args(const T &x, bool skip_self = false, size_t skip_self_idx = 0) {
+        ASR::call_arg_t *copied_args = nullptr;
+        for (size_t i = 0; i < x.n_args; i++) {
+            if (!is_scalar_copied_at_call(x.m_args, i, x.m_name)) continue;
+            if (copied_args == nullptr) {
+                copied_args = al.allocate<ASR::call_arg_t>(x.n_args);
+                std::copy_n(x.m_args, x.n_args, copied_args);
+            }
+            copied_args[i].m_value = copy_scalar_to_local_variable(x.m_args[i].m_value);
+            copied_args[i].m_by_reference = true;
+        }
+        if (copied_args != nullptr) {
+            T call = x;
+            call.m_args = copied_args;
+            return convert_call_args(call, skip_self, skip_self_idx);
+        }
         std::vector<llvm::Value *> args;
         convert_call_args_depth++;
         // Only reset alloca pool indices at outermost call to avoid

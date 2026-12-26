@@ -57,14 +57,16 @@
                     (SubroutineCall
                         1 x
                         ()
-                        [((Var 2 dummy))]
+                        [((Var 2 dummy)
+                        .true.)]
                         ()
                         .false.
                     )
                     (SubroutineCall
                         1 y
                         ()
-                        [((Var 2 dummy))]
+                        [((Var 2 dummy)
+                        .true.)]
                         ()
                         .false.
                     )]
@@ -123,8 +125,10 @@
                     [(SubroutineCall
                         1 x_main__lcompilers
                         1 x_main__lcompilers
-                        [((IntegerConstant 1 (Integer 4) Decimal))
-                        ((Var 3 dummy))]
+                        [((IntegerConstant 1 (Integer 4) Decimal)
+                        .false.)
+                        ((Var 3 dummy)
+                        .true.)]
                         ()
                         .false.
                     )]
@@ -357,8 +361,10 @@
                     [(SubroutineCall
                         1 x_main__lcompilers
                         1 x_main__lcompilers
-                        [((IntegerConstant 2 (Integer 4) Decimal))
-                        ((Var 4 dummy))]
+                        [((IntegerConstant 2 (Integer 4) Decimal)
+                        .false.)
+                        ((Var 4 dummy)
+                        .true.)]
                         ()
                         .false.
                     )]

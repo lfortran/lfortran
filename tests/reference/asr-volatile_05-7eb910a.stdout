@@ -310,8 +310,10 @@
                     (SubroutineCall
                         3 s
                         ()
-                        [((Var 3 a))
-                        ((Var 3 b))]
+                        [((Var 3 a)
+                        .true.)
+                        ((Var 3 b)
+                        .true.)]
                         ()
                         .false.
                     )

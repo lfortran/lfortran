@@ -3572,9 +3572,9 @@ class ParallelRegionVisitor :
                 ASR::call_arg_t cur_absent_arg; cur_absent_arg.loc = loc; cur_absent_arg.m_value = nullptr;
                 absent_args.push_back(al, cur_absent_arg);
 
-                ASR::stmt_t* call_present = ASRUtils::STMT(ASR::make_SubroutineCall_t(
+                ASR::stmt_t* call_present = ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                     al, loc, target_fn, nullptr, present_args.p, present_args.n, nullptr, false));
-                ASR::stmt_t* call_absent = ASRUtils::STMT(ASR::make_SubroutineCall_t(
+                ASR::stmt_t* call_absent = ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                     al, loc, target_fn, nullptr, absent_args.p, absent_args.n, nullptr, false));
 
                 Vec<ASR::stmt_t*> dispatch_body; dispatch_body.reserve(al, 1);
@@ -3633,7 +3633,7 @@ class ParallelRegionVisitor :
             Vec<ASR::call_arg_t> call_args; call_args.reserve(al, 1);
             ASR::call_arg_t arg; arg.loc = loc; arg.m_value = tdata_expr;
             call_args.push_back(al, arg);
-            wrapper_body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(
+            wrapper_body.push_back(al, ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                 al, loc, body_fn, nullptr, call_args.p, call_args.n, nullptr, false)));
 
             Vec<ASR::expr_t*> wrapper_args; wrapper_args.reserve(al, 1);
@@ -4780,7 +4780,7 @@ class ParallelRegionVisitor :
                 // join makes all of them visible before the caller uses them.
                 bool atomic = parallel && can_use_atomic_sums(reduction_clauses);
                 if (!atomic) {
-                    nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+                    nested_lowered_body.push_back(ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, loc,
                         import_omp_runtime_symbol(loc, "gomp_atomic_start"), nullptr, nullptr, 0, nullptr, false)));
                 }
                 auto collector_it = involved_symbols_collector_map.find(current_scope);
@@ -4805,7 +4805,7 @@ class ParallelRegionVisitor :
                     }
                 }
                 if (!atomic) {
-                    nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+                    nested_lowered_body.push_back(ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, loc,
                         import_omp_runtime_symbol(loc, "gomp_atomic_end"), nullptr, nullptr, 0, nullptr, false)));
                 }
             }
@@ -5441,7 +5441,7 @@ class ParallelRegionVisitor :
             call_args.push_back(al, arg1); call_args.push_back(al, arg2);
             call_args.push_back(al, arg3); call_args.push_back(al, arg4);
 
-            nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, x.base.base.loc,
+            nested_lowered_body.push_back(ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, x.base.base.loc,
                                 import_omp_runtime_symbol(x.base.base.loc, "gomp_parallel"), nullptr,
                                 call_args.p, call_args.n, nullptr, false)));
             ASR::symbol_t* thread_data_sym = thread_data_module.second;
@@ -5668,7 +5668,7 @@ class ParallelRegionVisitor :
                     nested_lowered_body.push_back(stmt);
                 }
                 if (needs_barrier) {
-                    nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+                    nested_lowered_body.push_back(ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, loc,
                         import_omp_runtime_symbol(loc, "gomp_barrier"), nullptr, nullptr, 0, nullptr, false)));
                 }
                 if (!lastprivates.empty()) {
@@ -5714,12 +5714,12 @@ class ParallelRegionVisitor :
             // end of the construct, so the value is final once all threads
             // have passed the barrier.
             if (!reduction_combines.empty()) {
-                nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+                nested_lowered_body.push_back(ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, loc,
                     import_omp_runtime_symbol(loc, "gomp_atomic_start"), nullptr, nullptr, 0, nullptr, false)));
                 for (ASR::stmt_t* combine : reduction_combines) {
                     nested_lowered_body.push_back(combine);
                 }
-                nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+                nested_lowered_body.push_back(ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, loc,
                     import_omp_runtime_symbol(loc, "gomp_atomic_end"), nullptr, nullptr, 0, nullptr, false)));
             }
             free_private_array_copies(private_array_copies, loc, nested_lowered_body);
@@ -5739,19 +5739,19 @@ class ParallelRegionVisitor :
                     // schedule(static, chunk) does not start a GOMP loop,
                     // so only emit the implicit barrier when nowait is absent.
                     if (!has_nowait) {
-                        nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+                        nested_lowered_body.push_back(ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, loc,
                             import_omp_runtime_symbol(loc, "gomp_barrier"),
                             nullptr, nullptr, 0, nullptr, false)));
                     }
                 } else {
                     // GOMP_loop_end is the implicit barrier of the scheduled loop;
                     // GOMP_loop_end_nowait cleans up without synchronizing.
-                    nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+                    nested_lowered_body.push_back(ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, loc,
                         import_omp_runtime_symbol(loc, has_nowait ? "gomp_loop_end_nowait" : "gomp_loop_end"),
                         nullptr, nullptr, 0, nullptr, false)));
                 }
             } else if (x.m_region == ASR::omp_region_typeType::Do && !has_nowait) {
-                nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+                nested_lowered_body.push_back(ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, loc,
                     import_omp_runtime_symbol(loc, "gomp_barrier"), nullptr, nullptr, 0, nullptr, false)));
             }
 
@@ -5962,10 +5962,10 @@ class ParallelRegionVisitor :
                     stride_var = b.Variable(current_scope, current_scope->get_unique_name("stride"), long_type, ASR::intentType::Local);
                     ASR::symbol_t* num_threads_sym = import_omp_runtime_symbol(loc, "omp_get_num_threads");
                     ASR::symbol_t* thread_num_sym = import_omp_runtime_symbol(loc, "omp_get_thread_num");
-                    ASR::expr_t* num_threads = ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc,
+                    ASR::expr_t* num_threads = ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_from_args(al, loc,
                         num_threads_sym, num_threads_sym,
                         nullptr, 0, int_type, nullptr, nullptr));
-                    ASR::expr_t* thread_num = ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc,
+                    ASR::expr_t* thread_num = ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_from_args(al, loc,
                         thread_num_sym, thread_num_sym,
                         nullptr, 0, int_type, nullptr, nullptr));
                     nested_lowered_body.push_back(b.Assignment(chunk_var, chunk_long));
@@ -6017,7 +6017,7 @@ class ParallelRegionVisitor :
                 
                 if (!is_static_chunked) {
                     nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_Assignment_t(al, loc, while_condition,
-                        ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc,
+                        ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_from_args(al, loc,
                             import_omp_runtime_symbol(loc, gomp_start_func), nullptr, start_args.p, start_args.n,
                             ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 1)), nullptr,  nullptr)), nullptr, 0, false, false, false)));
                 }
@@ -6093,7 +6093,7 @@ class ParallelRegionVisitor :
                 
                 // Create the while loop: while (GOMP_loop_*_next(&start_iter, &end_iter))
                 ASR::symbol_t* gomp_next_sym = import_omp_runtime_symbol(loc, gomp_next_func);
-                ASR::expr_t* loop_condition = ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc,
+                ASR::expr_t* loop_condition = ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_from_args(al, loc,
                     gomp_next_sym, gomp_next_sym,
                     next_args.p, next_args.n, ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 1)), nullptr, nullptr));
                 while_body.push_back(al, b.Assignment(while_condition, loop_condition));
@@ -6181,7 +6181,7 @@ class ParallelRegionVisitor :
             ASR::symbol_t* thread_num_sym = import_omp_runtime_symbol(loc, "omp_get_thread_num");
             nested_lowered_body.push_back(b.Assignment(num_threads,
                 cast_to_integer_type(b,
-                    ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, num_threads_sym,
+                    ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_from_args(al, loc, num_threads_sym,
                         num_threads_sym, nullptr, 0, i32_type, nullptr, nullptr)),
                     i64_type)));
             nested_lowered_body.push_back(b.Assignment(chunk, b.Div(b.Var(loop_info.total_iterations_sym), num_threads)));
@@ -6192,7 +6192,7 @@ class ParallelRegionVisitor :
                 ASRUtils::EXPR(ASRUtils::make_IntrinsicElementalFunction_t_util(al, loc, 2, mod_args.p, 2, 0, i64_type, nullptr))));
             nested_lowered_body.push_back(b.Assignment(thread_num,
                 cast_to_integer_type(b,
-                    ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, thread_num_sym,
+                    ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_from_args(al, loc, thread_num_sym,
                         thread_num_sym, nullptr, 0, i32_type, nullptr, nullptr)),
                     i64_type)));
             nested_lowered_body.push_back(b.Assignment(start, b.Mul(chunk, thread_num)));
@@ -6637,7 +6637,7 @@ class ParallelRegionVisitor :
                 ca.m_value = b.Var(orig_sym);
                 call_args.push_back(al, ca);
             }
-            ASR::stmt_t* call_stmt = ASRUtils::STMT(ASR::make_SubroutineCall_t(
+            ASR::stmt_t* call_stmt = ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                 al, loc, helper_fn, helper_fn, call_args.p, call_args.n,
                 nullptr, false));
             ASRUtils::rematch_call_args(al, *ASR::down_cast<ASR::SubroutineCall_t>(call_stmt));
@@ -6802,7 +6802,7 @@ class ParallelRegionVisitor :
             for (ASR::stmt_t* stmt : hoisted_present_stmts) {
                 outer_stmts.push_back(stmt);
             }
-            ASR::expr_t* in_parallel_call = ASRUtils::EXPR(ASR::make_FunctionCall_t(
+            ASR::expr_t* in_parallel_call = ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_from_args(
                 al, loc, omp_in_parallel_sym, omp_in_parallel_sym,
                 nullptr, 0, logical_type, nullptr, nullptr));
             if (bounds_have_call) {
@@ -6968,7 +6968,7 @@ class ParallelRegionVisitor :
             task_call_args.push_back(al, arg7); task_call_args.push_back(al, arg8);
             
             // Generate GOMP_task call
-            nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc, 
+            nested_lowered_body.push_back(ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, loc, 
                 import_omp_runtime_symbol(loc, "gomp_task"), nullptr, task_call_args.p, task_call_args.n, nullptr, false)));
             
             clauses_heirarchial[nesting_lvl].clear();
@@ -7114,7 +7114,7 @@ class ParallelRegionVisitor :
             start_args.push_back(al, start_arg);
             
             nested_lowered_body.push_back(b.Assignment(section_id,
-                ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, 
+                ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_from_args(al, loc, 
                     import_omp_runtime_symbol(loc, "gomp_sections_start"),
                     nullptr, 
                     start_args.p, start_args.n, int_type, nullptr, nullptr))));
@@ -7151,7 +7151,7 @@ class ParallelRegionVisitor :
             
             // Call GOMP_sections_next() to get next section
             while_body.push_back(al, b.Assignment(section_id,
-                ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc,
+                ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_from_args(al, loc,
                     import_omp_runtime_symbol(loc, "gomp_sections_next"),
                     nullptr,
                     nullptr, 0, int_type, nullptr, nullptr))));
@@ -7180,7 +7180,7 @@ class ParallelRegionVisitor :
             free_private_array_copies(private_array_copies, loc, nested_lowered_body);
             
             // Call GOMP_sections_end()
-            nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+            nested_lowered_body.push_back(ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, loc,
                 import_omp_runtime_symbol(loc, "gomp_sections_end"), nullptr, nullptr, 0, nullptr, false)));
             
             clauses_heirarchial[nesting_lvl].clear();
@@ -7205,7 +7205,7 @@ class ParallelRegionVisitor :
             // Restrict execution to thread 0
             ASR::symbol_t* thread_num_sym = import_omp_runtime_symbol(loc, "omp_get_thread_num");
             ASR::expr_t* condition = b.Eq(b.i32(0),
-                            ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, thread_num_sym,
+                            ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_from_args(al, loc, thread_num_sym,
                             thread_num_sym, nullptr, 0, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)), nullptr, nullptr)));
             Vec<ASR::stmt_t*> single_body;
             single_body.reserve(al, x.n_body);
@@ -7250,7 +7250,7 @@ class ParallelRegionVisitor :
                 if (!has_nowait) {
                     Vec<ASR::call_arg_t> barrier_args;
                     barrier_args.reserve(al, 0);
-                    nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(
+                    nested_lowered_body.push_back(ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                         al, loc, import_omp_runtime_symbol(loc, "gomp_barrier"),
                         nullptr, barrier_args.p, barrier_args.n, nullptr, false)));
                 }
@@ -7684,7 +7684,7 @@ class ParallelRegionVisitor :
             }
 
             // Generate gomp_critical_start call
-            nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+            nested_lowered_body.push_back(ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, loc,
                 import_omp_runtime_symbol(loc, lock ? "gomp_critical_name_start" : "gomp_critical_start"),
                 nullptr, lock_args.p, lock_args.n, nullptr, false)));
 
@@ -7702,7 +7702,7 @@ class ParallelRegionVisitor :
             }
 
             // Generate gomp_critical_end call
-            nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+            nested_lowered_body.push_back(ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, loc,
                 import_omp_runtime_symbol(loc, lock ? "gomp_critical_name_end" : "gomp_critical_end"),
                 nullptr, lock_args.p, lock_args.n, nullptr, false)));
 
@@ -7875,7 +7875,7 @@ class ParallelRegionVisitor :
             // Fallback: wrap general atomic constructs in gomp_atomic_start/end.
             Vec<ASR::call_arg_t> start_args;
             start_args.reserve(al, 0);
-            nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+            nested_lowered_body.push_back(ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, loc,
                 import_omp_runtime_symbol(loc, "gomp_atomic_start"), nullptr, start_args.p, start_args.n, nullptr, false)));
 
             for (size_t i = 0; i < atomic_body.size(); i++) {
@@ -7884,7 +7884,7 @@ class ParallelRegionVisitor :
 
             Vec<ASR::call_arg_t> end_args;
             end_args.reserve(al, 0);
-            nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+            nested_lowered_body.push_back(ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, loc,
                 import_omp_runtime_symbol(loc, "gomp_atomic_end"), nullptr, end_args.p, end_args.n, nullptr, false)));
 
             clauses_heirarchial[nesting_lvl].clear();
@@ -7899,7 +7899,7 @@ class ParallelRegionVisitor :
             // Generate gomp_barrier call
             Vec<ASR::call_arg_t> barrier_args;
             barrier_args.reserve(al, 0);
-            nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+            nested_lowered_body.push_back(ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, loc,
                 import_omp_runtime_symbol(loc, "gomp_barrier"), nullptr, barrier_args.p, barrier_args.n, nullptr, false)));
 
             clauses_heirarchial[nesting_lvl].clear();
@@ -7914,7 +7914,7 @@ class ParallelRegionVisitor :
             // Generate gomp_taskwait call
             Vec<ASR::call_arg_t> taskwait_args;
             taskwait_args.reserve(al, 0);
-            nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+            nested_lowered_body.push_back(ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, loc,
                 import_omp_runtime_symbol(loc, "gomp_taskwait"), nullptr, taskwait_args.p, taskwait_args.n, nullptr, false)));
 
             clauses_heirarchial[nesting_lvl].clear();
@@ -8283,7 +8283,7 @@ class ParallelRegionVisitor :
             call_args.push_back(al, arg3);
             call_args.push_back(al, arg4);
             
-            nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, 
+            nested_lowered_body.push_back(ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, 
                 x.base.base.loc, import_omp_runtime_symbol(x.base.base.loc, "gomp_teams"), nullptr,
                 call_args.p, call_args.n, nullptr, false)));
             
@@ -8316,13 +8316,13 @@ class ParallelRegionVisitor :
 
             // Get team information
             ASR::symbol_t* team_num_sym = import_omp_runtime_symbol(loc, "omp_get_team_num");
-            ASR::expr_t* team_num = ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, 
+            ASR::expr_t* team_num = ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_from_args(al, loc, 
                 team_num_sym,
                 team_num_sym, nullptr, 0, 
                 ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)), nullptr, nullptr));
             
             ASR::symbol_t* num_teams_sym = import_omp_runtime_symbol(loc, "omp_get_num_teams");
-            ASR::expr_t* num_teams = ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, 
+            ASR::expr_t* num_teams = ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_from_args(al, loc, 
                 num_teams_sym,
                 num_teams_sym, nullptr, 0, 
                 ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)), nullptr, nullptr));

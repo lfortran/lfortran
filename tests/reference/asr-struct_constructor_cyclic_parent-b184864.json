@@ -2,7 +2,7 @@
     "basename": "asr-struct_constructor_cyclic_parent-b184864",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/struct_constructor_cyclic_parent.asr",
-    "infile_hash": "00b1bee5218a86d702a1743c359454e7dd7da44c2b75dcb3526ab679",
+    "infile_hash": "d3cf3b4d24304f96445b9f5068fdedc30551cfc98296bd6ccae391f9",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,

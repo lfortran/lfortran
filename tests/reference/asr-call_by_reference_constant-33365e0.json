@@ -1,0 +1,13 @@
+{
+    "basename": "asr-call_by_reference_constant-33365e0",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/asr/verify/call_by_reference_constant.asr",
+    "infile_hash": "88715a5def2d779e313a734b316eab96b5cab06b9f9021870eb403d1",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-call_by_reference_constant-33365e0.stderr",
+    "stderr_hash": "5739fc2ad3ec627cf3e4a08ae7d3aa707b4163f156283ffd8d1fc4c0",
+    "returncode": 2
+}

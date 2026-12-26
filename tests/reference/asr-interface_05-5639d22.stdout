@@ -104,7 +104,8 @@
                         (FunctionCall
                             5 a1@a
                             5 a
-                            [((Var 5 i))]
+                            [((Var 5 i)
+                            .true.)]
                             (Integer 4)
                             ()
                             ()
@@ -152,7 +153,8 @@
                         (FunctionCall
                             5 a2@a
                             5 a
-                            [((Var 5 r))]
+                            [((Var 5 r)
+                            .true.)]
                             (Real 4)
                             ()
                             ()
@@ -200,7 +202,8 @@
                         (FunctionCall
                             5 a1@a
                             5 a
-                            [((Var 5 i))]
+                            [((Var 5 i)
+                            .true.)]
                             (Integer 4)
                             ()
                             ()

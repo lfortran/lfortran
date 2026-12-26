@@ -132,7 +132,8 @@
                                     (SubroutineCall
                                         4 modproc
                                         ()
-                                        [((Var 5 a))]
+                                        [((Var 5 a)
+                                        .true.)]
                                         ()
                                         .false.
                                     )]

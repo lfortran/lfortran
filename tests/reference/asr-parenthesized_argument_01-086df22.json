@@ -1,0 +1,13 @@
+{
+    "basename": "asr-parenthesized_argument_01-086df22",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/parenthesized_argument_01.f90",
+    "infile_hash": "44e5860c6e5f6ab19f32ce703deacf9ce10b19582b68be0933a98570",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "asr-parenthesized_argument_01-086df22.stdout",
+    "stdout_hash": "2de8007ec0a965b73c1c83bb2b8b110b22d706e8d22dc4bd49f4b02e",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

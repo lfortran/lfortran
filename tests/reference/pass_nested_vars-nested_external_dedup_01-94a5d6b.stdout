@@ -410,14 +410,16 @@
                                     (SubroutineCall
                                         3 inner1
                                         ()
-                                        [((Var 3 __lcompilers_frame))]
+                                        [((Var 3 __lcompilers_frame)
+                                        .true.)]
                                         ()
                                         .false.
                                     )
                                     (SubroutineCall
                                         3 inner2
                                         ()
-                                        [((Var 3 __lcompilers_frame))]
+                                        [((Var 3 __lcompilers_frame)
+                                        .true.)]
                                         ()
                                         .false.
                                     )]

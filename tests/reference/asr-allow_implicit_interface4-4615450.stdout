@@ -446,7 +446,8 @@
                     (SubroutineCall
                         2 dqk15w~fpcast_ptr
                         2 dqk15w
-                        [((Var 2 f))]
+                        [((Var 2 f)
+                        .false.)]
                         ()
                         .false.
                     )
@@ -480,7 +481,8 @@
                             [(FunctionCall
                                 2 f~fpcast_ptr
                                 2 f
-                                [((Var 2 hlgth))]
+                                [((Var 2 hlgth)
+                                .true.)]
                                 (Real 8)
                                 ()
                                 ()
@@ -942,7 +944,8 @@
                     (SubroutineCall
                         3 sub2~fpcast_ptr
                         3 sub2
-                        [((Var 3 c))]
+                        [((Var 3 c)
+                        .false.)]
                         ()
                         .false.
                     )
@@ -976,7 +979,8 @@
                             [(FunctionCall
                                 3 c~fpcast_ptr
                                 3 c
-                                [((Var 3 d))]
+                                [((Var 3 d)
+                                .true.)]
                                 (Real 8)
                                 ()
                                 ()
@@ -1370,7 +1374,8 @@
                     (SubroutineCall
                         4 sub~fpcast_ptr
                         4 sub
-                        [((Var 4 a))]
+                        [((Var 4 a)
+                        .false.)]
                         ()
                         .false.
                     )
@@ -1404,7 +1409,8 @@
                             [(FunctionCall
                                 4 a~fpcast_ptr
                                 4 a
-                                [((Var 4 b))]
+                                [((Var 4 b)
+                                .true.)]
                                 (Real 8)
                                 ()
                                 ()

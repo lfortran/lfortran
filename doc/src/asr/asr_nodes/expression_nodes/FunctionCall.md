@@ -52,6 +52,7 @@ time, which it can do for some intrinsics.
         )
         :intboz_type :Decimal
       )
+      :by_reference false
     )
   ]
   :type (Integer

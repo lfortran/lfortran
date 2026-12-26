@@ -109,7 +109,8 @@
                     (SubroutineCall
                         5 get_command_line_settings
                         ()
-                        [((Var 5 settings))]
+                        [((Var 5 settings)
+                        .true.)]
                         ()
                         .false.
                     )
@@ -379,15 +380,18 @@
                                         (Var 4 cmd_settings)
                                         (StructConstructor
                                             2 fpm_run_settings
-                                            [((IntegerConstant 0 (Integer 4) Decimal))
+                                            [((IntegerConstant 0 (Integer 4) Decimal)
+                                            .false.)
                                             ((RealConstant
                                                 1.000000
                                                 (Real 4)
-                                            ))
+                                            )
+                                            .false.)
                                             ((LogicalConstant
                                                 .true.
                                                 (Logical 4)
-                                            ))]
+                                            )
+                                            .false.)]
                                             (StructType
                                                 [(Integer 4)
                                                 (Real 4)

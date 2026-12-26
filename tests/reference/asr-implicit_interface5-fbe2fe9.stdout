@@ -376,8 +376,10 @@
                     (SubroutineCall
                         2 driver~fpcast_ptr
                         2 driver
-                        [((Var 2 a))
-                        ((Var 2 b))]
+                        [((Var 2 a)
+                        .true.)
+                        ((Var 2 b)
+                        .true.)]
                         ()
                         .false.
                     )]

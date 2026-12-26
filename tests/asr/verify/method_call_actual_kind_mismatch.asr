@@ -252,11 +252,13 @@
                 (Var
                   (SymbolRef 6 "obj")
                 )
+                true
               )
               (call_arg
                 (Var
                   (SymbolRef 6 "x")
                 )
+                true
               )
             ]
             (Var

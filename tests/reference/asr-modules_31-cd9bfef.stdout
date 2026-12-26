@@ -261,7 +261,8 @@
                                     [(SubroutineCall
                                         7 1_dependency_tree_t_update_dependency
                                         7 1_update
-                                        [((Var 7 deps))
+                                        [((Var 7 deps)
+                                        .true.)
                                         ((StructInstanceMember
                                             (ArrayItem
                                                 (StructInstanceMember
@@ -315,8 +316,10 @@
                                                 (String 1 () DeferredLength DescriptorString)
                                             )
                                             ()
-                                        ))
-                                        ((Var 7 error))]
+                                        )
+                                        .true.)
+                                        ((Var 7 error)
+                                        .true.)]
                                         (Var 7 deps)
                                         .false.
                                     )]

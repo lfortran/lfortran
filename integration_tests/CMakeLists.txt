@@ -781,6 +781,7 @@ RUN(NAME value_attribute_05 LABELS gfortran llvm EXTRAFILES value_attribute_05c.
 RUN(NAME value_attribute_06 LABELS gfortran llvm)
 RUN(NAME value_attribute_07 LABELS llvm)
 RUN(NAME value_attribute_08 LABELS llvm)
+RUN(NAME value_attribute_09 LABELS gfortran llvm)
 RUN(NAME volatile_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm)
 RUN(NAME volatile_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm)
 RUN(NAME volatile_03 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm)
@@ -1769,6 +1770,7 @@ RUN(NAME gpu_guard_fold_02 FAIL LABELS gfortran llvm metal cuda) # stops: a part
 RUN(NAME gpu_inline_loop_calls_01 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_inline_loop_calls_02 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_inline_loop_subroutine_01 LABELS gfortran llvm metal cuda)
+RUN(NAME gpu_parenthesized_argument_01 LABELS gfortran llvm metal cuda)
 RUN(NAME dot_product_01 LABELS gfortran llvm)
 RUN(NAME dot_product_02 LABELS gfortran llvm)
 RUN(NAME dot_product_03 LABELS gfortran llvm)
@@ -3406,6 +3408,15 @@ RUN(NAME interface_34 LABELS gfortran llvm)
 RUN(NAME interface_35 LABELS gfortran llvm)
 RUN(NAME interface_36 LABELS gfortran llvm)
 
+RUN(NAME parenthesized_argument_01 LABELS gfortran llvm)
+RUN(NAME parenthesized_argument_02 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
+# GFortran does not copy these actual arguments
+RUN(NAME parenthesized_argument_03 LABELS llvm)
+RUN(NAME parenthesized_argument_04 LABELS gfortran llvm)
+RUN(NAME parenthesized_argument_05 LABELS gfortran llvm)
+RUN(NAME parenthesized_operand_01 LABELS gfortran llvm)
+# GFortran does not copy operands of derived type
+RUN(NAME parenthesized_operand_02 LABELS llvm)
 RUN(NAME implicit_interface_01 LABELS gfortran llvmImplicit)
 RUN(NAME implicit_interface_02 LABELS gfortran llvmImplicit)
 RUN(NAME implicit_interface_03 LABELS gfortran llvmImplicit)
@@ -3573,6 +3584,7 @@ RUN(NAME implicit_interface_129 LABELS gfortran llvm EXTRAFILES implicit_interfa
 RUN(NAME implicit_interface_130 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # external dummy and re-declared procedure matching use-associated external subroutine
 RUN(NAME implicit_interface_131 LABELS gfortran llvm EXTRA_ARGS --implicit-interface --implicit-typing
     EXTRAFILES implicit_interface_131b.f90) # external function in a statement function or ASSOCIATE construct
+RUN(NAME implicit_interface_132 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 RUN(NAME implicit_interface_sizeof_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # sizeof and other non-struct expressions in implicit-interface calls (#19478)
 RUN(NAME implicit_none_external_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 

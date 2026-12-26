@@ -110,7 +110,8 @@
                     (SubroutineCall
                         1 b
                         ()
-                        [((Var 3 factor))]
+                        [((Var 3 factor)
+                        .true.)]
                         ()
                         .false.
                     )]

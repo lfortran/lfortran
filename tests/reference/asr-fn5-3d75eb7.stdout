@@ -553,7 +553,8 @@
                                                 [((StringConstant
                                                     "KEYWORD"
                                                     (String 1 (IntegerConstant 7 (Integer 4) Decimal) ExpressionLength DescriptorString)
-                                                ))
+                                                )
+                                                .false.)
                                                 ((IntrinsicElementalFunction
                                                     Max
                                                     [(StringLen
@@ -565,8 +566,10 @@
                                                     0
                                                     (Integer 4)
                                                     ()
-                                                ))
-                                                (())]
+                                                )
+                                                .false.)
+                                                (()
+                                                .false.)]
                                                 (String 1 (IntrinsicElementalFunction
                                                     Max
                                                     [(IntrinsicElementalFunction
@@ -653,7 +656,8 @@
                                                         ColMajor
                                                         ()
                                                         .false.
-                                                    ))
+                                                    )
+                                                    .true.)
                                                     ((IntrinsicElementalFunction
                                                         Max
                                                         [(StringLen
@@ -665,8 +669,10 @@
                                                         0
                                                         (Integer 4)
                                                         ()
-                                                    ))
-                                                    (())]
+                                                    )
+                                                    .false.)
+                                                    (()
+                                                    .false.)]
                                                     (String 1 (IntrinsicElementalFunction
                                                         Max
                                                         [(IntrinsicElementalFunction

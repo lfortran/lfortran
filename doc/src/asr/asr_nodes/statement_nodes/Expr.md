@@ -39,6 +39,7 @@ expression evaluated for its effect.
         :value (Var
           :v (SymbolRef 2 "a")
         )
+        :by_reference true
       )
     ]
     :type (Integer

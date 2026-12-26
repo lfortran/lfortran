@@ -372,7 +372,8 @@
                                                     )
                                                 )
                                                 ()
-                                            ))]
+                                            )
+                                            .true.)]
                                             (StructInstanceMember
                                                 (Var 15 self)
                                                 2 1_toml_array_list

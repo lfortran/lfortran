@@ -863,7 +863,14 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                 unwrapped_str_cast = ASR::down_cast<ASR::StringPhysicalCast_t>(raw_arg_val);
                 raw_arg_val = unwrapped_str_cast->m_arg;
             }
-            if( raw_arg_val &&
+            // The value of an allocatable variable is not an allocatable
+            // actual argument, which would be absent when it is unallocated.
+            bool is_copied_by_caller = false;
+            if constexpr (!std::is_same_v<T, ASR::GpuKernelLaunch_t>) {
+                is_copied_by_caller = raw_arg_val &&
+                    ASRUtils::is_variable_passed_by_value(x.m_args, i, x.m_name);
+            }
+            if( raw_arg_val && !is_copied_by_caller &&
                 ASRUtils::is_allocatable(raw_arg_val) &&
                 !ASRUtils::is_allocatable(func_arg_j->m_type) ) {
                 ASR::expr_t* arg_expr = raw_arg_val;
@@ -1344,6 +1351,7 @@ class ReplaceSubroutineCallsWithOptionalArgumentsVisitor : public PassUtils::Pas
             }
             ASR::GpuKernelLaunch_t &launch =
                 const_cast<ASR::GpuKernelLaunch_t&>(x);
+            ASRUtils::set_launch_by_reference(args.p, args.n);
             launch.m_args = args.p;
             launch.n_args = args.n;
             pass_result.push_back(al, &launch.base);

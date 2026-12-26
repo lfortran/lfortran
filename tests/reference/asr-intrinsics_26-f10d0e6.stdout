@@ -52,8 +52,10 @@
                             [(FunctionCall
                                 4 all_set
                                 ()
-                                [((Var 4 i))
-                                ((IntegerConstant 5 (Integer 4) Decimal))]
+                                [((Var 4 i)
+                                .true.)
+                                ((IntegerConstant 5 (Integer 4) Decimal)
+                                .false.)]
                                 (Logical 4)
                                 ()
                                 ()

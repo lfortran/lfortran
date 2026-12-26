@@ -249,7 +249,8 @@
                     (SubroutineCall
                         2 sub2~fpcast_ptr
                         2 sub2
-                        [((Var 2 x))]
+                        [((Var 2 x)
+                        .true.)]
                         ()
                         .false.
                     )]

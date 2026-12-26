@@ -1119,11 +1119,13 @@
                     :value (Var
                       :v (SymbolRef 8 "p")
                     )
+                    :by_reference true
                   )
                   (call_arg
                     :value (Var
                       :v (SymbolRef 8 "p")
                     )
+                    :by_reference true
                   )
                 ]
                 :type (StructType
@@ -1170,11 +1172,13 @@
                     :value (Var
                       :v (SymbolRef 8 "p")
                     )
+                    :by_reference true
                   )
                   (call_arg
                     :value (Var
                       :v (SymbolRef 8 "q")
                     )
+                    :by_reference true
                   )
                 ]
                 :type (Logical
@@ -1217,6 +1221,7 @@
                     :value (Var
                       :v (SymbolRef 8 "p")
                     )
+                    :by_reference true
                   )
                 ]
                 :type (StructType
@@ -1270,11 +1275,13 @@
                     :value (Var
                       :v (SymbolRef 8 "p")
                     )
+                    :by_reference true
                   )
                   (call_arg
                     :value (Var
                       :v (SymbolRef 8 "q")
                     )
+                    :by_reference true
                   )
                 ]
                 :type (StructType
@@ -1341,6 +1348,7 @@
                     :value (Var
                       :v (SymbolRef 8 "p")
                     )
+                    :by_reference true
                   )
                   (call_arg
                     :value (StringConstant
@@ -1358,6 +1366,7 @@
                         :physical_type :DescriptorString
                       )
                     )
+                    :by_reference false
                   )
                 ]
                 :type (String

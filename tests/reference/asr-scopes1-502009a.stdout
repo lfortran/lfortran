@@ -145,7 +145,8 @@
                     (SubroutineCall
                         2 f
                         ()
-                        [((Var 2 i))]
+                        [((Var 2 i)
+                        .true.)]
                         ()
                         .false.
                     )]

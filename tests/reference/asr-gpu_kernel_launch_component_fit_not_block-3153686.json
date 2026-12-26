@@ -2,7 +2,7 @@
     "basename": "asr-gpu_kernel_launch_component_fit_not_block-3153686",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/gpu_kernel_launch_component_fit_not_block.asr",
-    "infile_hash": "0edf80aa97f794aa314052e56da45b81f5315d9e477f903c06eaf9e8",
+    "infile_hash": "6390d389463a79f4588e509f355e35eb7492ce462f06ce233008978d",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,

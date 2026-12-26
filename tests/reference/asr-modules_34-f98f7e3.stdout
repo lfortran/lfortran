@@ -302,8 +302,10 @@
                                                                 .false.
                                                             )
                                                             ()
-                                                        ))
-                                                        ((Var 5 version))]
+                                                        )
+                                                        .true.)
+                                                        ((Var 5 version)
+                                                        .true.)]
                                                         (StructInstanceMember
                                                             (Var 5 package)
                                                             4 1_package_config_t_version
@@ -622,8 +624,10 @@
                                     [(SubroutineCall
                                         15 1_version_t_to_string
                                         ()
-                                        [((Var 15 self))
-                                        ((Var 15 string))]
+                                        [((Var 15 self)
+                                        .true.)
+                                        ((Var 15 string)
+                                        .true.)]
                                         (Var 15 self)
                                         .false.
                                     )]

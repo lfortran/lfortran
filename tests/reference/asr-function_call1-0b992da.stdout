@@ -345,7 +345,8 @@
                                         (FunctionCall
                                             5 1_softmax_eval_1d
                                             ()
-                                            [((Var 5 self))
+                                            [((Var 5 self)
+                                            .true.)
                                             ((ArrayPhysicalCast
                                                 (Var 5 x)
                                                 DescriptorArray
@@ -358,7 +359,8 @@
                                                     Global
                                                 )
                                                 ()
-                                            ))]
+                                            )
+                                            .true.)]
                                             (Array
                                                 (Real 4)
                                                 [((IntegerConstant 1 (Integer 4) Decimal)

@@ -73,11 +73,13 @@
                                 Global
                             )
                             ()
-                        ))
+                        )
+                        .true.)
                         ((RealConstant
                             1.000000
                             (Real 4)
-                        ))]
+                        )
+                        .false.)]
                         ()
                         .false.
                     )
@@ -96,11 +98,13 @@
                                 Global
                             )
                             ()
-                        ))
+                        )
+                        .true.)
                         ((RealConstant
                             2.000000
                             (Real 4)
-                        ))]
+                        )
+                        .false.)]
                         ()
                         .false.
                     )
@@ -119,11 +123,13 @@
                                 Global
                             )
                             ()
-                        ))
+                        )
+                        .true.)
                         ((RealConstant
                             3.000000
                             (Real 4)
-                        ))]
+                        )
+                        .false.)]
                         ()
                         .false.
                     )

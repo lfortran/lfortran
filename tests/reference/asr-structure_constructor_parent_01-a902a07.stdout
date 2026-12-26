@@ -265,8 +265,10 @@
                         (Var 2 e)
                         (StructConstructor
                             2 e_t
-                            [((IntegerConstant 11 (Integer 4) Decimal))
-                            ((IntegerConstant 51 (Integer 4) Decimal))]
+                            [((IntegerConstant 11 (Integer 4) Decimal)
+                            .false.)
+                            ((IntegerConstant 51 (Integer 4) Decimal)
+                            .false.)]
                             (StructType
                                 [(Integer 4)]
                                 []
@@ -309,9 +311,12 @@
                         (Var 2 e2)
                         (StructConstructor
                             2 e2_t
-                            [((IntegerConstant 21 (Integer 4) Decimal))
-                            ((IntegerConstant 52 (Integer 4) Decimal))
-                            ((IntegerConstant 72 (Integer 4) Decimal))]
+                            [((IntegerConstant 21 (Integer 4) Decimal)
+                            .false.)
+                            ((IntegerConstant 52 (Integer 4) Decimal)
+                            .false.)
+                            ((IntegerConstant 72 (Integer 4) Decimal)
+                            .false.)]
                             (StructType
                                 [(Integer 4)]
                                 []

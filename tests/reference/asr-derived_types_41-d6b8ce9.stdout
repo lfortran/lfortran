@@ -358,8 +358,10 @@
                                                 Global
                                             )
                                             ColMajor
-                                        ))
-                                        ((IntegerConstant 3 (Integer 4) Decimal))
+                                        )
+                                        .false.)
+                                        ((IntegerConstant 3 (Integer 4) Decimal)
+                                        .false.)
                                         ((ArrayConstant
                                             8
                                             [4, 5]
@@ -371,7 +373,8 @@
                                                 Global
                                             )
                                             ColMajor
-                                        ))]
+                                        )
+                                        .false.)]
                                         (StructType
                                             [(Array
                                                 (Integer 4)
@@ -406,8 +409,10 @@
                                                 Global
                                             )
                                             ColMajor
-                                        ))
-                                        ((IntegerConstant 3 (Integer 4) Decimal))
+                                        )
+                                        .false.)
+                                        ((IntegerConstant 3 (Integer 4) Decimal)
+                                        .false.)
                                         ((ArrayConstant
                                             8
                                             [4, 5]
@@ -419,7 +424,8 @@
                                                 Global
                                             )
                                             ColMajor
-                                        ))]
+                                        )
+                                        .false.)]
                                         (StructType
                                             [(Array
                                                 (Integer 4)

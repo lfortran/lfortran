@@ -280,7 +280,8 @@
                             [((RealConstant
                                 2.000000
                                 (Real 4)
-                            ))]
+                            )
+                            .false.)]
                             (Real 4)
                             ()
                             ()
@@ -394,7 +395,8 @@
                     [(SubroutineCall
                         1 a
                         ()
-                        [((Var 2 f))]
+                        [((Var 2 f)
+                        .false.)]
                         ()
                         .false.
                     )]

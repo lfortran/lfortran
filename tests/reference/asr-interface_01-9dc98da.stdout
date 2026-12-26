@@ -102,7 +102,8 @@
                     (SubroutineCall
                         5 a1@a
                         5 a
-                        [((Var 5 i))]
+                        [((Var 5 i)
+                        .true.)]
                         ()
                         .false.
                     )
@@ -141,7 +142,8 @@
                     (SubroutineCall
                         5 a2@a
                         5 a
-                        [((Var 5 r))]
+                        [((Var 5 r)
+                        .true.)]
                         ()
                         .false.
                     )
@@ -180,7 +182,8 @@
                     (SubroutineCall
                         5 a1@a
                         5 a
-                        [((Var 5 i))]
+                        [((Var 5 i)
+                        .true.)]
                         ()
                         .false.
                     )

@@ -255,12 +255,15 @@
                                                             [(SubroutineCall
                                                                 5 resize
                                                                 ()
-                                                                [((Var 6 stack))
-                                                                ((Var 6 __libasr_created_variable_))
+                                                                [((Var 6 stack)
+                                                                .true.)
+                                                                ((Var 6 __libasr_created_variable_)
+                                                                .true.)
                                                                 ((LogicalConstant
                                                                     .false.
                                                                     (Logical 4)
-                                                                ))]
+                                                                )
+                                                                .false.)]
                                                                 ()
                                                                 .false.
                                                             )]

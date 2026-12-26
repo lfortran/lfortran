@@ -845,7 +845,7 @@ class IntentOutDeallocateVisitor : public ASR::BaseWalkVisitor<IntentOutDealloca
             call_args.push_back(al, call_arg);
 
             out_stmts.push_back(al, ASRUtils::STMT(
-                ASR::make_SubroutineCall_t(al, loc, local_final_sym,
+                ASRUtils::make_SubroutineCall_t_from_args(al, loc, local_final_sym,
                     local_final_sym, call_args.p, call_args.n, nullptr,
                     false)));
         }
@@ -1475,7 +1475,7 @@ public:
                 call_arg.m_value = var_expr;
                 call_args.push_back(al, call_arg);
                 cleanup.push_back(al, ASRUtils::STMT(
-                    ASR::make_SubroutineCall_t(al, loc, local_binding,
+                    ASRUtils::make_SubroutineCall_t_from_args(al, loc, local_binding,
                         local_binding, call_args.p, call_args.n, var_expr,
                         false)));
             } else {

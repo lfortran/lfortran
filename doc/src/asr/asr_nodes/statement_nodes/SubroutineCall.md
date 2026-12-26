@@ -46,6 +46,7 @@ positional; keyword arguments are reordered by the frontend.
       :value (Var
         :v (SymbolRef 3 "x")
       )
+      :by_reference true
     )
   ]
   :dt nil

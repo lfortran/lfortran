@@ -305,7 +305,8 @@
                                         (SubroutineCall
                                             2 assign_string_char
                                             2 ~assign
-                                            [((Var 5 trimmed_string))
+                                            [((Var 5 trimmed_string)
+                                            .true.)
                                             ((StructInstanceMember
                                                 (Var 5 string)
                                                 2 1_string_type_raw
@@ -313,7 +314,8 @@
                                                     (String 1 () DeferredLength DescriptorString)
                                                 )
                                                 ()
-                                            ))]
+                                            )
+                                            .false.)]
                                             ()
                                             .false.
                                         )

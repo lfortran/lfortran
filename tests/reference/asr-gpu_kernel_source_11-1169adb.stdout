@@ -364,7 +364,8 @@
                             1 __lfortran_gpu_kernel_0_20gpu_kernel_source_11
                             (Var 2 __gpu_iteration_count)
                             (IntegerConstant 64 (Integer 4) Decimal)
-                            [((Var 2 a))]
+                            [((Var 2 a)
+                            .true.)]
                             ()
                             []
                             ()

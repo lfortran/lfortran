@@ -195,7 +195,14 @@ class ASTNodeVisitor1(ASDLVisitor):
                 seq = " size_t n_%s; // Sequence" % f.name
             else:
                 seq = ""
-            self.emit("%s m_%s;%s" % (type_, f.name, seq), 1)
+            # Many places create a product and set only some of its fields.
+            # An argument is passed by reference unless told otherwise:
+            # asr_verify rejects that where it is wrong, but could not tell a
+            # forgotten flag from the copy that `call f((x))` asks for.
+            init = ""
+            if f.type == "bool":
+                init = " = true" if f.name == "by_reference" else " = false"
+            self.emit("%s m_%s%s;%s" % (type_, f.name, init, seq), 1)
         self.emit("};");
 
 
@@ -764,6 +771,25 @@ class ASRPassWalkVisitorVisitor(ASDLVisitor):
             self.emit(  "this->visit_symbol(*a.second);", 3)
             self.emit("}", 2)
 
+def emit_save_by_reference(visitor, name, x):
+    """Before the arguments of the call `name` are replaced."""
+    if name in ("FunctionCall", "SubroutineCall"):
+        visitor.emit("std::vector<bool> by_reference = "
+            "ASRUtils::get_by_reference(%sm_args, %sn_args);" % (x, x), 2)
+
+
+def emit_limit_by_reference(visitor, name, x):
+    """After the arguments of `name` were replaced: those that cannot be passed
+    by reference to it are passed by value."""
+    if name in ("FunctionCall", "SubroutineCall"):
+        visitor.emit("ASRUtils::limit_by_reference(%sm_args, %sn_args, %sm_name, "
+            "by_reference);" % (x, x, x), 2)
+    elif name in ("StructConstructor", "StructConstant"):
+        visitor.emit("ASRUtils::set_by_value(%sm_args, %sn_args);" % (x, x), 2)
+    elif name == "GpuKernelLaunch":
+        visitor.emit("ASRUtils::set_launch_by_reference(%sm_args, %sn_args);" % (x, x), 2)
+
+
 class CallReplacerOnExpressionsVisitor(ASDLVisitor):
 
     def __init__(self, stream, data):
@@ -837,8 +863,14 @@ class CallReplacerOnExpressionsVisitor(ASDLVisitor):
             self.emit("SymbolTable* current_scope_copy = current_scope;", 2)
             self.emit("current_scope = x.m_%s;" % symtab_field_name, 2)
 
+        if name == "call_arg":
+            self.emit("ASR::expr_t* old_base = ASRUtils::get_designator_base(x.m_value);", 2)
+        emit_save_by_reference(self, name, "x.")
         for field in fields:
             self.visitField(field)
+        if name == "call_arg":
+            self.emit("ASRUtils::update_by_reference(const_cast<call_arg_t&>(x), old_base);", 2)
+        emit_limit_by_reference(self, name, "x.")
         if not self.used:
             # Note: a better solution would be to change `&x` to `& /* x */`
             # above, but we would need to change emit to return a string.
@@ -1479,6 +1511,7 @@ class ExprStmtDuplicatorVisitor(ASDLVisitor):
                     self.emit("    ASR::call_arg_t call_arg_copy;", level)
                     self.emit("    call_arg_copy.loc = x->m_%s[i].loc;"%(field.name), level)
                     self.emit("    call_arg_copy.m_value = self().duplicate_expr(x->m_%s[i].m_value);"%(field.name), level)
+                    self.emit("    call_arg_copy.m_by_reference = x->m_%s[i].m_by_reference;"%(field.name), level)
                     self.emit("    m_%s.push_back(al, call_arg_copy);"%(field.name), level)
                 elif field.type == "alloc_arg":
                     self.emit("    ASR::alloc_arg_t alloc_arg_copy;", level)
@@ -1661,8 +1694,10 @@ class ExprBaseReplacerVisitor(ASDLVisitor):
         self.emit("")
         self.emit("void replace_%s(%s_t* x) {" % (name, name), 1)
         self.used = False
+        emit_save_by_reference(self, name, "x->")
         for field in fields:
             self.visitField(field)
+        emit_limit_by_reference(self, name, "x->")
         if not self.used:
             self.emit("if (x) { }", 2)
 
@@ -1695,7 +1730,9 @@ class ExprBaseReplacerVisitor(ASDLVisitor):
                     self.emit("    if (x->m_%s[i].m_value != nullptr) {" % (field.name), level)
                     self.emit("    ASR::expr_t** current_expr_copy_%d = current_expr;" % (self.current_expr_copy_variable_count), level + 1)
                     self.emit("    current_expr = &(x->m_%s[i].m_value);" % (field.name), level + 1)
+                    self.emit("    ASR::expr_t* old_base = ASRUtils::get_designator_base(x->m_%s[i].m_value);"%(field.name), level + 1)
                     self.emit("    self().replace_expr(x->m_%s[i].m_value);"%(field.name), level + 1)
+                    self.emit("    ASRUtils::update_by_reference(x->m_%s[i], old_base);"%(field.name), level + 1)
                     self.emit("    current_expr = current_expr_copy_%d;" % (self.current_expr_copy_variable_count), level + 1)
                     self.emit("    }", level)
                     self.current_expr_copy_variable_count += 1
@@ -4487,6 +4524,7 @@ HEAD_VISITOR = r"""#pragma once
 #include <cstring>
 #include <limits>
 #include <type_traits>
+#include <vector>
 
 #include <libasr/alloc.h>
 #include <libasr/location.h>
@@ -4497,6 +4535,17 @@ HEAD_VISITOR = r"""#pragma once
 #include <libasr/string_utils.h>
 #include <libasr/asr_base_visitor.h>
 
+
+namespace LCompilers::ASRUtils {
+    // Defined in asr_utils.cpp
+    ASR::expr_t* get_designator_base(ASR::expr_t* expr);
+    void update_by_reference(ASR::call_arg_t& arg, ASR::expr_t* old_base);
+    std::vector<bool> get_by_reference(const ASR::call_arg_t* args, size_t n_args);
+    void limit_by_reference(ASR::call_arg_t* args, size_t n_args,
+        ASR::symbol_t* procedure, const std::vector<bool>& old);
+    void set_by_value(ASR::call_arg_t* args, size_t n_args);
+    void set_launch_by_reference(ASR::call_arg_t* args, size_t n_args);
+}
 
 namespace LCompilers::%(MOD)s {
 """

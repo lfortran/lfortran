@@ -7751,6 +7751,7 @@ public:
         arg.m_value = n;
         args.push_back(al, arg);
         auto &launch = const_cast<ASR::GpuKernelLaunch_t&>(x);
+        ASRUtils::set_launch_by_reference(args.p, args.n);
         launch.m_args = args.p;
         launch.n_args = args.n;
         pass_result.push_back(al, &launch.base);

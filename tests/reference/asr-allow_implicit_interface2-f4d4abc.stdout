@@ -312,8 +312,10 @@
                     (SubroutineCall
                         2 fcn~fpcast_ptr
                         2 fcn
-                        [((Var 2 x))
-                        ((Var 2 y))]
+                        [((Var 2 x)
+                        .true.)
+                        ((Var 2 y)
+                        .true.)]
                         ()
                         .false.
                     )]
