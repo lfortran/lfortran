@@ -9451,3 +9451,7 @@ asr = true
 filename = "errors/format_l_width_f23_01.f90"
 semantics_only_cc = true
 options = "--std=f23"
+
+[[test]]
+filename = "../integration_tests/data_main_program_03.f90"
+llvm = true
