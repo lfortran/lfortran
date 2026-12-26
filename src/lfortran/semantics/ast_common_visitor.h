@@ -36366,8 +36366,8 @@ public:
                     diag.add(Diagnostic(
                         "a coindexed reference to this associate name of a coarray is not supported yet",
                         Level::Error, Stage::Semantic,
-                        {Label("`" + var_name + "` is associated with a section of a coarray component "
-                            "or of another associate name", {loc})}));
+                        {Label("`" + var_name + "` is associated with a selector that contains a coarray "
+                            "and is not supported yet", {loc})}));
                     throw SemanticAbort();
                 }
             }
@@ -36498,6 +36498,24 @@ public:
         if (ASR::is_a<ASR::ArraySection_t>(*selector)) {
             section = ASR::down_cast<ASR::ArraySection_t>(selector);
             root = section->m_v;
+        }
+        if (ASR::is_a<ASR::ArrayItem_t>(*selector)) {
+            // A vector subscript, as in s([1, 3]), of a coarray or of the
+            // associate name of one is not supported yet.
+            ASR::ArrayItem_t *item = ASR::down_cast<ASR::ArrayItem_t>(selector);
+            if (ASR::is_a<ASR::Var_t>(*item->m_v)) {
+                ASR::symbol_t *base_sym = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(item->m_v)->m_v);
+                if (ASRUtils::is_coarray(base_sym) || associate_coarray_selector.count(base_sym)) {
+                    for (size_t d = 0; d < item->n_args; d++) {
+                        ASR::expr_t *index = item->m_args[d].m_right;
+                        if (index && ASRUtils::is_array(ASRUtils::expr_type(index))) {
+                            associate_coarray_unsupported.insert(associate_sym);
+                            return;
+                        }
+                    }
+                }
+            }
         }
         if (ASR::is_a<ASR::StructInstanceMember_t>(*root)) {
             ASR::StructInstanceMember_t *component = ASR::down_cast<ASR::StructInstanceMember_t>(root);
