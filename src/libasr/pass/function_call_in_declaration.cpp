@@ -908,6 +908,8 @@ private:
                 return &ASR::down_cast<ASR::StringConcat_t>(x)->m_type;
             case ASR::exprType::IntegerUnaryMinus:
                 return &ASR::down_cast<ASR::IntegerUnaryMinus_t>(x)->m_type;
+            case ASR::exprType::Parenthesis:
+                return &ASR::down_cast<ASR::Parenthesis_t>(x)->m_type;
             case ASR::exprType::RealUnaryMinus:
                 return &ASR::down_cast<ASR::RealUnaryMinus_t>(x)->m_type;
             case ASR::exprType::ComplexUnaryMinus:

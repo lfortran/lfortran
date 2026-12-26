@@ -3503,6 +3503,12 @@ public:
         last_expr_precedence = Precedence::Ext;
     }
 
+    void visit_Parenthesis(const ASR::Parenthesis_t &x) {
+        visit_expr(*x.m_arg);
+        src = "(" + src + ")";
+        last_expr_precedence = Precedence::Ext;
+    }
+
     void visit_RealUnaryMinus(const ASR::RealUnaryMinus_t &x) {
         visit_expr_with_precedence(*x.m_arg, 9);
         src = "-" + src;

@@ -552,6 +552,10 @@ public:
         }
     }
 
+    void visit_Parenthesis(const ASR::Parenthesis_t &x) {
+        this->visit_expr2(*x.m_arg);
+    }
+
     void visit_IntegerUnaryMinus(const ASR::IntegerUnaryMinus_t &x) {
         mlir::Type type = getType(x.m_type);
         int unaryMinus = 0;

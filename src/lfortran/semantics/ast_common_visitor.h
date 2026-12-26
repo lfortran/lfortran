@@ -25091,6 +25091,7 @@ public:
         }
         ASRUtils::insert_module_dependency(v, al, current_module_dependencies);
         cast_procedure_actuals(full_args, func);
+        set_parenthesized_actuals_to_values(full_args.p, full_args.size(), func, true);
         return ASRUtils::make_FunctionCall_t_util(al, loc,
                 v, nullptr, full_args.p, full_args.size(), type, nullptr,
                 v_expr, current_scope, current_function_dependencies,
@@ -25143,6 +25144,7 @@ public:
         validate_missing_required_arguments(loc, args, func);
         ASRUtils::set_absent_optional_arguments_to_null(args, func, al);
         cast_procedure_actuals(args, func);
+        set_parenthesized_actuals_to_values(args.p, args.size(), func, true);
         return ASRUtils::make_FunctionCall_t_util(al, loc,
             final_sym, v, args.p, args.size(), type,
             nullptr, nullptr, current_scope, current_function_dependencies,
@@ -25408,6 +25410,7 @@ public:
                 ASRUtils::set_absent_optional_arguments_to_null(args, func, al);
             }
             cast_procedure_actuals(args, func);
+            set_parenthesized_actuals_to_values(args.p, args.size(), func, true);
             return ASRUtils::make_FunctionCall_t_util(al, loc,
                 cp_s, nullptr, args.p, args.size(), type,
                 nullptr, passed_object, current_scope, current_function_dependencies,
@@ -25422,6 +25425,7 @@ public:
             check_definable_arguments(args, *func);
             ASRUtils::set_absent_optional_arguments_to_null(args, func, al);
             cast_procedure_actuals(args, func);
+            set_parenthesized_actuals_to_values(args.p, args.size(), func, true);
             return ASRUtils::make_FunctionCall_t_util(al, loc,
                 final_sym, v, args.p, args.size(), type,
                 nullptr, nullptr, current_scope, current_function_dependencies,
@@ -26449,6 +26453,9 @@ public:
         if (!func->m_side_effect_free) {
             current_function_side_effect_free = false;
         }
+        if (value == nullptr) {
+            set_parenthesized_actuals_to_values(args.p, args.size(), func, true);
+        }
         return ASRUtils::make_FunctionCall_t_util(al, loc, v, nullptr,
             args.p, args.size(), return_type, value, nullptr, current_scope, current_function_dependencies,
             compiler_options.implicit_argument_casting);
@@ -26535,7 +26542,11 @@ public:
             validate_function_call_argument_count(loc, call_args, interface_func);
             ASRUtils::set_absent_optional_arguments_to_null(call_args, interface_func, al);
             validate_create_function_arguments(call_args, v);
+        } else {
+            interface_func = nullptr;
         }
+        set_parenthesized_actuals_to_values(call_args.p, call_args.size(),
+            interface_func, true);
         return ASRUtils::make_FunctionCall_t_util(al, loc, v, cast_source,
             call_args.p, call_args.size(), return_type, nullptr, dt, current_scope, current_function_dependencies,
             compiler_options.implicit_argument_casting);
@@ -37746,6 +37757,60 @@ public:
             if (ASRUtils::is_modifiable_actual_argument_expr(operand)) {
                 parenthesized_designators.insert(operand);
             }
+        }
+    }
+
+    // An actual argument in parentheses is an expression, so its dummy
+    // argument is not associated with the variable: it keeps its value when
+    // the variable is defined during the call through another argument, a
+    // module variable or a common block. Wraps such actuals in a
+    // `Parenthesis`, which gets storage of its own. `interface` is the
+    // procedure if its interface is explicit. `is_function` tells whether the
+    // call is a function reference: a pure function defines nothing that the
+    // variable could share storage with, so it gets the variable itself.
+    void set_parenthesized_actuals_to_values(ASR::call_arg_t *args,
+            size_t n_args, const ASR::Function_t *interface, bool is_function) {
+        if (parenthesized_designators.empty() || (is_function && interface &&
+                ASRUtils::get_FunctionType(*interface)->m_pure)) {
+            return;
+        }
+        for (size_t i = 0; i < n_args; i++) {
+            if (args[i].m_value == nullptr) continue;
+            if (interface && i < interface->n_args) {
+                ASR::Variable_t *dummy = ASRUtils::expr_to_variable_or_null(
+                    interface->m_args[i]);
+                // An allocatable or pointer dummy needs a variable, and a
+                // VALUE dummy is a copy already.
+                if (dummy == nullptr || dummy->m_value_attr ||
+                        ASRUtils::is_allocatable_or_pointer(dummy->m_type)) {
+                    continue;
+                }
+            }
+            ASR::expr_t **value = &args[i].m_value;
+            while (!parenthesized_designators.count(*value)) {
+                if (ASR::is_a<ASR::ArrayPhysicalCast_t>(**value)) {
+                    value = &ASR::down_cast<ASR::ArrayPhysicalCast_t>(*value)->m_arg;
+                } else if (ASR::is_a<ASR::StringPhysicalCast_t>(**value)) {
+                    value = &ASR::down_cast<ASR::StringPhysicalCast_t>(*value)->m_arg;
+                } else {
+                    value = nullptr;
+                    break;
+                }
+            }
+            if (value == nullptr) continue;
+            ASR::ttype_t *type = ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(*value));
+            if (ASR::is_a<ASR::FunctionType_t>(*type)) continue;
+            ASR::dimension_t *m_dims = nullptr;
+            size_t n_dims = ASRUtils::extract_dimensions_from_ttype(type, m_dims);
+            if (n_dims > 0) {
+                Vec<ASR::dimension_t> dims;
+                dims.from_pointer_n_copy(al, m_dims, n_dims);
+                ASRUtils::set_function_result_lbounds_to_one(al, dims.p, dims.size());
+                type = ASRUtils::duplicate_type(al, type, &dims);
+            }
+            *value = ASRUtils::EXPR(ASR::make_Parenthesis_t(al,
+                (*value)->base.loc, *value, type, ASRUtils::expr_value(*value)));
         }
     }
 

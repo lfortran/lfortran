@@ -6587,6 +6587,12 @@ public:
                 src << ")";
                 break;
             }
+            case ASR::exprType::Parenthesis: {
+                src << "(";
+                visit_expr(ASR::down_cast<ASR::Parenthesis_t>(expr)->m_arg);
+                src << ")";
+                break;
+            }
             case ASR::exprType::IntegerUnaryMinus: {
                 ASR::IntegerUnaryMinus_t *u = ASR::down_cast<ASR::IntegerUnaryMinus_t>(expr);
                 bool narrow = is_narrow_integer(u->m_type);

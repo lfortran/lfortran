@@ -26875,6 +26875,21 @@ public:
         handle_SU_IntegerUnaryMinus(x);
     }
 
+    // The value of a scalar of intrinsic type; array_struct_temporary copies
+    // the others into a temporary.
+    void visit_Parenthesis(const ASR::Parenthesis_t &x) {
+        if (x.m_value) {
+            this->visit_expr_wrapper(x.m_value, true);
+            return;
+        }
+        this->visit_expr_load_wrapper(x.m_arg,
+            LLVM::is_llvm_pointer(*expr_type(x.m_arg)) ? 2 : 1,
+            true);
+        llvm::Value *value = tmp;
+        load_non_array_non_character_pointers(x.m_arg, ASRUtils::expr_type(x.m_arg), value);
+        tmp = value;
+    }
+
     void visit_RealUnaryMinus(const ASR::RealUnaryMinus_t &x) {
         if (x.m_value) {
             this->visit_expr_wrapper(x.m_value, true);

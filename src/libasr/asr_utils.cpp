@@ -641,6 +641,10 @@ ASR::symbol_t* get_struct_sym_from_struct_expr(ASR::expr_t* expression)
             ASR::TypeInquiry_t* type_inquiry = ASR::down_cast<ASR::TypeInquiry_t>(expression);
             return ASRUtils::symbol_get_past_external(ASRUtils::get_struct_sym_from_struct_expr(type_inquiry->m_arg));
         }
+        case ASR::exprType::Parenthesis: {
+            return ASRUtils::symbol_get_past_external(ASRUtils::get_struct_sym_from_struct_expr(
+                ASR::down_cast<ASR::Parenthesis_t>(expression)->m_arg));
+        }
         case ASR::exprType::RealUnaryMinus: {
             ASR::RealUnaryMinus_t* real_unary_minus = ASR::down_cast<ASR::RealUnaryMinus_t>(expression);
             return ASRUtils::symbol_get_past_external(ASRUtils::get_struct_sym_from_struct_expr(real_unary_minus->m_arg));
@@ -18927,6 +18931,9 @@ bool is_expr_eligible_for_avail_ext_asr(ASR::expr_t *e, SymbolTable *fn_symtab) 
         case ASR::exprType::IntegerUnaryMinus:
             return is_expr_eligible_for_avail_ext_asr(
                 ASR::down_cast<ASR::IntegerUnaryMinus_t>(e)->m_arg, fn_symtab);
+        case ASR::exprType::Parenthesis:
+            return is_expr_eligible_for_avail_ext_asr(
+                ASR::down_cast<ASR::Parenthesis_t>(e)->m_arg, fn_symtab);
         case ASR::exprType::RealUnaryMinus:
             return is_expr_eligible_for_avail_ext_asr(
                 ASR::down_cast<ASR::RealUnaryMinus_t>(e)->m_arg, fn_symtab);

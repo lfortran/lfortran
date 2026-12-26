@@ -6318,6 +6318,13 @@ public:
         BaseWalkVisitor<VerifyVisitor>::visit_UnsignedIntegerUnaryMinus(x);
     }
 
+    void visit_Parenthesis(const Parenthesis_t &x) {
+        require(!ASRUtils::is_allocatable_or_pointer(x.m_type),
+            "The value of a variable in parentheses is neither a pointer nor "
+            "allocatable");
+        BaseWalkVisitor<VerifyVisitor>::visit_Parenthesis(x);
+    }
+
     void visit_RealUnaryMinus(const RealUnaryMinus_t &x) {
         verify_unary_operand("RealUnaryMinus", x.m_arg, x.base.base.loc);
         BaseWalkVisitor<VerifyVisitor>::visit_RealUnaryMinus(x);

@@ -399,6 +399,10 @@ asr = true
 julia = true
 
 [[test]]
+filename = "parenthesized_argument_01.f90"
+julia = true
+
+[[test]]
 filename = "../integration_tests/abort_01.f90"
 llvm = true
 

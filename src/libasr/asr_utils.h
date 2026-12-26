@@ -695,6 +695,13 @@ static inline ASR::expr_t* get_string_length_source(ASR::expr_t* x) {
         ASR::down_cast<ASR::ArrayReshape_t>(array)->m_array);
 }
 
+// The variable whose value `x` is, if `x` is a variable in parentheses,
+// otherwise `x`, which may be null.
+static inline ASR::expr_t* get_past_parenthesis(ASR::expr_t* x) {
+    return x != nullptr && ASR::is_a<ASR::Parenthesis_t>(*x) ?
+        ASR::down_cast<ASR::Parenthesis_t>(x)->m_arg : x;
+}
+
 // `x` past any ArrayPhysicalCast and StringPhysicalCast, which change only
 // how the value is represented.
 static inline ASR::expr_t* get_past_physical_casts(ASR::expr_t* x) {
@@ -3352,7 +3359,9 @@ class ReplaceFunctionParamWithArg: public ASR::BaseExprReplacer<ReplaceFunctionP
             LCOMPILERS_ASSERT_MSG(n < n_args,"FunctionParam param number not in range.");
             
             replacements.push_back({current_expr, *current_expr});
-            *current_expr = m_args[n].m_value;
+            // A bound or length is evaluated before the call, when a variable
+            // in parentheses still has the value of the actual argument.
+            *current_expr = get_past_parenthesis(m_args[n].m_value);
         }
     }
 

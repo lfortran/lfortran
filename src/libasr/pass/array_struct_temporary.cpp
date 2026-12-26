@@ -6611,6 +6611,37 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             };
             ASR::Variable_t* dummy = (orig_args && arg_item.m_value) ?
                 ASRUtils::expr_to_variable_or_null(orig_args[i]) : nullptr;
+            // A character variable passed to an array dummy argument or to
+            // one of another physical type
+            if( is_call && arg_item.m_value ) {
+                ASR::expr_t* actual = ASRUtils::get_past_array_physical_cast(
+                    arg_item.m_value);
+                ASR::expr_t** string = nullptr;
+                if( ASRUtils::is_stringToArray_cast(actual) ) {
+                    string = &ASR::down_cast<ASR::Cast_t>(actual)->m_arg;
+                } else if( ASR::is_a<ASR::StringPhysicalCast_t>(*actual) ) {
+                    string = &ASR::down_cast<ASR::StringPhysicalCast_t>(actual)->m_arg;
+                }
+                if( string != nullptr && is_parenthesis_to_copy(*string) ) {
+                    *string = match_physical_type_of_actual(copy_value_of_designator(
+                        ASRUtils::get_past_parenthesis(
+                            ASRUtils::get_past_array_physical_cast(*string)),
+                        name_hint), *string, is_elemental_array_call);
+                    replaced_call_arg = true;
+                }
+            }
+            if( is_call && is_parenthesis_to_copy(arg_item.m_value) ) {
+                visit_call_arg(arg_item);
+                ASR::expr_t* temporary = copy_value_of_designator(
+                    ASR::down_cast<ASR::Parenthesis_t>(
+                        ASRUtils::get_past_array_physical_cast(
+                            arg_item.m_value))->m_arg, name_hint);
+                arg_item.m_value = match_physical_type_of_actual(temporary,
+                    arg_item.m_value, is_elemental_array_call);
+                replaced_call_arg = true;
+                push_arg(arg_item);
+                continue;
+            }
             // A component of an array of derived type cannot be handed over as
             // it is: it is strided, while a dummy argument is reached either
             // through a contiguous buffer or through a descriptor built from
@@ -6947,30 +6978,98 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         }
     }
 
-    // F2023 15.4.3.4.3: the defined assignment `x1 = x2` is the call
-    // `call s(x1, (x2))`, so the second dummy argument is associated with
-    // the value of `x2`, not with the variable. A value that may share
-    // storage with `x1`, such as `b` in `b = b` or `b%n` in `b = b%n`, is
-    // copied into a temporary before the call, so that defining the first
-    // dummy argument does not change the second.
-    // The value of `(x2)` is not a Fortran variable: copying into the
-    // temporary must not invoke component/parent type-bound assignment(=)
-    // (F2023 10.2.1.3), and freeing the temporary's storage (on re-execution
-    // in a loop or at scope exit) must not invoke user FINAL subroutines
-    // (F2023 7.5.6.3), represented explicitly via TemporaryValue storage.
-    void copy_defined_assignment_value_sharing_target(ASR::Assignment_t& x) {
-        ASR::SubroutineCall_t* call = ASR::down_cast<ASR::SubroutineCall_t>(
-            x.m_overloaded);
-        if( call->n_args != 2 || call->m_args[0].m_value == nullptr ||
-                call->m_args[1].m_value == nullptr ||
-                !may_defined_assignment_value_share_target(call->m_args[0].m_value,
-                    call->m_args[1].m_value, dummies_sharing_actual) ) {
+    // Evaluates `subscript` before the current statement if it references a
+    // function.
+    void evaluate_function_in_subscript_once(ASR::expr_t*& subscript) {
+        if( subscript == nullptr || !contains_function_reference(subscript) ) {
             return;
         }
-        ASR::expr_t* value = call->m_args[1].m_value;
-        ASR::expr_t* designator = ASRUtils::get_past_array_physical_cast(value);
+        if( ASRUtils::is_array(ASRUtils::expr_type(subscript)) ) {
+            subscript = create_and_allocate_temporary_variable_for_array(
+                subscript, "_subscript_", al, current_body, current_scope,
+                exprs_with_target);
+        } else {
+            subscript = create_and_declare_temporary_variable_for_scalar(
+                subscript, "_subscript_", al, current_body, current_scope,
+                exprs_with_target);
+        }
+    }
+
+    // Evaluates the functions in the subscripts and substring bounds of
+    // `designator` before the current statement, so that `designator` can be
+    // used more than once.
+    void evaluate_functions_in_designator_once(ASR::expr_t* designator) {
+        switch( designator->type ) {
+            case ASR::exprType::ArrayPhysicalCast: {
+                evaluate_functions_in_designator_once(
+                    ASR::down_cast<ASR::ArrayPhysicalCast_t>(designator)->m_arg);
+                break;
+            }
+            case ASR::exprType::StructInstanceMember: {
+                evaluate_functions_in_designator_once(
+                    ASR::down_cast<ASR::StructInstanceMember_t>(designator)->m_v);
+                break;
+            }
+            case ASR::exprType::ArrayItem:
+            case ASR::exprType::ArraySection: {
+                evaluate_functions_in_designator_once(
+                    ASR::is_a<ASR::ArrayItem_t>(*designator) ?
+                        ASR::down_cast<ASR::ArrayItem_t>(designator)->m_v :
+                        ASR::down_cast<ASR::ArraySection_t>(designator)->m_v);
+                ASR::array_index_t* indices = nullptr;
+                size_t n_indices = 0;
+                ASRUtils::extract_indices(designator, indices, n_indices);
+                for( size_t i = 0; i < n_indices; i++ ) {
+                    evaluate_function_in_subscript_once(indices[i].m_left);
+                    evaluate_function_in_subscript_once(indices[i].m_right);
+                    evaluate_function_in_subscript_once(indices[i].m_step);
+                }
+                break;
+            }
+            case ASR::exprType::StringSection: {
+                ASR::StringSection_t* section =
+                    ASR::down_cast<ASR::StringSection_t>(designator);
+                evaluate_functions_in_designator_once(section->m_arg);
+                if( !contains_function_reference(section->m_start) &&
+                        !contains_function_reference(section->m_end) ) {
+                    break;
+                }
+                evaluate_function_in_subscript_once(section->m_start);
+                evaluate_function_in_subscript_once(section->m_end);
+                // The length in the type is that of the bounds
+                ASR::ttype_t* string_type = ASRUtils::duplicate_type(al,
+                    ASRUtils::extract_type(section->m_type));
+                ASR::down_cast<ASR::String_t>(string_type)->m_len =
+                    ASRUtils::ASRBuilder(al, designator->base.loc).SubstringLen(
+                        section->m_start, section->m_end);
+                ASR::dimension_t* m_dims = nullptr;
+                size_t n_dims = ASRUtils::extract_dimensions_from_ttype(
+                    section->m_type, m_dims);
+                if( n_dims > 0 ) {
+                    Vec<ASR::dimension_t> dims;
+                    dims.from_pointer_n_copy(al, m_dims, n_dims);
+                    string_type = ASRUtils::duplicate_type(al, string_type, &dims);
+                }
+                section->m_type = string_type;
+                break;
+            }
+            default: {
+                break;
+            }
+        }
+    }
+
+    // Copies the value of the variable `designator` into a temporary before
+    // the current statement and returns the temporary. The temporary is not a
+    // Fortran variable: copying into it must not invoke component/parent
+    // type-bound assignment(=) (F2023 10.2.1.3), and freeing its storage (on
+    // re-execution in a loop or at scope exit) must not invoke user FINAL
+    // subroutines (F2023 7.5.6.3), represented explicitly via TemporaryValue
+    // storage.
+    ASR::expr_t* copy_value_of_designator(ASR::expr_t* designator,
+            const std::string& name_hint) {
+        evaluate_functions_in_designator_once(designator);
         ASR::ttype_t* type = ASRUtils::expr_type(designator);
-        std::string name_hint = "_defined_assignment_value_";
         ASR::expr_t* temporary = nullptr;
         if( ASRUtils::is_array(type) ) {
             if( ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(type)) ) {
@@ -7043,7 +7142,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                     }
                 } else {
                     insert_allocate_stmt_for_array(
-                        al, temporary, designator, current_body);
+                        al, temporary, rhs, current_body);
                     current_body->push_back(al, ASRUtils::STMT(
                         ASRUtils::make_Assignment_t_util(
                             al, loc, temporary, rhs, nullptr, false, false, true)));
@@ -7087,12 +7186,18 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                 designator, name_hint, al, current_body, current_scope,
                 exprs_with_target);
         }
-        ASR::expr_t* uncast_temporary = temporary;
+        return temporary;
+    }
+
+    // `temporary`, which holds a copy of the actual argument `value`, with the
+    // physical type of `value`.
+    ASR::expr_t* match_physical_type_of_actual(ASR::expr_t* temporary,
+            ASR::expr_t* value, bool is_elemental) {
         if( ASR::is_a<ASR::ArrayPhysicalCast_t>(*value) ) {
             temporary = rebuild_array_physical_cast(al,
                 ASR::down_cast<ASR::ArrayPhysicalCast_t>(value), temporary);
-        } else if( ASRUtils::is_array(type) &&
-                !ASRUtils::is_elemental(call->m_name) ) {
+        } else if( ASRUtils::is_array(ASRUtils::expr_type(value)) &&
+                !is_elemental ) {
             ASR::array_physical_typeType temp_phys =
                 ASRUtils::extract_physical_type(ASRUtils::expr_type(temporary));
             ASR::array_physical_typeType value_phys =
@@ -7104,6 +7209,45 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                     nullptr));
             }
         }
+        return temporary;
+    }
+
+    // Whether `value` is a variable in parentheses that has to be copied here:
+    // the backends load a scalar of intrinsic type at the call.
+    static bool is_parenthesis_to_copy(ASR::expr_t* value) {
+        if( value == nullptr ) {
+            return false;
+        }
+        value = ASRUtils::get_past_array_physical_cast(value);
+        if( !ASR::is_a<ASR::Parenthesis_t>(*value) ) {
+            return false;
+        }
+        ASR::ttype_t* type = ASRUtils::expr_type(value);
+        return ASRUtils::is_array(type) || ASRUtils::is_character(*type) ||
+            ASR::is_a<ASR::StructType_t>(*type);
+    }
+
+    // F2023 15.4.3.4.3: the defined assignment `x1 = x2` is the call
+    // `call s(x1, (x2))`, so the second dummy argument is associated with
+    // the value of `x2`, not with the variable. A value that may share
+    // storage with `x1`, such as `b` in `b = b` or `b%n` in `b = b%n`, is
+    // copied into a temporary before the call, so that defining the first
+    // dummy argument does not change the second.
+    void copy_defined_assignment_value_sharing_target(ASR::Assignment_t& x) {
+        ASR::SubroutineCall_t* call = ASR::down_cast<ASR::SubroutineCall_t>(
+            x.m_overloaded);
+        if( call->n_args != 2 || call->m_args[0].m_value == nullptr ||
+                call->m_args[1].m_value == nullptr ||
+                !may_defined_assignment_value_share_target(call->m_args[0].m_value,
+                    call->m_args[1].m_value, dummies_sharing_actual) ) {
+            return;
+        }
+        ASR::expr_t* value = call->m_args[1].m_value;
+        ASR::expr_t* designator = ASRUtils::get_past_array_physical_cast(value);
+        ASR::expr_t* uncast_temporary = copy_value_of_designator(designator,
+            "_defined_assignment_value_");
+        ASR::expr_t* temporary = match_physical_type_of_actual(uncast_temporary,
+            value, ASRUtils::is_elemental(call->m_name));
         call->m_args[1].m_value = temporary;
         if( x.m_value == value ) {
             x.m_value = temporary;
@@ -9206,6 +9350,7 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
         } else {
             cast = nullptr;
         }
+        arg = ASRUtils::get_past_parenthesis(arg);
         ASR::expr_t** saved_expr = current_expr;
         current_expr = &arg;
         force_replace_current_expr_for_array(current_expr, "_result_arg_",
@@ -9309,6 +9454,8 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
                     continue;
                 }
                 ASR::expr_t** current_expr_copy = current_expr;
+                // The copy made here is the value of a variable in parentheses.
+                x->m_args[i].m_value = ASRUtils::get_past_parenthesis(arg);
                 current_expr = &x->m_args[i].m_value;
                 if (ASRUtils::is_array(ASRUtils::expr_type(arg))) {
                     materialize_array_actual(x->m_args[i].m_value, !is_elemental);
