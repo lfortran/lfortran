@@ -1684,8 +1684,7 @@ class InvolvedSymbolsCollector:
                 return false;
             }
             ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(target);
-            if (v->m_storage != ASR::storage_typeType::Parameter || v->m_value == nullptr
-                    || ASRUtils::is_struct(*ASRUtils::extract_type(v->m_type))) {
+            if (v->m_storage != ASR::storage_typeType::Parameter || v->m_value == nullptr) {
                 return false;
             }
             named_constants[ASRUtils::symbol_name(sym)] = sym;
@@ -2167,17 +2166,46 @@ class ParallelRegionVisitor :
                         current_scope, s2c(al, name), ext->m_external, ext->m_module_name,
                         ext->m_scope_names, ext->n_scope_names, ext->m_original_name,
                         ASR::accessType::Public));
+                } else if (ASR::symbol_t* owner = ASRUtils::get_asr_owner(sym);
+                        owner != nullptr && ASR::is_a<ASR::Module_t>(*owner)) {
+                    ASR::Module_t* mod = ASR::down_cast<ASR::Module_t>(owner);
+                    decl = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(al, loc,
+                        current_scope, s2c(al, name), sym, mod->m_name,
+                        nullptr, 0, ASRUtils::symbol_name(sym),
+                        ASR::accessType::Public));
                 } else {
                     ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
+                    ASR::symbol_t* type_decl = nullptr;
+                    if (v->m_type_declaration != nullptr) {
+                        type_decl = outline_type_declaration(v->m_type_declaration, current_scope);
+                        if (failed()) return;
+                    }
                     // The value is a constant, unlike the symbolic value, which
                     // can refer to other variables of the enclosing scope.
                     ASRUtils::ExprStmtDuplicator duplicator(al);
+                    ASR::expr_t* sym_val = duplicator.duplicate_expr(v->m_value);
+                    ASR::expr_t* val = duplicator.duplicate_expr(v->m_value);
+                    if (v->m_type_declaration != nullptr ||
+                            ASRUtils::is_struct(*ASRUtils::extract_type(v->m_type))) {
+                        ReplaceExpression struct_replacer(al, program_procedure_copies);
+                        struct_replacer.current_scope = current_scope;
+                        struct_replacer.outermost_scope = current_scope;
+                        if (sym_val != nullptr) {
+                            struct_replacer.current_expr = &sym_val;
+                            struct_replacer.replace_expr(sym_val);
+                            if (failed()) return;
+                        }
+                        if (val != nullptr) {
+                            struct_replacer.current_expr = &val;
+                            struct_replacer.replace_expr(val);
+                            if (failed()) return;
+                        }
+                    }
                     decl = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(al,
                         loc, current_scope, s2c(al, name), nullptr, 0, ASR::intentType::Local,
-                        duplicator.duplicate_expr(v->m_value),
-                        duplicator.duplicate_expr(v->m_value),
+                        sym_val, val,
                         ASR::storage_typeType::Parameter,
-                        ASRUtils::duplicate_type(al, v->m_type), nullptr, v->m_abi,
+                        ASRUtils::duplicate_type(al, v->m_type), type_decl, v->m_abi,
                         ASR::accessType::Public, ASR::presenceType::Required, false));
                 }
                 current_scope->add_symbol(name, decl);
@@ -5071,6 +5099,7 @@ class ParallelRegionVisitor :
             }
 
             declare_named_constants(x.base.base.loc, x, c);
+            if (failed()) return nullptr;
             unpack_data_from_thread_data_omp(x.base.base.loc, thread_data_module_name, tdata_expr, fn_body, c);
             if (failed()) return nullptr;
 
@@ -7215,6 +7244,7 @@ class ParallelRegionVisitor :
             }
             
             declare_named_constants(loc, x, c);
+            if (failed()) return nullptr;
             unpack_data_from_thread_data_omp(loc, thread_data_module_name, tdata_expr, fn_body, c, "task_data_struct");
             if (failed()) return nullptr;
 
@@ -8246,6 +8276,7 @@ class ParallelRegionVisitor :
             
             // Unpack data
             declare_named_constants(x.base.base.loc, x, c);
+            if (failed()) return nullptr;
             unpack_data_from_thread_data_omp(x.base.base.loc, thread_data_module_name, tdata_expr, fn_body, c, "teams_thread_data");
             if (failed()) return nullptr;
             
