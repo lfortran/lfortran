@@ -1,6 +1,8 @@
 ! gpu decline reason: RecursiveDeviceFunction
 ! the loop body calls a pair of mutually recursive procedures, and the device
-! call graph cannot be closed over a cycle.
+! call graph cannot be closed over a cycle. The unsupported-construct check
+! finds the cycle first, so the loop is rejected before the kernel layout
+! would decline it.
 program gpu_decline_04
     implicit none
     integer :: a(4), i

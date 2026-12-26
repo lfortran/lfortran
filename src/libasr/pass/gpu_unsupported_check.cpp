@@ -1,3 +1,4 @@
+#include <functional>
 #include <set>
 
 #include <libasr/asr_utils.h>
@@ -256,6 +257,75 @@ public:
     }
 };
 
+// The first call, in the statements walked, of a procedure whose
+// implementation is `target`.
+class CallFinder : public ASRUtils::BlockBodyWalkVisitor<CallFinder> {
+public:
+    ASR::Function_t *target;
+    GpuProcedureImplementations &implementations;
+    bool found = false;
+    Location loc;
+
+    CallFinder(ASR::Function_t *target_,
+            GpuProcedureImplementations &implementations_)
+            : target(target_), implementations(implementations_) {}
+
+    void check(ASR::symbol_t *name, const Location &where) {
+        if (found) return;
+        ASR::symbol_t *s = ASRUtils::symbol_get_past_external(name);
+        if (s != nullptr) s = ASRUtils::symbol_get_past_StructMethodDeclaration(s);
+        if (s != nullptr && ASR::is_a<ASR::Function_t>(*s) &&
+                implementations.implementation(
+                    ASR::down_cast<ASR::Function_t>(s)) == target) {
+            found = true;
+            loc = where;
+        }
+    }
+
+    void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+        check(x.m_name, x.base.base.loc);
+        ASRUtils::BlockBodyWalkVisitor<CallFinder>::visit_FunctionCall(x);
+    }
+
+    void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
+        check(x.m_name, x.base.base.loc);
+        ASRUtils::BlockBodyWalkVisitor<CallFinder>::visit_SubroutineCall(x);
+    }
+};
+
+// A procedure the statements reach that calls itself through another
+// procedure: `callee` is reached again from `caller`, which `callee`
+// reaches. The calls are followed as reachable_routines follows them. A
+// procedure that calls itself directly is not such a cycle.
+bool find_recursion_through_another(ASR::stmt_t **body, size_t n_body,
+        GpuProcedureImplementations &implementations,
+        ASR::Function_t *&callee, ASR::Function_t *&caller) {
+    std::set<ASR::Function_t*> done, active;
+    std::function<bool(ASR::Function_t*)> visit =
+        [&](ASR::Function_t *fn) {
+        if (done.count(fn) > 0) return false;
+        active.insert(fn);
+        for (ASR::Function_t *c : gpu_callees(fn->m_body, fn->n_body,
+                true)) {
+            c = implementations.implementation(c);
+            if (c == fn) continue;
+            if (active.count(c) > 0) {
+                callee = c;
+                caller = fn;
+                return true;
+            }
+            if (visit(c)) return true;
+        }
+        active.erase(fn);
+        done.insert(fn);
+        return false;
+    };
+    for (ASR::Function_t *fn : gpu_callees(body, n_body, true)) {
+        if (visit(implementations.implementation(fn))) return true;
+    }
+    return false;
+}
+
 } // namespace
 
 GpuUnsupportedConstruct gpu_find_unsupported_construct(
@@ -280,6 +350,24 @@ GpuUnsupportedConstruct gpu_find_unsupported_construct(
             return finder.found;
         }
     }
+    ASR::Function_t *callee = nullptr, *caller = nullptr;
+    if (find_recursion_through_another(region.m_body, region.n_body,
+            implementations, callee, caller)) {
+        GpuUnsupportedConstruct recursion;
+        recursion.kind = GpuUnsupportedKind::Recursion;
+        recursion.name = callee->m_name;
+        recursion.routine = caller->m_name;
+        recursion.routine_elsewhere =
+            implementations.read_from_module_file(caller);
+        CallFinder call(callee, implementations);
+        for (size_t i = 0; i < caller->n_body && !call.found; i++) {
+            call.visit_stmt(*caller->m_body[i]);
+        }
+        // A procedure handed over as an actual argument is reached
+        // without a call: point at the procedure that hands it over.
+        recursion.loc = call.found ? call.loc : caller->base.base.loc;
+        return recursion;
+    }
     return finder.found;
 }
 
@@ -296,6 +384,9 @@ std::string gpu_unsupported_construct_message(
         case GpuUnsupportedKind::InputOutput:
             what = "input/output statements";
             break;
+        case GpuUnsupportedKind::Recursion:
+            return "procedure '" + construct.name + "' calls itself through '"
+                + construct.routine + "', which has no gpu lowering yet";
     }
     return "the " + caps.name + " GPU does not support " + what;
 }
@@ -321,6 +412,9 @@ std::string gpu_unsupported_construct_label(
         }
         case GpuUnsupportedKind::InputOutput:
             label = "input/output statement";
+            break;
+        case GpuUnsupportedKind::Recursion:
+            label = "call of '" + construct.name + "'";
             break;
     }
     if (!construct.routine.empty()) {
