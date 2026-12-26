@@ -407,6 +407,14 @@ LFORTRAN_API void _lfortran_seek_record_for_read(int32_t unit_num, int32_t rec, 
 // Formatted READ: pad/pad_len specify PAD for this statement.
 // If pad is NULL/len==0, the unit's PAD mode is used.
 LFORTRAN_API void _lfortran_formatted_read(int32_t unit_num, int32_t* iostat, int32_t* chunk, fchar* advance, int64_t advance_length, fchar* fmt, int64_t fmt_len, int32_t no_of_args, char* pad, int64_t pad_len, ...);
+LFORTRAN_API void _lfortran_string_formatted_read(fchar* src_data, int64_t src_len, int32_t* iostat, int32_t* chunk, fchar* advance, int64_t advance_length, fchar* fmt, int64_t fmt_len, int32_t no_of_args, char* pad, int64_t pad_len, ...);
+LFORTRAN_API void _lfortran_string_array_formatted_read(fchar* data, int64_t elem_len, int64_t n_elems, int32_t* iostat, int32_t* chunk, fchar* advance, int64_t advance_length, fchar* fmt, int64_t fmt_len, int32_t no_of_args, char* pad, int64_t pad_len, ...);
+// The same in steps: begin, any number of calls with items, end.
+LFORTRAN_API void* _lfortran_formatted_read_begin(int32_t unit_num, int32_t* iostat, int32_t* chunk, fchar* advance, int64_t advance_length, fchar* fmt, int64_t fmt_len, char* pad, int64_t pad_len);
+LFORTRAN_API void* _lfortran_string_formatted_read_begin(fchar* src_data, int64_t src_len, int32_t* iostat, int32_t* chunk, fchar* advance, int64_t advance_length, fchar* fmt, int64_t fmt_len, char* pad, int64_t pad_len);
+LFORTRAN_API void* _lfortran_string_array_formatted_read_begin(fchar* data, int64_t elem_len, int64_t n_elems, int32_t* iostat, int32_t* chunk, fchar* advance, int64_t advance_length, fchar* fmt, int64_t fmt_len, char* pad, int64_t pad_len);
+LFORTRAN_API void _lfortran_formatted_read_items(void* state, int32_t no_of_args, ...);
+LFORTRAN_API void _lfortran_formatted_read_end(void* state);
 LFORTRAN_API void _lfortran_read_target_list_push(void** list, int32_t type_code, void* ptr, int64_t len, int32_t kind);
 LFORTRAN_API void _lfortran_read_target_list_push_array(void** list, int32_t type_code, void* data, int32_t n_elems, int32_t rank, int32_t* extents, int32_t* strides, int64_t elem_len, int32_t char_kind);
 LFORTRAN_API void _lfortran_read_target_list_free(void* list);
