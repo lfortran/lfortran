@@ -6454,6 +6454,7 @@ RUN(NAME write_27 LABELS gfortran llvm)
 RUN(NAME write_28 LABELS gfortran llvm)
 RUN(NAME write_internal_leading_blank_01 LABELS gfortran llvm EXTRA_ARGS --leading-space) # blank before a single character item in list-directed output to an internal file
 RUN(NAME write_internal_iostat_01 LABELS gfortran llvm)
+RUN(NAME write_internal_iostat_03 LABELS gfortran llvm)
 RUN(NAME write_internal_iostat_02 LABELS gfortran llvm)
 RUN(NAME write_34 LABELS gfortran llvm)
 RUN(NAME write_37 LABELS gfortran llvm)

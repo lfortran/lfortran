@@ -21583,7 +21583,6 @@ LFORTRAN_API void _lfortran_string_write(lfortran_allocator_t* al, char **str_ho
     bool is_array_unit, int32_t char_kind, int64_t array_size, int64_t* len, int32_t* iostat, const char* format,
     int64_t format_len, ...) {
     int32_t dtio_iostat = dtio_take_error(iostat);
-    clear_formatted_output_report();
     va_list args;
     va_start(args, format_len);
     char* str = "";
@@ -21603,6 +21602,14 @@ LFORTRAN_API void _lfortran_string_write(lfortran_allocator_t* al, char **str_ho
         fprintf(stderr,"Compiler Error : Undefined Format");
         error_exit();
     }
+
+    bool keeps_record_open;
+    RecordEnds record_ends = {0};
+    take_formatted_output_report(str, str_len, &keeps_record_open, &record_ends);
+    dtio_report_formatted(-1, 0);
+    // A scalar internal file has one record
+    int64_t first_record_end = record_ends.n > 0 ? record_ends.pos[0] : -1;
+    free_record_ends(&record_ends);
 
     // Detect "\b" to raise error
     if(str_len > 0 && str[0] == '\b'){
@@ -21667,6 +21674,10 @@ LFORTRAN_API void _lfortran_string_write(lfortran_allocator_t* al, char **str_ho
             // Remaining records (beyond the output list) are left
             // unchanged, per the Fortran standard.
         } else {
+            if (first_record_end >= 0) {
+                write_iostat = -1;
+                str_len = first_record_end;
+            }
             int64_t str_char_len = (char_kind > 1)
                 ? utf8_codepoint_count(str, str_len)
                 : str_len;
