@@ -33761,6 +33761,10 @@ public:
     // A numeric actual may also be passed to a character dummy of constant
     // length. The reference has no hidden length for such an actual, so no
     // dummy of the procedure may have an assumed length.
+    // A character actual may be passed to a numeric dummy: its hidden length
+    // follows all the arguments, so the same holds for the lengths of the
+    // character dummies, and each dummy must have an actual. An elemental
+    // procedure is not passed the address of a whole array and keeps its error.
     // A numeric variable may be passed to a dummy procedure (the machine code
     // at its address).
     // Only the address of an actual is passed, so a procedure whose dummies are
@@ -33809,6 +33813,10 @@ public:
                     && ASRUtils::is_value_constant(len);
             }
         }
+        bool has_all_actuals = args.size() == fn->n_args;
+        for (size_t i = 0; i < args.size(); i++) {
+            has_all_actuals = has_all_actuals && args[i].m_value != nullptr;
+        }
         bool is_mismatched = false;
         for (size_t i = 0; i < args.size() && i < fn->n_args; i++) {
             if (args[i].m_value == nullptr) {
@@ -33830,6 +33838,12 @@ public:
                     return false;
                 }
                 is_mismatched = is_mismatched || is_numeric(actual_elem);
+            }
+            if (ASR::is_a<ASR::String_t>(*actual_elem) && is_numeric(dummy_elem)) {
+                if (!constant_lengths || fn_type->m_elemental || !has_all_actuals) {
+                    return false;
+                }
+                is_mismatched = true;
             }
             bool is_same_type = actual_elem->type == dummy_elem->type
                 && (ASR::is_a<ASR::StructType_t>(*dummy_elem)

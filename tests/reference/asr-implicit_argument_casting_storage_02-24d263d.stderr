@@ -57,3 +57,33 @@ semantic error: Type mismatch in argument `k`: expected `integer(4)` but got `re
    |
 81 |     call iace_interface(x(1))
    |                         ^^^^ 
+
+semantic error: Type mismatch in argument `k`: expected `integer(4)[:]` but got `string`
+  --> tests/errors/implicit_argument_casting_storage_02.f90:82:29
+   |
+82 |     call iace_numeric_shape("abcd")
+   |                             ^^^^^^ 
+
+semantic error: Type mismatch in argument `a`: expected `integer(4)[:]` but got `string`
+  --> tests/errors/implicit_argument_casting_storage_02.f90:83:32
+   |
+83 |     call iace_character_length("abcd", "ab")
+   |                                ^^^^^^ 
+
+semantic error: Type mismatch in argument `a`: expected `integer(4)` but got `string[:]`
+  --> tests/errors/implicit_argument_casting_storage_02.f90:84:35
+   |
+84 |     call iace_character_elemental(["abcd", "efgh"])
+   |                                   ^^^^^^^^^^^^^^^^ 
+
+semantic error: Type mismatch in argument `a`: expected `integer(4)[:]` but got `string`
+  --> tests/errors/implicit_argument_casting_storage_02.f90:85:31
+   |
+85 |     call iace_character_count("abcd")
+   |                               ^^^^^^ 
+
+semantic error: More actual than formal arguments in procedure call
+  --> tests/errors/implicit_argument_casting_storage_02.f90:86:31
+   |
+86 |     call iace_character_count("abcd", 1, 2)
+   |                               ^^^^^^^^^^^^ 
