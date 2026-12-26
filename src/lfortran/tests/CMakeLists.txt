@@ -40,6 +40,7 @@ if (NOT XEUS_LFORTRAN_WASM_BUILD)
     if (NOT EMSCRIPTEN AND (WIN32 OR CMAKE_SIZEOF_VOID_P EQUAL 8))
         ADDTESTC(test_file_seek lfortran_runtime_static)
     endif()
+    ADDTESTC(test_formatted_read_steps lfortran_runtime_static)
     ADDTEST(test_stacktrace)
 endif()
 

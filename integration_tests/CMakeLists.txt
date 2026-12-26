@@ -6525,6 +6525,7 @@ RUN(NAME read_142 LABELS gfortran llvm GFORTRAN_ARGS -std=legacy) # blanks insid
 RUN(NAME read_140 LABELS gfortran llvm) # list-directed READ with vector-subscripted arrays
 RUN(NAME read_vector_subscript_01 LABELS gfortran llvm)
 RUN(NAME read_input_item_order_01 LABELS gfortran llvm)
+RUN(NAME read_input_item_order_02 LABELS gfortran llvm)
 RUN(NAME read_implied_do_bounds_01 LABELS gfortran llvm EXTRA_ARGS --legacy-array-sections) # subscripts of (a(i), i=1,n) in a READ within the bounds
 RUN(NAME read_implied_do_bounds_02 FAIL LABELS gfortran llvm NO_FAST GFORTRAN_ARGS -fcheck=bounds) # ... and past the end of the array
 RUN(NAME read_141 LABELS gfortran llvm) # READ without items from unit 5 connected to a file
