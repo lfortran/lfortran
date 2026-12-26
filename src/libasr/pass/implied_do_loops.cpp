@@ -3899,8 +3899,9 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
         // Whether the input item `item` needs no test of the status: the
         // runtime ignores a transfer after an error, and nothing else of the
         // item can fail or define a variable. This holds for variables, for
-        // elements of arrays of intrinsic type that are not pointers, and for
-        // loops of such items, which end after their first iteration.
+        // elements of arrays of intrinsic type that are not pointers and, with
+        // bounds checking, have constant bounds, and for loops of such items,
+        // which end after their first iteration.
         bool can_transfer_after_error(ASR::expr_t* item,
                 std::set<ASR::symbol_t*> loop_vars) {
             if (ASR::is_a<ASR::Var_t>(*item)) return true;
@@ -3920,8 +3921,8 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             if (!ASR::is_a<ASR::Var_t>(*element->m_v) ||
                     ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(element->m_type)) ||
                     ASRUtils::is_pointer(ASRUtils::expr_type(element->m_v)) ||
-                    (pass_options.bounds_checking &&
-                        ASRUtils::is_allocatable(ASRUtils::expr_type(element->m_v)))) {
+                    (pass_options.bounds_checking && !ASRUtils::is_fixed_size_array(
+                        ASRUtils::expr_type(element->m_v)))) {
                 return false;
             }
             for (size_t i = 0; i < element->n_args; i++) {
