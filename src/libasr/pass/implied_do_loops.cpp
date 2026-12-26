@@ -2925,17 +2925,27 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             return false;
         }
 
+        static bool is_associate_var(ASR::Variable_t *v) {
+            return v->m_parent_symtab && v->m_parent_symtab->asr_owner &&
+                is_a<ASR::symbol_t>(*v->m_parent_symtab->asr_owner) &&
+                is_a<ASR::AssociateBlock_t>(*down_cast<ASR::symbol_t>(
+                    v->m_parent_symtab->asr_owner));
+        }
+
         // Whether the variables `a` and `b` may share storage: they are the
-        // same, either is a pointer (which includes an ASSOCIATE name and
-        // EQUIVALENCE outside common blocks), both have TARGET, or they are
-        // in one common block, but not both members of the same view of it,
-        // whose members are laid out one after another.
+        // same, either is an ASSOCIATE alias, one is a pointer and the other
+        // has TARGET or POINTER, both have TARGET, or they are in one common
+        // block, but not both members of the same view of it, whose members
+        // are laid out one after another.
         static bool may_share_storage(ASR::symbol_t *a, ASR::symbol_t *b) {
             if (a == b) return true;
             if (!is_a<ASR::Variable_t>(*a) || !is_a<ASR::Variable_t>(*b)) return false;
             ASR::Variable_t *u = down_cast<ASR::Variable_t>(a);
             ASR::Variable_t *v = down_cast<ASR::Variable_t>(b);
-            if (is_a<ASR::Pointer_t>(*u->m_type) || is_a<ASR::Pointer_t>(*v->m_type) ||
+            bool u_ptr = is_a<ASR::Pointer_t>(*u->m_type);
+            bool v_ptr = is_a<ASR::Pointer_t>(*v->m_type);
+            if ((u_ptr && (v_ptr || v->m_target_attr || is_associate_var(u))) ||
+                    (v_ptr && (u->m_target_attr || is_associate_var(v))) ||
                     (u->m_target_attr && v->m_target_attr)) {
                 return true;
             }
@@ -2994,21 +3004,24 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 }
                 ASR::ttype_t *type = ASRUtils::expr_type(values[i]);
                 ASR::ttype_t *t = ASRUtils::extract_type(type);
-                bool is_real = is_a<ASR::Real_t>(*t) || is_a<ASR::Complex_t>(*t);
-                int kind = is_real ? ASRUtils::extract_kind_from_ttype_t(t) : 4;
-                bool is_scalar = !ASRUtils::is_array(type) &&
-                    !is_a<ASR::Allocatable_t>(*type) && !is_a<ASR::Pointer_t>(*type);
-                bool is_intrinsic = is_real || is_a<ASR::Integer_t>(*t) ||
-                    is_a<ASR::Logical_t>(*t) || is_a<ASR::String_t>(*t);
-                if ((kind != 4 && kind != 8) ||
-                        (in_loop && !(is_scalar && is_intrinsic)) ||
-                        (is_a<ASR::Allocatable_t>(*type) && !ASRUtils::is_array(type) &&
-                            !is_a<ASR::String_t>(*t))) {
+                bool is_intrinsic = is_a<ASR::Real_t>(*t) || is_a<ASR::Complex_t>(*t) ||
+                    is_a<ASR::Integer_t>(*t) || is_a<ASR::Logical_t>(*t) ||
+                    is_a<ASR::String_t>(*t);
+                if (in_loop && !is_intrinsic) {
                     return false;
+                }
+                ASR::expr_t *designator = values[i];
+                while (designator && is_a<ASR::ArrayPhysicalCast_t>(*designator)) {
+                    designator = down_cast<ASR::ArrayPhysicalCast_t>(designator)->m_arg;
+                }
+                if (is_a<ASR::ComplexRe_t>(*designator)) {
+                    designator = down_cast<ASR::ComplexRe_t>(designator)->m_arg;
+                } else if (is_a<ASR::ComplexIm_t>(*designator)) {
+                    designator = down_cast<ASR::ComplexIm_t>(designator)->m_arg;
                 }
                 StorageRef item;
                 std::vector<ASR::expr_t*> indices;
-                if (!decode_data_designator(values[i], item, indices)) return false;
+                if (!decode_data_designator(designator, item, indices)) return false;
                 items.push_back(item);
                 uses.insert(uses.end(), indices.begin(), indices.end());
             }
@@ -3117,14 +3130,18 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             std::vector<StorageRef> items;
             std::vector<ASR::expr_t*> uses;
             bool supported = collect_read_items(values, n_values, false, items, uses);
-            StorageUseCollector used;
-            for (ASR::expr_t *e : uses) {
-                if (e) used.visit_expr(*e);
-            }
-            supported = supported && !used.calls_procedure;
-            for (const StorageRef &item : items) {
-                for (const StorageRef &var : used.refs) {
-                    supported = supported && !storage_refs_conflict(item, var);
+            bool is_internal = x.m_unit &&
+                ASRUtils::is_character(*ASRUtils::expr_type(x.m_unit));
+            if (is_internal) {
+                StorageUseCollector used;
+                for (ASR::expr_t *e : uses) {
+                    if (e) used.visit_expr(*e);
+                }
+                supported = supported && !used.calls_procedure;
+                for (const StorageRef &item : items) {
+                    for (const StorageRef &var : used.refs) {
+                        supported = supported && !storage_refs_conflict(item, var);
+                    }
                 }
             }
             if (supported) return;

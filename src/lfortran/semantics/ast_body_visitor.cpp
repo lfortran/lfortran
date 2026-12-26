@@ -2899,15 +2899,6 @@ public:
         }
     }
 
-    static void collect_implied_do_vars(ASR::expr_t* e, std::vector<ASR::symbol_t*>& vars) {
-        if (!ASR::is_a<ASR::ImpliedDoLoop_t>(*e)) return;
-        ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(e);
-        vars.push_back(ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v);
-        for (size_t i = 0; i < idl->n_values; i++) {
-            collect_implied_do_vars(idl->m_values[i], vars);
-        }
-    }
-
     // Rewrites the dimensions of an array section (`section_args != nullptr`)
     // or whole array (`section_args == nullptr`) in a READ implied-do list as
     // nested implied-do loops over its elements in column-major order.
@@ -3109,118 +3100,6 @@ public:
         idl->m_type = compute_implied_do_type(idl->m_values, idl->n_values,
             idl->base.base.loc);
         return true;
-    }
-
-    // Expands the implied-do loops of a READ input list. The backend does a
-    // formatted READ with a nested implied-do loop as one data transfer that
-    // runs its loops. So such a READ keeps its list unexpanded if the
-    // expansion keeps a nested loop or a reference to a variable of an
-    // expanded loop.
-    void expand_implied_do_loops_for_read(Vec<ASR::expr_t*>& values,
-            std::vector<ASR::stmt_t*>& post_stmts, bool formatted) {
-        Vec<ASR::expr_t*> expanded;
-        expanded.reserve(al, values.size());
-        std::vector<ASR::stmt_t*> expanded_post_stmts;
-        for (size_t i = 0; i < values.size(); i++) {
-            if (ASR::is_a<ASR::ImpliedDoLoop_t>(*values[i])) {
-                expand_implied_do_for_read(ASR::down_cast<ASR::ImpliedDoLoop_t>(values[i]),
-                    expanded, expanded_post_stmts);
-            } else {
-                expanded.push_back(al, values[i]);
-            }
-        }
-        if (formatted && ASRUtils::has_nested_implied_do_loop(values.p, values.size())) {
-            std::vector<ASR::symbol_t*> vars;
-            for (size_t i = 0; i < values.size(); i++) {
-                collect_implied_do_vars(values[i], vars);
-            }
-            bool keep = ASRUtils::has_nested_implied_do_loop(expanded.p, expanded.size());
-            for (size_t i = 0; i < expanded.size(); i++) {
-                ASR::symbol_t* own_var = ASR::is_a<ASR::ImpliedDoLoop_t>(*expanded[i]) ?
-                    ASR::down_cast<ASR::Var_t>(ASR::down_cast<ASR::ImpliedDoLoop_t>(
-                        expanded[i])->m_var)->m_v : nullptr;
-                for (ASR::symbol_t* v : vars) {
-                    keep = keep || (v != own_var &&
-                        ASRUtils::expr_references_symbol(expanded[i], v));
-                }
-            }
-            if (keep) return;
-        }
-        values = expanded;
-        post_stmts.insert(post_stmts.end(), expanded_post_stmts.begin(),
-            expanded_post_stmts.end());
-    }
-
-    // Expand ImpliedDoLoop for READ statements into individual elements or array section.
-    // For constant bounds: (vals(i), i=1,3) -> vals(1), vals(2), vals(3)
-    // For variable bounds: (vals(i), i=1,n) -> vals(1:n)
-    void expand_implied_do_for_read(ASR::ImpliedDoLoop_t* idl, Vec<ASR::expr_t*>& out, std::vector<ASR::stmt_t*>& post_stmts) {
-        int64_t start_val, end_val, inc_val = 1;
-        bool constant_bounds = true;
-
-        // Check if bounds are constant
-        if (!ASRUtils::is_value_constant(idl->m_start) ||
-            !ASRUtils::is_value_constant(idl->m_end)) {
-            constant_bounds = false;
-        } else if (!ASRUtils::extract_value(idl->m_start, start_val) ||
-                   !ASRUtils::extract_value(idl->m_end, end_val)) {
-            constant_bounds = false;
-        }
-        if (idl->m_increment) {
-            if (!ASRUtils::is_value_constant(idl->m_increment) ||
-                !ASRUtils::extract_value(idl->m_increment, inc_val)) {
-                constant_bounds = false;
-            }
-        }
-
-        ASR::symbol_t* loop_var = ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v;
-        if (constant_bounds) {
-            // A nested loop that reuses the variable (not conforming) keeps
-            // the loop unexpanded.
-            std::vector<ASR::symbol_t*> nested_vars;
-            for (size_t j = 0; j < idl->n_values; j++) {
-                collect_implied_do_vars(idl->m_values[j], nested_vars);
-            }
-            if (std::find(nested_vars.begin(), nested_vars.end(), loop_var)
-                    != nested_vars.end()) {
-                constant_bounds = false;
-            }
-        }
-
-        if (constant_bounds && inc_val != 0) {
-            // Expand to individual elements, with the loop variable replaced
-            // by its value everywhere in them, e.g. in `a(idx(i))`, and in
-            // the bounds of a nested loop.
-            int64_t idx = start_val;
-            for (;
-                 (inc_val > 0) ? (idx <= end_val) : (idx >= end_val);
-                 idx += inc_val) {
-                ASR::ttype_t* int_type = ASRUtils::expr_type(idl->m_var);
-                ASR::expr_t* idx_const = ASRUtils::make_IntegerConstant_util(
-                    al, idl->m_var->base.loc, idx, int_type);
-                for (size_t j = 0; j < idl->n_values; j++) {
-                    ASR::expr_t* value = idl->m_values[j];
-                    if (ASRUtils::expr_references_symbol(value, loop_var)) {
-                        value = ASRUtils::substitute_implied_do_loop_var(
-                            al, value, loop_var, idx_const);
-                    }
-                    if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value)) {
-                        expand_implied_do_for_read(
-                            ASR::down_cast<ASR::ImpliedDoLoop_t>(value), out, post_stmts);
-                    } else {
-                        out.push_back(al, value);
-                    }
-                }
-            }
-            ASR::ttype_t* int_type = ASRUtils::expr_type(idl->m_var);
-            ASR::expr_t* final_idx_const = ASRUtils::make_IntegerConstant_util(
-                al, idl->m_var->base.loc, idx, int_type);
-            ASR::stmt_t* assign_stmt = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
-                al, idl->m_var->base.loc, idl->m_var, final_idx_const, nullptr, compiler_options.po.realloc_lhs_arrays, false));
-            post_stmts.push_back(assign_stmt);
-        } else {
-            out.push_back(al, ASRUtils::EXPR((ASR::asr_t*)idl));
-        }
     }
 
     // The values of IOSTAT_END and IOSTAT_EOR in ISO_FORTRAN_ENV, which the
@@ -4664,7 +4543,6 @@ public:
                         ASR::down_cast<ASR::ImpliedDoLoop_t>(a_values_vec[i]));
                 }
             }
-            expand_implied_do_loops_for_read(a_values_vec, post_stmts, a_fmt != nullptr);
             if (a_nml) {
                 auto *group = ASR::down_cast<ASR::Namelist_t>(
                     ASRUtils::symbol_get_past_external(a_nml));
