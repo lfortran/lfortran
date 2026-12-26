@@ -37934,6 +37934,12 @@ public:
             current_scope, current_function_dependencies,
             current_module_dependencies, diag);
         set_by_value_operands(tmp);
+        if (x.m_op == AST::unaryopType::UAdd) {
+            // `+x` is an operation, for which ASR has no node
+            tmp = selector_value(tmp);
+            check_array_has_value(tmp, x.base.base.loc);
+            add_parenthesized_designator(tmp);
+        }
     }
 
     // The type of the assumed-rank selector `name` of select rank, in a
@@ -38049,7 +38055,8 @@ public:
     }
 
     // Designators written in parentheses. `(x)` is an expression, not a
-    // variable, although visit_Parenthesis drops the parentheses.
+    // variable, although visit_Parenthesis drops the parentheses. So is `+x`,
+    // which has the value of `x` too.
     std::set<const ASR::expr_t*> parenthesized_designators;
 
     bool is_parenthesized_designator(const ASR::expr_t *expr) const {

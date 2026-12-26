@@ -7815,3 +7815,29 @@ end subroutine
 subroutine cc1_priv_nml_use_reexport_default()
     use cc1_priv_nml_reexport_default, only: nml_pub  ! {Error} Private namelist `nml_pub` cannot be imported
 end subroutine
+
+subroutine cc1_unary_plus_actual()
+    ! `+n` is an operation, not a variable
+    integer :: n
+    n = 1
+    call cc1_increment(+n)  ! {Error} Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+contains
+    subroutine cc1_increment(k)
+        integer, intent(inout) :: k
+        k = k + 1
+    end subroutine
+end subroutine cc1_unary_plus_actual
+
+subroutine cc1_array_without_value(a, b, n)
+    ! `(a)` is an expression, which needs the extents and the rank of `a`
+    integer :: n, a(*)
+    integer, intent(in) :: b(..)
+    call cc1_sum((a), n)  ! {Error} the whole assumed-size array 'a' cannot be used as an expression
+    call cc1_sum((b), n)  ! {Error} the whole assumed-rank array 'b' cannot be used as an expression
+    call cc1_sum((a(1:n)), n)
+contains
+    subroutine cc1_sum(x, n)
+        integer, intent(in) :: n, x(n)
+        print *, sum(x)
+    end subroutine
+end subroutine cc1_array_without_value
