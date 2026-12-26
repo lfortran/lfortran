@@ -927,19 +927,22 @@ at 13 GB/s that way, against 1.9 TB/s in the kernel. In the managed model:
 
 * The CUDA runtime replaces the program's allocator (the default allocator of
   `lfortran_intrinsics.c`) when the program starts, so that an allocation of
-  at least 1 MiB -- an allocatable array -- is managed memory. Smaller
-  allocations (strings, temporaries), and memory the allocator does not make
-  (stack and static arrays), stay as they are, in the copy model.
+  at least 4 KB (4096 bytes) -- an allocatable array -- is managed memory.
+  Smaller allocations (strings, temporaries), and memory the allocator does
+  not make (stack and static arrays), stay as they are, in the copy model.
 * A range inside a managed allocation is used in place and has no entry: the
   driver moves its pages to the device when a kernel touches them and back
   when the host does, one page at a time. Nothing is copied at a launch,
   `lfortran_gpu_sync` only waits, and a host read of one element moves one
   page.
-* The first launch that uses an allocation moves all of it to the device
-  (`cudaMemPrefetchAsync`): 5 times faster than the page faults of the kernel
-  when the host has just filled it. Later launches leave the pages where they
-  are; prefetching ranges that are on the device already costs more than the
-  faults it saves.
+* Managed allocations smaller than 1 MiB are not prefetched. The runtime sets
+  their preferred location to the device, and kernel accesses move their pages
+  as needed.
+* For an allocation of at least 1 MiB, the first launch that uses it moves all
+  of it to the device (`cudaMemPrefetchAsync`): 5 times faster than the page
+  faults of the kernel when the host has just filled it. Later launches leave
+  the pages where they are; prefetching ranges that are on the device already
+  costs more than the faults it saves.
 * As in the unified model, the host does not change a range a pending launch
   reads before a `GpuWait`; freeing managed memory waits for every launch.
 
