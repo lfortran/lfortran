@@ -922,6 +922,7 @@ RUN(NAME data_component_02 LABELS gfortran llvm) # components of scalar structur
 RUN(NAME data_component_03 LABELS gfortran llvm) # implied DO, components of several structures, substrings, pointers
 RUN(NAME data_component_04 LABELS llvm) # several components of nested structures and extended types; GFortran 16 stops with "confused by earlier errors"
 RUN(NAME data_component_05 LABELS gfortran llvm c fortran) # components of a structure in the C and Fortran backends
+RUN(NAME data_component_06 LABELS gfortran llvm) # null() for pointer components of a derived type
 RUN(NAME data_component_11 LABELS gfortran llvm c) # DATA after executable statements in a main program
 RUN(NAME data_component_12 LABELS gfortran llvm) # sections of size zero
 RUN(NAME datastmt_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)

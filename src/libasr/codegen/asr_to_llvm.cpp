@@ -9506,6 +9506,12 @@ public:
                 }
             } else if (member_type != nullptr &&
                        ASR::is_a<ASR::PointerNullConstant_t>(*value) &&
+                       !ASRUtils::is_array(member_type)) {
+                // The type of the field, not of the null constant
+                initializer = llvm::Constant::getNullValue(
+                    t->getElementType(elements.size()));
+            } else if (member_type != nullptr &&
+                       ASR::is_a<ASR::PointerNullConstant_t>(*value) &&
                        ASRUtils::is_array(member_type) &&
                        ASRUtils::extract_physical_type(member_type) ==
                            ASR::array_physical_typeType::DescriptorArray) {
@@ -12812,6 +12818,16 @@ public:
                             associate_pointer_to_target(*assoc, ptr_member);
                             continue;
                         }
+                        if (ASR::is_a<ASR::PointerNullConstant_t>(*member_init)
+                                && ASRUtils::is_pointer(v->m_type)
+                                && !ASRUtils::is_array(v->m_type)
+                                && !ASRUtils::is_character(*v->m_type)) {
+                            // The type of the field, not of the null constant
+                            LLVM::CreateStore(*builder, llvm::Constant::getNullValue(
+                                llvm_utils->get_type_from_ttype_t_util(v->m_type,
+                                    v->m_type_declaration, module.get())), ptr_member);
+                            continue;
+                        }
                         visit_expr(*member_init);
                         if( ASR::is_a<ASR::PointerNullConstant_t>(*member_init) &&
                             ASRUtils::is_array(v->m_type)){ // Store into array's data pointer.
@@ -12824,16 +12840,15 @@ public:
                                         llvm_utils->get_type_from_ttype_t_util(v->m_type, v->m_type_declaration, module.get()),
                                         ptr_member)
                                     : ptr_member;
+                                llvm::Type* const el_type = llvm_utils->get_el_type(
+                                    nullptr, ASRUtils::extract_type(v->m_type),
+                                    module.get(), v->m_type_declaration);
                                 llvm::Type* const array_desc_type = llvm_utils->arr_api->get_array_type(
                                     nullptr,
                                     ASRUtils::type_get_past_allocatable_pointer(v->m_type),
-                                    llvm_utils->get_el_type(
-                                        nullptr,
-                                        ASRUtils::extract_type(v->m_type),
-                                        module.get(), v->m_type_declaration),
-                                    false, v->m_type_declaration);
+                                    el_type, false, v->m_type_declaration);
                                 builder->CreateStore(
-                                    tmp, llvm_utils->create_gep2(array_desc_type, pointer_array, 0));
+                                    llvm::Constant::getNullValue(el_type->getPointerTo()), llvm_utils->create_gep2(array_desc_type, pointer_array, 0));
                             } else {
                                 // Non-pointer array (e.g. c_funptr array): the inline
                                 // fixed-size storage is null when zero-initialized.
