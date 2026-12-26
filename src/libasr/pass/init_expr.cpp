@@ -270,6 +270,16 @@ class InitExprVisitor : public ASR::CallReplacerOnExpressionsVisitor<InitExprVis
             current_scope = current_scope_copy;
         }
 
+        // The initial value of `x`, or its value if it is a conversion of a
+        // constant, e.g. of a real array to integer
+        static ASR::expr_t* get_initial_value(const ASR::Variable_t &x) {
+            if (x.m_symbolic_value && ASR::is_a<ASR::Cast_t>(*x.m_symbolic_value)
+                    && ASRUtils::expr_value(x.m_symbolic_value)) {
+                return ASRUtils::expr_value(x.m_symbolic_value);
+            }
+            return x.m_symbolic_value;
+        }
+
         // Whether `x` is an array of the main program whose initial value the
         // backend can lay out as static data.
         bool is_static_program_array(const ASR::Variable_t &x,
@@ -280,7 +290,7 @@ class InitExprVisitor : public ASR::CallReplacerOnExpressionsVisitor<InitExprVis
                     (x.m_storage != ASR::storage_typeType::Default &&
                      x.m_storage != ASR::storage_typeType::Save) ||
                     !x.m_symbolic_value || !x.m_value ||
-                    !ASR::is_a<ASR::ArrayConstant_t>(*x.m_symbolic_value) ||
+                    !ASR::is_a<ASR::ArrayConstant_t>(*get_initial_value(x)) ||
                     !ASR::is_a<ASR::ArrayConstant_t>(*x.m_value) ||
                     !ASR::is_a<ASR::Array_t>(*x.m_type) ||
                     ASRUtils::extract_physical_type(x.m_type)
@@ -300,8 +310,9 @@ class InitExprVisitor : public ASR::CallReplacerOnExpressionsVisitor<InitExprVis
                 // Variables of the main program have the SAVE attribute
                 // (F2018 8.5.16). One assignment per element would make the
                 // code and the compile time grow with the size of the array.
-                const_cast<ASR::Variable_t&>(x).m_storage =
-                    ASR::storage_typeType::Save;
+                ASR::Variable_t& xx = const_cast<ASR::Variable_t&>(x);
+                xx.m_symbolic_value = get_initial_value(x);
+                xx.m_storage = ASR::storage_typeType::Save;
                 return;
             }
             // A variable of a module, or a global an interactive cell declares
