@@ -9438,6 +9438,18 @@ semantic error: Non-variable expression in variable definition context (actual a
 7882 |         call define(x, +target_of(i))  ! {Error} Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
      |                         ^^^^^^^^^^^^ 
 
+semantic error: passing an assumed-size array to the dummy argument 'a' with the VALUE attribute is not supported yet if it is polymorphic, has a type with character, allocatable or pointer array components, or belongs to a BIND(C) interface body
+    --> tests/errors/continue_compilation_1.f90:7909:28
+     |
+7909 |         call cc1_vas_owner(a)  ! {Error} passing an assumed-size array to the dummy argument 'a' with the VALUE attribute is not supported yet
+     |                            ^ 
+
+semantic error: passing an assumed-size array to the dummy argument 'a' with the VALUE attribute is not supported yet if it is polymorphic, has a type with character, allocatable or pointer array components, or belongs to a BIND(C) interface body
+    --> tests/errors/continue_compilation_1.f90:7910:24
+     |
+7910 |         call cc1_vas_c(i)  ! {Error} passing an assumed-size array to the dummy argument 'a' with the VALUE attribute is not supported yet
+     |                        ^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

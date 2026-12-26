@@ -1524,7 +1524,7 @@ public:
             std::vector<bool> is_arg_class_dummy(x.n_args, false);
             for (size_t i = 0; func && i < func->n_args && i < x.n_args; i++ ) {
                 ASR::Variable_t* var = ASRUtils::expr_to_variable_or_null(func->m_args[i]);
-                is_arg_intent_out[i] = var && (
+                is_arg_intent_out[i] = var && !var->m_value_attr && (
                     var->m_intent == ASR::intentType::Out ||
                     var->m_intent == ASR::intentType::InOut ||
                     var->m_intent == ASR::intentType::Unspecified);
@@ -1540,6 +1540,11 @@ public:
                         ASR::array_physical_typeType::DescriptorArray ||
                      ASRUtils::extract_physical_type(var->m_type) ==
                         ASR::array_physical_typeType::AssumedRankArray);
+            }
+            for (size_t i = 0; i < x.n_args; i++ ) {
+                // The procedure has a copy of its own of any other argument
+                is_arg_intent_out[i] = is_arg_intent_out[i] &&
+                    x.m_args[i].m_by_reference;
             }
             traverse_call_args(x_m_args, x.m_args, x.n_args,
                 name_hint + ASRUtils::symbol_name(x.m_name), is_arg_intent_out,

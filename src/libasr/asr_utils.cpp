@@ -4232,6 +4232,36 @@ bool struct_needs_finalization(ASR::symbol_t* struct_sym) {
         visited);
 }
 
+bool is_value_array_copied_by_procedure(const ASR::Variable_t& dummy,
+        const ASR::Function_t& procedure) {
+    if (!dummy.m_value_attr || !ASRUtils::is_array(dummy.m_type) ||
+            ASRUtils::is_device_only_function(procedure)) {
+        return false;
+    }
+    ASR::array_physical_typeType physical_type =
+        ASRUtils::extract_physical_type(dummy.m_type);
+    if (physical_type != ASR::array_physical_typeType::PointerArray &&
+            physical_type != ASR::array_physical_typeType::StringArraySinglePointer) {
+        return false;
+    }
+    const ASR::FunctionType_t* type = ASRUtils::get_FunctionType(procedure);
+    if (type->m_abi == ASR::abiType::BindC &&
+            type->m_deftype == ASR::deftypeType::Interface) {
+        // It can be a C function
+        return false;
+    }
+    ASR::ttype_t* element_type = ASRUtils::extract_type(dummy.m_type);
+    if (!ASR::is_a<ASR::StructType_t>(*element_type)) {
+        return true;
+    }
+    // A bytewise copy does not copy the storage that the elements own
+    ASR::symbol_t* struct_type = ASRUtils::symbol_get_past_external(
+        dummy.m_type_declaration);
+    return !ASRUtils::is_class_type(element_type) && struct_type != nullptr &&
+        ASR::is_a<ASR::Struct_t>(*struct_type) &&
+        !struct_has_owning_component(ASR::down_cast<ASR::Struct_t>(struct_type));
+}
+
 bool struct_has_character_member(ASR::Struct_t* struct_type) {
     std::set<ASR::Struct_t*> seen;
     while (struct_type != nullptr) {
@@ -9825,6 +9855,37 @@ SymbolTable *scope_past_constructs(SymbolTable *scope)
     return scope;
 }
 
+void update_paths_to_moved_scopes(SymbolTable *symtab,
+    const std::map<const SymbolTable*, std::string> &moved_scopes)
+{
+    if (moved_scopes.empty()) return;
+    for (auto &item : symtab->get_scope()) {
+        if (!ASR::is_a<ASR::ExternalSymbol_t>(*item.second)) {
+            if (SymbolTable *scope = symbol_symtab(item.second)) {
+                update_paths_to_moved_scopes(scope, moved_scopes);
+            }
+            continue;
+        }
+        ASR::ExternalSymbol_t *x = ASR::down_cast<ASR::ExternalSymbol_t>(item.second);
+        if (x->m_external == nullptr) continue;
+        // The last name in the path is that of the innermost scope
+        size_t n_names = x->n_scope_names;
+        for (const SymbolTable *scope = symbol_parent_symtab(x->m_external);
+                scope != nullptr && scope->asr_owner != nullptr &&
+                ASR::is_a<ASR::symbol_t>(*scope->asr_owner); scope = scope->parent) {
+            char *new_name = symbol_name(ASR::down_cast<ASR::symbol_t>(scope->asr_owner));
+            auto moved = moved_scopes.find(scope);
+            std::string name = moved == moved_scopes.end() ? new_name : moved->second;
+            if (n_names > 0 && (x->m_scope_names[n_names - 1] == name ||
+                    std::string(x->m_scope_names[n_names - 1]) == new_name)) {
+                x->m_scope_names[--n_names] = new_name;
+            } else if (x->n_scope_names == 0 && x->m_module_name == name) {
+                x->m_module_name = new_name;
+            }
+        }
+    }
+}
+
 SymbolTable *symbol_symtab(const ASR::symbol_t *f)
 {
     switch (f->type) {
@@ -10270,7 +10331,13 @@ static bool has_vector_subscript(ASR::expr_t* expr) {
 
 bool can_pass_by_reference(ASR::expr_t* value, const ASR::Variable_t* dummy,
         bool is_elemental) {
-    if (!is_variable_designator(value) || (dummy != nullptr && dummy->m_value_attr)) {
+    if (!is_variable_designator(value)) {
+        return false;
+    }
+    if (dummy != nullptr && dummy->m_value_attr && !(is_elemental &&
+            is_array(expr_type(value)) && !is_array(dummy->m_type))) {
+        // An elemental procedure gets a copy of each element, but the elements are
+        // those of the variable when the procedure is called for them
         return false;
     }
     if (ASR::is_a<ASR::FunctionType_t>(*type_get_past_allocatable_pointer(
@@ -10329,8 +10396,16 @@ std::vector<bool> get_by_reference(const ASR::call_arg_t* args, size_t n_args) {
 
 void limit_by_reference(ASR::call_arg_t* args, size_t n_args,
         ASR::symbol_t* procedure, const std::vector<bool>& old) {
+    const ASR::Function_t* function = get_function(procedure);
+    bool is_elemental = function != nullptr && n_args == function->n_args &&
+        ASRUtils::get_FunctionType(function)->m_elemental;
     for (size_t i = 0; i < n_args && i < old.size(); i++) {
-        if (args[i].m_by_reference && !old[i]) {
+        if (!args[i].m_by_reference) continue;
+        // An element that replaced the array is not passed by reference to a VALUE
+        // dummy argument
+        const ASR::Variable_t* dummy = is_elemental ?
+            get_dummy_or_null(function, i) : nullptr;
+        if (!old[i] || (dummy != nullptr && dummy->m_value_attr)) {
             args[i].m_by_reference = can_pass_by_reference(args[i].m_value, i, procedure);
         }
     }

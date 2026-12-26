@@ -231,6 +231,12 @@ bool struct_needs_finalization(ASR::symbol_t* struct_sym);
 // the scope that declares the parameter owns that storage.
 bool struct_has_character_member(ASR::Struct_t* struct_type);
 
+// Whether `procedure` copies the elements of its array dummy argument `dummy`
+// with the VALUE attribute when it starts. If it does not, a variable that is the
+// actual argument is copied before the call (see array_struct_temporary).
+bool is_value_array_copied_by_procedure(const ASR::Variable_t& dummy,
+        const ASR::Function_t& procedure);
+
 // Whether an entity of the derived type `struct_type` owns storage outside
 // its own bytes, so that a bytewise copy of it would share that storage: the
 // type, a type it extends, or a nonpointer component of derived type has an
@@ -1539,6 +1545,13 @@ SymbolTable *scope_past_constructs(SymbolTable *scope);
 // Returns the `symbol`'s symtab, or nullptr if the symbol has no symtab
 SymbolTable *symbol_symtab(const ASR::symbol_t *f);
 
+// For a pass that moves the symbol tables of procedures to new procedures:
+// `moved_scopes` has the name of the old procedure of each. Updates the paths of
+// the ExternalSymbols in `symtab` that lead through them to a derived type that
+// the procedure declares, such as `m, [f, loc], s` for its component `s`.
+void update_paths_to_moved_scopes(SymbolTable *symtab,
+    const std::map<const SymbolTable*, std::string> &moved_scopes);
+
 // Calls `f` with each symbol of `scope` and, recursively, of the scopes of
 // the BLOCK and ASSOCIATE constructs in it. The procedures declared by an
 // interface block in a BLOCK construct are in the scope of the BLOCK, so a
@@ -1767,8 +1780,9 @@ bool can_pass_by_reference(ASR::expr_t* value, const ASR::Variable_t* dummy,
 
 // Whether argument `i` of a call to `procedure` could be passed by reference,
 // but is not, as in `call f((x))`: the caller has to copy the variable. A VALUE
-// dummy argument is a copy already, and any other expression is evaluated into
-// a temporary anyway.
+// dummy argument is a copy already, unless `procedure` is elemental and the
+// argument is an array, and any other expression is evaluated into a temporary
+// anyway.
 bool is_variable_passed_by_value(const ASR::call_arg_t* args, size_t i,
     ASR::symbol_t* procedure);
 
@@ -1786,7 +1800,8 @@ void update_by_reference(ASR::call_arg_t& arg, ASR::expr_t* old_base);
 // The generated visitors and replacers use these around the replacement of the
 // arguments of a call. Only the arguments that were passed by value before it
 // are checked: a pass can change the dummy arguments of `procedure` first and
-// its calls later, and in between the two do not match.
+// its calls later, and in between the two do not match. An element of an array that
+// replaced the array is also checked, because a VALUE dummy argument gets a copy.
 std::vector<bool> get_by_reference(const ASR::call_arg_t* args, size_t n_args);
 void limit_by_reference(ASR::call_arg_t* args, size_t n_args,
     ASR::symbol_t* procedure, const std::vector<bool>& old);

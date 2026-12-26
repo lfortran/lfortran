@@ -65,6 +65,12 @@ subroutine f_value(a)
 integer, value :: a
 end subroutine
 
+elemental subroutine f_elemental_value(a, b)
+integer, value :: a
+integer, intent(out) :: b
+b = a
+end subroutine
+
 subroutine f_pointer(a)
 integer, pointer, intent(in) :: a
 end subroutine
@@ -113,6 +119,7 @@ call f(get_pointer())
 call s%method()
 k = x .op. k
 call f_elemental(arr([1, 3]))
+call f_elemental_value(arr, arr)
 call f_procedure_pointer(proc_ptr)
 end subroutine
 
@@ -128,12 +135,14 @@ call f((x))
 call f((arr(2)))
 call f_array((arr))
 call f_array((arr(2:3)))
+call f_elemental_value((arr(2:3)), arr(1:2)) ! the first one only
 call f((s%n))
 call f_type((s))
 call f_string((str(1:3)))
 k = (x) .op. (k)
 s2 = s ! `s` only
 call f_value(x)
+call f_elemental_value(x, k)
 call f_array(arr([1, 3]))
 ! `value` is not a variable
 call f(5)

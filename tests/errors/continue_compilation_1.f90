@@ -7885,3 +7885,30 @@ contains
         call use_pointer(x, l)
     end subroutine
 end module
+
+module cc1_value_of_assumed_size_m
+    ! The caller copies these arrays, but does not know their size
+    implicit none
+    type :: cc1_vas_t
+        integer, allocatable :: v(:)
+    end type
+    interface
+        subroutine cc1_vas_c(a) bind(c)
+            use iso_c_binding, only: c_int
+            integer(c_int), value :: a(3)
+        end subroutine
+    end interface
+contains
+    subroutine cc1_vas_owner(a)
+        type(cc1_vas_t), value :: a(3)
+        print *, a(1)%v
+    end subroutine
+    subroutine cc1_vas_calls(a, i)
+        type(cc1_vas_t), intent(in) :: a(*)
+        integer, intent(in) :: i(*)
+        call cc1_vas_owner(a)  ! {Error} passing an assumed-size array to the dummy argument 'a' with the VALUE attribute is not supported yet
+        call cc1_vas_c(i)  ! {Error} passing an assumed-size array to the dummy argument 'a' with the VALUE attribute is not supported yet
+        call cc1_vas_owner(a(1:3))
+        call cc1_vas_c(i(1:3))
+    end subroutine
+end module

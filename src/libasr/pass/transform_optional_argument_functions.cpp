@@ -879,11 +879,10 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
             }
             // The value of an allocatable variable is not an allocatable
             // actual argument, which would be absent when it is unallocated.
-            bool is_copied_by_caller = false;
-            if constexpr (!std::is_same_v<T, ASR::GpuKernelLaunch_t>) {
-                is_copied_by_caller = raw_arg_val &&
-                    ASRUtils::is_variable_passed_by_value(x.m_args, i, x.m_name);
-            }
+            // `func` has the presence arguments already, `x` does not.
+            bool is_copied_by_caller = raw_arg_val && !x.m_args[i].m_by_reference &&
+                ASRUtils::can_pass_by_reference(x.m_args[i].m_value, func_arg_j,
+                    ASRUtils::get_FunctionType(func)->m_elemental);
             if( raw_arg_val && !is_copied_by_caller &&
                 ASRUtils::is_allocatable(raw_arg_val) &&
                 !ASRUtils::is_allocatable(func_arg_j->m_type) ) {

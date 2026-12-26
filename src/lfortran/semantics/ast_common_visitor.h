@@ -38240,6 +38240,26 @@ public:
         }
     }
 
+    // The caller copies the assumed-size array `value` for the dummy argument
+    // `dummy` of `procedure`, but does not know how many elements it has.
+    void check_value_dummy_size_known(ASR::expr_t *value, const ASR::Variable_t &dummy,
+            const ASR::Function_t &procedure) {
+        ASR::ttype_t *type = ASRUtils::expr_type(
+            ASRUtils::get_past_array_physical_cast(value));
+        if (!dummy.m_value_attr || !ASRUtils::is_array(dummy.m_type) ||
+                !ASRUtils::is_array(type) || !ASRUtils::is_assumed_size_array(type) ||
+                ASRUtils::is_value_array_copied_by_procedure(dummy, procedure)) {
+            return;
+        }
+        diag.add(diag::Diagnostic("passing an assumed-size array to the dummy argument '"
+            + std::string(dummy.m_name) + "' with the VALUE attribute is not supported "
+            "yet if it is polymorphic, has a type with character, allocatable or pointer "
+            "array components, or belongs to a BIND(C) interface body",
+            diag::Level::Error, diag::Stage::Semantic,
+            {diag::Label("", {value->base.loc})}));
+        throw SemanticAbort();
+    }
+
     // `(x)` is an expression, not a variable, so a dummy argument is associated
     // with its value: it does not change when `x` is defined during the call
     // through another argument, a module variable or a common block.
@@ -38247,6 +38267,13 @@ public:
     void set_by_value_actuals(ASR::call_arg_t *args, size_t n_args,
             const ASR::Function_t *interface) {
         for (size_t i = 0; i < n_args; i++) {
+            if (args[i].m_value && interface && i < interface->n_args) {
+                ASR::Variable_t *dummy = ASRUtils::expr_to_variable_or_null(
+                    interface->m_args[i]);
+                if (dummy) {
+                    check_value_dummy_size_known(args[i].m_value, *dummy, *interface);
+                }
+            }
             bool is_parenthesized = is_parenthesized_designator(args[i].m_value);
             if (!is_parenthesized &&
                 !is_value_of(args[i].m_value, defined_operations)) continue;

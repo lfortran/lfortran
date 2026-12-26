@@ -786,6 +786,17 @@ RUN(NAME value_attribute_06 LABELS gfortran llvm)
 RUN(NAME value_attribute_07 LABELS llvm)
 RUN(NAME value_attribute_08 LABELS llvm)
 RUN(NAME value_attribute_09 LABELS gfortran llvm)
+RUN(NAME value_attribute_10 LABELS gfortran llvm)
+# GFortran does not support assumed-length VALUE dummy arguments, nor arrays
+RUN(NAME value_attribute_11 LABELS llvm)
+RUN(NAME value_attribute_12 LABELS llvm)
+RUN(NAME value_attribute_13 LABELS gfortran llvm)
+RUN(NAME value_attribute_14 LABELS llvm) # GFortran 16 cannot compile it
+RUN(NAME value_attribute_15 LABELS llvm EXTRA_ARGS --legacy-array-sections) # GFortran 16 rejects an array with VALUE
+RUN(NAME value_attribute_16 LABELS gfortran llvm)
+RUN(NAME value_attribute_17 LABELS llvm) # GFortran 16 rejects an array with VALUE
+RUN(NAME value_attribute_18 LABELS llvm) # GFortran 16 rejects an array with VALUE
+RUN(NAME value_attribute_19 LABELS llvm) # GFortran 16 rejects an array with VALUE
 RUN(NAME volatile_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm)
 RUN(NAME volatile_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm)
 RUN(NAME volatile_03 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm)
@@ -3434,6 +3445,7 @@ RUN(NAME parenthesized_argument_09 LABELS gfortran llvm)
 # GFortran passes `(c ? x : y)` in parentheses and the pointer that a defined
 # operation returns by reference
 RUN(NAME parenthesized_argument_10 LABELS llvm)
+RUN(NAME parenthesized_argument_12 LABELS gfortran llvm)
 RUN(NAME parenthesized_operand_01 LABELS gfortran llvm)
 # GFortran does not copy operands of derived type
 RUN(NAME parenthesized_operand_02 LABELS llvm)
