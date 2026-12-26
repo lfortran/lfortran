@@ -119,6 +119,7 @@
         []
         [
           (SelectType
+            nil
             (Var
               (SymbolRef 6 "b")
             )

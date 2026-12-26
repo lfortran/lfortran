@@ -10187,6 +10187,7 @@ RUN(NAME associate_74 LABELS llvm) # array assignments that read the target thro
 RUN(NAME associate_75 LABELS gfortran llvm) # selectors that are components with a vector subscript are not changed by the construct
 RUN(NAME associate_76 LABELS gfortran llvm) # element of the selector of the target read by the value
 RUN(NAME associate_77 LABELS llvm) # gfortran overwrites elements before they are read
+RUN(NAME exit_construct_01 LABELS gfortran llvm)
 RUN(NAME select_type_73 LABELS gfortran llvm)
 RUN(NAME intrinsics_fp_subnormal_01 LABELS gfortran llvm)
 RUN(NAME intrinsics_spacing_nearest_01 LABELS gfortran llvm)
@@ -10199,6 +10200,7 @@ RUN(NAME arrays_reshape_70 LABELS gfortran llvm)
 RUN(NAME arrays_contig_dispatch_01 LABELS gfortran llvm)
 RUN(NAME select_type_74 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME select_type_75 LABELS gfortran llvm)
+RUN(NAME exit_construct_02 LABELS gfortran llvm)
 RUN(NAME select_type_ptr_func_arg_01 LABELS gfortran llvm)
 RUN(NAME select_type_upoly_ptr_01 LABELS gfortran llvm)
 RUN(NAME select_type_class_star_char_01 LABELS gfortran llvm)

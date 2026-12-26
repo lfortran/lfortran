@@ -226,6 +226,7 @@
         ]
         :body [
           (SelectType
+            :name nil
             :selector (Var
               :v (SymbolRef 4 "s")
             )

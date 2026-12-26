@@ -23598,16 +23598,21 @@ public:
             }
         }
 
+        llvm::BasicBlock* end_BB = llvm::BasicBlock::Create(context, std::string(associate_block->m_name) + "_end");
         block_cleanups.push_back({associate_block->m_symtab, heap_arrays_before,
             pending_char_writebacks.size(), saved_stack, loop_or_block_end.size(),
             false, true, block_arena_mark});
+        // An EXIT with the name of the construct branches to its end.
+        loop_or_block_end.push_back(end_BB);
+        loop_or_block_end_names.push_back(std::string(associate_block->m_name) + ".end");
         enclosing_constructs.push_back(&x.base);
         for (size_t i = 0; i < associate_block->n_body; i++) {
             this->visit_stmt(*(associate_block->m_body[i]));
         }
         enclosing_constructs.pop_back();
+        loop_or_block_end.pop_back();
+        loop_or_block_end_names.pop_back();
 
-        llvm::BasicBlock* end_BB = llvm::BasicBlock::Create(context, std::string(associate_block->m_name) + "_end");
         start_new_block(end_BB);
         if (!hoist_allocas(allocas_before)) {
             block_cleanups.back().restore_stack = false;
@@ -24044,7 +24049,16 @@ public:
         ptr_loads = ptr_loads_copy;
         llvm::Value* llvm_selector = tmp;
         llvm::Type* llvm_selector_type_ = llvm_utils->get_type_from_ttype_t_util(x.m_selector, ASRUtils::expr_type(x.m_selector), module.get());
-        llvm::BasicBlock *mergeBB = llvm::BasicBlock::Create(context, "ifcont");
+        std::string merge_name = "ifcont";
+        if (x.m_name) {
+            merge_name = std::string(x.m_name) + ".end";
+        }
+        llvm::BasicBlock *mergeBB = llvm::BasicBlock::Create(context, merge_name);
+        // An EXIT with the name of the construct branches to its end.
+        if (x.m_name) {
+            loop_or_block_end.push_back(mergeBB);
+            loop_or_block_end_names.push_back(merge_name);
+        }
         for( size_t i = 0; i < select_type_stmts.size(); i++ ) {
             llvm::Function *fn = builder->GetInsertBlock()->getParent();
 
@@ -24242,6 +24256,10 @@ public:
             for( size_t i = 0; i < x.n_default; i++ ) {
                 this->visit_stmt(*x.m_default[i]);
             }
+        }
+        if (x.m_name) {
+            loop_or_block_end.pop_back();
+            loop_or_block_end_names.pop_back();
         }
         start_new_block(mergeBB);
     }

@@ -140,7 +140,7 @@ stmt
     | ChangeTeam(identifier? name, expr team, coarray_association* coarray_associations, expr? stat, expr? errmsg, stmt* body, expr? end_stat, expr? end_errmsg)
     | ListAppend(expr a, expr ele)
     | AssociateBlockCall(symbol m)
-    | SelectType(expr selector, identifier? assoc_name, type_stmt* body, stmt* default)
+    | SelectType(identifier? name, expr selector, identifier? assoc_name, type_stmt* body, stmt* default)
     | SelectRank(identifier? name, expr selector, rank_stmt* body, stmt* default)
     | CPtrToPointer(expr cptr, expr ptr, expr? shape, expr? lower_bounds)
     | BlockCall(int label, symbol m)

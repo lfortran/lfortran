@@ -947,6 +947,7 @@
                         []
                     )
                     (SelectType
+                        ()
                         (Var 2 struct_to3)
                         ()
                         [(TypeStmtName
@@ -1004,6 +1005,7 @@
                         []
                     )
                     (SelectType
+                        ()
                         (Var 2 struct_to3)
                         ()
                         [(TypeStmtName
