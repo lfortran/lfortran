@@ -38104,7 +38104,14 @@ public:
             return;
         }
         bool is_assumed_rank = ASRUtils::is_assumed_rank_array(type);
-        if (!is_assumed_rank && !ASRUtils::is_assumed_size_array(type)) {
+        ASR::dimension_t *dims = nullptr;
+        size_t n_dims = ASRUtils::extract_dimensions_from_ttype(type, dims);
+        // A bind(c) array of C characters is one buffer of them
+        bool is_assumed_size = ASRUtils::is_assumed_size_array(type) ||
+            (ASRUtils::extract_physical_type(type) ==
+                ASR::array_physical_typeType::StringArraySinglePointer &&
+             n_dims > 0 && dims[n_dims - 1].m_length == nullptr);
+        if (!is_assumed_rank && !is_assumed_size) {
             return;
         }
         std::string name = ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(array)->m_v);
@@ -38164,6 +38171,23 @@ public:
         }
     }
 
+    // `(x)` or `+x`, the actual argument `value`, cannot be associated with a
+    // dummy argument that needs the variable itself.
+    void check_dummy_takes_value(ASR::expr_t *value, const ASR::Variable_t &dummy) {
+        if (dummy.m_intent == ASR::intentType::Out ||
+                dummy.m_intent == ASR::intentType::InOut) {
+            check_not_parenthesized_designator(value);
+        }
+        if (ASRUtils::is_allocatable_or_pointer(dummy.m_type)) {
+            diag.add(diag::Diagnostic("the actual argument is an expression, but the "
+                "dummy argument '" + std::string(dummy.m_name) + "' is " +
+                (ASRUtils::is_pointer(dummy.m_type) ? "a pointer" : "allocatable"),
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("", {value->base.loc})}));
+            throw SemanticAbort();
+        }
+    }
+
     // `(x)` is an expression, not a variable, so a dummy argument is associated
     // with its value: it does not change when `x` is defined during the call
     // through another argument, a module variable or a common block.
@@ -38177,6 +38201,7 @@ public:
             if (interface && i < interface->n_args) {
                 dummy = ASRUtils::expr_to_variable_or_null(interface->m_args[i]);
                 if (dummy == nullptr) continue;
+                check_dummy_takes_value(args[i].m_value, *dummy);
             }
             ASRUtils::set_by_value(args[i], dummy);
         }

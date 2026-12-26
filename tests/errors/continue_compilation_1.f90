@@ -7841,3 +7841,41 @@ contains
         print *, sum(x)
     end subroutine
 end subroutine cc1_array_without_value
+
+module cc1_value_for_variable_m
+    ! `(x)` cannot be associated with a dummy argument that needs a variable
+    implicit none
+    type :: cc1_vfv_t
+    contains
+        procedure :: define, use_allocatable, use_pointer
+        generic :: g => define, use_allocatable, use_pointer
+    end type
+contains
+    subroutine define(self, i)
+        class(cc1_vfv_t), intent(in) :: self
+        integer, intent(inout) :: i
+        i = i + 1
+    end subroutine
+    subroutine use_allocatable(self, r)
+        class(cc1_vfv_t), intent(in) :: self
+        real, allocatable, intent(in) :: r(:)
+        print *, allocated(r)
+    end subroutine
+    subroutine use_pointer(self, l)
+        class(cc1_vfv_t), intent(in) :: self
+        logical, pointer, intent(in) :: l
+        print *, associated(l)
+    end subroutine
+    subroutine cc1_vfv_calls(x, i, r, l)
+        type(cc1_vfv_t), intent(in) :: x
+        integer, intent(inout) :: i
+        real, allocatable, intent(in) :: r(:)
+        logical, pointer, intent(in) :: l
+        call x%g((i))  ! {Error} Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+        call x%g((r))  ! {Error} the actual argument is an expression, but the dummy argument 'r' is allocatable
+        call use_pointer(x, (l))  ! {Error} the actual argument is an expression, but the dummy argument 'l' is a pointer
+        call x%g(i)
+        call x%g(r)
+        call use_pointer(x, l)
+    end subroutine
+end module

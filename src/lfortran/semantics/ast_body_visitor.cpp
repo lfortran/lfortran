@@ -14190,7 +14190,8 @@ public:
         }
         check_passed_object_definable(final_sym, v_expr);
         ASRUtils::insert_self_arg(al, final_sym, call_args, n_call_args, v_expr);
-        set_by_value_actuals(call_args, n_call_args, f);
+        set_by_value_actuals(call_args, n_call_args,
+            ASRUtils::get_function(final_sym));
         tmp = ASRUtils::make_SubroutineCall_t_util(al, x.base.base.loc,
                 final_sym, original_sym, call_args, n_call_args, v_expr, &cast_stmt, compiler_options.implicit_argument_casting, current_scope, current_function_dependencies);
         if (component_procedure != nullptr) {
