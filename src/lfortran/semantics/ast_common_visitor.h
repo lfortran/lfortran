@@ -8935,6 +8935,18 @@ public:
                 throw SemanticAbort();
             }
         }
+        if (component && variable && variable->m_intent != ASR::intentType::Local) {
+            diag.add(Diagnostic(
+                variable->m_intent == ASR::intentType::ReturnVar
+                    ? "a component of a function result cannot be initialized "
+                        "by a DATA statement"
+                    : "a component of a dummy argument cannot be initialized "
+                        "by a DATA statement",
+                Level::Error, Stage::Semantic, {
+                    Label("", {object->base.loc})
+                }));
+            throw SemanticAbort();
+        }
         return component;
     }
 

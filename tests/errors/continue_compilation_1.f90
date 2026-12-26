@@ -7984,6 +7984,23 @@ subroutine cc1_data_component()
     data v%q /3/  ! {Error} a pointer component can only be initialized by null() or a target in a DATA statement
 end subroutine
 
+subroutine cc1_data_component_dummy(v)
+    type :: cc1_dcd_t
+        integer :: k
+    end type
+    type(cc1_dcd_t) :: v
+    data v%k /3/  ! {Error} a component of a dummy argument cannot be initialized by a DATA statement
+end subroutine
+
+function cc1_data_component_result() result(r)
+    type :: cc1_dcr_t
+        integer :: k
+    end type
+    type(cc1_dcr_t) :: r
+    data r%k /3/  ! {Error} a component of a function result cannot be initialized by a DATA statement
+    r%k = 1
+end function
+
 block data cc1_data_component_target
     type :: cc1_dct_t
         sequence
