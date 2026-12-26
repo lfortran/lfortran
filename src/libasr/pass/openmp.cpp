@@ -4774,6 +4774,11 @@ class ParallelRegionVisitor :
                 case ASR::reduction_opType::ReduceOR:
                 case ASR::reduction_opType::ReduceNEQV:
                     return b.Assignment(target, b.bool_t(false, red_type));
+                case ASR::reduction_opType::ReduceIOR:
+                case ASR::reduction_opType::ReduceIEOR:
+                    return b.Assignment(target, b.i_t(0, red_type));
+                case ASR::reduction_opType::ReduceIAND:
+                    return b.Assignment(target, b.i_t(-1, red_type));
                 default:
                     throw LCompilersException("Unsupported reduction operation");
             }
@@ -4820,6 +4825,12 @@ class ParallelRegionVisitor :
                     return b.Assignment(target, ASRUtils::EXPR(ASR::make_LogicalBinOp_t(al,
                         loc, target, ASR::logicalbinopType::NEqv, value,
                         ASRUtils::expr_type(target), nullptr)));
+                case ASR::reduction_opType::ReduceIAND:
+                    return b.Assignment(target, b.And(target, value));
+                case ASR::reduction_opType::ReduceIOR:
+                    return b.Assignment(target, b.Or(target, value));
+                case ASR::reduction_opType::ReduceIEOR:
+                    return b.Assignment(target, b.Xor(target, value));
                 default:
                     throw LCompilersException("Unsupported reduction operation");
             }

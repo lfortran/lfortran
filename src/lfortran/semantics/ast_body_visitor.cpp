@@ -17326,6 +17326,12 @@ public:
                         op = ASR::reduction_opType::ReduceEQV;
                     } else if ( reduction_op == ".neqv." ) {
                         op = ASR::reduction_opType::ReduceNEQV;
+                    } else if ( reduction_op == "iand" ) {
+                        op = ASR::reduction_opType::ReduceIAND;
+                    } else if ( reduction_op == "ior" ) {
+                        op = ASR::reduction_opType::ReduceIOR;
+                    } else if ( reduction_op == "ieor" ) {
+                        op = ASR::reduction_opType::ReduceIEOR;
                     } else {
                         diag.add(Diagnostic(
                             "The reduction operator "+ reduction_op
@@ -17477,6 +17483,22 @@ public:
                             if (!ASRUtils::is_logical(*var_type)) {
                                 diag.add(Diagnostic(
                                     "reduction variable must be of type logical, found "
+                                    + ASRUtils::type_to_str_with_kind(var_type, vars[k]),
+                                    Level::Error, Stage::Semantic, {
+                                        Label("", {loc})
+                                    }));
+                                throw SemanticAbort();
+                            }
+                        }
+                    } else if (op == ASR::reduction_opType::ReduceIAND
+                            || op == ASR::reduction_opType::ReduceIOR
+                            || op == ASR::reduction_opType::ReduceIEOR) {
+                        for (size_t k = 0; k < vars.size(); k++) {
+                            ASR::ttype_t* var_type = ASRUtils::type_get_past_allocatable_pointer(
+                                ASRUtils::expr_type(vars[k]));
+                            if (!ASRUtils::is_integer(*var_type)) {
+                                diag.add(Diagnostic(
+                                    "reduction variable must be of type integer, found "
                                     + ASRUtils::type_to_str_with_kind(var_type, vars[k]),
                                     Level::Error, Stage::Semantic, {
                                         Label("", {loc})
