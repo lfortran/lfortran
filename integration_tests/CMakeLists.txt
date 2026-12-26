@@ -3445,6 +3445,7 @@ RUN(NAME parenthesized_argument_09 LABELS gfortran llvm)
 # GFortran passes `(c ? x : y)` in parentheses and the pointer that a defined
 # operation returns by reference
 RUN(NAME parenthesized_argument_10 LABELS llvm)
+RUN(NAME parenthesized_argument_11 LABELS gfortran llvm)
 RUN(NAME parenthesized_argument_12 LABELS gfortran llvm)
 RUN(NAME parenthesized_operand_01 LABELS gfortran llvm)
 # GFortran does not copy operands of derived type

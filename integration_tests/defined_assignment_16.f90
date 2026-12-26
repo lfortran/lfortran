@@ -17,6 +17,7 @@ module defined_assignment_16_mod
     end type
     class(u), allocatable :: w
     integer :: i = 1, a(3) = [1, 2, 3]
+    integer, target :: j = 1
     character(3) :: s = "abc"
     logical :: l = .true.
 contains
@@ -24,8 +25,10 @@ contains
         type(t), intent(inout) :: x
         integer, intent(in) :: y
         i = -9
+        j = -9
         x%n = y
         i = 1
+        j = 1
     end subroutine
 
     subroutine assign_array(x, y)
@@ -92,13 +95,13 @@ program defined_assignment_16
     if (x%n /= 3) error stop 6
     x = host
     if (x%n /= 3) error stop 7
-    call assign_dummy(i)
+    call assign_dummy(j)
     allocate(w)
     k = w
     if (k /= 5) error stop 9
     k = (w)
     if (k /= 5) error stop 10
-    call assign_selector(x, a)
+    call assign_selector(x, [1, 2, 3])
     if (x%n /= 6) error stop 11
     print *, "ok"
 contains
@@ -109,8 +112,10 @@ contains
         x%n = int(y)
     end subroutine
 
+    ! The procedure may change `j` while `y` is associated with it, because both
+    ! are targets
     subroutine assign_dummy(y)
-        integer, intent(in) :: y
+        integer, target, intent(inout) :: y
         type(t) :: z
         z = y
         if (z%n /= 1) error stop 8

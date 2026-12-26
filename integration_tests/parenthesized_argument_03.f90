@@ -100,6 +100,14 @@ contains
         call set(1)
     end function
 
+    ! `transfer(y, y)` is a value, too
+    subroutine check_transfer(x, y)
+        character(*), intent(in) :: x
+        character(*), intent(inout) :: y
+        y = repeat("z", len(y))
+        if (x /= repeat("a", len(x))) error stop 15
+    end subroutine
+
     integer function length(x)
         character(*), intent(in) :: x
         call set(3)
@@ -130,5 +138,6 @@ program parenthesized_argument_03
         if (length((s)) + length((text)) /= 10) error stop 11
         if (any(items((lists(i - i / 3))) + items((list)) /= [2])) error stop 14
     end do
+    call check_transfer(transfer(s, s), s)
     print *, "ok"
 end program

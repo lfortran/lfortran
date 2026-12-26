@@ -4285,11 +4285,130 @@ bool may_defined_assignment_value_share_target(ASR::expr_t* target,
         dummies_sharing_actual.count(target_root) > 0;
 }
 
+// Whether `x` or a part of it is a pointer
+static bool contains_pointer(ASR::expr_t* x) {
+    class PointerFinder: public ASR::BaseWalkVisitor<PointerFinder> {
+    public:
+        bool found = false;
+        PointerFinder() { visit_compile_time_value = false; }
+        void visit_ttype(const ASR::ttype_t& /*x*/) {}
+        void visit_expr(const ASR::expr_t& x) {
+            found = found || ASRUtils::is_pointer(
+                ASRUtils::expr_type(const_cast<ASR::expr_t*>(&x)));
+            ASR::BaseWalkVisitor<PointerFinder>::visit_expr(x);
+        }
+    } finder;
+    finder.visit_expr(*x);
+    return finder.found;
+}
+
+// The variable whose storage the designator `x` is a part of, or nullptr if
+// another variable or a pointer may refer to that storage, too
+static ASR::symbol_t* get_root_of_unaliased_storage(ASR::expr_t* x,
+        const DummiesSharingActualType& dummies_sharing_actual) {
+    ASR::expr_t* base = ASRUtils::get_designator_base(x);
+    if( !ASR::is_a<ASR::Var_t>(*base) || !is_unaliased_designator(base) ||
+            contains_pointer(x) ) {
+        return nullptr;
+    }
+    ASR::symbol_t* root = get_associated_symbol(ASRUtils::symbol_get_past_external(
+        ASR::down_cast<ASR::Var_t>(base)->m_v));
+    return dummies_sharing_actual.count(root) > 0 ? nullptr : root;
+}
+
+// Whether an object of the type of `declaration`, a variable or a component,
+// holds the address of a target: a C address or a pointer component. A
+// polymorphic object can have a dynamic type that does.
+static bool may_hold_address(const ASR::Variable_t* declaration,
+        std::set<ASR::symbol_t*>& visited) {
+    ASR::ttype_t* type = ASRUtils::extract_type(declaration->m_type);
+    if( ASR::is_a<ASR::CPtr_t>(*type) || ASRUtils::is_class_type(type) ) {
+        return true;
+    }
+    if( !ASR::is_a<ASR::StructType_t>(*type) ) {
+        return false;
+    }
+    ASR::symbol_t* struct_sym = ASRUtils::symbol_get_past_external(
+        declaration->m_type_declaration);
+    while( struct_sym != nullptr && ASR::is_a<ASR::Struct_t>(*struct_sym) ) {
+        if( !visited.insert(struct_sym).second ) {
+            return false;
+        }
+        ASR::Struct_t* struct_type = ASR::down_cast<ASR::Struct_t>(struct_sym);
+        for( size_t i = 0; i < struct_type->n_members; i++ ) {
+            ASR::symbol_t* member = ASRUtils::symbol_get_past_external(
+                struct_type->m_symtab->get_symbol(struct_type->m_members[i]));
+            if( ASR::is_a<ASR::Variable_t>(*member) &&
+                    (ASRUtils::is_pointer(ASRUtils::symbol_type(member)) ||
+                     may_hold_address(ASR::down_cast<ASR::Variable_t>(member),
+                        visited)) ) {
+                return true;
+            }
+        }
+        struct_sym = struct_type->m_parent == nullptr ? nullptr :
+            ASRUtils::symbol_get_past_external(struct_type->m_parent);
+    }
+    return false;
+}
+
+// Whether the pure procedure `procedure` may define a variable that is not an
+// actual argument: a target whose address a VALUE dummy argument holds, or any
+// dummy argument that is a C address (F2023 15.7). The dummy argument `skipped`
+// is not taken into account.
+static bool may_pure_procedure_define_target(const ASR::Function_t& procedure,
+        size_t skipped) {
+    for( size_t i = 0; i < procedure.n_args; i++ ) {
+        if( i == skipped ) {
+            continue;
+        }
+        ASR::Variable_t* dummy = ASRUtils::expr_to_variable_or_null(procedure.m_args[i]);
+        std::set<ASR::symbol_t*> visited;
+        if( dummy != nullptr && (dummy->m_value_attr ||
+                    ASR::is_a<ASR::CPtr_t>(*ASRUtils::extract_type(dummy->m_type))) &&
+                may_hold_address(dummy, visited) ) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether a reference to the pure procedure `procedure` may change the variable
+// that is its actual argument `i`, which the dummy argument has a copy of:
+// through another argument that it may define and that may share storage with it
+// or with a variable in one of its subscripts, or through an address that it gets.
+static bool may_pure_procedure_change_value(const ASR::call_arg_t* args,
+        size_t n_args, size_t i, const ASR::Function_t& procedure,
+        const DummiesSharingActualType& dummies_sharing_actual) {
+    ASR::symbol_t* root = get_root_of_unaliased_storage(args[i].m_value,
+        dummies_sharing_actual);
+    if( root == nullptr && may_pure_procedure_define_target(procedure, i) ) {
+        return true;
+    }
+    for( size_t j = 0; j < n_args; j++ ) {
+        ASR::Variable_t* dummy = j < procedure.n_args ?
+            ASRUtils::expr_to_variable_or_null(procedure.m_args[j]) : nullptr;
+        bool is_defined = dummy == nullptr || (!dummy->m_value_attr &&
+            dummy->m_intent != ASR::intentType::In);
+        if( j == i || args[j].m_value == nullptr || !is_defined ) {
+            continue;
+        }
+        ASR::symbol_t* other_root = get_root_of_unaliased_storage(args[j].m_value,
+            dummies_sharing_actual);
+        if( root == nullptr || other_root == nullptr || root == other_root ||
+                ASRUtils::expr_references_symbol(args[i].m_value, other_root) ) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Whether `procedure` may define the variable `value`, which is not one of its
 // actual arguments. A pure procedure defines no other variable. No procedure
 // can access a local variable that is not associated with any other variable
 // (see is_unaliased_designator), except for the internal procedures of its
-// scoping unit and, if it is saved, a recursive call.
+// scoping unit and, if it is saved, a recursive call. The same holds for a dummy
+// argument: what is associated with it, such as a variable of a module, may only
+// be changed through the dummy argument (F2023 15.5.2.14).
 bool may_be_defined_by_procedure(ASR::expr_t* value, ASR::symbol_t* procedure) {
     ASR::Function_t* function = ASRUtils::get_function(procedure);
     if( function != nullptr && ASRUtils::get_FunctionType(function)->m_pure ) {
@@ -4303,7 +4422,7 @@ bool may_be_defined_by_procedure(ASR::expr_t* value, ASR::symbol_t* procedure) {
     ASR::Variable_t* variable = ASR::down_cast<ASR::Variable_t>(root);
     ASR::asr_t* owner = variable->m_parent_symtab->asr_owner;
     if( owner == nullptr || !ASR::is_a<ASR::symbol_t>(*owner) ||
-            variable->m_intent != ASR::intentType::Local ||
+            variable->m_intent == ASR::intentType::ReturnVar ||
             !is_unaliased_designator(ASRUtils::get_past_array_physical_cast(value)) ) {
         return true;
     }
@@ -6169,19 +6288,15 @@ static bool may_be_absent(ASR::expr_t* value, const ASR::Variable_t* dummy) {
         (actual != nullptr && actual->m_presence == ASR::presenceType::Optional);
 }
 
-// Whether the scalar argument `i` of an elemental reference to `procedure` with
-// an array argument is a value that the procedure may change by defining a
-// variable, such as `x` in `x(1) + 0`, or `k` for a VALUE dummy argument. It is
-// evaluated before the loop over the elements.
-static bool is_evaluated_before_elemental_loop(const ASR::call_arg_t* args,
+// Whether the argument `i` of an elemental reference to `procedure` with an array
+// argument is a scalar that is present and not a constant, so that it can be
+// evaluated before the loop over the elements
+static bool can_evaluate_before_elemental_loop(const ASR::call_arg_t* args,
         size_t i, ASR::symbol_t* procedure) {
     ASR::expr_t* value = args[i].m_value;
     ASR::Function_t* function = ASRUtils::get_function(procedure);
-    if( value == nullptr || args[i].m_by_reference || function == nullptr ||
-            i >= function->n_args ||
-            ASRUtils::is_value_constant(ASRUtils::expr_value(value)) ||
-            (function->m_return_var != nullptr &&
-             ASRUtils::get_FunctionType(function)->m_pure) ) {
+    if( value == nullptr || function == nullptr || i >= function->n_args ||
+            ASRUtils::is_value_constant(ASRUtils::expr_value(value)) ) {
         return false;
     }
     ASR::Variable_t* dummy = ASRUtils::expr_to_variable_or_null(function->m_args[i]);
@@ -6191,7 +6306,22 @@ static bool is_evaluated_before_elemental_loop(const ASR::call_arg_t* args,
     ASR::ttype_t* type = ASRUtils::type_get_past_allocatable_pointer(
         ASRUtils::expr_type(value));
     return ASR::is_a<ASR::Integer_t>(*type) || ASR::is_a<ASR::Real_t>(*type) ||
-        ASR::is_a<ASR::Complex_t>(*type) || ASR::is_a<ASR::Logical_t>(*type);
+        ASR::is_a<ASR::Complex_t>(*type) || ASR::is_a<ASR::Logical_t>(*type) ||
+        ASR::is_a<ASR::String_t>(*type) || ASR::is_a<ASR::StructType_t>(*type);
+}
+
+// Whether the scalar argument `i` of an elemental reference to `procedure` with
+// an array argument is a value that the procedure may change by defining a
+// variable, such as `x` in `x(1) + 0`, or `k` for a VALUE dummy argument. It is
+// evaluated before the loop over the elements.
+static bool is_evaluated_before_elemental_loop(const ASR::call_arg_t* args,
+        size_t i, ASR::symbol_t* procedure) {
+    ASR::Function_t* function = ASRUtils::get_function(procedure);
+    return !args[i].m_by_reference &&
+        can_evaluate_before_elemental_loop(args, i, procedure) &&
+        !(function->m_return_var != nullptr &&
+          ASRUtils::get_FunctionType(function)->m_pure &&
+          !may_pure_procedure_define_target(*function, i));
 }
 
 // Whether the dummy argument `i` of `procedure` has the VALUE attribute and its
@@ -6544,6 +6674,24 @@ class ElementalValueDummyCopy {
 
 };
 
+// Whether `x` is the characters of a variable, seen as another character type:
+// `transfer(v, c)` does not store its result in memory of its own
+static bool is_character_view_of_variable(ASR::expr_t* x) {
+    if( x == nullptr ) {
+        return false;
+    }
+    x = ASRUtils::get_past_array_physical_cast(x);
+    if( !ASR::is_a<ASR::BitCast_t>(*x) ||
+            ASRUtils::is_value_constant(ASRUtils::expr_value(x)) ||
+            ASRUtils::is_array(ASRUtils::expr_type(x)) ||
+            !ASRUtils::is_character(*ASRUtils::expr_type(x)) ) {
+        return false;
+    }
+    ASR::expr_t* source = ASR::down_cast<ASR::BitCast_t>(x)->m_source;
+    return ASRUtils::is_variable_designator(source) ||
+        is_character_view_of_variable(source);
+}
+
 // Whether the argument `i` of a call of `procedure` is a variable that is copied
 // into a temporary before the statement. The backend copies a scalar of another
 // intrinsic type at the call instead, because the call is not always evaluated,
@@ -6559,6 +6707,12 @@ static bool is_copied_before_statement(const ASR::call_arg_t* args, size_t i,
         return false;
     }
     if( is_copied_for_value_dummy(args, i, procedure) ) {
+        return true;
+    }
+    ASR::Function_t* function = ASRUtils::get_function(procedure);
+    if( is_character_view_of_variable(args[i].m_value) &&
+            !(function != nullptr && function->m_return_var != nullptr &&
+              ASRUtils::get_FunctionType(function)->m_pure) ) {
         return true;
     }
     if( !ASRUtils::is_variable_passed_by_value(args, i, procedure) ) {
@@ -7247,6 +7401,31 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         x_m_args_vec.push_back(al, call_arg);
     }
 
+    // Whether the scalar argument `i` of a reference to the elemental function
+    // `procedure` reads the array that the assignment defines element by element
+    // with the results, such as `x(1)` in `x = f(x(1), x)`
+    bool is_changed_by_elementwise_assignment(const ASR::call_arg_t* args, size_t i,
+            ASR::symbol_t* procedure) {
+        if( lhs_var == nullptr || inside_where ||
+                !can_evaluate_before_elemental_loop(args, i, procedure) ) {
+            return false;
+        }
+        ASR::Function_t* function = ASRUtils::get_function(procedure);
+        ASR::Variable_t* dummy = ASRUtils::EXPR2VAR(function->m_args[i]);
+        return function->m_return_var != nullptr &&
+            (dummy->m_value_attr || dummy->m_intent == ASR::intentType::In) &&
+            may_read_storage_of(args[i].m_value, lhs_var);
+    }
+
+    // Whether the scalar `value` may read an element of the array `variable`
+    bool may_read_storage_of(ASR::expr_t* value, ASR::expr_t* variable) {
+        ASR::symbol_t* root = get_root_var(variable);
+        return contains_pointer(value) ||
+            (root != nullptr && ASRUtils::expr_references_symbol(value, root)) ||
+            can_rhs_refer_to_lhs(al, variable, ASRUtils::get_designator_base(value),
+                dummies_sharing_actual);
+    }
+
     // Whether the argument `i` of a call of `procedure` is copied into a temporary
     // before the current statement
     bool is_argument_copied(const ASR::call_arg_t* args, size_t i,
@@ -7324,11 +7503,17 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                 }
             }
             if( is_elemental_array_call && current_body &&
-                    is_evaluated_before_elemental_loop(x_m_args, i, procedure) ) {
+                    (is_evaluated_before_elemental_loop(x_m_args, i, procedure) ||
+                     is_changed_by_elementwise_assignment(x_m_args, i, procedure)) ) {
                 visit_call_arg(arg_item);
-                arg_item.m_value = create_and_declare_temporary_variable_for_scalar(
-                    arg_item.m_value, name_hint, al, current_body, current_scope,
-                    exprs_with_target);
+                arg_item.m_value = ASRUtils::is_class_type(ASRUtils::extract_type(
+                        ASRUtils::expr_type(arg_item.m_value))) ||
+                        ASRUtils::is_struct(*ASRUtils::extract_type(
+                            ASRUtils::expr_type(arg_item.m_value))) ?
+                    copy_value_of_designator(arg_item.m_value, name_hint) :
+                    create_and_declare_temporary_variable_for_scalar(
+                        arg_item.m_value, name_hint, al, current_body, current_scope,
+                        exprs_with_target);
                 arg_item.m_by_reference = true; // to the temporary
                 push_arg(arg_item);
                 continue;
@@ -8136,15 +8321,18 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
     void copy_defined_assignment_value_changed_by_call(ASR::Assignment_t& x) {
         ASR::SubroutineCall_t* call = ASR::down_cast<ASR::SubroutineCall_t>(
             x.m_overloaded);
-        if( call->n_args != 2 || call->m_args[1].m_by_reference ||
-                !ASRUtils::is_variable_designator(call->m_args[1].m_value) ) {
+        if( call->n_args != 2 || call->m_args[1].m_by_reference ) {
             return;
         }
         ASR::expr_t* value = call->m_args[1].m_value;
+        bool is_view = is_character_view_of_variable(value);
+        if( !is_view && !ASRUtils::is_variable_designator(value) ) {
+            return;
+        }
         // To the temporary, or to `x2` itself if nothing can tell the difference
         call->m_args[1].m_by_reference = true;
         if( inside_where || call->m_args[0].m_value == nullptr ||
-                (!may_defined_assignment_value_share_target(call->m_args[0].m_value,
+                (!is_view && !may_defined_assignment_value_share_target(call->m_args[0].m_value,
                     value, dummies_sharing_actual) &&
                  !may_be_defined_by_procedure(value, call->m_name)) ) {
             ASRUtils::set_by_reference(call->m_args, call->n_args, call->m_name);
@@ -8160,9 +8348,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             call->m_dt = temporary;
         }
         ASRUtils::set_by_reference(call->m_args, call->n_args, call->m_name);
-        if( x.m_value == value ) {
-            x.m_value = temporary;
-        } else if( x.m_value == designator ) {
+        if( x.m_value == value || x.m_value == designator ) {
             x.m_value = uncast_temporary;
         }
     }
@@ -9397,14 +9583,6 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         replaced_call_arg = false;
         bool into_section_target = false;
         if constexpr (std::is_same_v<T, ASR::FunctionCall_t>) {
-            if (ASRUtils::get_FunctionType(x.m_name)->m_pure) {
-                // A pure function defines nothing that an actual argument
-                // could share storage with, so that no copy is needed
-                for (size_t i = 0; i < x.n_args; i++) {
-                    x.m_args[i].m_by_reference = true;
-                }
-                ASRUtils::set_by_reference(x.m_args, x.n_args, x.m_name);
-            }
             ASR::expr_t* call_expr = const_cast<ASR::expr_t*>(&x.base);
             if (ASRUtils::ElementwiseReduction::is_elemental_function_reference(
                     call_expr)) {
@@ -9418,6 +9596,16 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             }
         }
         pass_defined_operations_as_references(x.m_args, x.n_args, x.m_name);
+        ASR::Function_t* called = ASRUtils::get_function(x.m_name);
+        if (called && ASRUtils::get_FunctionType(called)->m_pure) {
+            // No copy is needed of a variable that the call cannot change
+            for (size_t i = 0; i < x.n_args; i++) {
+                if (ASRUtils::is_variable_passed_by_value(x.m_args, i, x.m_name)) {
+                    x.m_args[i].m_by_reference = !may_pure_procedure_change_value(
+                        x.m_args, x.n_args, i, *called, dummies_sharing_actual);
+                }
+            }
+        }
         std::vector<ASR::expr_t*> original_args;
         original_args.reserve(x.n_args);
         std::vector<bool> by_value(x.n_args);
