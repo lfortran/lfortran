@@ -780,6 +780,16 @@ RUN(NAME value_attribute_05 LABELS gfortran llvm EXTRAFILES value_attribute_05c.
 RUN(NAME value_attribute_06 LABELS gfortran llvm)
 RUN(NAME value_attribute_07 LABELS llvm)
 RUN(NAME value_attribute_08 LABELS llvm)
+RUN(NAME percent_val_01 LABELS gfortran llvm EXTRAFILES percent_val_01b.f90
+    EXTRA_ARGS --implicit-interface GFORTRAN_ARGS -fallow-argument-mismatch) # %VAL(arg) actual arguments
+RUN(NAME percent_val_02 LABELS gfortran llvm EXTRAFILES percent_val_02b.f90
+    EXTRA_ARGS --fixed-form --implicit-interface --implicit-typing GFORTRAN_ARGS -ffixed-form)
+RUN(NAME percent_val_06 LABELS gfortran llvm EXTRA_ARGS --implicit-interface
+    GFORTRAN_ARGS -fallow-argument-mismatch) # integers for a real dummy argument
+RUN(NAME percent_val_05 LABELS llvm EXTRA_ARGS --implicit-interface)
+RUN(NAME percent_val_04 LABELS gfortran llvm EXTRA_ARGS --implicit-interface
+    GFORTRAN_ARGS -fallow-argument-mismatch) # the address and the length of a character argument
+RUN(NAME percent_val_03 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 RUN(NAME volatile_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm)
 RUN(NAME volatile_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm)
 RUN(NAME volatile_03 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm)

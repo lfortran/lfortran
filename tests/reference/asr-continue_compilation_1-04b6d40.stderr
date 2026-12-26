@@ -9225,8 +9225,14 @@ semantic error: Symbol 'cc1_block_data' must be a variable or a procedure
      |    ~~~~~~~~~~~~~~~~~~~~~~~~~...
 ...
      |
-7657 |    end block data
-     | ...~~~~~~~~~~~~~~~ 'cc1_block_data' declared as a 'BlockData' here
+7659 |    ! %VAL passes an actual argument by value through an implicit interface only.
+     | ...~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 'cc1_block_data' declared as a 'BlockData' here
+
+semantic error: `%val` is only allowed for an actual argument of a procedure with an implicit interface, or for a dummy argument with the VALUE attribute
+    --> tests/errors/continue_compilation_1.f90:7663:24
+     |
+7663 |     call cc1_pv_target(%val(cc1_pv_i))  ! {Error}
+     |                        ^^^^^^^^^^^^^^ 
 
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9

@@ -7655,3 +7655,15 @@ block data cc1_block_data
     common /cc1_block_common/ cc1_block_x
     data cc1_block_x /1.0/
 end block data
+
+! %VAL passes an actual argument by value through an implicit interface only.
+subroutine cc1_percent_val()
+    integer :: cc1_pv_i
+    cc1_pv_i = 1
+    call cc1_pv_target(%val(cc1_pv_i))  ! {Error}
+contains
+    subroutine cc1_pv_target(i)
+        integer :: i
+        i = 2
+    end subroutine
+end subroutine

@@ -230,6 +230,8 @@ expr
     | Parenthesis(expr operand)
     | ConditionalExpr(expr test, expr body, expr orelse)
     | Nil()
+-- `%name(arg)` in an argument list, such as `%VAL(arg)` (an extension)
+    | ArgumentListFunction(identifier name, expr arg)
     | InferImpliedDoLoop(expr* values, identifier var, expr start, expr end,
         expr? increment)
 

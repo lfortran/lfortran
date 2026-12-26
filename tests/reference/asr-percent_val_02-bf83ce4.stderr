@@ -1,0 +1,17 @@
+semantic error: `%ref` is not supported in an argument list, only `%val` is
+ --> tests/errors/percent_val_02.f90:5:12
+  |
+5 |     call f(%ref(x))  ! {Error}
+  |            ^^^^^^^ 
+
+semantic error: `%loc` is not supported in an argument list, only `%val` is
+ --> tests/errors/percent_val_02.f90:6:12
+  |
+6 |     call f(%Loc(x))  ! {Error}
+  |            ^^^^^^^ 
+
+semantic error: `%ref` is not supported in an argument list, only `%val` is
+ --> tests/errors/percent_val_02.f90:7:11
+  |
+7 |     x = g(%ref(x))  ! {Error}
+  |           ^^^^^^^ 

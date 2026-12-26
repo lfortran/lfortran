@@ -540,6 +540,25 @@ semantics_only_cc = true
 options = "--implicit-interface --implicit-typing --implicit-arg-casting"
 
 [[test]]
+filename = "errors/percent_val_01.f90"
+asr_implicit_interface = true
+options = "--semantics-only --continue-compilation"
+
+[[test]]
+filename = "errors/percent_val_02.f90"
+asr_implicit_interface = true
+options = "--semantics-only --continue-compilation"
+
+[[test]]
+filename = "errors/percent_val_03.f90"
+asr_implicit_interface = true
+options = "--semantics-only --continue-compilation"
+
+[[test]]
+filename = "../integration_tests/percent_val_01.f90"
+ast_f90 = true
+
+[[test]]
 filename = "errors/implicit_interface_external_definition_01.f90"
 asr_implicit_interface = true
 

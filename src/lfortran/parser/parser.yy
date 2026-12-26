@@ -2943,6 +2943,7 @@ fnarray_arg
     | expr ":" expr ":" expr { $$ = ARRAY_COMP_DECL_abc($1, $3, $5, @$); }
     | id "=" expr            { $$ = ARRAY_COMP_DECL1k($1, $3, @$); }
     | "*" TK_INTEGER         { $$ = ARRAY_COMP_DECL_label($2, @$); }
+    | "%" id "(" expr ")"    { $$ = ARRAY_COMP_DECL_0i0(ARGUMENT_LIST_FUNCTION($2, $4, @$), @$); }
     ;
 
 coarray_arg_list
