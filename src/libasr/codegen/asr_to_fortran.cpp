@@ -2572,11 +2572,15 @@ public:
 
     // void visit_Assert(const ASR::Assert_t &x) {}
 
-    // Argument `i` of a call. Parentheses pass a variable by value.
+    // Argument `i` of a call. Parentheses pass a variable by value. A conditional
+    // expression without them would be a conditional argument, which passes the
+    // chosen variable.
     template <typename T>
     void visit_actual_argument(const T &x, size_t i) {
         visit_expr(*x.m_args[i].m_value);
-        if (ASRUtils::is_variable_passed_by_value(x.m_args, i, x.m_name)) {
+        if (ASRUtils::is_variable_passed_by_value(x.m_args, i, x.m_name) ||
+                (ASR::is_a<ASR::IfExp_t>(*x.m_args[i].m_value) &&
+                 !x.m_args[i].m_by_reference)) {
             src = "(" + src + ")";
         }
     }

@@ -639,6 +639,7 @@ public:
             ASR::call_arg_t absent;
             absent.loc = loc;
             absent.m_value = nullptr;
+            absent.m_by_reference = false;
             new_args.push_back(al, absent);
         }
         ASR::call_arg_t actual;

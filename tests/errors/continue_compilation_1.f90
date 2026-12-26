@@ -7866,6 +7866,11 @@ contains
         logical, pointer, intent(in) :: l
         print *, associated(l)
     end subroutine
+    function target_of(i) result(p)
+        integer, intent(in), target :: i
+        integer, pointer :: p
+        p => i
+    end function
     subroutine cc1_vfv_calls(x, i, r, l)
         type(cc1_vfv_t), intent(in) :: x
         integer, intent(inout) :: i
@@ -7874,6 +7879,7 @@ contains
         call x%g((i))  ! {Error} Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
         call x%g((r))  ! {Error} the actual argument is an expression, but the dummy argument 'r' is allocatable
         call use_pointer(x, (l))  ! {Error} the actual argument is an expression, but the dummy argument 'l' is a pointer
+        call define(x, +target_of(i))  ! {Error} Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
         call x%g(i)
         call x%g(r)
         call use_pointer(x, l)

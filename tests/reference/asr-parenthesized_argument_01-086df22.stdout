@@ -39,6 +39,58 @@
                                     []
                                     ()
                                 ),
+                            l:
+                                (Variable
+                                    2
+                                    l
+                                    []
+                                    Unspecified
+                                    ()
+                                    ()
+                                    Default
+                                    (Logical 4)
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
+                            m:
+                                (Variable
+                                    2
+                                    m
+                                    []
+                                    Unspecified
+                                    ()
+                                    ()
+                                    Default
+                                    (Integer 4)
+                                    ()
+                                    Source
+                                    Public
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
                             n:
                                 (Variable
                                     2
@@ -172,7 +224,9 @@
                             (IntegerConstant 3 (Integer 4) Decimal))]
                             PointerArray
                             Global
-                        )]
+                        )
+                        (Logical 4)
+                        (Integer 4)]
                         ()
                         Source
                         Implementation
@@ -188,7 +242,9 @@
                     )
                     []
                     [(Var 2 n)
-                    (Var 2 a)]
+                    (Var 2 a)
+                    (Var 2 l)
+                    (Var 2 m)]
                     [(SubroutineCall
                         2 show
                         ()
@@ -208,6 +264,54 @@
                         .true.)]
                         ()
                         .false.
+                    )
+                    (If
+                        ()
+                        (Var 2 l)
+                        [(SubroutineCall
+                            2 show
+                            ()
+                            [((Var 2 n)
+                            .false.)
+                            ((Var 2 a)
+                            .true.)]
+                            ()
+                            .false.
+                        )]
+                        [(SubroutineCall
+                            2 show
+                            ()
+                            [((Var 2 m)
+                            .false.)
+                            ((Var 2 a)
+                            .true.)]
+                            ()
+                            .false.
+                        )]
+                    )
+                    (If
+                        ()
+                        (Var 2 l)
+                        [(SubroutineCall
+                            2 show
+                            ()
+                            [((Var 2 n)
+                            .true.)
+                            ((Var 2 a)
+                            .true.)]
+                            ()
+                            .false.
+                        )]
+                        [(SubroutineCall
+                            2 show
+                            ()
+                            [((Var 2 m)
+                            .true.)
+                            ((Var 2 a)
+                            .true.)]
+                            ()
+                            .false.
+                        )]
                     )]
                     ()
                     Public

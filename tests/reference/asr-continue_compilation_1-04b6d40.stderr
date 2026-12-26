@@ -9415,22 +9415,28 @@ semantic error: the whole assumed-rank array 'b' cannot be used as an expression
      |                  ^^^ 
 
 semantic error: Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
-    --> tests/errors/continue_compilation_1.f90:7874:19
+    --> tests/errors/continue_compilation_1.f90:7879:19
      |
-7874 |         call x%g((i))  ! {Error} Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+7879 |         call x%g((i))  ! {Error} Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
      |                   ^ 
 
 semantic error: the actual argument is an expression, but the dummy argument 'r' is allocatable
-    --> tests/errors/continue_compilation_1.f90:7875:19
+    --> tests/errors/continue_compilation_1.f90:7880:19
      |
-7875 |         call x%g((r))  ! {Error} the actual argument is an expression, but the dummy argument 'r' is allocatable
+7880 |         call x%g((r))  ! {Error} the actual argument is an expression, but the dummy argument 'r' is allocatable
      |                   ^ 
 
 semantic error: the actual argument is an expression, but the dummy argument 'l' is a pointer
-    --> tests/errors/continue_compilation_1.f90:7876:30
+    --> tests/errors/continue_compilation_1.f90:7881:30
      |
-7876 |         call use_pointer(x, (l))  ! {Error} the actual argument is an expression, but the dummy argument 'l' is a pointer
+7881 |         call use_pointer(x, (l))  ! {Error} the actual argument is an expression, but the dummy argument 'l' is a pointer
      |                              ^ 
+
+semantic error: Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+    --> tests/errors/continue_compilation_1.f90:7882:25
+     |
+7882 |         call define(x, +target_of(i))  ! {Error} Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+     |                         ^^^^^^^^^^^^ 
 
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9

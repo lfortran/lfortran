@@ -7,6 +7,11 @@ module parenthesized_argument_07_mod
     end type
     integer :: calls = 0
 contains
+    integer function twice(n)
+        integer, intent(in) :: n
+        twice = 2*n
+    end function
+
     integer function total(a)
         integer, intent(in) :: a(:)
         calls = calls + 1
@@ -103,5 +108,28 @@ program parenthesized_argument_07
         c = (allocated(a) ? total((a)) : total((b)))
     end where
     if (any(c /= [1, 15, 15])) error stop
+
+    ! A function reference that is a conditional argument
+    b = [1, 2, 3]
+    calls = 0
+    call check(twice((allocated(a) ? total((a)) : 5)), 10, 19)
+    call check(calls, 0, 20)
+    call check(twice((allocated(a) ? 5 : total((b)))), 12, 21)
+    call check(calls, 1, 22)
+
+    ! The right operands of `.and.` and `.or.` are not evaluated either
+    if (allocated(a) .and. positive((a))) error stop
+    if (.not. (.not. allocated(a) .or. positive((a)))) error stop
+    n = 0
+    do while (n < 3 .and. positive((b(n+1:n+1))))
+        n = n + 1
+    end do
+    call check(n, 3, 23)
+
+    ! An inquiry does not evaluate its argument
+    calls = 0
+    if (kind(calls == 0 .and. positive((b))) /= kind(.true.)) error stop
+    if (storage_size(calls == 0 .and. positive((b))) /= 32) error stop
+    call check(calls, 0, 24)
     print *, "ok"
 end program

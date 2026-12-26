@@ -3430,10 +3430,15 @@ RUN(NAME parenthesized_argument_06 LABELS gfortran llvm)
 # gfortran 16 evaluates an argument in the arm that is not chosen
 RUN(NAME parenthesized_argument_07 LABELS llvm)
 RUN(NAME parenthesized_argument_08 LABELS gfortran llvm)
+RUN(NAME parenthesized_argument_09 LABELS gfortran llvm)
+# GFortran passes `(c ? x : y)` in parentheses and the pointer that a defined
+# operation returns by reference
+RUN(NAME parenthesized_argument_10 LABELS llvm)
 RUN(NAME parenthesized_operand_01 LABELS gfortran llvm)
 # GFortran does not copy operands of derived type
 RUN(NAME parenthesized_operand_02 LABELS llvm)
 RUN(NAME parenthesized_operand_03 LABELS gfortran llvm)
+RUN(NAME parenthesized_operand_04 LABELS llvm) # GFortran 16 passes a polymorphic operand in parentheses by reference
 RUN(NAME implicit_interface_01 LABELS gfortran llvmImplicit)
 RUN(NAME implicit_interface_02 LABELS gfortran llvmImplicit)
 RUN(NAME implicit_interface_03 LABELS gfortran llvmImplicit)

@@ -13390,11 +13390,13 @@ public:
         if (idx < 0) {
             return false;
         }
+        AST::expr_t *arg = conditional_arg_at(x.m_args, x.n_args,
+            x.m_keywords, idx);
         AST::ConditionalExpr_t *c = AST::down_cast<AST::ConditionalExpr_t>(
-            conditional_arg_at(x.m_args, x.n_args, x.m_keywords, idx));
+            skip_parentheses(arg));
         check_conditional_arg(c);
         check_conditional_arg_consequents(c);
-        {
+        if (!AST::is_a<AST::Parenthesis_t>(*arg)) {
             ASR::symbol_t *s = current_scope->resolve_symbol(
                 to_lower(x.m_name));
             if (s != nullptr && ASR::is_a<ASR::GenericProcedure_t>(

@@ -33,6 +33,30 @@ contains
         f_array = sum(x)
         a = [1, 2, 3]
     end function
+
+    subroutine check_selector(x)
+        integer, intent(inout) :: x(..)
+        select rank (x)
+        rank (0)
+            call add_one(+x, x)
+        rank (1)
+            call add_ones(+x, x)
+        end select
+    end subroutine
+
+    subroutine add_one(x, y)
+        integer, intent(in) :: x
+        integer, intent(inout) :: y
+        y = y + 1
+        if (x /= y - 1) error stop 8
+    end subroutine
+
+    subroutine add_ones(x, y)
+        integer, intent(in) :: x(:)
+        integer, intent(inout) :: y(:)
+        y = y + 1
+        if (any(x /= y - 1)) error stop 9
+    end subroutine
 end module
 
 program parenthesized_operand_03
@@ -45,5 +69,7 @@ program parenthesized_operand_03
     if (f_complex(+z) /= (1.0, 2.0)) error stop 5
     if (f_array(+a) /= 6) error stop 6
     if (f_array(+a(1:3:2)) /= 4) error stop 7
+    call check_selector(i)
+    call check_selector(a)
     print *, "ok"
 end program
