@@ -387,3 +387,86 @@ warning: Warning with a help
 )""");
     CHECK(out == ref);
 }
+
+TEST_CASE("Error Render: several diagnostics in several files") {
+    LocationManager lm;
+    // Adds the text of a file, which is kept in memory unless `on_disk`
+    uint32_t start = 0;
+    auto add_file = [&](const std::string &name, const std::string &text,
+            bool on_disk) {
+        LocationManager::FileLocations fl;
+        fl.in_filename = name;
+        if (on_disk) {
+            std::ofstream(name) << text;
+        } else {
+            fl.source = text;
+        }
+        lm.get_newlines(text, fl.in_newlines);
+        uint32_t size = LCompilers::LFortran::source_offset(text.size());
+        fl.out_start = {start, start + size};
+        fl.in_start = {0, size};
+        lm.files.push_back(fl);
+        start += size;
+        lm.file_ends.push_back(start);
+    };
+    // The last line of the first file has no newline
+    add_file("input1.txt", "one\ntwo\nthree", true);
+    add_file("input2.txt", "four\nfive\n", false);
+
+    LCompilers::diag::Diagnostics diagnostics;
+    auto add = [&](uint32_t first, uint32_t last) {
+        Location loc;
+        loc.first = first;
+        loc.last = last;
+        diagnostics.semantic_warning_label("A warning", {loc}, "label");
+    };
+    add(8, 12);
+    add(4, 6);
+    add(18, 21);
+    add(0, 2);
+    add(13, 16);
+
+    LCompilers::CompilerOptions options;
+    options.use_colors = false;
+    options.show_error_banner = false;
+    auto copy = diagnostics;
+    CHECK(copy.render(lm, options) == S(R"""(
+warning: A warning
+ --> input1.txt:3:1
+  |
+3 | three
+  | ^^^^^ label
+
+warning: A warning
+ --> input1.txt:2:1
+  |
+2 | two
+  | ^^^ label
+
+warning: A warning
+ --> input2.txt:2:1
+  |
+2 | five
+  | ^^^^ label
+
+warning: A warning
+ --> input1.txt:1:1
+  |
+1 | one
+  | ^^^ label
+
+warning: A warning
+ --> input2.txt:1:1
+  |
+1 | four
+  | ^^^^ label
+)"""));
+    options.error_format = "short";
+    CHECK(diagnostics.render(lm, options) == S(R"""(
+input1.txt:3-3:1-5: warning: A warning
+input1.txt:2-2:1-3: warning: A warning
+input2.txt:2-2:1-4: warning: A warning
+input1.txt:1-1:1-3: warning: A warning
+input2.txt:1-1:1-4: warning: A warning
+)"""));
+}
