@@ -3332,6 +3332,26 @@ static inline bool has_nested_implied_do_loop(ASR::expr_t** values, size_t n_val
     return false;
 }
 
+// Decodes the data designator `e`: `parts` receives its variable and the
+// components selected from it, and `indices` its subscripts and substring
+// bounds. Returns false if `e` is not a variable, element, section, component
+// or substring.
+bool decode_data_designator(ASR::expr_t* e, std::vector<ASR::symbol_t*>& parts,
+    std::vector<ASR::expr_t*>& indices);
+
+// Whether reading the input items `values` may define a value that a loop
+// bound, subscript or substring bound in `items` uses. The answer is
+// conservative: a variable counts as a whole, and so does all storage it may
+// share.
+bool input_items_may_locate(ASR::expr_t** values, size_t n_values,
+    ASR::expr_t** items, size_t n_items);
+
+// Whether an input item of the list `values` may locate another one, see
+// input_items_may_locate(), so that the list has to be processed in order:
+// each bound and subscript is evaluated only after the items before it have
+// been read.
+bool input_items_depend_on_each_other(ASR::expr_t** values, size_t n_values);
+
 // How many loops of the perfect loop nest `loops`, from the outermost one,
 // form a rectangular iteration space: the bounds of each of them read none
 // of the indices of the loops around it in the nest. A collapsed iteration

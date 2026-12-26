@@ -1,0 +1,13 @@
+{
+    "basename": "llvm-read_implied_do_item_01-e4ddaef",
+    "cmd": "lfortran --no-color --show-llvm {infile} -o {outfile}",
+    "infile": "tests/errors/read_implied_do_item_01.f90",
+    "infile_hash": "cf381c4e9d395d1830840ef464cefdaf36e77350e81b211db41879b7",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "llvm-read_implied_do_item_01-e4ddaef.stderr",
+    "stderr_hash": "4701f0b6d6c14d4e7e4f82b9fd63f3a1a49572785c9767251ab86d9d",
+    "returncode": 1
+}
