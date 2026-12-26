@@ -6888,8 +6888,8 @@ RUN(NAME save_26 LABELS llvm) # gfortran 13 at CI rejects procedure targets in i
 RUN(NAME save_27 LABELS gfortran llvm EXTRAFILES save_27_sub.f90)
 RUN(NAME save_28 LABELS llvm) # not gfortran: GFortran 15.2 at CI loses the length of a SAVE deferred-length character array between calls
 RUN(NAME save_29 LABELS gfortran llvm)
-RUN(NAME save_30 LABELS gfortran llvm)
-RUN(NAME save_31 LABELS gfortran llvm)
+RUN(NAME save_30 LABELS gfortran llvm c)
+RUN(NAME save_31 LABELS gfortran llvm c)
 RUN(NAME save_32 LABELS gfortran llvm)
 RUN(NAME save_33 LABELS gfortran llvm)
 RUN(NAME save_34 LABELS gfortran llvm)
