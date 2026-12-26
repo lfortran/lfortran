@@ -15473,6 +15473,13 @@ static void read_list_directed_logical(bool *p, const list_directed_input *in,
 
 // Logical read API
 
+// The distance, in elements of `size` bytes, of the `count` equally spaced
+// elements of an array from `first` to `last`
+LFORTRAN_API int64_t _lfortran_element_stride(char *first, char *last, int64_t count, int64_t size)
+{
+    return count > 1 && size > 0 ? (last - first) / (size * (count - 1)) : 1;
+}
+
 LFORTRAN_API void _lfortran_read_array_int8(int8_t *p, int array_size, int32_t stride, int32_t unit_num, int32_t *iostat)
 {
     if (read_already_failed(iostat)) return;

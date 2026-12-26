@@ -6660,15 +6660,24 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
         }
 
         // An input item is defined by the READ statement.
+        void define_input_item(ASR::expr_t *item) {
+            ASR::expr_t *e = ASRUtils::get_past_array_physical_cast(item);
+            if (ASR::is_a<ASR::CoarrayRef_t>(*e)) {
+                replacer.defined_refs[ASR::down_cast<ASR::CoarrayRef_t>(e)] =
+                    CoarrayPrifReplacer::WriteBack::AfterStatement;
+            }
+        }
+
         void visit_FileRead(const ASR::FileRead_t &x) {
             for (size_t i = 0; i < x.n_values; i++) {
-                ASR::expr_t *e = ASRUtils::get_past_array_physical_cast(x.m_values[i]);
-                if (ASR::is_a<ASR::CoarrayRef_t>(*e)) {
-                    replacer.defined_refs[ASR::down_cast<ASR::CoarrayRef_t>(e)] =
-                        CoarrayPrifReplacer::WriteBack::AfterStatement;
-                }
+                define_input_item(x.m_values[i]);
             }
             ASR::CallReplacerOnExpressionsVisitor<CoarrayPrifVisitor>::visit_FileRead(x);
+        }
+
+        void visit_FileReadItem(const ASR::FileReadItem_t &x) {
+            define_input_item(x.m_value);
+            ASR::CallReplacerOnExpressionsVisitor<CoarrayPrifVisitor>::visit_FileReadItem(x);
         }
 
         // A coindexed internal file is defined by the WRITE statement.
