@@ -3866,13 +3866,81 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             stmts.push_back(b.DoLoop(idl->m_var, start, end, body, step));
         }
 
+        // Whether the integer `x`, a subscript or a bound, can be evaluated
+        // after an error, too. With bounds checking it must not depend on what
+        // the statement reads: it only uses constants and `loop_vars`, the
+        // variables of loops with such bounds.
+        bool can_evaluate_after_error(ASR::expr_t* x,
+                const std::set<ASR::symbol_t*>& loop_vars) {
+            int64_t value;
+            if (!x || ASRUtils::extract_value(ASRUtils::expr_value(x), value)) return true;
+            if (ASR::is_a<ASR::Var_t>(*x)) {
+                ASR::symbol_t* sym = ASR::down_cast<ASR::Var_t>(x)->m_v;
+                if (loop_vars.count(sym) > 0) return true;
+                ASR::symbol_t* var = ASRUtils::symbol_get_past_external(sym);
+                return !pass_options.bounds_checking && ASR::is_a<ASR::Variable_t>(*var) &&
+                    ASR::is_a<ASR::Integer_t>(*ASRUtils::symbol_type(var)) &&
+                    ASR::down_cast<ASR::Variable_t>(var)->m_presence !=
+                        ASR::presenceType::Optional;
+            }
+            if (ASR::is_a<ASR::Cast_t>(*x)) {
+                ASR::Cast_t* cast = ASR::down_cast<ASR::Cast_t>(x);
+                return cast->m_kind == ASR::cast_kindType::IntegerToInteger &&
+                    can_evaluate_after_error(cast->m_arg, loop_vars);
+            }
+            if (!ASR::is_a<ASR::IntegerBinOp_t>(*x)) return false;
+            ASR::IntegerBinOp_t* op = ASR::down_cast<ASR::IntegerBinOp_t>(x);
+            return (op->m_op == ASR::binopType::Add || op->m_op == ASR::binopType::Sub ||
+                    op->m_op == ASR::binopType::Mul) &&
+                can_evaluate_after_error(op->m_left, loop_vars) &&
+                can_evaluate_after_error(op->m_right, loop_vars);
+        }
+
+        // Whether the input item `item` needs no test of the status: the
+        // runtime ignores a transfer after an error, and nothing else of the
+        // item can fail or define a variable. This holds for variables, for
+        // elements of arrays of intrinsic type that are not pointers, and for
+        // loops of such items, which end after their first iteration.
+        bool can_transfer_after_error(ASR::expr_t* item,
+                std::set<ASR::symbol_t*> loop_vars) {
+            if (ASR::is_a<ASR::Var_t>(*item)) return true;
+            if (ASR::is_a<ASR::ImpliedDoLoop_t>(*item)) {
+                ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(item);
+                for (ASR::expr_t* bound : {idl->m_start, idl->m_end, idl->m_increment}) {
+                    if (!can_evaluate_after_error(bound, loop_vars)) return false;
+                }
+                loop_vars.insert(ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v);
+                for (size_t i = 0; i < idl->n_values; i++) {
+                    if (!can_transfer_after_error(idl->m_values[i], loop_vars)) return false;
+                }
+                return true;
+            }
+            if (!ASR::is_a<ASR::ArrayItem_t>(*item)) return false;
+            ASR::ArrayItem_t* element = ASR::down_cast<ASR::ArrayItem_t>(item);
+            if (!ASR::is_a<ASR::Var_t>(*element->m_v) ||
+                    ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(element->m_type)) ||
+                    ASRUtils::is_pointer(ASRUtils::expr_type(element->m_v)) ||
+                    (pass_options.bounds_checking &&
+                        ASRUtils::is_allocatable(ASRUtils::expr_type(element->m_v)))) {
+                return false;
+            }
+            for (size_t i = 0; i < element->n_args; i++) {
+                if (ASRUtils::is_array(ASRUtils::expr_type(element->m_args[i].m_right)) ||
+                        !can_evaluate_after_error(element->m_args[i].m_right, loop_vars)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         // Appends the statements that transfer the items in order. After an
-        // error nothing that belongs to a later item is evaluated. `no_error`
-        // tells whether there is none before the first item.
+        // error nothing of a later item is evaluated that could fail.
+        // `no_error` tells whether there is none before the first item.
         void transfer_read_items(ASR::expr_t** items, size_t n_items, bool no_error,
                 std::vector<ASR::stmt_t*>& stmts) {
             for (size_t i = 0; i < n_items; i++) {
-                if (!read_status || (i == 0 && no_error) || ASR::is_a<ASR::Var_t>(*items[i])) {
+                if (!read_status || (i == 0 && no_error) ||
+                        can_transfer_after_error(items[i], {})) {
                     transfer_read_item(items[i], stmts);
                     continue;
                 }
