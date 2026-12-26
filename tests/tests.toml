@@ -9442,6 +9442,11 @@ asr = true
 fortran = true
 options = "--openmp"
 
+# The values of a module array are its initial value, not a second constant
+[[test]]
+filename = "module_array_constant_02.f90"
+llvm = true
+
 # The data of constant arrays of character(kind=4)
 [[test]]
 filename = "../integration_tests/character_kind4_array_04.f90"
