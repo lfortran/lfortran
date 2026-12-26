@@ -910,8 +910,26 @@ private:
         }
     }
 
+    // The elements of the constant `value` in array element order, which is
+    // the order of the data of an `Arr`.
+    std::string constant_elements(ASR::expr_t *value, int64_t size, const Location &loc) {
+        if (!value || !ASR::is_a<ASR::ArrayConstant_t>(*value)
+                || ASRUtils::get_fixed_size_of_array(ASRUtils::expr_type(value)) != size) {
+            unsupported("this initial value of an array is", loc);
+        }
+        ASR::ArrayConstant_t *a = ASR::down_cast<ASR::ArrayConstant_t>(value);
+        Allocator al(1024);
+        std::vector<std::string> elements;
+        for (int64_t i = 0; i < size; i++) {
+            elements.push_back(lower(ASRUtils::fetch_ArrayConstant_value(al, a, i)).src);
+        }
+        return int_array(elements);
+    }
+
     // Locals of a procedure or program body: every variable that is not a
-    // dummy, a parameter or a loop index.
+    // dummy, a parameter or a loop index. A variable of the program with an
+    // initial value is declared with it. In a procedure, such a variable
+    // keeps its value between calls.
     void locals(SymbolTable *st, const std::set<ASR::Variable_t*> &dummies) {
         for (ASR::symbol_t *s : symbols_in_order(st)) {
             if (!ASR::is_a<ASR::Variable_t>(*s)) continue;
@@ -922,7 +940,8 @@ private:
             if (!in_program && v->m_storage == ASR::storage_typeType::Save) {
                 unsupported("a saved local variable is", vloc);
             }
-            if (v->m_symbolic_value || v->m_value) {
+            ASR::expr_t *init = v->m_value ? v->m_value : v->m_symbolic_value;
+            if (init && !in_program) {
                 unsupported("an initialized local variable is", vloc);
             }
             if (is_array(v->m_type)) {
@@ -930,6 +949,13 @@ private:
                 bool assumed;
                 dims(v->m_type, lbs, exts, assumed, vloc);
                 if (assumed) unsupported("this local array is", vloc);
+                if (init) {
+                    line("let mut " + name(v->m_name, vloc) + " : " + vtype(v->m_type, vloc)
+                        + " := { lbs := " + int_array(lbs) + ", exts := " + int_array(exts)
+                        + ", data := " + constant_elements(ASRUtils::expr_value(init),
+                            ASRUtils::get_fixed_size_of_array(v->m_type), vloc) + " }");
+                    continue;
+                }
                 line("let mut " + name(v->m_name, vloc) + " : " + vtype(v->m_type, vloc)
                     + " := Arr.make " + int_array(lbs) + " " + int_array(exts) + " "
                     + atom({zero(ASR::down_cast<ASR::Array_t>(v->m_type)->m_type, vloc),
@@ -937,7 +963,7 @@ private:
                 continue;
             }
             line("let mut " + name(v->m_name, vloc) + " : " + type(v->m_type, vloc)
-                + " := " + zero(v->m_type, vloc));
+                + " := " + (init ? lower(init).src : zero(v->m_type, vloc)));
         }
     }
 
