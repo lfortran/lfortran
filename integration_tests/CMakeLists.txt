@@ -10239,6 +10239,7 @@ RUN(NAME derived_types_local_self_ref_01 LABELS gfortran llvm)
 RUN(NAME class_prefix_return_01 LABELS gfortran llvm)
 RUN(NAME class_empty_struct_01 LABELS gfortran llvm)
 RUN(NAME module_array_bounds_01 LABELS gfortran llvm)
+RUN(NAME module_array_constant_01 LABELS gfortran llvm) # the values of a module array are stored once
 RUN(NAME arrays_param_bounds_01 LABELS gfortran llvm)
 RUN(NAME monolithic_generic_name_01 LABELS gfortran llvm
     STATIC_LIBRARY_FILES monolithic_generic_name_01_mod.f90 monolithic_generic_name_01_sub.f90 monolithic_generic_name_01_cube.f90)

@@ -10508,7 +10508,13 @@ public:
             // `global_init` left on the declaration, and it is laid out below
             // by `get_static_struct_array_initializer`, `get_const_array`, or
             // `handle_global_nonallocatable_stringArray`.
-            if (!alias_target && !ASR::is_a<ASR::ArrayBroadcast_t>(*x.m_symbolic_value)) {
+            // The constant value of an array is laid out below as well. Visiting
+            // it would create a second global with the values, never used.
+            ASR::expr_t* symbolic_value = ASRUtils::expr_value(x.m_symbolic_value)
+                ? ASRUtils::expr_value(x.m_symbolic_value) : x.m_symbolic_value;
+            if (!alias_target && !ASR::is_a<ASR::ArrayBroadcast_t>(*x.m_symbolic_value)
+                    && !(ASR::is_a<ASR::Array_t>(*x.m_type)
+                        && ASR::is_a<ASR::ArrayConstant_t>(*symbolic_value))) {
                 this->visit_expr_wrapper(x.m_symbolic_value, true);
                 init_value = llvm::dyn_cast<llvm::Constant>(tmp);
             }
