@@ -9070,7 +9070,52 @@ public:
                     select_rank_body.size(), select_rank_default.p, select_rank_default.size());
     }
 
+    // Whether an EXIT statement in a construct names it
+    class ConstructExitFinder: public AST::BaseWalkVisitor<ConstructExitFinder> {
+        std::string name;
+    public:
+        bool found = false;
+        explicit ConstructExitFinder(const char* construct_name)
+            : name(to_lower(construct_name)) {}
+        void visit_Exit(const AST::Exit_t &x) {
+            found = found || (x.m_stmt_name && to_lower(x.m_stmt_name) == name);
+        }
+    };
+
+    // The SelectType ASR node has no name. A SELECT TYPE construct that an
+    // EXIT statement leaves by its name,
+    //
+    //     name: select type (...)
+    //         ... exit name ...
+    //     end select name
+    //
+    // is represented as the unnamed construct in a BLOCK construct of that
+    // name. Returns false if there is no such EXIT statement.
+    bool visit_exited_select_type(const AST::SelectType_t& x) {
+        if (x.m_stmt_name == nullptr) {
+            return false;
+        }
+        ConstructExitFinder finder(x.m_stmt_name);
+        finder.visit_SelectType(x);
+        if (!finder.found) {
+            return false;
+        }
+        AST::SelectType_t* unnamed = al.make_new<AST::SelectType_t>(x);
+        unnamed->m_label = 0;
+        unnamed->m_stmt_name = nullptr;
+        Vec<AST::decl_stmt_t*> items;
+        items.reserve(al, 1);
+        items.push_back(al, (AST::decl_stmt_t*)&unnamed->base);
+        AST::ast_t* block = AST::make_Block_t(al, x.base.base.loc, 0,
+            x.m_stmt_name, items.p, items.n, nullptr, nullptr);
+        visit_Block(*AST::down_cast2<AST::Block_t>(block));
+        return true;
+    }
+
     void visit_SelectType(const AST::SelectType_t& x) {
+        if (visit_exited_select_type(x)) {
+            return;
+        }
         struct SelectDepth {
             int &depth;
             explicit SelectDepth(int &d) : depth(d) { depth++; }
@@ -15150,6 +15195,15 @@ public:
         all_loops_blocks_nesting += 1;
         LoopScope loop_scope(in_loop, in_do_concurrent, enclosing_loops,
             x.m_stmt_name, true);
+        ConcurrentExitChecker exit_checker(diag);
+        size_t n_diagnostics = diag.diagnostics.size();
+        for (size_t i = 0; i < x.n_body; i++) {
+            exit_checker.visit_decl_stmt(*x.m_body[i]);
+        }
+        if (diag.diagnostics.size() > n_diagnostics
+                && !compiler_options.continue_compilation) {
+            throw SemanticAbort();
+        }
         Vec<ASR::do_loop_head_t> heads;  // Create a vector of loop heads
         heads.reserve(al,x.n_control);
         AST::decl_attribute_t *current_type = nullptr;
@@ -16191,32 +16245,14 @@ public:
         }
     };
 
-    // Enforces C1111 and C1112 (F2023): the body of a CHANGE TEAM
-    // construct must not contain a RETURN statement, nor a branch, EXIT or
-    // CYCLE whose target is outside the construct. A branch to a label in
-    // the body, which includes a label on END TEAM, and an EXIT that names
-    // the CHANGE TEAM construct itself stay inside it.
-    struct ChangeTeamBranchChecker
-            : public AST::BaseWalkVisitor<ChangeTeamBranchChecker> {
-        typedef AST::BaseWalkVisitor<ChangeTeamBranchChecker> Base;
-        diag::Diagnostics &diag;
-        const std::set<int64_t> &labels;
-        // Names of the enclosing constructs inside the CHANGE TEAM body,
-        // innermost last, and whether each is a loop.
+    // Walks the body of a construct and tracks the constructs nested in it.
+    template <class Derived>
+    struct ConstructNestingVisitor : public AST::BaseWalkVisitor<Derived> {
+        typedef AST::BaseWalkVisitor<Derived> Base;
+        // Names of the enclosing constructs inside the body, innermost last,
+        // and whether each is a loop.
         std::vector<std::pair<std::string, bool>> constructs;
         int loop_depth = 0;
-
-        ChangeTeamBranchChecker(diag::Diagnostics &diag,
-                const std::set<int64_t> &labels)
-            : diag{diag}, labels{labels} {}
-
-        void check_label(int64_t label, const Location &loc) {
-            if (labels.find(label) == labels.end()) {
-                diag.add(Diagnostic("branch to label " + std::to_string(label)
-                    + " outside of a `change team` construct is not allowed",
-                    Level::Error, Stage::Semantic, {Label("", {loc})}));
-            }
-        }
 
         bool has_construct(const char *name, bool loops_only) {
             std::string n = to_lower(name);
@@ -16240,6 +16276,9 @@ public:
         void visit_DoLoop(const AST::DoLoop_t &x) {
             enter(x.m_stmt_name, true); Base::visit_DoLoop(x); leave();
         }
+        void visit_InferDoLoop(const AST::InferDoLoop_t &x) {
+            enter(x.m_stmt_name, true); Base::visit_InferDoLoop(x); leave();
+        }
         void visit_DoConcurrentLoop(const AST::DoConcurrentLoop_t &x) {
             enter(x.m_stmt_name, true); Base::visit_DoConcurrentLoop(x); leave();
         }
@@ -16252,9 +16291,9 @@ public:
         void visit_Block(const AST::Block_t &x) {
             enter(x.m_stmt_name, false); Base::visit_Block(x); leave();
         }
-        // A nested CHANGE TEAM construct is checked by its own visit: any
-        // branch that leaves the outer construct also leaves the nested one.
-        void visit_ChangeTeam(const AST::ChangeTeam_t &/*x*/) {}
+        void visit_ChangeTeam(const AST::ChangeTeam_t &x) {
+            enter(x.m_stmt_name, false); Base::visit_ChangeTeam(x); leave();
+        }
         // The body visitor does not support the CRITICAL construct yet; it
         // is tracked here so that the check is already correct once it does.
         void visit_Critical(const AST::Critical_t &x) {
@@ -16272,6 +16311,54 @@ public:
         void visit_SelectType(const AST::SelectType_t &x) {
             enter(x.m_stmt_name, false); Base::visit_SelectType(x); leave();
         }
+    };
+
+    // An EXIT statement in a DO CONCURRENT construct must not belong to that
+    // construct or to an outer one (F2018 C1167). Checks the EXIT statements
+    // with a construct name; visit_Exit() checks the others.
+    struct ConcurrentExitChecker
+            : public ConstructNestingVisitor<ConcurrentExitChecker> {
+        diag::Diagnostics &diag;
+
+        explicit ConcurrentExitChecker(diag::Diagnostics &diag) : diag{diag} {}
+
+        // A nested DO CONCURRENT construct is checked by its own visit: an
+        // EXIT that leaves the outer construct also leaves the nested one.
+        void visit_DoConcurrentLoop(const AST::DoConcurrentLoop_t &/*x*/) {}
+
+        void visit_Exit(const AST::Exit_t &x) {
+            if (x.m_stmt_name && !has_construct(x.m_stmt_name, false)) {
+                diag.add(Diagnostic("`exit` statements cannot leave a `do concurrent` loop",
+                    Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
+            }
+        }
+    };
+
+    // Enforces C1111 and C1112 (F2023): the body of a CHANGE TEAM
+    // construct must not contain a RETURN statement, nor a branch, EXIT or
+    // CYCLE whose target is outside the construct. A branch to a label in
+    // the body, which includes a label on END TEAM, and an EXIT that names
+    // the CHANGE TEAM construct itself stay inside it.
+    struct ChangeTeamBranchChecker
+            : public ConstructNestingVisitor<ChangeTeamBranchChecker> {
+        diag::Diagnostics &diag;
+        const std::set<int64_t> &labels;
+
+        ChangeTeamBranchChecker(diag::Diagnostics &diag,
+                const std::set<int64_t> &labels)
+            : diag{diag}, labels{labels} {}
+
+        void check_label(int64_t label, const Location &loc) {
+            if (labels.find(label) == labels.end()) {
+                diag.add(Diagnostic("branch to label " + std::to_string(label)
+                    + " outside of a `change team` construct is not allowed",
+                    Level::Error, Stage::Semantic, {Label("", {loc})}));
+            }
+        }
+
+        // A nested CHANGE TEAM construct is checked by its own visit: any
+        // branch that leaves the outer construct also leaves the nested one.
+        void visit_ChangeTeam(const AST::ChangeTeam_t &/*x*/) {}
 
         void visit_Return(const AST::Return_t &x) {
             diag.add(Diagnostic("`return` statement is not allowed in a "

@@ -7723,3 +7723,48 @@ subroutine cc1_random_seed_kinds()
     call random_seed(size=cc1_rs_m)
     call random_seed(put=cc1_rs_w)
 end subroutine cc1_random_seed_kinds
+
+! An EXIT statement with a construct name may not leave a DO CONCURRENT
+! construct either, whichever construct it names.
+subroutine exit_with_construct_name_1(v, k)
+    implicit none
+    class(*), intent(in) :: v
+    integer, intent(in) :: k
+    integer :: i, j, n
+    st: select type (v)
+    type is (integer)
+        do concurrent (i = 1:3)
+            if (i == 2) exit st  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+        end do
+    end select st
+    bl: block
+        do concurrent (i = 1:3)
+            if (i == 2) exit bl  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+        end do
+    end block bl
+    co: if (k > 0) then
+        do concurrent (i = 1:3)
+            if (i == 2) exit co  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+        end do
+    end if co
+    ca: select case (k)
+    case (1)
+        do concurrent (i = 1:3)
+            if (i == 2) exit ca  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+        end do
+    end select ca
+    lo: do n = 1, 3
+        do concurrent (i = 1:3)
+            if (i == 2) exit lo  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+        end do
+    end do lo
+    dc: do concurrent (i = 1:3)
+        if (i == 2) exit dc  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+        do concurrent (j = 1:3)
+            if (j == 2) exit dc  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+        end do
+        inner: do n = 1, 3
+            if (n == i) exit inner
+        end do inner
+    end do dc
+end subroutine
