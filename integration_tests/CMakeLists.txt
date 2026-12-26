@@ -6433,6 +6433,8 @@ RUN(NAME read_implied_do_kind_1 LABELS gfortran llvm) # implied-do READ whose lo
 RUN(NAME read_inline_function_01 LABELS gfortran llvm) # with --fast, a function in the input list of a READ is not called before it
 RUN(NAME read_implied_do_auto_01 LABELS gfortran llvm) # implied-do READ into automatic arrays (#21229)
 RUN(NAME read_array_kinds_01 LABELS gfortran llvm) # scalars, arrays and loops of several integer and logical kinds, without a format
+RUN(NAME read_array_char_eof_01 LABELS gfortran llvm) # character array elements after the end of a stream file keep their values
+RUN(NAME read_array_char_eof_02 FAIL LABELS gfortran llvm) # ... and the end without IOSTAT= is an error
 RUN(NAME read_item_order_01 LABELS gfortran llvm) # bounds and subscripts of READ items that use the items before them
 RUN(NAME read_item_order_02 LABELS gfortran llvm) # ... and are not used after an error
 RUN(NAME read_item_order_03 LABELS llvm) # ... and call no function then (GFortran does)
