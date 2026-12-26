@@ -18600,6 +18600,23 @@ public:
         return ASRUtils::is_array(base_type) && !ASRUtils::is_array(member_type);
     }
 
+    // Address of the component `member_name` of the object of the derived type
+    // `type_name` that `struct_ptr` points to. A type holds the components it
+    // inherits in its first member, which is an object of the parent type.
+    llvm::Value* get_struct_member_pointer(std::string type_name,
+            llvm::Value* struct_ptr, const std::string& member_name,
+            const Location& loc) {
+        while (name2memidx[type_name].find(member_name) == name2memidx[type_name].end()) {
+            if (dertype2parent.find(type_name) == dertype2parent.end()) {
+                throw CodeGenError(type_name + " doesn't have any member named " + member_name, loc);
+            }
+            struct_ptr = llvm_utils->create_gep2(name2dertype[type_name], struct_ptr, 0);
+            type_name = dertype2parent[type_name];
+        }
+        return llvm_utils->create_gep2(name2dertype[type_name], struct_ptr,
+            name2memidx[type_name][member_name]);
+    }
+
     // Handle associate statement where the value is a component array
     // e.g., associate(first => token%first)
     // This creates a descriptor with proper stride to access struct members.
@@ -18665,23 +18682,6 @@ public:
         // Create a new descriptor for the component array
         llvm::Value* new_desc = arr_descr->create_descriptor_alloca(
             target_desc_type, "component_array_desc");
-
-        // Get the struct symbol name for member index lookup
-        ASR::symbol_t* struct_sym = ASRUtils::get_struct_sym_from_struct_expr(base_expr);
-        std::string struct_name = get_type_key(struct_sym);
-        std::string member_name = std::string(member->m_name);
-
-        // Find the member index in the struct
-        int member_idx = 0;
-        std::string current_type_name = struct_name;
-        while (name2memidx[current_type_name].find(member_name) == name2memidx[current_type_name].end()) {
-            if (dertype2parent.find(current_type_name) == dertype2parent.end()) {
-                throw CodeGenError(current_type_name + " doesn't have member " + member_name,
-                                  x.base.base.loc);
-            }
-            current_type_name = dertype2parent[current_type_name];
-        }
-        member_idx = name2memidx[current_type_name][member_name];
 
         // Get rank from base array
         int n_dims = ASRUtils::extract_n_dims_from_ttype(base_struct_array_type);
@@ -18776,8 +18776,10 @@ public:
         }
 
         // Get pointer to the first struct's member
-        llvm::Value* first_member_ptr = llvm_utils->create_gep2(
-            struct_llvm_type, base_data_ptr, member_idx);
+        std::string struct_name = get_type_key(
+            ASRUtils::get_struct_sym_from_struct_expr(base_expr));
+        llvm::Value* first_member_ptr = get_struct_member_pointer(
+            struct_name, base_data_ptr, member->m_name, x.base.base.loc);
 
         // Store data pointer (pointing to first element's member)
         builder->CreateStore(first_member_ptr,
@@ -18797,6 +18799,21 @@ public:
         uint64_t component_size = data_layout.getTypeAllocSize(component_llvm_type);
 
         LCOMPILERS_ASSERT(component_size > 0);
+
+        // The descriptor cannot describe these components: the characters of
+        // each string are stored outside of the array, and a stride counts
+        // whole components.
+        bool is_inherited = name2memidx[struct_name].find(member->m_name)
+            == name2memidx[struct_name].end();
+        if (is_inherited && ASRUtils::is_character(*component_elem_type)) {
+            throw CodeGenError("pointer association with an inherited character component "
+                "of an array of derived type is not supported yet", value_expr->base.loc);
+        }
+        if (is_inherited && struct_size % component_size != 0) {
+            throw CodeGenError("pointer association with an inherited component of an array "
+                "of derived type is not supported yet if the size of the type is not a "
+                "multiple of the size of the component", value_expr->base.loc);
+        }
 
         uint64_t stride_multiplier = struct_size / component_size;
 

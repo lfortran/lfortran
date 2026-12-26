@@ -4157,6 +4157,14 @@ filename = "errors/write_internal_file_dummy_c.f90"
 c = true
 
 [[test]]
+filename = "errors/pointer_inherited_component_01.f90"
+llvm = true
+
+[[test]]
+filename = "errors/pointer_inherited_component_02.f90"
+llvm = true
+
+[[test]]
 filename = "errors/write_internal_file_init_c.f90"
 c = true
 
