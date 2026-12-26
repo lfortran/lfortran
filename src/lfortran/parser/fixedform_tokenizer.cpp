@@ -2500,16 +2500,18 @@ struct FixedFormRecursiveDescent {
         return true;
     }
 
+    // A main program without a PROGRAM statement starts at `cur` if one of the
+    // following lines is its END statement, which can have a label. The last
+    // line of the file is not enough to decide this: it can end another
+    // program unit, such as `end subroutine f`.
     bool is_implicit_program(unsigned char *cur) {
-        auto cpy = cur;
-        auto prev = cpy;
-        for (;;) {
-            next_line(cpy);
-            if (*cpy == '\0') break;
-            prev = cpy;
-        }
-        if (next_is(prev, "endprogram\n") || next_is(prev, "end\n")) {
-            return true;
+        while (*cur != '\0') {
+            unsigned char *statement = cur;
+            while (*statement == ' ' || ::isdigit(*statement)) statement++;
+            if (next_is(statement, "end\n") || next_is(statement, "endprogram\n")) {
+                return true;
+            }
+            next_line(cur);
         }
         return false;
     }
