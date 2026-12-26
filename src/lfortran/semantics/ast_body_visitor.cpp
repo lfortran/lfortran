@@ -21,7 +21,6 @@
 #include <lfortran/parser/parser_stype.h>
 #include <libasr/string_utils.h>
 #include <lfortran/utils.h>
-#include <libasr/pass/global_init.h>
 #include <libasr/pass/instantiate_template.h>
 #include <libasr/pass/pass_utils.h>
 
@@ -9901,23 +9900,7 @@ public:
         }
         scope_data.clear();
 
-        std::vector<ASR::stmt_t*> saved_module_data_runtime_stmts =
-            std::move(module_data_runtime_stmts);
-        module_data_runtime_stmts.clear();
-
         transform_stmts(body, x.n_items, x.m_items);
-
-        if (!module_data_runtime_stmts.empty()) {
-            ASR::TranslationUnit_t *unit = ASR::down_cast2<ASR::TranslationUnit_t>(asr);
-            ASR::Function_t *init_fn = ASRUtils::get_or_create_global_init(
-                al, *unit, (ASR::asr_t*)&v->base);
-            for (ASR::stmt_t *s : module_data_runtime_stmts) {
-                ASRUtils::global_init_append_stmt(al, init_fn, s);
-            }
-            module_data_runtime_stmts.clear();
-        }
-        module_data_runtime_stmts = std::move(saved_module_data_runtime_stmts);
-
         ElementalChecks::check_body(*v, diag, compiler_options);
         // We have to visit unit_decl_2 because in the example, the Template is directly inside the module and
         // Template is a unit_decl_2
