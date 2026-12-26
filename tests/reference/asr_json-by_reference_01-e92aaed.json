@@ -1,0 +1,13 @@
+{
+    "basename": "asr_json-by_reference_01-e92aaed",
+    "cmd": "lfortran --show-asr --no-indent --json {infile} -o {outfile}",
+    "infile": "tests/by_reference_01.f90",
+    "infile_hash": "f5fd94e3f74ce1a70fabfc761b831a82c93c690afdab5d5fec3c9d8d",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "asr_json-by_reference_01-e92aaed.stdout",
+    "stdout_hash": "e5b9ad9a627d90f1ae58c80851cbeffaf44e61c6024d3af55cdeddab",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

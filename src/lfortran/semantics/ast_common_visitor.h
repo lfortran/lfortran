@@ -37186,6 +37186,7 @@ public:
         ensure_not_assumed_rank(left, "Arithmetic", x.base.base.loc);
         ensure_not_assumed_rank(right, "Arithmetic", x.base.base.loc);
         visit_BinOp2(al, x, left, right, tmp, binop2str[x.m_op], current_scope);
+        set_by_value_operands(tmp);
 
         if (ASR::is_a<ASR::IntegerBinOp_t>(*ASRUtils::EXPR(tmp))) {
             ASR::IntegerBinOp_t *bin_op = ASR::down_cast<ASR::IntegerBinOp_t>(ASRUtils::EXPR(tmp));
@@ -37480,6 +37481,7 @@ public:
 
         const std::string op = std::string(x.m_op);
         visit_DefTOp(operand, nullptr, op, x.base.base.loc);
+        set_by_value_operands(tmp);
     }
 
     void visit_DefBinOp(const AST::DefBinOp_t &x) {
@@ -37490,6 +37492,7 @@ public:
 
         std::string op = std::string(x.m_op);
         visit_DefTOp(left, right, op, x.base.base.loc);
+        set_by_value_operands(tmp);
     }
 
     void visit_BoolOp(const AST::BoolOp_t &x) {
@@ -37498,6 +37501,7 @@ public:
         this->visit_expr(*x.m_right);
         ASR::expr_t *right = cast_assumed_rank_selector(ASRUtils::EXPR(tmp));
         CommonVisitorMethods::visit_BoolOp(al, x, left, right, tmp, diag, boolop2str[x.m_op], current_scope, current_function_dependencies, current_module_dependencies);
+        set_by_value_operands(tmp);
     }
 
     void visit_StrOp(const AST::StrOp_t &x) {
@@ -37568,6 +37572,7 @@ public:
             tmp = ASRUtils::make_FunctionCall_t_util(al, x.base.base.loc, v,
                 v, args.p, args.size(), return_type, nullptr, nullptr, current_scope, current_function_dependencies,
                 compiler_options.implicit_argument_casting);
+            set_by_value_operands(tmp);
         }
     }
 
@@ -37603,6 +37608,7 @@ public:
         CommonVisitorMethods::visit_UnaryOp(al, x, operand, tmp,
             current_scope, current_function_dependencies,
             current_module_dependencies, diag);
+        set_by_value_operands(tmp);
     }
 
     // The type of the assumed-rank selector `name` of select rank, in a
@@ -37714,6 +37720,7 @@ public:
                                             current_function_dependencies,
                                             current_module_dependencies,
                                             compiler_options, diag);
+        set_by_value_operands(tmp);
     }
 
     // Designators written in parentheses. `(x)` is an expression, not a
@@ -37771,6 +37778,39 @@ public:
             }
             ASRUtils::set_by_value(args[i], dummy);
         }
+    }
+
+    // The operands of the defined operation `operation` are the actual
+    // arguments of its function. An intrinsic operation has only values.
+    void set_by_value_operands(ASR::asr_t *operation) {
+        if (parenthesized_designators.empty() || operation == nullptr ||
+                !ASR::is_a<ASR::expr_t>(*operation)) {
+            return;
+        }
+        ASR::expr_t *call = ASRUtils::EXPR(operation);
+        switch (call->type) {
+            case ASR::exprType::OverloadedBinOp:
+                call = ASR::down_cast<ASR::OverloadedBinOp_t>(call)->m_overloaded;
+                break;
+            case ASR::exprType::OverloadedCompare:
+                call = ASR::down_cast<ASR::OverloadedCompare_t>(call)->m_overloaded;
+                break;
+            case ASR::exprType::OverloadedBoolOp:
+                call = ASR::down_cast<ASR::OverloadedBoolOp_t>(call)->m_overloaded;
+                break;
+            case ASR::exprType::OverloadedUnaryMinus:
+                call = ASR::down_cast<ASR::OverloadedUnaryMinus_t>(call)->m_overloaded;
+                break;
+            case ASR::exprType::OverloadedStringConcat:
+                call = ASR::down_cast<ASR::OverloadedStringConcat_t>(call)->m_overloaded;
+                break;
+            default:
+                break;
+        }
+        if (!ASR::is_a<ASR::FunctionCall_t>(*call)) return;
+        ASR::FunctionCall_t *function_call = ASR::down_cast<ASR::FunctionCall_t>(call);
+        set_by_value_actuals(function_call->m_args, function_call->n_args,
+            ASRUtils::get_function(function_call->m_name));
     }
 
     // A conditional expression is a primary (R1001), but 10.1.11 and 10.1.12

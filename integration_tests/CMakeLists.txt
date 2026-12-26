@@ -3414,6 +3414,9 @@ RUN(NAME parenthesized_argument_02 LABELS gfortran llvm EXTRA_ARGS --implicit-in
 RUN(NAME parenthesized_argument_03 LABELS llvm)
 RUN(NAME parenthesized_argument_04 LABELS gfortran llvm)
 RUN(NAME parenthesized_argument_05 LABELS gfortran llvm)
+RUN(NAME parenthesized_operand_01 LABELS gfortran llvm)
+# GFortran does not copy operands of derived type
+RUN(NAME parenthesized_operand_02 LABELS llvm)
 RUN(NAME implicit_interface_01 LABELS gfortran llvmImplicit)
 RUN(NAME implicit_interface_02 LABELS gfortran llvmImplicit)
 RUN(NAME implicit_interface_03 LABELS gfortran llvmImplicit)

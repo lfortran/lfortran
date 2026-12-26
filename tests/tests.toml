@@ -9465,6 +9465,10 @@ semantics_only_cc = true
 options = "--std=f23"
 
 [[test]]
+filename = "by_reference_01.f90"
+asr_json = true
+
+[[test]]
 filename = "parenthesized_argument_01.f90"
 asr = true
 fortran = true
