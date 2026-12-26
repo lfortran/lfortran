@@ -1,0 +1,38 @@
+#include <stdint.h>
+
+extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_25gpu_locality_in_openmp_01(
+    int* __gpu_buf_last,
+    float* g,
+    float* x)
+{
+    int __flat_idx;
+    int __gpu_sec_i;
+    int j__dc;
+    int k;
+    int last;
+    const int m = 4;
+    float s;
+    if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= 64)) {
+        return;
+    }
+    __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
+    j__dc = (__flat_idx + 1);
+    last = __gpu_buf_last[((int)(1) - (1))];
+    {
+        float t[4];
+        s = (x[((int)(j__dc) - (1))] *   2.00000000000000000e+00f);
+        #pragma unroll
+        for (k = 1; k <= 4; k++) {
+            t[((int)(k) - (1))] = (s + ((float)k));
+        }
+        #pragma unroll 16
+        for (__gpu_sec_i = 1; __gpu_sec_i <= ((4 + 1) - 1); __gpu_sec_i++) {
+            g[((int)(__gpu_sec_i) - (1)) + (4 * ((int)(j__dc) - (1)))] = t[((int)((m + ((__gpu_sec_i - 1) * (-(1))))) - (1))];
+        }
+        if ((j__dc == 7)) {
+            last = j__dc;
+            __gpu_buf_last[((int)(1) - (1))] = last;
+        }
+    }
+}
+

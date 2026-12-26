@@ -30,6 +30,54 @@ enum class GpuDevice {
     Cuda,
 };
 
+// How the device code computes the dot product of the four signed bytes of
+// two integer(4) values, added to a third (gpu_dp4a.cpp).
+enum class GpuByteDotProduct {
+    // As the integer arithmetic it is written in.
+    None,
+    // In one instruction of the device (`__dp4a` of an NVIDIA GPU).
+    Instruction,
+    // In arithmetic on vectors of four signed bytes, which the device code
+    // generator writes for the call.
+    VectorArithmetic,
+};
+
+// The thresholds of the transformations of the parallel loops of a program
+// (gpu_loop_fusion.cpp, gpu_time_skew.cpp, gpu_index_set_split.cpp) for one
+// execution target, as parallel_loop_tuning() gives them for the target of a
+// region. Zero or false is off, the default of every field, so a target whose
+// fields are all off keeps its loops as written. The selection the user makes
+// with --gpu-loop-opts is already applied: a transformation it leaves out is
+// off here, and nothing else reads that option.
+struct ParallelLoopTuning {
+    // A producer nest is fused into its consumer when the arithmetic the
+    // fusion adds (every iteration that reads an element computes it) is at
+    // most this many operations per byte of memory traffic it removes (a
+    // store and a load per element): the order of the ratio of arithmetic
+    // to memory throughput of the target. Zero: no fusion.
+    int64_t fuse_ops_per_byte = 0;
+    // Whether a fused array takes turns with its copy (`swap`) instead of
+    // being copied back each time. Only fusion makes such copies.
+    bool fuse_swap = false;
+    // A nest is split into its interior and a frame only when, at run time,
+    // it has at least this many iterations: on a small one the split nest
+    // only takes longer. One is every nest, and needs no run-time test, as
+    // a nest of no iterations does nothing either way. Zero: no split.
+    int64_t split_min_iterations = 0;
+    // Whether the interior of a split nest runs several iterations per
+    // thread (`jam`) when its data fits the cache. Only a split nest is
+    // jammed.
+    bool split_jam = false;
+    // Whether the parallel loops of a DO loop over time steps run in bands
+    // of time steps that each stay in the cache.
+    bool skew = false;
+
+    // Whether any of the three transformations is on.
+    bool any() const {
+        return fuse_ops_per_byte > 0 || split_min_iterations > 0 || skew;
+    }
+};
+
 // What the selected device can do, in the terms the offload passes need to
 // reason in. Those passes ask what the device is capable of and never which
 // device it is, so that everything a dialect can and cannot do is written
@@ -46,6 +94,19 @@ struct GpuDeviceCapabilities {
     // Whether a device was selected at all. When none was, the offload
     // passes have nothing to do.
     bool device_selected() const { return device != GpuDevice::None; }
+
+    // --- Capabilities ---
+    //
+    // What the device can lower. These decide which loops go to the device
+    // and how a kernel is lowered at all, so they are the same with and
+    // without --fast. The unsupported-construct check reads them. What it
+    // checks can still differ between the modes: --fast runs
+    // dead_code_removal before it, and without --fast only
+    // dead_branch_removal runs, which folds less, and only without
+    // --gpu-cpu-fallback (pass_manager.h). So a loop goes to the
+    // device in both modes or in neither, unless its only unsupported
+    // construct is in what only --fast removes, when it goes only with
+    // --fast.
 
     // The widest integer and real kind the device has a scalar type of, in
     // the kind numbers a Fortran program writes. A buffer reaches the device
@@ -75,68 +136,9 @@ struct GpuDeviceCapabilities {
     // which turns its locals into kernel-level ones directly.
     bool device_function_runtime_sized_locals = true;
 
-    // How many threads may run one iteration of a kernel together, its
-    // lanes: the threads of one SIMD-group, which wait for each other
-    // cheaply and see each other's writes after such a wait. One means an
-    // iteration runs on one thread (see gpu_vector_lanes.cpp).
-    int lanes_per_iteration = 1;
-    // A launch gets lanes only when it has at most this many iterations;
-    // with more, the iterations alone fill the GPU.
-    int64_t lanes_iterations_max = 1024;
-    // And a kernel whose lanes read along a column of an array that each
-    // iteration takes a column of (gpu_vector_lanes.cpp, `pays_at_any_size`)
-    // gets them up to this many: one lane per iteration would read 32
-    // columns at once there, and lanes read one.
-    int64_t lanes_column_iterations_max = 1024;
-    // The lanes a kernel of that second kind gets, when more than
-    // lanes_per_iteration: the whole block of threads (one iteration per
-    // block), which combine and wait for each other through shared memory.
-    // Zero keeps lanes_per_iteration.
-    int lanes_column_block = 0;
-    // A launch of at most `lanes_block_iterations_max` iterations gives
-    // each the lanes of a whole block, `lanes_block` of them, where the
-    // device combines their values across SIMD-groups; zero or one means
-    // an iteration never has more lanes than lanes_per_iteration. A
-    // launch of so few iterations leaves most of the GPU idle even with
-    // 32 lanes, and the lanes then sit in different warps whose results
-    // meet in shared memory behind a block barrier.
-    int lanes_block = 1;
-    int64_t lanes_block_iterations_max = 1024;
-    // A kernel that reads vectors of 16 bytes (gpu_wide_loads.cpp) gives
-    // each iteration a block of this many threads, all its lanes, as a
-    // hand-written matrix-vector product gives the rows of a block: twice
-    // the lanes of a warp keep twice as many loads in flight for each row,
-    // with no more registers. Zero keeps lanes_per_iteration.
-    int lanes_wide = 0;
-    // A kernel whose lanes share out a sum that reads across the columns of
-    // an array, each lane its own column, while one lane per iteration
-    // would read along them with consecutive threads (gpu_vector_lanes.cpp,
-    // give_lanes), gets lanes only for a launch of at most this many
-    // iterations: so few that one thread per iteration leaves the GPU
-    // nearly idle, each waiting on one load after another. Zero gives such
-    // a kernel no lanes.
-    int64_t lanes_scattered_iterations_max = 0;
-    // Whether the lanes of an iteration can share a loop that accumulates
-    // into private scalars and combine what each lane accumulated
-    // (GpuLaneReduce).
-    bool lane_reductions = false;
-    // The widest integer or real kind of a value the lanes combine.
+    // The widest integer or real kind of a value the lanes of an iteration
+    // combine (GpuLaneReduce), when the tuning below gives them lanes.
     int lane_reduction_max_kind = 8;
-    // Whether the lanes of an iteration share loops whose iterations are
-    // independent (gpu_vector_lanes.cpp). Off where only reductions are
-    // shared out (NVIDIA GPUs and Metal do).
-    bool lane_independent_loops = true;
-    // Whether, in a reduction loop whose body holds a reduction loop of a
-    // fixed number of iterations of at least half the lanes (the 64 codes
-    // of a group of a quantized matrix-vector product), the lanes share
-    // out the inner loop and all go through the outer one, instead of one
-    // iteration of the outer loop per lane: the lanes then read along the
-    // inner loop's consecutive elements, not a group's length apart.
-    bool lane_inner_reductions_first = false;
-
-    // Whether adjacent elements an iteration reads together may be read as
-    // one vector (gpu_wide_loads.cpp).
-    bool wide_loads = false;
 
     // Whether the slots a reduction fills, which the host folds right after
     // every launch, are allocated between lfortran_gpu_begin_host_allocations
@@ -148,30 +150,22 @@ struct GpuDeviceCapabilities {
 
     int threads_per_block = 256;
 
-    // The number of iterations the threads of one block of a loop nest
-    // of two or more dimensions cover along the dimension its stores are
-    // contiguous in; the block's other threads cover a second dimension.
-    // A block then reads a two-dimensional neighbourhood of an array
-    // instead of a single run of one of its columns, so a stencil reuses
-    // what its neighbours in the other dimension loaded. Zero numbers the
-    // iterations of a nest in one flat range.
-    int tile_width = 0;
-    int sequential_loop_unroll_factor = 1;
+    // Whether every variable and derived type that device code names gets a
+    // name of its own (`<name>_gpu`, unique_symbols.cpp), rather than only
+    // those named like a C++ keyword. The device language reserves names
+    // beyond its keywords, which no list here keeps up with: the Metal
+    // Shading Language has types such as `half` and attributes such as
+    // `kernel` and `device`, all valid Fortran names.
+    bool renames_all_device_data = false;
 
     // The most threads a launch with a reduction runs (gpu_offload.cpp):
     // each runs every reduction_threads-th iteration in a grid-stride loop
     // and accumulates them in its own slot, so the host folds at most this
     // many slots. On an MI300A a dot product of 2**27 elements reads at
     // 3.6 TB/s with 2**17 threads, and the fold of their 1 MB of slots takes
-    // 0.1 ms.
+    // 0.1 ms. It is computed after the tuning below, from the
+    // reduction_warp_slots in effect.
     int64_t reduction_threads = 131072;
-
-    // Whether the threads of a warp combine their accumulators of a
-    // reduction with shuffles (GpuLaneReduce), so that a launch with a
-    // reduction has one slot per warp instead of one per thread. The host
-    // then folds a 32nd of the slots, and a launch can run many more
-    // threads than the host could fold the slots of.
-    bool reduction_warp_slots = false;
 
     // Whether a REDUCE of an array, whose elements every iteration names
     // the same, is combined on the device (GpuReduceCombine): the threads
@@ -200,6 +194,116 @@ struct GpuDeviceCapabilities {
     // 64 bits (offsets_follow_descriptor_index_64); otherwise a launch stops
     // before it hands a kernel an array of more than huge(0) elements.
     int offset_kind = 4;
+
+    // --- Tuning ---
+    //
+    // How to make a kernel fast on the device. Only --fast sets these
+    // (gpu_device_capabilities); the default of every field is off, so that
+    // without --fast an iteration runs on one thread, a nest is numbered in
+    // one flat range, every thread of a reduction has a slot of its own,
+    // nothing is read as a vector and no pass unrolls a loop. The unrolling
+    // of the plain lowering does not depend on them: the grid-stride loop
+    // of a reduction (gpu_offload.cpp) and the `#pragma unroll` of CUDA
+    // device code (asr_to_cuda.cpp) are emitted in every mode.
+
+    // How many threads may run one iteration of a kernel together, its
+    // lanes: the threads of one SIMD-group, which wait for each other
+    // cheaply and see each other's writes after such a wait. One means an
+    // iteration runs on one thread (see gpu_vector_lanes.cpp).
+    int lanes_per_iteration = 1;
+    // A launch gets lanes only when it has at most this many iterations;
+    // with more, the iterations alone fill the GPU.
+    int64_t lanes_iterations_max = 0;
+    // And a kernel whose lanes read along a column of an array that each
+    // iteration takes a column of (gpu_vector_lanes.cpp, `pays_at_any_size`)
+    // gets them up to this many: one lane per iteration would read 32
+    // columns at once there, and lanes read one.
+    int64_t lanes_column_iterations_max = 0;
+    // The lanes a kernel of that second kind gets, when more than
+    // lanes_per_iteration: the whole block of threads (one iteration per
+    // block), which combine and wait for each other through shared memory.
+    // Zero keeps lanes_per_iteration.
+    int lanes_column_block = 0;
+    // A launch of at most `lanes_block_iterations_max` iterations gives
+    // each the lanes of a whole block, `lanes_block` of them, where the
+    // device combines their values across SIMD-groups; zero or one means
+    // an iteration never has more lanes than lanes_per_iteration. A
+    // launch of so few iterations leaves most of the GPU idle even with
+    // 32 lanes, and the lanes then sit in different warps whose results
+    // meet in shared memory behind a block barrier.
+    int lanes_block = 1;
+    int64_t lanes_block_iterations_max = 0;
+    // A kernel that reads vectors of 16 bytes (gpu_wide_loads.cpp) gives
+    // each iteration a block of this many threads, all its lanes, as a
+    // hand-written matrix-vector product gives the rows of a block: twice
+    // the lanes of a warp keep twice as many loads in flight for each row,
+    // with no more registers. Zero keeps lanes_per_iteration.
+    int lanes_wide = 0;
+    // A kernel whose lanes share out a sum that reads across the columns of
+    // an array, each lane its own column, while one lane per iteration
+    // would read along them with consecutive threads (gpu_vector_lanes.cpp,
+    // give_lanes), gets lanes only for a launch of at most this many
+    // iterations: so few that one thread per iteration leaves the GPU
+    // nearly idle, each waiting on one load after another. Zero gives such
+    // a kernel no lanes.
+    int64_t lanes_scattered_iterations_max = 0;
+    // Whether the lanes of an iteration can share a loop that accumulates
+    // into private scalars and combine what each lane accumulated
+    // (GpuLaneReduce).
+    bool lane_reductions = false;
+    // Whether such a loop may accumulate a real (or complex) value too. The
+    // lanes regroup the sum the source computes in order, which changes its
+    // rounding, so only fast math (PassOptions::fast_math) permits it; an
+    // integer sum is exact in any order and needs only lane_reductions.
+    bool lane_real_reductions = false;
+    // Whether the lanes of an iteration share loops whose iterations are
+    // independent (gpu_vector_lanes.cpp), and not only reductions.
+    bool lane_independent_loops = false;
+    // Whether, in a reduction loop whose body holds a reduction loop of a
+    // fixed number of iterations of at least half the lanes (the 64 codes
+    // of a group of a quantized matrix-vector product), the lanes share
+    // out the inner loop and all go through the outer one, instead of one
+    // iteration of the outer loop per lane: the lanes then read along the
+    // inner loop's consecutive elements, not a group's length apart.
+    bool lane_inner_reductions_first = false;
+
+    // Whether adjacent elements an iteration reads together may be read as
+    // one vector (gpu_wide_loads.cpp).
+    bool wide_loads = false;
+
+    // The number of iterations the threads of one block of a loop nest
+    // of two or more dimensions cover along the dimension its stores are
+    // contiguous in; the block's other threads cover a second dimension.
+    // A block then reads a two-dimensional neighbourhood of an array
+    // instead of a single run of one of its columns, so a stencil reuses
+    // what its neighbours in the other dimension loaded. Zero numbers the
+    // iterations of a nest in one flat range.
+    int tile_width = 0;
+
+    // How many copies of the body of a short sequential loop of device code
+    // gpu_sequential_unroll makes. One leaves the loops as they are.
+    int sequential_loop_unroll_factor = 1;
+
+    // The thresholds of the transformations of the parallel loops of a
+    // program for a region of this device (parallel_loop_tuning): set only
+    // on a device where they have been measured. Elsewhere the loops are
+    // kept as written.
+    ParallelLoopTuning parallel_loops;
+
+    // The device code a sum of the products of the four signed bytes of two
+    // integer(4) values is turned into (gpu_dp4a.cpp), as `__dp4a(a, b, c)`.
+    GpuByteDotProduct byte_dot_product = GpuByteDotProduct::None;
+    // Whether the device picks the bytes of a word from the eight bytes of
+    // two, in one instruction (`__byte_perm`), which gpu_dp4a.cpp then uses
+    // for a byte of a word placed in the low byte of a constant.
+    bool byte_permute = false;
+
+    // Whether the threads of a warp combine their accumulators of a
+    // reduction with shuffles (GpuLaneReduce), so that a launch with a
+    // reduction has one slot per warp instead of one per thread. The host
+    // then folds a 32nd of the slots, and a launch can run many more
+    // threads than the host could fold the slots of.
+    bool reduction_warp_slots = false;
 
     // Whether --descriptor-index-64 makes offset_kind 8: whether the device
     // indexes in 64 bits (max_index_kind). Where it does not, the flag does
@@ -475,9 +579,18 @@ struct GpuDecline {
 GpuDevice gpu_device_selected(const PassOptions &pass_options);
 
 // What that device is capable of. The one place a dialect's name decides
-// anything.
+// anything. The first gives the capabilities of a device, with every tuning
+// field off; the second adds the tuning when the options ask for --fast,
+// and is one of the two places that read the mode (the other is
+// PassManager::pipeline_pass_runs).
 GpuDeviceCapabilities gpu_device_capabilities(GpuDevice device);
 GpuDeviceCapabilities gpu_device_capabilities(const PassOptions &pass_options);
+
+// The thresholds of the loop transformations for a parallel region whose
+// execution target is `exec_target`: those of the selected device for
+// ExecDevice, all off for every other target.
+ParallelLoopTuning parallel_loop_tuning(const PassOptions &pass_options,
+    ASR::exec_targetType exec_target);
 
 // Whether `name` is one the program can have written, which a diagnostic
 // may show. A Fortran name begins with a letter (F2018 6.2.2), and every

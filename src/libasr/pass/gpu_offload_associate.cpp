@@ -218,60 +218,7 @@ void GpuOffloadVisitor::resolve_enclosing_associates(ParallelLoopNest &work,
         size_t n_dims,
         std::map<ASR::symbol_t*, ASR::expr_t*> &enclosing_assoc_map) {
     std::map<ASR::symbol_t*, ASR::expr_t*> &assoc_map = enclosing_assoc_map;
-    SymbolTable *scope = current_scope;
-    while (scope && scope->asr_owner &&
-           scope->asr_owner->type == ASR::asrType::symbol) {
-        ASR::symbol_t *owner_sym = down_cast<ASR::symbol_t>(
-            scope->asr_owner);
-        if (is_a<ASR::Block_t>(*owner_sym)) {
-            scope = scope->parent;
-            continue;
-        }
-        if (!is_a<ASR::AssociateBlock_t>(*owner_sym)) break;
-        ASR::AssociateBlock_t *ab =
-            ASR::down_cast2<ASR::AssociateBlock_t>(scope->asr_owner);
-        for (size_t i = 0; i < ab->n_body; i++) {
-            if (is_a<ASR::Associate_t>(*ab->m_body[i])) {
-                ASR::Associate_t *assoc = down_cast<ASR::Associate_t>(
-                    ab->m_body[i]);
-                if (is_a<ASR::Var_t>(*assoc->m_target)) {
-                    ASR::symbol_t *assoc_sym =
-                        down_cast<ASR::Var_t>(assoc->m_target)->m_v;
-                    assoc_map[assoc_sym] = assoc->m_value;
-                }
-            } else if (is_a<ASR::Assignment_t>(*ab->m_body[i])) {
-                // A name bound to an expression is an Assignment of
-                // the value to a variable of this AssociateBlock. It
-                // holds the value the expression had when the construct
-                // was entered, and that value is what the kernel is
-                // handed: writing the expression into the loop instead
-                // would evaluate it again, after what it reads may have
-                // changed, and hand the kernel everything it reads --
-                // `size(a)` would copy all of `a` to the device at every
-                // launch. Only a scalar constant is written in; an array
-                // name is handed over as a buffer like any other array.
-                // A name already mapped (from an Associate) keeps its
-                // alias: a later assignment such as `v = 0.` may read `v`
-                // itself.
-                ASR::Assignment_t *asgn = down_cast<ASR::Assignment_t>(
-                    ab->m_body[i]);
-                if (is_a<ASR::Var_t>(*asgn->m_target)) {
-                    ASR::symbol_t *sym =
-                        down_cast<ASR::Var_t>(asgn->m_target)->m_v;
-                    if (is_a<ASR::Variable_t>(*sym) &&
-                        down_cast<ASR::Variable_t>(sym)->m_parent_symtab
-                            == ab->m_symtab &&
-                        !ASRUtils::is_array(
-                            down_cast<ASR::Variable_t>(sym)->m_type) &&
-                        ASRUtils::expr_value(asgn->m_value) != nullptr &&
-                        assoc_map.find(sym) == assoc_map.end()) {
-                        assoc_map[sym] = asgn->m_value;
-                    }
-                }
-            }
-        }
-        scope = scope->parent;
-    }
+    parallel_enclosing_associates(current_scope, assoc_map);
     if (!assoc_map.empty()) {
         AssociateVarResolver resolver(al, assoc_map);
         for (size_t d = 0; d < n_dims; d++) {

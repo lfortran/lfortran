@@ -12,7 +12,7 @@ struct poly_t_gpu {
 };
 
 inline void eval_gpu_14(float x_gpu, thread float& y_gpu) {
-    y_gpu = (((float)2) * x_gpu);
+    y_gpu = (  2.00000000000000000e+00 * x_gpu);
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_0_16gpu_liveout_14_m3run {
@@ -48,7 +48,7 @@ kernel void __lfortran_gpu_kernel_0_16gpu_liveout_14_m3run(
 }
 
 inline void eval_poly_gpu_20(float x_gpu, thread float& y_gpu) {
-    y_gpu = (((float)2) * x_gpu);
+    y_gpu = (  2.00000000000000000e+00 * x_gpu);
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_1_16gpu_liveout_14_m8run_poly {

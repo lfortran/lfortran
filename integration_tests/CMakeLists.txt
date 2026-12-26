@@ -394,6 +394,10 @@ macro(RUN_UTIL RUN_FAIL RUN_NAME RUN_FILE_NAME RUN_LABELS RUN_EXTRAFILES RUN_EXT
             add_executable(${name} ${file_name}.f90 ${extra_files})
             target_compile_options(${name} PUBLIC $<$<COMPILE_LANGUAGE:Fortran>:--gpu=${LFORTRAN_BACKEND} ${extra_args}>)
             target_link_options(${name} PUBLIC --gpu=${LFORTRAN_BACKEND})
+            # The loops the device does not run can run on the host threads.
+            if ("--openmp" IN_LIST extra_args)
+                target_link_options(${name} PUBLIC --openmp --openmp-lib-dir=$ENV{CONDA_PREFIX}/lib)
+            endif()
             if (static_library_files)
                 set(library_device_args --gpu=${LFORTRAN_BACKEND})
                 if (host_static_library)
@@ -1762,6 +1766,7 @@ RUN(NAME gpu_elemental_reduction_01 LABELS gfortran llvm metal cuda NO_FAST_MATH
 RUN(NAME gpu_private_reduction_01 LABELS gfortran llvm metal cuda NO_FAST_MATH)
 RUN(NAME gpu_private_reduction_02 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_private_map_forwarding_01 LABELS gfortran llvm metal cuda NO_FAST_MATH)
+RUN(NAME gpu_private_map_forwarding_02 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-loop-opts=none)
 RUN(NAME gpu_residue_unroll_01 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_residue_unroll_02 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_residue_unroll_03 FAIL LABELS gfortran llvm metal cuda)
@@ -6190,6 +6195,26 @@ RUN(NAME dead_array_store_03 LABELS gfortran llvm
         EXTRAFILES dead_array_store_03_pending.f90)
 RUN(NAME dead_array_store_04 LABELS gfortran llvm)
 RUN(NAME dead_code_removal_01 LABELS gfortran llvm)
+# NO_FAST: the value of the function reference these tests evaluate is not
+# needed, so a processor may skip it, and with --fast dead_code_removal does
+# (#20870). With a GPU backend and without --fast, dead_branch_removal drops
+# no reference to a function the program defines, so the program evaluates it
+# as without a GPU backend.
+RUN(NAME gpu_dead_branch_removal_01 LABELS gfortran llvm cuda NO_FAST)
+RUN(NAME gpu_dead_branch_removal_02 LABELS gfortran llvm cuda NO_FAST)
+RUN(NAME gpu_dead_branch_removal_03 LABELS gfortran llvm cuda NO_FAST)
+# With --gpu-cpu-fallback and without --fast nothing is folded before
+# the device check, so the dead statement keeps each of these loops on the
+# CPU. Each also holds something the device cannot run that the check does not
+# see, and fails to compile once the loop goes to the device.
+# NO_FAST: with --fast the dead WRITE is removed and the loop goes to the
+# device, which rejects the variable the statement left in the BLOCK (#20869).
+RUN(NAME gpu_dead_branch_removal_04 LABELS gfortran llvm cuda NO_FAST EXTRA_ARGS --gpu-cpu-fallback)
+# The device cannot take the character dummy argument (#21065). With --fast
+# the call is removed. No llvm label: the test needs --openmp in EXTRA_ARGS
+# for the cuda run, and the llvm backend would compile with it but link
+# without the OpenMP runtime. llvm_omp is its host run.
+RUN(NAME gpu_dead_branch_removal_05 LABELS gfortran llvm_omp cuda EXTRA_ARGS --openmp --gpu-offload-omp-loops --gpu-cpu-fallback GFORTRAN_ARGS -fopenmp)
 
 RUN(NAME finalization_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME finalization_02 LABELS gfortran llvm EXTRA_ARGS -g GFORTRAN_ARGS -g)
@@ -7701,6 +7726,29 @@ RUN(NAME do_concurrent_24 LABELS gfortran llvm fortran)
 RUN(NAME do_concurrent_25 LABELS llvm llvm_omp) # `reduce` locality is not accepted by every supported gfortran
 RUN(NAME do_concurrent_26 LABELS gfortran llvm c cpp wasm mlir)
 RUN(NAME do_concurrent_27 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
+RUN(NAME do_concurrent_28 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_29 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_30 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_31 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_32 LABELS gfortran llvm llvm_omp)
+RUN(NAME do_concurrent_33 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_34 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_35 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_36 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_37 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_38 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_39 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_40 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_41 LABELS gfortran llvm llvm_omp)
+RUN(NAME do_concurrent_42 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_43 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_44 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_45 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_46 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_47 LABELS llvm llvm_omp cuda) # `reduce` locality is not accepted by every supported gfortran
+RUN(NAME do_concurrent_48 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_49 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME do_concurrent_50 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 
 
 RUN(NAME transfer_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
@@ -8104,6 +8152,23 @@ RUN(NAME openmp_proc_bind_clause_02 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS 
 RUN(NAME openmp_lastprivate_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_fixed_private LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_parallel_sums LABELS gfortran llvm llvm_omp EXTRA_ARGS --fast GFORTRAN_ARGS -fopenmp)
+RUN(NAME openmp_153 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
+# openmp_154 and openmp_148 have no llvm label: they need --openmp in
+# EXTRA_ARGS for the cuda run, and the llvm backend would compile with it
+# but link without the OpenMP runtime. llvm_omp is their host run.
+RUN(NAME openmp_154 LABELS gfortran llvm_omp cuda EXTRA_ARGS --openmp --gpu-offload-omp-loops GFORTRAN_ARGS -fopenmp)
+# With --fast the kernel inlines the function, and binds its argument to a
+# copy of `k` instead of to `k` itself, so the definition is lost
+# (lfortran/lfortran#20657).
+RUN(NAME openmp_148 LABELS gfortran llvm_omp cuda NO_FAST EXTRA_ARGS --openmp --gpu-offload-omp-loops GFORTRAN_ARGS -fopenmp)
+RUN(NAME openmp_149 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
+# No llvm label, for the reason given above openmp_154.
+RUN(NAME openmp_150 LABELS gfortran llvm_omp cuda EXTRA_ARGS --openmp --gpu-offload-omp-loops GFORTRAN_ARGS -fopenmp)
+# Not llvm_omp: on the host threads the target construct and its teams construct
+# run serially, and the index of the loop in them is not private: neither as a
+# scalar the target construct does not map, which is firstprivate there (#20877),
+# nor as a variable the private clause of the teams construct names (#20880).
+RUN(NAME openmp_151 LABELS gfortran cuda EXTRA_ARGS --openmp --gpu-offload-omp-loops GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_optional_end_1 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_clause_split_1 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_comma_clauses LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
@@ -9082,6 +9147,7 @@ RUN(NAME gpu_lanes_calls_01 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_lanes_chain_01 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_lanes_reduce_02 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_lanes_reduce_03 LABELS gfortran llvm cuda)
+RUN(NAME gpu_lanes_reduce_04 LABELS gfortran llvm metal cuda NO_FAST_MATH)
 RUN(NAME gpu_lanes_blocks_02 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_lanes_liveout_01 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_lanes_reuse_01 LABELS gfortran llvm metal cuda)
@@ -9472,6 +9538,7 @@ RUN(NAME gpu_metal_477 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_478 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_479 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_480 LABELS gfortran llvm metal cuda)
+RUN(NAME gpu_metal_480_fast FILE gpu_metal_480 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast)
 RUN(NAME gpu_metal_481 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_488 LABELS gfortran llvm cuda)
 RUN(NAME gpu_metal_489 LABELS gfortran llvm metal cuda EXTRAFILES gpu_metal_489_mod.f90 EXTRA_ARGS --separate-compilation)
@@ -9493,8 +9560,8 @@ RUN(NAME gpu_metal_518 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_519 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_520 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_521 LABELS gfortran llvm metal cuda)
-RUN(NAME gpu_metal_522 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-loop-opts=none)
-RUN(NAME gpu_metal_523 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-loop-opts=swap)
+RUN(NAME gpu_metal_522 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-loop-opts=none)
+RUN(NAME gpu_metal_523 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-loop-opts=swap)
 RUN(NAME gpu_metal_540 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_541 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_542 LABELS gfortran llvm metal cuda)
@@ -9551,7 +9618,8 @@ RUN(NAME gpu_workspace_guard_01 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_workspace_guard_02 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_workspace_guard_03 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_592 LABELS gfortran llvm metal cuda)
-RUN(NAME gpu_metal_593 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast)
+RUN(NAME gpu_metal_593 LABELS gfortran llvm metal cuda)
+RUN(NAME gpu_metal_593_fast FILE gpu_metal_593 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast)
 RUN(NAME gpu_metal_594 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_595 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_595_fast FILE gpu_metal_595 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast)
@@ -9661,7 +9729,7 @@ RUN(NAME gpu_metal_704_chunked FILE gpu_metal_704 LABELS gfortran llvm metal cud
 RUN(NAME gpu_metal_706 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-chunk-limit=4000)
 RUN(NAME gpu_metal_707 LABELS gfortran llvm metal cuda) # empty tiled nest: no padded thread count
 RUN(NAME gpu_metal_713 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min=0) # split frame rows below -huge(0) - 1 and bounds at huge(0)
-RUN(NAME gpu_metal_714 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=1000000 --gpu-split-min=0) # jammed split near -huge(0)
+RUN(NAME gpu_metal_714 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-cache-bytes=1000000 --gpu-split-min=0) # jammed split near -huge(0)
 # The allocatable components of an array of a derived type, packed end to end
 # for the kernel, with their offsets and extents in the kernel's offset kind
 # (#15929); without 64-bit offsets a launch whose components hold more than
@@ -9700,6 +9768,7 @@ RUN(NAME gpu_deferred_sync_09 LABELS gfortran llvm metal cuda STATIC_LIBRARY_FIL
 RUN(NAME gpu_deferred_sync_10 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_deferred_sync_11 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_deferred_sync_12 LABELS gfortran llvm cuda)
+RUN(NAME gpu_deferred_sync_13 LABELS gfortran llvm cuda)
 RUN(NAME gpu_graph_replay_01 LABELS gfortran llvm cuda)
 # A pointer, a pointer component, and the actual's own name read what an
 # assumed-shape target dummy's launch wrote.
@@ -9725,7 +9794,7 @@ RUN(NAME gpu_metal_719 LABELS gfortran llvm metal cuda) # lower bounds beyond hu
 RUN(NAME gpu_metal_720 LABELS gfortran llvm cuda EXTRA_ARGS --descriptor-index-64) # metal declines integer(8) loop indices
 RUN(NAME gpu_metal_721 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_511 LABELS llvm metal cuda EXTRA_ARGS --gpu-split-min=0) # `local` locality is not accepted by every supported gfortran
-RUN(NAME gpu_metal_514 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_514 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-cache-bytes=4096 --gpu-split-min=0)
 RUN(NAME gpu_metal_525 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-split-min=0) # metal declines integer(8) loop indices
 # Index-set splitting runs only for --gpu=cuda and cuda_cpu: the split nests
 # keep the write-discard of the arrays the loops overwrite, and only those.
@@ -9743,23 +9812,36 @@ RUN(NAME gpu_metal_524 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-cpu-fallback)
 RUN(NAME gpu_metal_526 LABELS llvm)
 # No metal or cuda label: a GPU kernel does not copy a LOCAL_INIT scalar in
 # (#14792), and the device compiler folds tests on it as undefined.
-RUN(NAME gpu_metal_513 LABELS llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=32768 --gpu-split-min=0) # `local` locality is not accepted by every supported gfortran
-RUN(NAME gpu_metal_530 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
-RUN(NAME gpu_metal_531 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
-RUN(NAME gpu_metal_532 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
-RUN(NAME gpu_metal_533 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
-RUN(NAME gpu_metal_534 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
-RUN(NAME gpu_metal_535 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
-RUN(NAME gpu_metal_536 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
-RUN(NAME gpu_metal_537 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
-RUN(NAME gpu_metal_539 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0) # not checked on metal: a never-run loop over an allocatable component
-RUN(NAME gpu_metal_538 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0) # not checked on metal: a never-run loop over an allocatable component
+RUN(NAME gpu_metal_513 LABELS llvm metal cuda EXTRA_ARGS --fast --gpu-cache-bytes=32768 --gpu-split-min=0) # `local` locality is not accepted by every supported gfortran
+RUN(NAME gpu_metal_530 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_531 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_532 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_533 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_534 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_535 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_536 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_537 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_539 LABELS gfortran llvm cuda EXTRA_ARGS --fast --gpu-cache-bytes=4096 --gpu-split-min=0) # not checked on metal: a never-run loop over an allocatable component
+RUN(NAME gpu_metal_538 LABELS gfortran llvm cuda EXTRA_ARGS --fast --gpu-cache-bytes=4096 --gpu-split-min=0) # not checked on metal: a never-run loop over an allocatable component
 RUN(NAME gpu_metal_555 LABELS gfortran llvm cuda) # not checked on metal: a never-run loop over an allocatable component
-RUN(NAME gpu_metal_556 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-cache-bytes=4096 --gpu-split-min=0)
+RUN(NAME gpu_metal_556 LABELS gfortran llvm cuda EXTRA_ARGS --fast --gpu-cache-bytes=4096 --gpu-split-min=0)
 # GFortran 13 cannot compile this LOCAL fixture. Both CUDA modes use GPU lowering
 # and belongs here; ordinary LLVM is excluded for its pre-existing LOCAL
 # preservation gap (#14622).
 RUN(NAME gpu_local_preservation_01 LABELS metal cuda)
+# The device runs its threads one after another here, so a variable they
+# share shows only in the kernel, which a gpu_cuda_kernel reference pins.
+RUN(NAME gpu_locality_in_openmp_01 LABELS gfortran llvm llvm_omp cuda GFORTRAN_ARGS -fopenmp)
+RUN(NAME gpu_locality_in_openmp_01_openmp FILE gpu_locality_in_openmp_01 LABELS cuda EXTRA_ARGS --openmp)
+RUN(NAME gpu_locality_in_openmp_02 LABELS gfortran llvm llvm_omp cuda GFORTRAN_ARGS -fopenmp)
+RUN(NAME gpu_locality_in_openmp_02_openmp FILE gpu_locality_in_openmp_02 LABELS cuda EXTRA_ARGS --openmp)
+RUN(NAME gpu_locality_in_openmp_03 LABELS gfortran llvm llvm_omp cuda GFORTRAN_ARGS -fopenmp)
+RUN(NAME gpu_locality_in_openmp_03_openmp FILE gpu_locality_in_openmp_03 LABELS cuda EXTRA_ARGS --openmp)
+RUN(NAME gpu_liveout_undefinable_01 LABELS gfortran llvm_omp cuda EXTRA_ARGS --openmp --gpu-offload-omp-loops GFORTRAN_ARGS -fopenmp) # not llvm: it does not link the OpenMP runtime
+RUN(NAME gpu_liveout_target_01 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME gpu_pointer_temporary_01 LABELS gfortran llvm cuda) # not llvm_omp: the host threads share the target every iteration defines, a race on main as well
+RUN(NAME gpu_private_associate_01 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME gpu_equivalence_temporary_01 LABELS gfortran llvm cuda)
 RUN(NAME gpu_metal_484 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_485 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_490 LABELS gfortran llvm metal cuda)
@@ -9866,6 +9948,10 @@ RUN(NAME gpu_unsupported_05 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_unsupported_06 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cpu-fallback)
 RUN(NAME gpu_unsupported_07 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cpu-fallback)
 RUN(NAME gpu_unsupported_08 LABELS gfortran llvm metal cuda)
+RUN(NAME gpu_unsupported_09 LABELS gfortran llvm cuda)
+RUN(NAME gpu_unsupported_10 LABELS gfortran llvm cuda)
+RUN(NAME gpu_unsupported_11 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-cpu-fallback)
+RUN(NAME gpu_broadcast_self_01 LABELS gfortran llvm cuda)
 
 RUN(NAME gpu_kernel_source_01 LABELS gfortran llvm)
 RUN(NAME gpu_kernel_source_02 LABELS gfortran llvm)
@@ -9887,14 +9973,14 @@ RUN(NAME gpu_kernel_source_16 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_kernel_source_15 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_kernel_source_30 LABELS gfortran llvm cuda)
 RUN(NAME gpu_kernel_source_20 LABELS gfortran llvm metal cuda)
-RUN(NAME gpu_kernel_source_21 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-loop-opts=fuse)
+RUN(NAME gpu_kernel_source_21 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-loop-opts=fuse)
 RUN(NAME gpu_kernel_source_22 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_kernel_source_17 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min=0)
 RUN(NAME gpu_kernel_source_18 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_kernel_source_23 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min=0)
 RUN(NAME gpu_kernel_source_24 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_kernel_source_25 LABELS gfortran llvm metal cuda)
-RUN(NAME gpu_kernel_source_19 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cache-bytes=32768 --gpu-split-min=0)
+RUN(NAME gpu_kernel_source_19 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast --gpu-cache-bytes=32768 --gpu-split-min=0)
 RUN(NAME gpu_kernel_source_36 LABELS gfortran llvm cuda)
 RUN(NAME gpu_kernel_source_37 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min=0)
 RUN(NAME gpu_kernel_source_38 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min=0)
@@ -9902,7 +9988,7 @@ RUN(NAME gpu_kernel_source_39 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-s
 RUN(NAME gpu_kernel_source_40 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-split-min=0)
 RUN(NAME gpu_kernel_source_41 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_kernel_source_42 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-chunk-limit=50)
-RUN(NAME gpu_kernel_source_43 LABELS gfortran llvm) # not run on a GPU: the arrays defined in part stay shared, a race there (lfortran/lfortran#15910)
+RUN(NAME gpu_kernel_source_43 LABELS gfortran llvm cuda)
 RUN(NAME gpu_optional_launch_01 LABELS gfortran llvm metal cuda EXTRA_ARGS --verify-passes)
 RUN(NAME gpu_optional_launch_02 LABELS gfortran llvm metal cuda
     EXTRAFILES gpu_optional_launch_02_mod.f90 EXTRA_ARGS --separate-compilation --verify-passes)
@@ -9938,6 +10024,14 @@ RUN(NAME gpu_liveout_15 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_liveout_16 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_liveout_17 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_liveout_18 LABELS gfortran llvm metal cuda)
+RUN(NAME gpu_liveout_19 LABELS gfortran llvm llvm_omp cuda)
+RUN(NAME gpu_liveout_20 LABELS gfortran llvm cuda)
+# No llvm_omp: without --gpu its loops run on the host threads, which keep a
+# derived-type scalar and an associate name that every iteration defines
+# shared.
+RUN(NAME gpu_liveout_20_openmp FILE gpu_liveout_20 LABELS cuda EXTRA_ARGS --openmp)
+RUN(NAME gpu_liveout_21 LABELS gfortran llvm llvm_omp cuda EXTRA_ARGS --gpu-cpu-fallback GFORTRAN_ARGS -fopenmp)
+RUN(NAME gpu_liveout_21_openmp FILE gpu_liveout_21 LABELS cuda EXTRA_ARGS --openmp --gpu-cpu-fallback)
 RUN(NAME gpu_derived_component_12 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_derived_component_13 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_derived_component_14 LABELS gfortran llvm metal cuda)

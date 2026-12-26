@@ -1,9 +1,11 @@
+#include <algorithm>
 #include <cctype>
 #include <limits>
 
 #include <libasr/asr_utils.h>
 #include <libasr/codegen/gpu_utils.h>
 #include <libasr/pass/gpu_decline.h>
+#include <libasr/pass/gpu_loop_utils.h>
 
 namespace LCompilers {
 
@@ -26,9 +28,10 @@ GpuDevice gpu_device_selected(const PassOptions &pass_options) {
     return GpuDevice::None;
 }
 
-// Everything the offload machinery knows about a dialect, in one table. A
-// pass that needs a new answer about a device grows a field here rather than
-// a test of `device` where the question is asked.
+// Everything the offload machinery knows about what a dialect can lower, in
+// one table. A pass that needs a new answer about a device grows a field here
+// rather than a test of `device` where the question is asked. Only the
+// capabilities are set here; gpu_device_tuning() below adds the tuning.
 GpuDeviceCapabilities gpu_device_capabilities(GpuDevice device) {
     GpuDeviceCapabilities caps;
     caps.device = device;
@@ -47,18 +50,10 @@ GpuDeviceCapabilities gpu_device_capabilities(GpuDevice device) {
             // so a device function cannot declare a local whose extent is
             // only known once the kernel runs.
             caps.device_function_runtime_sized_locals = false;
-            // Every Apple GPU runs SIMD-groups of 32 threads.
-            caps.lanes_per_iteration = 32;
-            // The lanes of an iteration are a whole SIMD-group, whose
-            // `simd_sum`, `simd_product`, `simd_min` and `simd_max` combine
-            // 32-bit integers and floats.
-            caps.lane_reductions = true;
+            // A SIMD-group's `simd_sum`, `simd_product`, `simd_min` and
+            // `simd_max` combine 32-bit integers and floats.
             caps.lane_reduction_max_kind = 4;
-            // As many as the 32-bit thread index of a kernel numbers.
-            caps.lanes_column_iterations_max =
-                std::numeric_limits<int32_t>::max() / 32;
             caps.threads_per_block = 64;
-            caps.sequential_loop_unroll_factor = 16;
             // A kernel is compiled for the GPU that runs it, so this is the
             // smallest stack of a device Metal runs on. An Apple silicon Mac
             // gives a thread 256 KiB (a local array of 65,500 `float`s is
@@ -71,6 +66,7 @@ GpuDeviceCapabilities gpu_device_capabilities(GpuDevice device) {
             // integer(4) loops can have, runs in chunks the kernel numbers
             // in 32 bits.
             caps.chunked_launches = true;
+            caps.renames_all_device_data = true;
             break;
         case GpuDevice::Cuda:
             caps.name = "CUDA";
@@ -86,9 +82,6 @@ GpuDeviceCapabilities gpu_device_capabilities(GpuDevice device) {
             // stack lives (CUDA C++ Programming Guide, "Features and
             // Technical Specifications", compute capability 2.0 and up).
             caps.thread_stack_bytes = 512 * 1024;
-            // A warp: one warp loads one contiguous 128-byte line of a
-            // `float` array, and a block of 256 threads covers 8 of them.
-            caps.tile_width = 32;
             caps.chunked_launches = true;
             caps.reduction_slots_in_host_memory = true;
             break;
@@ -98,45 +91,134 @@ GpuDeviceCapabilities gpu_device_capabilities(GpuDevice device) {
     return caps;
 }
 
+// The thresholds of the loop transformations on a device where they were
+// measured, less those --gpu-loop-opts leaves out.
+static ParallelLoopTuning gpu_loop_tuning(const PassOptions &pass_options) {
+    ParallelLoopTuning t;
+    if (gpu_loop_transform_enabled(pass_options, GpuLoopFuse)) {
+        // The order of a GPU's ratio of arithmetic to memory throughput.
+        t.fuse_ops_per_byte = 64;
+        t.fuse_swap = gpu_loop_transform_enabled(pass_options, GpuLoopSwap);
+    }
+    if (gpu_loop_transform_enabled(pass_options, GpuLoopSplit)) {
+        // --gpu-split-min=0 asks for no minimum, which is one
+        // iteration here: zero would turn the split off.
+        t.split_min_iterations = std::max<int64_t>(
+            pass_options.gpu_split_min_iterations, 1);
+        t.split_jam = gpu_loop_transform_enabled(pass_options, GpuLoopJam);
+    }
+    t.skew = gpu_loop_transform_enabled(pass_options, GpuLoopSkew);
+    return t;
+}
+
+// How to make the kernels of a device fast: the tuning fields, which
+// --fast alone asks for. A field this leaves alone keeps its default,
+// which is off.
+static void gpu_device_tuning(GpuDeviceCapabilities &caps,
+        const PassOptions &pass_options) {
+    switch (caps.device) {
+        case GpuDevice::Metal:
+            // Every Apple GPU runs SIMD-groups of 32 threads, which are the
+            // lanes of an iteration and combine what they accumulated.
+            caps.lanes_per_iteration = 32;
+            caps.lanes_iterations_max = 1024;
+            caps.lane_reductions = true;
+            caps.lane_real_reductions = pass_options.fast_math();
+            caps.lane_independent_loops = true;
+            // As many as the 32-bit thread index of a kernel numbers.
+            caps.lanes_column_iterations_max =
+                std::numeric_limits<int32_t>::max() / 32;
+            caps.sequential_loop_unroll_factor = 16;
+            // The device code generator writes `__dp4a` as arithmetic on
+            // vectors of signed bytes; Metal has no byte permute.
+            caps.byte_dot_product = GpuByteDotProduct::VectorArithmetic;
+            break;
+        case GpuDevice::Cuda:
+            // A warp: one warp loads one contiguous 128-byte line of a
+            // `float` array, and a block of 256 threads covers 8 of them.
+            caps.tile_width = 32;
+            // The loop transformations were measured with CUDA; its CPU
+            // emulation and HIP compile the same device code.
+            caps.parallel_loops = gpu_loop_tuning(pass_options);
+            if (pass_options.gpu_cuda_warps) {
+                // `__dp4a` and `__byte_perm` are instructions of an NVIDIA
+                // GPU. The CPU emulation and HIP keep the integer
+                // arithmetic the program wrote.
+                caps.byte_dot_product = GpuByteDotProduct::Instruction;
+                caps.byte_permute = true;
+                // A warp of 32 threads runs the lanes of an iteration;
+                // neither the CPU emulation (which runs the threads of a
+                // block one after another) nor HIP (64-wide wavefronts) has
+                // them yet. An H100 keeps about 230,000 threads resident, so
+                // a launch of up to 65,536 iterations of 32 lanes each still
+                // fits it a few times over.
+                caps.lanes_per_iteration = 32;
+                caps.lanes_iterations_max = 65536;
+                caps.lanes_column_iterations_max = 1024;
+                caps.lanes_block_iterations_max = 1024;
+                // Lanes that read one column together: 32 of them read 256
+                // bytes of it at a time, and a whole block 2 KB, which keeps
+                // the memory channels of an H200 busier (a column sum over
+                // 12,288 columns of 12,288 `real(8)` reads 3.2 TB/s with a
+                // warp per column and 4.4 TB/s with a block).
+                // The block combines the sums of its lanes in a different
+                // order than a warp does: a reassociation, which only fast
+                // math permits.
+                if (pass_options.fast_math()) {
+                    caps.lanes_column_block = caps.threads_per_block;
+                }
+                caps.lane_reductions = true;
+                caps.lane_real_reductions = pass_options.fast_math();
+                caps.reduction_warp_slots = true;
+                // The lanes share the loops of an iteration whose iterations
+                // are independent too (the scaling of a vector by its norm,
+                // once a reduction has summed it), where one lane would run
+                // them all while the other 31 wait.
+                caps.lane_independent_loops = true;
+                caps.lane_inner_reductions_first = true;
+                caps.wide_loads = true;
+                caps.lanes_block = caps.threads_per_block;
+                // A matrix-vector product of 5120 rows and 17408 columns, 4
+                // rows per iteration, took 39 us with a warp per iteration
+                // and 27 with two (26 us in hand-written CUDA); one of 34816
+                // rows and 5120 columns 52 and 49 (48).
+                caps.lanes_wide = 64;
+                // 1024 iterations are 32 warps, which an H200 (8,448
+                // resident warps) runs on a few of its 132 multiprocessors.
+                caps.lanes_scattered_iterations_max = 1024;
+            }
+            if (pass_options.gpu_offload_hip) {
+                // ROCm's device compiler does not unroll a loop whose trip
+                // count it does not know, so a thread waits for each load of
+                // such a loop before it issues the next. Four at a time made
+                // a matrix-vector product (a thread per row, a loop over the
+                // columns) 3x faster on an MI300A, and n-body 18%; eight
+                // made other kernels slower.
+                caps.sequential_loop_unroll_factor = 4;
+            }
+            break;
+        case GpuDevice::None:
+            break;
+    }
+}
+
 GpuDeviceCapabilities gpu_device_capabilities(const PassOptions &pass_options) {
     GpuDeviceCapabilities caps = gpu_device_capabilities(
         gpu_device_selected(pass_options));
-    if (caps.device == GpuDevice::Cuda && pass_options.gpu_cuda_warps) {
-        // A warp of 32 threads runs the lanes of an iteration; neither the
-        // CPU emulation (which runs the threads of a block one after
-        // another) nor HIP (64-wide wavefronts) has them yet. An H100 keeps
-        // about 230,000 threads resident, so a launch of up to 65,536
-        // iterations of 32 lanes each still fits it a few times over.
-        caps.lanes_per_iteration = 32;
-        caps.lanes_iterations_max = 65536;
-        // Lanes that read one column together: 32 of them read 256 bytes of
-        // it at a time, and a whole block 2 KB, which keeps the memory
-        // channels of an H200 busier (a column sum over 12,288 columns of
-        // 12,288 `real(8)` reads 3.2 TB/s with a warp per column and
-        // 4.4 TB/s with a block).
-        // The block combines the sums of its lanes in a different order than
-        // a warp does. --fast permits that reassociation. --fast-safe does not.
-        if (pass_options.assume_no_runtime_errors()) {
-            caps.lanes_column_block = caps.threads_per_block;
-        }
-        caps.lane_reductions = true;
-        caps.reduction_warp_slots = true;
-        // The lanes share the loops of an iteration whose iterations are
-        // independent too (the scaling of a vector by its norm, once a
-        // reduction has summed it), where one lane would run them all
-        // while the other 31 wait.
-        caps.lane_independent_loops = true;
-        caps.lane_inner_reductions_first = true;
-        caps.wide_loads = true;
-        caps.lanes_block = caps.threads_per_block;
-        // A matrix-vector product of 5120 rows and 17408 columns, 4 rows
-        // per iteration, took 39 us with a warp per iteration and 27 with
-        // two (26 us in hand-written CUDA); one of 34816 rows and 5120
-        // columns 52 and 49 (48).
-        caps.lanes_wide = 64;
-        // 1024 iterations are 32 warps, which an H200 (8,448 resident
-        // warps) runs on a few of its 132 multiprocessors.
-        caps.lanes_scattered_iterations_max = 1024;
+    // The tuning is decided here and in the pass pipeline
+    // (pipeline_pass_runs) only; fast math is also read by the device code
+    // generator and the driver. Without --fast a kernel is the plain
+    // lowering of its loop, which is what a program is debugged against.
+    // The unsupported-construct check reads only the capabilities, which do
+    // not depend on the mode. What it checks can still differ: --fast runs
+    // dead_code_removal before it, and without --fast only
+    // dead_branch_removal runs, which folds less, and only without
+    // --gpu-cpu-fallback (pass_manager.h). So a loop goes to the
+    // device in both modes or in neither, unless its only unsupported
+    // construct is in what only --fast removes, when it goes only with
+    // --fast.
+    if (pass_options.fast) {
+        gpu_device_tuning(caps, pass_options);
     }
     if (pass_options.descriptor_index_64
             && caps.offsets_follow_descriptor_index_64()) {
@@ -157,15 +239,21 @@ GpuDeviceCapabilities gpu_device_capabilities(const PassOptions &pass_options) {
         // no lowering of it yet.
         caps.array_reductions = true;
     }
-    if (pass_options.gpu_offload_hip) {
-        // ROCm's device compiler does not unroll a loop whose trip count it
-        // does not know, so a thread waits for each load of such a loop
-        // before it issues the next. Four at a time made a matrix-vector
-        // product (a thread per row, a loop over the columns) 3x faster on
-        // an MI300A, and n-body 18%; eight made other kernels slower.
-        caps.sequential_loop_unroll_factor = 4;
-    }
     return caps;
+}
+
+ParallelLoopTuning parallel_loop_tuning(const PassOptions &pass_options,
+        ASR::exec_targetType exec_target) {
+    if (exec_target == ASR::exec_targetType::ExecDevice) {
+        return gpu_device_capabilities(pass_options).parallel_loops;
+    }
+    // Host threads, like every other target, start with every
+    // transformation off. Each region there is a fork-join, so a
+    // transformation that adds regions can lose what it gains: time
+    // skewing multiplies the regions by the number of bands, and a fusion
+    // without the swap adds a region that copies back per time step. One is
+    // turned on for them only with a measurement that shows it wins.
+    return ParallelLoopTuning();
 }
 
 bool GpuDeviceCapabilities::has_scalar_type(ASR::ttype_t *t) const {

@@ -12,6 +12,11 @@
 #include <libasr/pass/function_result_scope.h>
 #include <libasr/pass/intrinsic_function_registry.h>
 #include <libasr/pass/nested_vars.h>
+#include <libasr/pass/parallel_canonicalize.h>
+#include <libasr/pass/parallel_dispatch.h>
+#include <libasr/pass/parallel_locality.h>
+#include <libasr/pass/parallel_reduction.h>
+#include <libasr/pass/stmt_walk_visitor.h>
 #include <libasr/pass/intrinsic_function_registry.h>
 
 #include <algorithm>
@@ -4736,47 +4741,8 @@ class ParallelRegionVisitor :
                 ASR::stmt_t* init_elem = reduction_identity_assignment(op, elem, loc);
                 return wrap_array_reduction_loops(target, indices, init_elem, loc);
             }
-            switch (op) {
-                case ASR::reduction_opType::ReduceAdd:
-                case ASR::reduction_opType::ReduceSub:
-                    return b.Assignment(target, b.constant_t(0.0, red_type));
-                case ASR::reduction_opType::ReduceMul:
-                    return b.Assignment(target, b.constant_t(1.0, red_type));
-                case ASR::reduction_opType::ReduceMAX:
-                    if (ASRUtils::is_integer(*red_type)) {
-                        int kind = ASRUtils::extract_kind_from_ttype_t(red_type);
-                        int64_t val = (kind == 8) ? std::numeric_limits<int64_t>::min()
-                            : static_cast<int64_t>(INT_MIN);
-                        return b.Assignment(target, b.i_t(val, red_type));
-                    } else if (ASRUtils::is_real(*red_type)) {
-                        int kind = ASRUtils::extract_kind_from_ttype_t(red_type);
-                        double val = (kind == 4) ? -static_cast<double>(std::numeric_limits<float>::max())
-                            : -std::numeric_limits<double>::max();
-                        return b.Assignment(target, b.f_t(val, red_type));
-                    }
-                    throw LCompilersException("Unsupported type for MAX reduction");
-                case ASR::reduction_opType::ReduceMIN:
-                    if (ASRUtils::is_integer(*red_type)) {
-                        int kind = ASRUtils::extract_kind_from_ttype_t(red_type);
-                        int64_t val = (kind == 8) ? std::numeric_limits<int64_t>::max()
-                            : static_cast<int64_t>(INT_MAX);
-                        return b.Assignment(target, b.i_t(val, red_type));
-                    } else if (ASRUtils::is_real(*red_type)) {
-                        int kind = ASRUtils::extract_kind_from_ttype_t(red_type);
-                        double val = (kind == 4) ? static_cast<double>(std::numeric_limits<float>::max())
-                            : std::numeric_limits<double>::max();
-                        return b.Assignment(target, b.f_t(val, red_type));
-                    }
-                    throw LCompilersException("Unsupported type for MIN reduction");
-                case ASR::reduction_opType::ReduceAND:
-                case ASR::reduction_opType::ReduceEQV:
-                    return b.Assignment(target, b.bool_t(true, red_type));
-                case ASR::reduction_opType::ReduceOR:
-                case ASR::reduction_opType::ReduceNEQV:
-                    return b.Assignment(target, b.bool_t(false, red_type));
-                default:
-                    throw LCompilersException("Unsupported reduction operation");
-            }
+            return b.Assignment(target,
+                parallel_reduction_identity(al, loc, op, red_type));
         }
 
         // Combine a thread's partial result `value` into `target`
@@ -4797,32 +4763,8 @@ class ParallelRegionVisitor :
                 ASR::stmt_t* combine_elem = reduction_combine(op, target_elem, value_elem, loc);
                 return wrap_array_reduction_loops(value, indices, combine_elem, loc);
             }
-            switch (op) {
-                case ASR::reduction_opType::ReduceAdd:
-                    return b.Assignment(target, b.Add(target, value));
-                case ASR::reduction_opType::ReduceSub:
-                    return b.Assignment(target, b.Sub(target, value));
-                case ASR::reduction_opType::ReduceMul:
-                    return b.Assignment(target, b.Mul(target, value));
-                case ASR::reduction_opType::ReduceMAX:
-                    return b.If(b.Lt(target, value), {b.Assignment(target, value)}, {});
-                case ASR::reduction_opType::ReduceMIN:
-                    return b.If(b.Gt(target, value), {b.Assignment(target, value)}, {});
-                case ASR::reduction_opType::ReduceAND:
-                    return b.Assignment(target, b.And(target, value));
-                case ASR::reduction_opType::ReduceOR:
-                    return b.Assignment(target, b.Or(target, value));
-                case ASR::reduction_opType::ReduceEQV:
-                    return b.Assignment(target, ASRUtils::EXPR(ASR::make_LogicalBinOp_t(al,
-                        loc, target, ASR::logicalbinopType::Eqv, value,
-                        ASRUtils::expr_type(target), nullptr)));
-                case ASR::reduction_opType::ReduceNEQV:
-                    return b.Assignment(target, ASRUtils::EXPR(ASR::make_LogicalBinOp_t(al,
-                        loc, target, ASR::logicalbinopType::NEqv, value,
-                        ASRUtils::expr_type(target), nullptr)));
-                default:
-                    throw LCompilersException("Unsupported reduction operation");
-            }
+            return parallel_reduction_combine(al, loc, op, target, value,
+                ASRUtils::expr_type(target));
         }
 
         void init_reduction_vars(Vec<ASR::OMPReduction_t*> reduction_clauses, const LCompilers::Location &loc) {
@@ -6748,6 +6690,20 @@ class ParallelRegionVisitor :
                     case ASR::omp_clauseType::OMPShared:
                     case ASR::omp_clauseType::OMPPrivate:
                     case ASR::omp_clauseType::OMPReduction:
+                        break;
+                    // On a region that asserts `OMPIndependent` this clause
+                    // was inferred, by parallel_locality or by
+                    // LiveOutLowering for an `OMPLiveOut` one, never written
+                    // by the user: parallel_canonicalize declines a loop
+                    // with an explicit firstprivate or lastprivate, and a
+                    // DO CONCURRENT has no LOCAL_INIT. Running the
+                    // iterations in order on the variables themselves is a
+                    // valid execution of such a loop, so the serial path
+                    // shares them. The copy of a live-out variable takes
+                    // its value before the loop, and each store back gives
+                    // the variable what the iteration defined, as in one
+                    // thread.
+                    case ASR::omp_clauseType::OMPFirstPrivate:
                         break;
                     default:
                         return false;
@@ -9325,6 +9281,239 @@ static void make_threadprivate_variables_global(Allocator &al,
     }
 }
 
+bool openmp_private_copy_supported(const ASR::Variable_t &v) {
+    if (ASRUtils::is_allocatable_or_pointer(v.m_type) || v.n_codims > 0) {
+        return false;
+    }
+    // A copy of an optional dummy argument would be present whether or not
+    // the argument is, and taking its value on entry would read an absent
+    // argument.
+    if (v.m_presence == ASR::presenceType::Optional) {
+        return false;
+    }
+    // A pointer associated with the variable would still point to the
+    // variable, not to the copy.
+    if (v.m_target_attr) {
+        return false;
+    }
+    ASR::ttype_t *t = ASRUtils::type_get_past_array(v.m_type);
+    return ASR::is_a<ASR::Integer_t>(*t) || ASR::is_a<ASR::Real_t>(*t)
+        || ASR::is_a<ASR::Complex_t>(*t) || ASR::is_a<ASR::Logical_t>(*t);
+}
+
+namespace {
+
+// Stores what the statements of a parallel loop define of the copies each
+// thread keeps of its `OMPLiveOut` variables back to the variables: after
+// each statement that defines a copy or a part of it, as
+// parallel_stmt_definitions says, the one place that also told the
+// locality pass which variables can have a copy. Only the part the
+// statement defines is stored, so that what other iterations define of the
+// variable is left alone. After a statement that may leave the part as it
+// was, it is stored only when it changed: the thread's copy may hold the
+// value it had on entry, which would overwrite what the iteration that
+// defined the variable stored.
+class LiveOutStoreBack : public ASR::StatementWalkVisitor<LiveOutStoreBack> {
+public:
+    // The copy, and the variable it is a copy of.
+    std::map<ASR::symbol_t*, ASR::expr_t*> &shared;
+    // Where the copies are declared.
+    SymbolTable *scope;
+    // The variables that hold a part of a copy before a statement that may
+    // leave it as it was, which each thread needs its own of.
+    std::vector<ASR::symbol_t*> saved;
+
+    LiveOutStoreBack(Allocator &al,
+            std::map<ASR::symbol_t*, ASR::expr_t*> &shared_,
+            SymbolTable *scope_)
+        : StatementWalkVisitor(al), shared(shared_), scope(scope_) {
+        pass_result.reserve(al, 2);
+    }
+
+    void run(ASR::stmt_t **&body, size_t &n_body) {
+        transform_stmts(body, n_body);
+    }
+
+    // The statements nested in `x` are transformed first, in their own
+    // statement lists.
+    void visit_stmt(const ASR::stmt_t &x) {
+        ASR::StatementWalkVisitor<LiveOutStoreBack>::visit_stmt(x);
+        const Location &loc = x.base.loc;
+        std::vector<ASR::stmt_t*> before, after;
+        parallel_stmt_definitions(x, [&](const ParallelDefinitionSite &d) {
+            // What a construct entity is given is not the variable's; no
+            // copy is defined in an untracked way (parallel_locality.cpp).
+            if (d.how == ParallelDefinition::Untracked
+                    || d.index == ParallelIndex::Construct) {
+                return;
+            }
+            ASR::expr_t *part = designator(d.designator);
+            ASR::symbol_t *copy = copy_of(part);
+            if (copy == nullptr) return;
+            if (d.how != ParallelDefinition::MayDefine) {
+                after.push_back(store(loc, part, copy));
+                return;
+            }
+            std::string name = "__liveout_before";
+            for (int k = 1; scope->resolve_symbol(name) != nullptr; k++) {
+                name = "__liveout_before" + std::to_string(k);
+            }
+            ASRUtils::ASRBuilder b(al, loc);
+            ASRUtils::ExprStmtDuplicator dup(al);
+            ASR::expr_t *old = b.Variable(scope, name,
+                ASRUtils::duplicate_type(al, ASRUtils::expr_type(part)),
+                ASR::intentType::Local);
+            saved.push_back(ASR::down_cast<ASR::Var_t>(old)->m_v);
+            before.push_back(ASRUtils::STMT(ASR::make_Assignment_t(al, loc,
+                old, dup.duplicate_expr(part), nullptr, false, false, false,
+                false)));
+            Vec<ASR::stmt_t*> then;
+            then.reserve(al, 1);
+            then.push_back(al, store(loc, part, copy));
+            after.push_back(ASRUtils::STMT(ASR::make_If_t(al, loc, nullptr,
+                parallel_value_changed(al, loc, part, old), then.p, then.n,
+                nullptr, 0)));
+        });
+        if (after.empty()) return;
+        pass_result.n = 0;
+        for (ASR::stmt_t *s : before) pass_result.push_back(al, s);
+        pass_result.push_back(al, const_cast<ASR::stmt_t*>(&x));
+        for (ASR::stmt_t *s : after) pass_result.push_back(al, s);
+    }
+
+    // A statement that is a part of another one (the call of a defined
+    // assignment or of a defined input/output procedure, the assignment of
+    // a FORALL) is not in a statement list: what it defines is stored after
+    // the statement it is a part of.
+    void visit_Assignment(const ASR::Assignment_t &) {}
+    void visit_FileRead(const ASR::FileRead_t &) {}
+    void visit_FileWrite(const ASR::FileWrite_t &) {}
+    void visit_ForAllSingle(const ASR::ForAllSingle_t &) {}
+
+    // The statements of a BLOCK or ASSOCIATE construct in the loop are
+    // statements of the loop as well.
+    void visit_BlockCall(const ASR::BlockCall_t &x) {
+        ASR::Block_t *b = ASR::down_cast<ASR::Block_t>(x.m_m);
+        transform_stmts(b->m_body, b->n_body);
+    }
+
+    void visit_AssociateBlockCall(const ASR::AssociateBlockCall_t &x) {
+        ASR::AssociateBlock_t *b = ASR::down_cast<ASR::AssociateBlock_t>(
+            x.m_m);
+        transform_stmts(b->m_body, b->n_body);
+    }
+
+private:
+    // A designator, past the change of descriptor it may be passed with.
+    static ASR::expr_t *designator(ASR::expr_t *e) {
+        while (ASR::is_a<ASR::ArrayPhysicalCast_t>(*e)) {
+            e = ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg;
+        }
+        return e;
+    }
+
+    // The copy `designator` is a part of, if it is one.
+    ASR::symbol_t *copy_of(ASR::expr_t *designator) {
+        ASR::symbol_t *sym = parallel_defined_variable(designator);
+        return sym != nullptr && shared.count(sym) ? sym : nullptr;
+    }
+
+    // `<the same part of the variable> = designator`.
+    ASR::stmt_t *store(const Location &loc, ASR::expr_t *designator,
+            ASR::symbol_t *copy) {
+        ASRUtils::ExprStmtDuplicator dup(al);
+        dup.success = true;
+        ASR::expr_t *target = dup.duplicate_expr(designator);
+        ASR::expr_t *value = dup.duplicate_expr(designator);
+        std::map<ASR::symbol_t*, ASR::expr_t*> to_variable;
+        to_variable[copy] = shared[copy];
+        AssociateVarResolver replacer(al, to_variable);
+        replacer.current_expr = &target;
+        replacer.replace_expr(target);
+        return ASRUtils::STMT(ASR::make_Assignment_t(al, loc, target, value,
+            nullptr, false, false, false, false));
+    }
+};
+
+// Lowers the `OMPLiveOut` clause of a parallel loop (parallel_locality.h)
+// into what the rest of this pass knows. For each variable `v` of it, the
+// statements of the loop get a variable of their own, which takes the value
+// of `v` before the loop and is `firstprivate`: each thread then starts
+// from the value `v` had on entry, and no thread reads `v` while another
+// stores to it. What a thread defines of its copy is stored back to `v`
+// (LiveOutStoreBack). Only a region assigned to the host threads is
+// lowered here: the copies are of the types the host threads have one for
+// (openmp_private_copy_supported), which parallel_locality checked for
+// that target only.
+class LiveOutLowering : public ASR::StatementWalkVisitor<LiveOutLowering> {
+public:
+    explicit LiveOutLowering(Allocator &al) : StatementWalkVisitor(al) {
+        pass_result.reserve(al, 2);
+    }
+
+    void visit_OMPRegion(const ASR::OMPRegion_t &x) {
+        ASR::OMPRegion_t &xx = const_cast<ASR::OMPRegion_t&>(x);
+        if (x.m_exec_target != ASR::exec_targetType::ExecHostThreads
+                || !omp_region_has_clause(x,
+                    ASR::omp_clauseType::OMPLiveOut)) {
+            transform_stmts(xx.m_body, xx.n_body);
+            return;
+        }
+        const Location &loc = x.base.base.loc;
+        Vec<ASR::omp_clause_t*> clauses;
+        clauses.reserve(al, x.n_clauses);
+        Vec<ASR::expr_t*> copies;
+        copies.reserve(al, 1);
+        Vec<ASR::stmt_t*> entries;
+        entries.reserve(al, 1);
+        std::map<ASR::symbol_t*, ASR::expr_t*> shared;
+        for (size_t i = 0; i < x.n_clauses; i++) {
+            if (!ASR::is_a<ASR::OMPLiveOut_t>(*x.m_clauses[i])) {
+                clauses.push_back(al, x.m_clauses[i]);
+                continue;
+            }
+            ASR::OMPLiveOut_t *c = ASR::down_cast<ASR::OMPLiveOut_t>(
+                x.m_clauses[i]);
+            for (size_t k = 0; k < c->n_vars; k++) {
+                ASR::symbol_t *v = ASR::down_cast<ASR::Var_t>(
+                    c->m_vars[k])->m_v;
+                ASR::symbol_t *copy = parallel_localize(al, current_scope, v,
+                    xx.m_body, xx.n_body);
+                ASR::expr_t *copy_var = ASRUtils::EXPR(ASR::make_Var_t(al,
+                    loc, copy));
+                entries.push_back(al, ASRUtils::STMT(ASR::make_Assignment_t(
+                    al, loc, copy_var, c->m_vars[k], nullptr, false, false,
+                    false, false)));
+                copies.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc,
+                    copy)));
+                shared[copy] = c->m_vars[k];
+            }
+        }
+        LiveOutStoreBack store_back(al, shared, current_scope);
+        store_back.run(xx.m_body, xx.n_body);
+        clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
+            ASR::make_OMPFirstPrivate_t(al, loc, copies.p, copies.n)));
+        if (!store_back.saved.empty()) {
+            Vec<ASR::expr_t*> saved;
+            saved.reserve(al, store_back.saved.size());
+            for (ASR::symbol_t *v : store_back.saved) {
+                saved.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc,
+                    v)));
+            }
+            clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
+                ASR::make_OMPPrivate_t(al, loc, saved.p, saved.n)));
+        }
+        xx.m_clauses = clauses.p;
+        xx.n_clauses = clauses.n;
+        for (size_t i = 0; i < entries.n; i++) {
+            pass_result.push_back(al, entries[i]);
+        }
+        pass_result.push_back(al, const_cast<ASR::stmt_t*>(&x.base));
+    }
+};
+
+} // namespace
+
 void pass_replace_openmp(Allocator &al, ASR::TranslationUnit_t &unit,
                             const PassOptions &pass_options) {
     if (pass_options.openmp) {
@@ -9332,6 +9521,16 @@ void pass_replace_openmp(Allocator &al, ASR::TranslationUnit_t &unit,
         OpenMPOutlineState copies(*pass_options.diagnostics);
         make_threadprivate_variables_global(al, copies, unit.m_symtab, unit.m_symtab);
         if (copies.failed) return;
+        // A parallel loop is lowered here only when it was assigned to the
+        // host threads. One that device code runs was assigned to run
+        // serially (GpuSerialRegionMarker), also in the procedure the host
+        // calls, and its clauses were decided for the device: it runs its
+        // iterations in order, as without --openmp.
+        parallel_unwrap_serial_loops(al, unit);
+        {
+            LiveOutLowering liveouts(al);
+            liveouts.visit_TranslationUnit(unit);
+        }
         OMPInternalProcedureFinder finder(*pass_options.diagnostics);
         finder.visit_TranslationUnit(unit);
         if (finder.has_error) return;

@@ -506,6 +506,26 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
 
     Location loc = region.base.base.loc;
     size_t n_dims = nest.n_heads();
+    // What the scope of the loop, and those of the ASSOCIATE and BLOCK
+    // constructs around it out to the procedure's, hold before this pass
+    // rewrites the loop: a variable of one of them that is not here is a
+    // temporary of this pass (one the lowering of an array assignment
+    // declares past the ASSOCIATE constructs, for one).
+    std::set<SymbolTable*> loop_scopes;
+    std::set<ASR::symbol_t*> scope_symbols;
+    for (SymbolTable *s = current_scope; s; s = s->parent) {
+        loop_scopes.insert(s);
+        for (auto &item : s->get_scope()) scope_symbols.insert(item.second);
+        if (s->asr_owner == nullptr
+                || !ASR::is_a<ASR::symbol_t>(*s->asr_owner)) {
+            break;
+        }
+        ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(s->asr_owner);
+        if (!ASR::is_a<ASR::AssociateBlock_t>(*owner)
+                && !ASR::is_a<ASR::Block_t>(*owner)) {
+            break;
+        }
+    }
 
     // Everything below rewrites the loop as it goes -- inlining an
     // intrinsic, splicing a callee, gathering an argument -- and several
@@ -677,19 +697,19 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
         loop_var_names.push_back(ASRUtils::symbol_name(lv->m_v));
     }
 
-    // Find local scalar temporaries (assigned but not arrays, not loop vars)
-    std::set<std::string> assigned_vars, inner_loop_vars;
-    GpuLocalVarCollector lv_collector(assigned_vars, inner_loop_vars, enclosing_block_scopes);
+    // The scalars the rewritten body defines or may define, which need a
+    // kernel representation below: those of the region, whose class its
+    // clauses give, and the temporaries this pass created while rewriting.
+    std::set<std::string> assigned_vars, concurrent_indices;
+    ParallelDefinedCollector lv_collector(assigned_vars, concurrent_indices, enclosing_block_scopes);
+    lv_collector.undefinable = parallel_enclosing_loop_indices(region,
+        current_scope);
     for (size_t i = 0; i < work.n_body; i++) {
         lv_collector.visit_stmt(*work.body[i]);
     }
     std::set<std::string> &may_define = lv_collector.may_define;
     for (auto &name : assigned_vars) may_define.erase(name);
 
-    // Separate into kernel params vs local vars
-    // Params: arrays + scalars that are read but NOT assigned in loop body
-    // (unless they're also read from arrays, in which case they're params)
-    // Local: scalars that are assigned in the loop body and not arrays
     std::set<std::string> loop_var_set(loop_var_names.begin(), loop_var_names.end());
 
     // Remove loop variables from involved_syms (kernel computes them)
@@ -697,22 +717,8 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
         involved_syms.erase(lvn);
     }
 
-    // Identify which symbols are local temporaries (assigned scalar, non-array)
-    // vs kernel parameters (arrays or read-only scalars).
-    // Assigned scalars are kernel-local unless they are reduction
-    // targets from inlined all(), or their value can be read once the
-    // loop has run (liveout): a statement that can run after the loop or a
-    // contained procedure references them, or they outlive the procedure
-    // holding the loop -- a dummy argument, the function result, a saved,
-    // module or host variable. A variable defined in only one iteration
-    // has that value after the loop (Fortran 2018, 11.1.7.5), so those
-    // have to be communicated back to the host (plan_liveouts).
-    bool everything_live = false;
-    std::set<std::string> post_loop_vars = gpu_names_referenced_after_loop(
-        region, current_scope, everything_live);
-
     // A `reduce` accumulator is live after the loop by definition, whether
-    // or not anything the scan above found reads it: an intent(out) dummy
+    // or not anything after the loop reads it: an intent(out) dummy
     // at the end of a procedure, or a loop nested in another construct,
     // leaves no later statement in the body it scans. It is never a
     // kernel local.
@@ -722,28 +728,14 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
         reduction_names.insert(ASRUtils::symbol_name(r.array));
     }
 
-    std::set<std::string> live_vars;
-    for (auto *names : {&assigned_vars, &may_define}) {
-        for (auto &name : *names) {
-            if (inner_loop_vars.count(name)) continue;
-            if (everything_live || post_loop_vars.count(name) > 0
-                    || gpu_visible_outside_procedure(
-                        current_scope->resolve_symbol(name), current_scope)) {
-                live_vars.insert(name);
-            }
-        }
-    }
-    // A later statement that names a scalar keeps the value the loop leaves
-    // in it only if it may read that value: `t = 0` does not, nor does a
-    // later loop every iteration of which assigns `t` first. One the body
-    // may read before assigning it stays live, which copies its value in.
-    if (!everything_live && !live_vars.empty()) {
-        live_vars = scalars_read_after_region(region, work, live_vars,
-            enclosing_assoc_map);
-    }
-    // Where the kernel keeps each variable the loop defines or may define
-    // (gpu_locality).
-    std::set<std::string> local_scalar_names, liveout_candidates;
+    // Where the kernel keeps each variable the loop defines or may define:
+    // the class the clauses of the region give it (parallel_locality.h),
+    // in the representation the kernel has for it (gpu_locality). The
+    // copy names the variables of the region by the same symbols, and its
+    // ASSOCIATE names are resolved as the locality pass read them.
+    std::map<ASR::symbol_t*, ParallelClass> classes =
+        parallel_region_classes(region);
+    std::set<std::string> local_scalar_names, liveout_candidates, live_vars;
     for (auto *names : {&assigned_vars, &may_define}) {
         for (auto &name : *names) {
             if (loop_var_set.count(name)) continue;
@@ -755,8 +747,54 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
             }
             auto it = involved_syms.find(name);
             if (it == involved_syms.end()) continue;
-            switch (gpu_locality(current_scope, name, it->second.first,
-                    live_vars.count(name) > 0, assigned_vars.count(name) > 0,
+            ASR::symbol_t *sym = current_scope->resolve_symbol(name);
+            auto c = sym ? classes.find(ASRUtils::symbol_get_past_external(
+                sym)) : classes.end();
+            ParallelClass cls;
+            if (c != classes.end()) {
+                cls = c->second;
+            } else if (sym && ASR::is_a<ASR::Variable_t>(*sym)
+                    && loop_scopes.count(ASR::down_cast<ASR::Variable_t>(
+                        sym)->m_parent_symtab)
+                    && scope_symbols.count(sym) == 0) {
+                // A temporary this pass created while it rewrote the body,
+                // which is the iteration's: a kernel local where the body
+                // assigns it, the kernel argument where only a procedure
+                // may define it.
+                cls = assigned_vars.count(name) ? ParallelClass::Private
+                    : ParallelClass::FirstPrivate;
+            } else {
+                // A variable of the program that has no clause is Shared
+                // (parallel_locality.h): one the locality pass left shared
+                // (a clause names it, it shares its storage, a statement
+                // defines it in a way a copy would not follow), or one only
+                // a callee this pass spliced in names.
+                cls = ParallelClass::Shared;
+            }
+            // A shared scalar the loop defines: a loop without a race
+            // defines it in one iteration at most, and keeping a private
+            // copy of it in each thread and storing back what an iteration
+            // defines (as for LiveOut) gives the host that value. Whether
+            // anything reads it after the loop is not known. One of a type
+            // no buffer carries back to the host (an EQUIVALENCE lowers
+            // its variables to pointers) is kept as the device kept it
+            // before the locality pass, unless the value may be read after
+            // the loop (parallel_live_scalars): as a copy of each thread.
+            if (cls == ParallelClass::Shared
+                    && !ASRUtils::is_array(it->second.first)) {
+                cls = ParallelClass::LiveOut;
+                if (!ASR::is_a<ASR::StructType_t>(
+                            *ASRUtils::extract_type(it->second.first))
+                        && !gpu_liveout_scalar_carried(it->second.first)
+                        && parallel_live_scalars(current_scope, region, nest,
+                            {name}, enclosing_assoc_map).empty()) {
+                    cls = assigned_vars.count(name)
+                        ? ParallelClass::Private
+                        : ParallelClass::FirstPrivate;
+                }
+            }
+            if (cls == ParallelClass::LiveOut) live_vars.insert(name);
+            switch (gpu_locality(current_scope, name, it->second.first, cls,
                     work.body, work.n_body)) {
                 case GpuLocality::KernelLocal:
                     local_scalar_names.insert(name);
@@ -3254,7 +3292,7 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
             starts.push_back(al, ASRUtils::STMT(ASR::make_Assignment_t(al,
                 loc, gpu_reduction_slot(al, loc, param, slot_index,
                     r.scalar_type),
-                gpu_reduction_identity(al, loc, r.op, r.scalar_type),
+                parallel_reduction_identity(al, loc, r.op, r.scalar_type),
                 nullptr, false, false, false, false)));
         }
         if (owns_slot != nullptr && starts.n > 0) {
@@ -3287,12 +3325,12 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
         if (!local_accumulators[ri]) continue;
         auto &r = pending_reductions[ri];
         assign(local_accumulators[ri],
-            gpu_reduction_identity(al, loc, r.op, r.scalar_type));
+            parallel_reduction_identity(al, loc, r.op, r.scalar_type));
     }
     for (size_t ri = 0; ri < pending_array_reductions.size(); ri++) {
         auto &r = pending_array_reductions[ri];
         for (ASR::expr_t *acc : array_accumulators[ri].accumulators) {
-            assign(acc, gpu_reduction_identity(al, loc, r.op,
+            assign(acc, parallel_reduction_identity(al, loc, r.op,
                 r.element_type));
         }
     }
@@ -3796,13 +3834,13 @@ void GpuOffloadVisitor::visit_OMPRegion(const ASR::OMPRegion_t &region) {
                             ASRUtils::duplicate_type(al, r.scalar_type),
                             nullptr)),
                         nullptr, false, false, false, false)));
-                combines.push_back(al, gpu_reduction_combine(al, loc, r.op,
+                combines.push_back(al, parallel_reduction_combine(al, loc, r.op,
                     slot, acc, r.scalar_type));
             } else if (owns_slot != nullptr) {
-                combines.push_back(al, gpu_reduction_combine(al, loc, r.op,
+                combines.push_back(al, parallel_reduction_combine(al, loc, r.op,
                     slot, acc, r.scalar_type));
             } else {
-                kernel_body.push_back(al, gpu_reduction_combine(al, loc,
+                kernel_body.push_back(al, parallel_reduction_combine(al, loc,
                     r.op, slot, acc, r.scalar_type));
             }
         }

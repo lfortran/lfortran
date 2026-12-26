@@ -1,0 +1,13 @@
+{
+    "basename": "gpu_metal_kernel-do_concurrent_38-e8be8b0",
+    "cmd": "lfortran --no-color --gpu=metal --show-gpu-kernel-source {infile}",
+    "infile": "tests/../integration_tests/do_concurrent_38.f90",
+    "infile_hash": "42e2433ea242f50b94b7b8b671b49cf6dd62e5c663e390a2cee26cff",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "gpu_metal_kernel-do_concurrent_38-e8be8b0.stdout",
+    "stdout_hash": "c735c9c17febbe506cc1bf86bb7362c0911632176138616b8da84783",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

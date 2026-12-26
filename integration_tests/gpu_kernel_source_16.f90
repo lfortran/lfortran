@@ -9,9 +9,9 @@ contains
 end module
 
 program gpu_kernel_source_16
-    ! Arrays that must stay buffers every thread shares, which the
-    ! reference kernel source checks: making either a local of the thread
-    ! would change what the program computes.
+    ! Arrays that no thread may make a local of its own that starts
+    ! undefined, which the reference kernel source checks: that would
+    ! change what the program computes.
     use gpu_kernel_source_16_m
     implicit none
     integer, parameter :: n = 8
@@ -38,7 +38,8 @@ program gpu_kernel_source_16
     if (abs(t(1) - 42.0) > 1.0e-5) error stop 2
 
     ! Each iteration defines only `u(1)`, the same element twice, and
-    ! then reads `u(2)`, which keeps the value it had before the loop.
+    ! then reads `u(2)`, which keeps the value it had before the loop: each
+    ! thread's copy of `u` starts with the value `u` had on entry.
     u(2) = 9.0
     do concurrent (j = 1:n)
         k = 1

@@ -180,6 +180,21 @@ public:
             if (!device_caps.device_selected()) {
                 xx.m_exec_target = host_exec_target(pass_options);
             } else {
+                // When a device is selected, without
+                // --gpu-cpu-fallback dead_branch_removal folds before
+                // this pass, in every mode,
+                // the IF and SELECT CASE constructs whose condition or
+                // selector is known at compile time that it can fold, so the
+                // branches and cases it removes keep no loop off the device.
+                // With --fast, dead_code_removal has removed more
+                // (pass_manager.h), so a loop whose only unsupported
+                // construct is in what only it removes goes to the device
+                // only with --fast. A dead statement that neither removes
+                // keeps its loop off the device in both modes. A procedure
+                // compiled elsewhere comes from its module file, written
+                // before any pass, with its dead code. A separate module
+                // procedure read from a submodule file is checked as that
+                // file has it, in both modes.
                 GpuUnsupportedConstruct construct =
                     gpu_find_unsupported_construct(x, device_caps,
                         implementations);
@@ -196,6 +211,11 @@ public:
         ASR::BaseWalkVisitor<ParallelDispatchVisitor>::visit_OMPRegion(x);
     }
 };
+
+void parallel_unwrap_serial_loops(Allocator &al,
+        ASR::TranslationUnit_t &unit) {
+    SerialParallelLoopUnwrapper(al).visit_TranslationUnit(unit);
+}
 
 void pass_parallel_dispatch(Allocator &al, ASR::TranslationUnit_t &unit,
                             const PassOptions &pass_options) {

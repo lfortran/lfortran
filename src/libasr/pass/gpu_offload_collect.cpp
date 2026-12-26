@@ -97,153 +97,25 @@ ASR::expr_t* gpu_liveout_slot(Allocator &al, const Location &loc,
 
 namespace {
 
-// gpu_call_dummy for a call to `name` with `n_args` actual arguments and
-// the object `dt` of a type-bound call.
-ASR::Variable_t *gpu_call_dummy_of(ASR::symbol_t *name, size_t n_args,
-        ASR::expr_t *dt, size_t i, bool *not_passed) {
-    if (not_passed != nullptr) *not_passed = false;
-    ASR::symbol_t *callee = ASRUtils::symbol_get_past_external(name);
-    // A type-bound call passes its object as the dummy argument the
-    // binding names, the first one unless PASS names another.
-    bool passes = false, nopass = false;
-    const char *self_name = nullptr;
-    if (ASR::is_a<ASR::StructMethodDeclaration_t>(*callee)) {
-        ASR::StructMethodDeclaration_t *m =
-            ASR::down_cast<ASR::StructMethodDeclaration_t>(callee);
-        passes = dt != nullptr && !m->m_is_nopass;
-        nopass = m->m_is_nopass;
-        self_name = m->m_self_argument;
-        callee = ASRUtils::symbol_get_past_external(m->m_proc);
-    }
-    if (callee == nullptr || !ASR::is_a<ASR::Function_t>(*callee)) {
-        return nullptr;
-    }
-    ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(callee);
-    size_t self = 0;
-    if (passes && self_name != nullptr) {
-        for (size_t j = 0; j < f->n_args; j++) {
-            if (ASR::is_a<ASR::Var_t>(*f->m_args[j]) && std::string(
-                    ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(
-                        f->m_args[j])->m_v)) == self_name) {
-                self = j;
-            }
-        }
-    }
-    size_t k;
-    if (i == n_args) {
-        if (!passes) {
-            // The object of a NOPASS binding is not an argument.
-            if (not_passed != nullptr && nopass && dt != nullptr) {
-                *not_passed = true;
-            }
-            return nullptr;
-        }
-        k = self;
-    } else if (n_args == f->n_args) {
-        // The actual arguments include the passed object.
-        k = i;
-    } else if (passes && n_args + 1 == f->n_args) {
-        k = i < self ? i : i + 1;
-    } else {
-        return nullptr;
-    }
-    if (k >= f->n_args || !ASR::is_a<ASR::Var_t>(*f->m_args[k])) {
-        return nullptr;
-    }
-    ASR::symbol_t *dummy = ASRUtils::symbol_get_past_external(
-        ASR::down_cast<ASR::Var_t>(f->m_args[k])->m_v);
-    return ASR::is_a<ASR::Variable_t>(*dummy)
-        ? ASR::down_cast<ASR::Variable_t>(dummy) : nullptr;
-}
-
-} // namespace
-
-ASR::Variable_t *gpu_call_dummy(const ASR::SubroutineCall_t &x, size_t i,
-        bool *not_passed) {
-    return gpu_call_dummy_of(x.m_name, x.n_args, x.m_dt, i, not_passed);
-}
-
-ASR::Variable_t *gpu_call_dummy(const ASR::FunctionCall_t &x, size_t i,
-        bool *not_passed) {
-    return gpu_call_dummy_of(x.m_name, x.n_args, x.m_dt, i, not_passed);
-}
-
-bool gpu_call_object_is_argument(const ASR::SubroutineCall_t &x) {
-    if (x.m_dt == nullptr) return false;
-    ASR::symbol_t *callee = ASRUtils::symbol_get_past_external(x.m_name);
-    if (!ASR::is_a<ASR::StructMethodDeclaration_t>(*callee)) return false;
-    ASR::StructMethodDeclaration_t *m =
-        ASR::down_cast<ASR::StructMethodDeclaration_t>(callee);
-    ASR::symbol_t *proc = ASRUtils::symbol_get_past_external(m->m_proc);
-    return !m->m_is_nopass && proc != nullptr
-        && ASR::is_a<ASR::Function_t>(*proc)
-        && ASR::down_cast<ASR::Function_t>(proc)->n_args == x.n_args;
-}
-
-bool gpu_call_may_define(const ASR::SubroutineCall_t &x, size_t i) {
-    bool not_passed;
-    ASR::Variable_t *v = gpu_call_dummy(x, i, &not_passed);
-    if (not_passed) return false;
-    if (v == nullptr) return true;
-    return v->m_intent != ASR::intentType::In && !v->m_value_attr;
-}
-
-bool gpu_call_defines(const ASR::SubroutineCall_t &x, size_t i) {
-    ASR::Variable_t *v = gpu_call_dummy(x, i);
-    return v != nullptr && v->m_intent == ASR::intentType::Out;
-}
-
-ASR::symbol_t *gpu_defined_variable(ASR::expr_t *e) {
-    while (ASR::is_a<ASR::ArrayPhysicalCast_t>(*e)) {
-        e = ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg;
-    }
-    // An allocatable or pointer array component handed over whole: what
-    // is defined is its elements.
-    if (!ASR::is_a<ASR::Var_t>(*e) && ASRUtils::is_array(
-            ASRUtils::expr_type(e)) && ASRUtils::is_allocatable_or_pointer(
-                ASRUtils::expr_type(e))) {
-        return nullptr;
-    }
-    while (true) {
-        ASR::expr_t *base = nullptr;
-        if (ASR::is_a<ASR::Var_t>(*e)) {
-            if (ASRUtils::is_array(ASRUtils::expr_type(e))) return nullptr;
-            return ASR::down_cast<ASR::Var_t>(e)->m_v;
-        } else if (ASR::is_a<ASR::StructInstanceMember_t>(*e)) {
-            base = ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_v;
-        } else if (ASR::is_a<ASR::ArrayItem_t>(*e)) {
-            base = ASR::down_cast<ASR::ArrayItem_t>(e)->m_v;
-        } else if (ASR::is_a<ASR::ArraySection_t>(*e)) {
-            base = ASR::down_cast<ASR::ArraySection_t>(e)->m_v;
-        } else {
-            return nullptr;
-        }
-        // A part of what an allocatable or a pointer designates is not
-        // stored in the variable.
-        if (!ASR::is_a<ASR::Var_t>(*base) &&
-                ASRUtils::is_allocatable_or_pointer(
-                    ASRUtils::expr_type(base))) {
-            return nullptr;
-        }
-        if (ASR::is_a<ASR::Var_t>(*base) && ASRUtils::is_array(
-                ASRUtils::expr_type(base))) {
-            return nullptr;
-        }
-        e = base;
-    }
-}
-
-namespace {
-
-// Where the base of a designator is: the operand a component, an element
-// or a section is taken from.
+// Where the base of a designator is: the operand a component, an element,
+// a section, a part of a complex number or a substring is taken from.
 ASR::expr_t **gpu_designator_base_slot(ASR::expr_t *e) {
     if (ASR::is_a<ASR::StructInstanceMember_t>(*e)) {
         return &ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_v;
+    } else if (ASR::is_a<ASR::UnionInstanceMember_t>(*e)) {
+        return &ASR::down_cast<ASR::UnionInstanceMember_t>(e)->m_v;
     } else if (ASR::is_a<ASR::ArrayItem_t>(*e)) {
         return &ASR::down_cast<ASR::ArrayItem_t>(e)->m_v;
     } else if (ASR::is_a<ASR::ArraySection_t>(*e)) {
         return &ASR::down_cast<ASR::ArraySection_t>(e)->m_v;
+    } else if (ASR::is_a<ASR::ComplexRe_t>(*e)) {
+        return &ASR::down_cast<ASR::ComplexRe_t>(e)->m_arg;
+    } else if (ASR::is_a<ASR::ComplexIm_t>(*e)) {
+        return &ASR::down_cast<ASR::ComplexIm_t>(e)->m_arg;
+    } else if (ASR::is_a<ASR::StringItem_t>(*e)) {
+        return &ASR::down_cast<ASR::StringItem_t>(e)->m_arg;
+    } else if (ASR::is_a<ASR::StringSection_t>(*e)) {
+        return &ASR::down_cast<ASR::StringSection_t>(e)->m_arg;
     }
     return nullptr;
 }
@@ -305,6 +177,9 @@ void GpuLiveoutWriteBack::run(ASR::Function_t &kernel) {
         deferred.clear();
         pass_result.n = 0;
         visit_stmt(*s);
+        // Where the statement starts in `body`: the stores visit_stmt puts
+        // before and after it come with it.
+        size_t start = body.size();
         if (pass_result.size() > 0) {
             for (size_t j = 0; j < pass_result.size(); j++) {
                 body.push_back(al, pass_result[j]);
@@ -314,13 +189,15 @@ void GpuLiveoutWriteBack::run(ASR::Function_t &kernel) {
             body.push_back(al, s);
         }
         if (deferred.empty()) continue;
-        // Each flag is cleared before the statement and tested after it.
+        // Each flag is cleared before the statement and what is stored
+        // before it, and tested after the stores that follow it: a loop
+        // whose index has a copy is followed by the store of the index.
         Vec<ASR::stmt_t*> with_flags;
         with_flags.reserve(al, body.size() + 2 * deferred.size());
         const Location &loc = s->base.loc;
         ASR::ttype_t *logical = ASRUtils::TYPE(ASR::make_Logical_t(al, loc,
             4));
-        for (size_t j = 0; j + 1 < body.size(); j++) {
+        for (size_t j = 0; j < start; j++) {
             with_flags.push_back(al, body[j]);
         }
         for (auto &d : deferred) {
@@ -329,7 +206,9 @@ void GpuLiveoutWriteBack::run(ASR::Function_t &kernel) {
                 ASRUtils::EXPR(ASR::make_LogicalConstant_t(al, loc, false,
                     logical)), nullptr, false, false, false, false)));
         }
-        with_flags.push_back(al, body[body.size() - 1]);
+        for (size_t j = start; j < body.size(); j++) {
+            with_flags.push_back(al, body[j]);
+        }
         for (auto &d : deferred) {
             Vec<ASR::stmt_t*> then;
             then.reserve(al, 1);
@@ -394,72 +273,7 @@ void GpuLiveoutWriteBack::define(const Location &loc,
     deferred.push_back({flag, put_back(loc, designator, copy)});
 }
 
-void GpuLiveoutWriteBack::visit_Assignment(const ASR::Assignment_t &x) {
-    if (entries.count(const_cast<ASR::stmt_t*>(&x.base))) {
-        if (ASR::is_a<ASR::Var_t>(*x.m_target)) {
-            shared[ASR::down_cast<ASR::Var_t>(x.m_target)->m_v] =
-                x.m_value;
-        }
-        return;
-    }
-    ASR::symbol_t *copy = copy_of(x.m_target);
-    if (copy == nullptr) return;
-    std::vector<ASR::stmt_t*> after;
-    define(x.base.base.loc, x.m_target, copy, after);
-    pass_result.push_back(al, const_cast<ASR::stmt_t*>(&x.base));
-    for (ASR::stmt_t *s : after) pass_result.push_back(al, s);
-}
-
 namespace {
-
-// Whether a call changed the scalar `a`, which was `b` before it: `a /= b`,
-// except that a NaN that stays a NaN is not a change, which every thread
-// would otherwise put back over the value the defining iteration gave.
-// A zero that changes sign compares equal and is not put back; the GPU
-// code has no way of comparing the bits of a real yet. Device code compiled
-// with fast math, as Metal compiles it by default, assumes there is no NaN,
-// and may then take a NaN left as it was for a change.
-ASR::expr_t *gpu_differs(Allocator &al, const Location &loc, ASR::expr_t *a,
-        ASR::expr_t *b) {
-    ASR::ttype_t *t = ASRUtils::type_get_past_allocatable_pointer(
-        ASRUtils::expr_type(a));
-    ASR::ttype_t *logical_type = ASRUtils::TYPE(ASR::make_Logical_t(al, loc,
-        4));
-    ASRUtils::ExprStmtDuplicator dup(al);
-    auto compare = [&](ASR::expr_t *x, ASR::cmpopType op, ASR::expr_t *y) {
-        x = dup.duplicate_expr(x);
-        y = dup.duplicate_expr(y);
-        if (ASR::is_a<ASR::Complex_t>(*t)) {
-            return ASRUtils::EXPR(ASR::make_ComplexCompare_t(al, loc, x, op,
-                y, logical_type, nullptr));
-        }
-        return ASRUtils::EXPR(ASR::make_RealCompare_t(al, loc, x, op, y,
-            logical_type, nullptr));
-    };
-    ASR::cmpopType ne = ASR::cmpopType::NotEq;
-    switch (t->type) {
-        case ASR::ttypeType::Integer:
-            return ASRUtils::EXPR(ASR::make_IntegerCompare_t(al, loc, a, ne,
-                b, logical_type, nullptr));
-        case ASR::ttypeType::Logical:
-            return ASRUtils::EXPR(ASR::make_LogicalCompare_t(al, loc, a, ne,
-                b, logical_type, nullptr));
-        default: {
-            LCOMPILERS_ASSERT(ASR::is_a<ASR::Real_t>(*t)
-                || ASR::is_a<ASR::Complex_t>(*t));
-            // a /= b .and. (a == a .or. b == b)
-            ASR::expr_t *not_both_nan = ASRUtils::EXPR(
-                ASR::make_LogicalBinOp_t(al, loc,
-                    compare(a, ASR::cmpopType::Eq, a),
-                    ASR::logicalbinopType::Or,
-                    compare(b, ASR::cmpopType::Eq, b), logical_type,
-                    nullptr));
-            return ASRUtils::EXPR(ASR::make_LogicalBinOp_t(al, loc,
-                compare(a, ne, b), ASR::logicalbinopType::And, not_both_nan,
-                logical_type, nullptr));
-        }
-    }
-}
 
 // The scalar parts of `designator`: itself when it is a scalar of an
 // intrinsic type, else each scalar component, or component of one. A
@@ -493,18 +307,34 @@ void gpu_scalar_parts(Allocator &al, ASR::expr_t *designator,
 
 } // namespace
 
-// A procedure may leave an actual argument it may define as it was, and
-// another thread may define what it designates in the meantime, so each
-// scalar of it is put back only when the call changed it; only what an
-// `intent(out)` dummy argument is associated with is put back whole.
-void GpuLiveoutWriteBack::visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
-    const Location &loc = x.base.base.loc;
+// A statement that may leave a designator it may define as it was (a
+// call, unless the dummy argument is `intent(out)`) leaves another thread
+// free to define what it designates in the meantime, so each scalar of it
+// is put back only when the statement changed it.
+void GpuLiveoutWriteBack::visit_stmt(const ASR::stmt_t &x) {
+    if (ASR::is_a<ASR::Assignment_t>(x)
+            && entries.count(const_cast<ASR::stmt_t*>(&x))) {
+        const ASR::Assignment_t &a = *ASR::down_cast<ASR::Assignment_t>(&x);
+        if (ASR::is_a<ASR::Var_t>(*a.m_target)) {
+            shared[ASR::down_cast<ASR::Var_t>(a.m_target)->m_v] = a.m_value;
+        }
+        return;
+    }
+    // The statements nested in `x` first, in their own statement lists.
+    PassUtils::PassVisitor<GpuLiveoutWriteBack>::visit_stmt(x);
+    const Location &loc = x.base.loc;
     std::vector<ASR::stmt_t*> before, after;
-    auto actual = [&](ASR::expr_t *a, bool defined) {
-        a = gpu_actual_designator(a);
+    parallel_stmt_definitions(x, [&](const ParallelDefinitionSite &d) {
+        // What a construct entity is given is not the variable's, and a
+        // copy is not defined in an untracked way (parallel_locality.cpp).
+        if (d.how == ParallelDefinition::Untracked
+                || d.index == ParallelIndex::Construct) {
+            return;
+        }
+        ASR::expr_t *a = gpu_actual_designator(d.designator);
         ASR::symbol_t *copy = copy_of(a);
         if (copy == nullptr) return;
-        if (defined) {
+        if (d.how != ParallelDefinition::MayDefine) {
             define(loc, a, copy, after);
             return;
         }
@@ -526,26 +356,20 @@ void GpuLiveoutWriteBack::visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
             then.reserve(al, changed.size());
             for (ASR::stmt_t *s : changed) then.push_back(al, s);
             after.push_back(ASRUtils::STMT(ASR::make_If_t(al, loc, nullptr,
-                gpu_differs(al, loc, dup.duplicate_expr(part),
+                parallel_value_changed(al, loc, dup.duplicate_expr(part),
                     ASRUtils::EXPR(ASR::make_Var_t(al, loc, saved))),
                 then.p, then.n, nullptr, 0)));
         }
-    };
-    for (size_t i = 0; i < x.n_args; i++) {
-        if (x.m_args[i].m_value && gpu_call_may_define(x, i)) {
-            actual(x.m_args[i].m_value, gpu_call_defines(x, i));
-        }
-    }
-    if (x.m_dt != nullptr && !gpu_call_object_is_argument(x)
-            && gpu_call_may_define(x, x.n_args)) {
-        actual(x.m_dt, false);
-    }
+    });
     if (after.empty()) return;
+    pass_result.n = 0;
     for (ASR::stmt_t *s : before) pass_result.push_back(al, s);
-    pass_result.push_back(al, const_cast<ASR::stmt_t*>(&x.base));
+    pass_result.push_back(al, const_cast<ASR::stmt_t*>(&x));
     for (ASR::stmt_t *s : after) pass_result.push_back(al, s);
 }
 
+// The loop defines its index, and leaves it with the value it has when the
+// loop completes or is left, which visit_stmt puts back after it.
 void GpuLiveoutWriteBack::visit_DoLoop(const ASR::DoLoop_t &x) {
     loops++;
     PassUtils::PassVisitor<GpuLiveoutWriteBack>::visit_DoLoop(x);
@@ -601,172 +425,6 @@ bool gpu_no_kernel_local_struct(SymbolTable *scope,
         ASR::down_cast<ASR::Variable_t>(sym)->m_type_declaration;
     return gpu_struct_has_allocatable_parts(struct_sym)
         && gpu_struct_has_derived_component(struct_sym);
-}
-
-namespace {
-
-// The procedure or main program whose body holds the statements of
-// `scope`, past the BLOCK and ASSOCIATE constructs around them.
-ASR::symbol_t *gpu_procedure_of(SymbolTable *scope) {
-    for (; scope && scope->asr_owner; scope = scope->parent) {
-        if (scope->asr_owner->type != ASR::asrType::symbol) return nullptr;
-        ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(
-            scope->asr_owner);
-        if (ASR::is_a<ASR::Program_t>(*owner)
-                || ASR::is_a<ASR::Function_t>(*owner)) {
-            return owner;
-        }
-        if (!ASR::is_a<ASR::Block_t>(*owner)
-                && !ASR::is_a<ASR::AssociateBlock_t>(*owner)) {
-            return nullptr;
-        }
-    }
-    return nullptr;
-}
-
-class GpuLoopFinder : public ASRUtils::BlockBodyWalkVisitor<GpuLoopFinder> {
-public:
-    const ASR::OMPRegion_t *loop;
-    bool found = false;
-    GpuLoopFinder(const ASR::OMPRegion_t *loop_) : loop(loop_) {}
-    void visit_OMPRegion(const ASR::OMPRegion_t &x) {
-        if (&x == loop) {
-            found = true;
-            return;
-        }
-        ASR::BaseWalkVisitor<GpuLoopFinder>::visit_OMPRegion(x);
-    }
-};
-
-// Adds to `names` what may be referenced once `loop` has run, when one of
-// `stmts` holds it, and says whether one does.
-bool gpu_collect_after_loop(ASR::stmt_t **stmts, size_t n,
-        const ASR::OMPRegion_t &loop, std::set<std::string> &names) {
-    for (size_t i = 0; i < n; i++) {
-        GpuLoopFinder finder(&loop);
-        finder.visit_stmt(*stmts[i]);
-        if (!finder.found) continue;
-        ASR::stmt_t *s = stmts[i];
-        if (s != &loop.base) {
-            // Only the branch of an IF or the body of a BLOCK or ASSOCIATE
-            // holding the loop is followed into; any other construct, a
-            // loop around it in particular, can run its statements again
-            // after the loop, so all of them count.
-            bool inner = false;
-            if (ASR::is_a<ASR::If_t>(*s)) {
-                ASR::If_t *x = ASR::down_cast<ASR::If_t>(s);
-                inner = gpu_collect_after_loop(x->m_body, x->n_body, loop,
-                        names)
-                    || gpu_collect_after_loop(x->m_orelse, x->n_orelse,
-                        loop, names);
-            } else if (ASR::is_a<ASR::BlockCall_t>(*s)) {
-                ASR::symbol_t *m = ASRUtils::symbol_get_past_external(
-                    ASR::down_cast<ASR::BlockCall_t>(s)->m_m);
-                if (ASR::is_a<ASR::Block_t>(*m)) {
-                    ASR::Block_t *b = ASR::down_cast<ASR::Block_t>(m);
-                    inner = gpu_collect_after_loop(b->m_body, b->n_body,
-                        loop, names);
-                }
-            } else if (ASR::is_a<ASR::AssociateBlockCall_t>(*s)) {
-                ASR::symbol_t *m = ASRUtils::symbol_get_past_external(
-                    ASR::down_cast<ASR::AssociateBlockCall_t>(s)->m_m);
-                if (ASR::is_a<ASR::AssociateBlock_t>(*m)) {
-                    ASR::AssociateBlock_t *b =
-                        ASR::down_cast<ASR::AssociateBlock_t>(m);
-                    inner = gpu_collect_after_loop(b->m_body, b->n_body,
-                        loop, names);
-                }
-            }
-            if (!inner) {
-                PostLoopVarCollector c(names, &loop);
-                c.visit_stmt(*s);
-            }
-        }
-        PostLoopVarCollector c(names, &loop);
-        for (size_t j = i + 1; j < n; j++) {
-            c.visit_stmt(*stmts[j]);
-        }
-        return true;
-    }
-    return false;
-}
-
-class GpuGoToFinder : public ASRUtils::BlockBodyWalkVisitor<GpuGoToFinder> {
-public:
-    bool found = false;
-    void visit_GoTo(const ASR::GoTo_t &) { found = true; }
-};
-
-// Adds to `names` what the procedures contained in `scope` reference,
-// any of which a statement after a loop may call.
-void gpu_collect_contained(SymbolTable *scope, std::set<std::string> &names) {
-    for (auto &item : scope->get_scope()) {
-        if (!ASR::is_a<ASR::Function_t>(*item.second)) continue;
-        ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(item.second);
-        PostLoopVarCollector c(names);
-        for (size_t i = 0; i < f->n_body; i++) c.visit_stmt(*f->m_body[i]);
-        gpu_collect_contained(f->m_symtab, names);
-    }
-}
-
-} // namespace
-
-std::set<std::string> gpu_names_referenced_after_loop(
-        const ASR::OMPRegion_t &loop, SymbolTable *scope, bool &everything) {
-    std::set<std::string> names;
-    everything = false;
-    ASR::symbol_t *proc = gpu_procedure_of(scope);
-    if (proc == nullptr) return names;
-    ASR::stmt_t **body;
-    size_t n_body;
-    if (ASR::is_a<ASR::Program_t>(*proc)) {
-        ASR::Program_t *p = ASR::down_cast<ASR::Program_t>(proc);
-        body = p->m_body;
-        n_body = p->n_body;
-    } else {
-        ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(proc);
-        body = f->m_body;
-        n_body = f->n_body;
-    }
-    GpuGoToFinder jumps;
-    for (size_t i = 0; i < n_body && !jumps.found; i++) {
-        jumps.visit_stmt(*body[i]);
-    }
-    if (jumps.found) {
-        everything = true;
-        return names;
-    }
-    gpu_collect_after_loop(body, n_body, loop, names);
-    gpu_collect_contained(ASRUtils::symbol_symtab(proc), names);
-    return names;
-}
-
-bool gpu_visible_outside_procedure(ASR::symbol_t *sym, SymbolTable *scope) {
-    if (sym == nullptr) return false;
-    if (ASR::is_a<ASR::ExternalSymbol_t>(*sym)) return true;
-    if (!ASR::is_a<ASR::Variable_t>(*sym)) return false;
-    ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym);
-    if (v->m_intent != ASR::intentType::Local) return true;
-    ASR::symbol_t *proc = gpu_procedure_of(scope);
-    if (proc == nullptr) return true;
-    if (v->m_storage == ASR::storage_typeType::Save
-            && ASR::is_a<ASR::Function_t>(*proc)) {
-        return true;
-    }
-    SymbolTable *proc_scope = ASRUtils::symbol_symtab(proc);
-    for (SymbolTable *t = v->m_parent_symtab; t != proc_scope;
-            t = t->parent) {
-        if (t == nullptr || t->asr_owner == nullptr
-                || t->asr_owner->type != ASR::asrType::symbol) {
-            return true;
-        }
-        ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(t->asr_owner);
-        if (!ASR::is_a<ASR::Block_t>(*owner)
-                && !ASR::is_a<ASR::AssociateBlock_t>(*owner)) {
-            return true;
-        }
-    }
-    return false;
 }
 
 std::set<ASR::Function_t*> gpu_parallel_loop_routines(Allocator &al,

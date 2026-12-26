@@ -65,6 +65,7 @@
 #include <libasr/pass/replace_openmp.h>
 #include <libasr/pass/parallel_canonicalize.h>
 #include <libasr/pass/parallel_dispatch.h>
+#include <libasr/pass/parallel_locality.h>
 #include <libasr/pass/replace_gpu_offload.h>
 #include <libasr/pass/device_partition.h>
 #include <libasr/pass/device_launch_expand.h>
@@ -120,6 +121,10 @@ namespace LCompilers {
         RunOpenMP = 1 << 2,
         // Only when coarrays (--coarray) are enabled.
         RunCoarray = 1 << 3,
+        // Only without --gpu-cpu-fallback, which makes the
+        // unsupported-construct check keep a loop on the host instead of
+        // rejecting it.
+        RunNoCpuFallback = 1 << 4,
     };
 
     struct PipelinePass {
@@ -155,6 +160,7 @@ namespace LCompilers {
             {"sign_from_value", &pass_replace_sign_from_value},
             {"inline_function_calls", &pass_inline_function_calls},
             {"dead_code_removal", &pass_dead_code_removal},
+            {"dead_branch_removal", &pass_dead_branch_removal},
             {"forall", &pass_replace_for_all},
             {"select_case", &pass_replace_select_case},
             {"array_dim_intrinsics_update", &pass_update_array_dim_intrinsic_calls},
@@ -177,6 +183,7 @@ namespace LCompilers {
             {"openmp", &pass_replace_openmp},
             {"parallel_canonicalize", &pass_parallel_canonicalize},
             {"parallel_dispatch", &pass_parallel_dispatch},
+            {"parallel_locality", &pass_parallel_locality},
             {"dead_array_store", &pass_dead_array_store},
             {"gpu_array_statements", &pass_gpu_array_statements},
             {"gpu_call_guards", &pass_gpu_call_guards},
@@ -335,6 +342,8 @@ namespace LCompilers {
                     !pass_options.gpu_offload_cuda) return false;
             if ((pass.when & RunOpenMP) && !pass_options.openmp) return false;
             if ((pass.when & RunCoarray) && !pass_options.coarray) return false;
+            if ((pass.when & RunNoCpuFallback) &&
+                    pass_options.gpu_allow_cpu_fallback) return false;
             return true;
         }
 
@@ -389,6 +398,28 @@ namespace LCompilers {
                 // calls to empty subroutines before lowering passes materialize
                 // temporaries, return slots, or split call-site arguments.
                 {"dead_code_removal", RunFast},
+                // With a GPU backend and without --gpu-cpu-fallback,
+                // fold the IF and SELECT CASE constructs whose condition or
+                // selector is known at compile time that dead_code_removal
+                // can fold, which drops the branch or the cases that never
+                // run: parallel_dispatch checks each parallel loop, and the
+                // procedures it calls, for constructs the device cannot run,
+                // and there it rejects a loop with one, which a statement
+                // that never runs must not cause in one mode only. It is
+                // dead_code_removal restricted to that folding, and it drops
+                // no reference to a function the program defines. With
+                // --fast, dead_code_removal has already run and removes more,
+                // so a loop whose only unsupported construct is in what only
+                // it removes is accepted only with --fast. A dead statement
+                // that neither removes keeps its loop off the device in both
+                // modes.
+                // With --gpu-cpu-fallback the check rejects no loop,
+                // and without --fast nothing is folded: a loop with a dead
+                // statement the device cannot run stays on the host, where it
+                // runs whatever else it holds. The check does not see
+                // everything the device cannot run (#20868, #20869, #21065),
+                // and a loop it wrongly passes fails to compile.
+                {"dead_branch_removal", RunGpu | RunNoCpuFallback},
                 // Each defined output procedure that a formatted output
                 // statement uses gets a callback with the fixed interface
                 // the runtime formatter calls, lowered by the passes below
@@ -400,26 +431,45 @@ namespace LCompilers {
                 // region.
                 {"parallel_canonicalize"},
                 {"parallel_dispatch"},
-                // A whole-array assignment that is assigned again before
-                // anything reads it goes, before it can cost a launch.
-                {"dead_array_store"},
-                // A call its subroutine returns from at once on a condition
-                // tests that condition itself, so that the host need not
-                // wait for the device before evaluating its arguments.
-                {"gpu_call_guards", RunGpu},
-                // Parallel loops assigned to the device are fused, skewed
-                // and split while they are still loops of the source
+                // The GPU passes marked RunGpu | RunFast below are
+                // optimizations: without --fast a kernel is the plain
+                // lowering of its loop. They do not decide which loops go to
+                // the device: parallel_dispatch decides that before them
+                // (see dead_branch_removal above).
+                // The GPU passes marked RunGpu alone are needed for some
+                // valid program to compile at all.
+                //
+                // With --fast, a whole-array assignment that is assigned
+                // again before anything reads it goes, before it can cost a
+                // launch.
+                {"dead_array_store", RunFast},
+                // With --fast, a call its subroutine returns from at once on
+                // a condition tests that condition itself, so that the host
+                // need not wait for the device before evaluating its
+                // arguments.
+                {"gpu_call_guards", RunGpu | RunFast},
+                // With --fast, parallel loops are fused, skewed and split
+                // while they are still loops of the source
                 // (gpu_loop_fusion.cpp, gpu_time_skew.cpp,
-                // gpu_index_set_split.cpp).
-                {"gpu_loop_transforms", RunGpu},
-                // A whole-array assignment in a host loop that launches
-                // kernels, on the data they use, runs on the device too.
-                {"gpu_array_statements", RunGpu},
+                // gpu_index_set_split.cpp), as the tuning of the execution
+                // target of each (parallel_loop_tuning) allows: only the
+                // device has any on, so without --gpu the pass returns at
+                // once.
+                {"gpu_loop_transforms", RunFast},
+                // With --fast, a whole-array assignment in a host loop that
+                // launches kernels, on the data they use, runs on the device
+                // too.
+                {"gpu_array_statements", RunGpu | RunFast},
                 // Each statement that references a function whose result is
                 // finalized after the statement becomes a BLOCK here, before
                 // the passes below split it into several statements.
                 {"function_result_scope"},
                 {"implied_do_loops"},
+                // Where each variable of a parallel loop lives is decided
+                // once, for every consumer of the loop, and written into
+                // the region. Nothing between this and the consumers
+                // creates a region or a variable of one.
+                {"parallel_locality"},
                 // Every loop the dispatch assigned to the device becomes a
                 // kernel and its launch. Nothing is kept to run it on the
                 // host instead: a loop this cannot lower is an error.
@@ -478,30 +528,36 @@ namespace LCompilers {
                 {"array_op"},
                 // A block-private map read element by element after it
                 // is written needs no per-thread device storage at all.
+                // In every mode: without it, a map whose workspace cannot
+                // be sized on the host is rejected.
                 {"gpu_private_map_forwarding", RunGpu},
                 // A block-private map read once by an ordered scalar fold,
                 // or by `sum`, needs only a scalar, not a per-thread device
-                // workspace.
+                // workspace. In every mode, for the same reason.
                 {"gpu_private_reduction_fusion", RunGpu},
-                // A device loop over packed data, reading `(d + r)/K` and
-                // `modulo(d + r, K)` of its index, is unrolled by K so that
-                // each copy has constant residues, while `modulo` is still
-                // an intrinsic and the checks of small functions are still
-                // IF and STOP statements.
-                {"gpu_residue_unroll", RunGpu},
+                // With --fast, a device loop over packed data, reading
+                // `(d + r)/K` and `modulo(d + r, K)` of its index, is
+                // unrolled by K so that each copy has constant residues,
+                // while `modulo` is still an intrinsic and the checks of
+                // small functions are still IF and STOP statements.
+                {"gpu_residue_unroll", RunGpu | RunFast},
                 // A test of device code that the ranges of the integers it
                 // compares decide goes, with its `stop`, while `modulo` and
                 // the other intrinsics it reads are still intrinsics, and
                 // before gpu_device_heap lowers the `stop`s that are left.
+                // In every mode: the device has no lowering of a `stop`
+                // whose code is not a constant, which such a test can hold.
                 {"gpu_device_guard_fold", RunGpu},
-                // A kernel's call of a small pure function that runs a
-                // loop is inlined, so that gpu_vector_lanes sees the loop
-                // and can share it between the lanes of an iteration.
-                {"gpu_inline_loop_calls", RunGpu},
-                // The portable sum of four byte products becomes the dp4a
-                // instruction of an NVIDIA GPU, while shifta and shiftl are
-                // still intrinsics and no call is inlined or lowered.
-                {"gpu_dp4a", RunGpu},
+                // With --fast, a kernel's call of a small pure function
+                // that runs a loop is inlined, so that gpu_vector_lanes sees
+                // the loop and can share it between the lanes of an
+                // iteration.
+                {"gpu_inline_loop_calls", RunGpu | RunFast},
+                // With --fast, the portable sum of four byte products
+                // becomes the dp4a instruction of an NVIDIA GPU, while
+                // shifta and shiftl are still intrinsics and no call is
+                // inlined or lowered.
+                {"gpu_dp4a", RunGpu | RunFast},
                 {"symbolic"},
                 {"intrinsic_function"},
                 {"intrinsic_subroutine"},
@@ -526,7 +582,8 @@ namespace LCompilers {
                 {"array_dim_intrinsics_update"},
                 // A real power of device code with a small constant integer
                 // exponent is the product the host computes, once the
-                // passes above have written every one of them.
+                // passes above have written every one of them. In every
+                // mode, so that host and device agree.
                 {"gpu_integer_powers", RunGpu},
                 // What the host cannot size before the launch is allocated
                 // on the device heap, and every `stop` of device code is
@@ -551,14 +608,19 @@ namespace LCompilers {
                 // Lay out each kernel, now that shared lowering has given it
                 // the shape the device code generators see.
                 {"gpu_kernel_finalize", RunGpu},
-                // An iteration of a kernel with few runs on the lanes of a
-                // SIMD-group, which share the loops inside it.
-                {"gpu_vector_lanes", RunGpu},
-                // Elements an iteration reads next to each other are read
-                // as one vector, once every loop is in its final form.
-                {"gpu_wide_loads", RunGpu},
+                // With --fast, an iteration of a kernel with few runs on
+                // the lanes of a SIMD-group, which share the loops inside
+                // it.
+                {"gpu_vector_lanes", RunGpu | RunFast},
+                // With --fast, elements an iteration reads next to each
+                // other are read as one vector, once every loop is in its
+                // final form.
+                {"gpu_wide_loads", RunGpu | RunFast},
                 // A launch does not wait for its kernel: the host waits
-                // where it next needs what a kernel wrote.
+                // where it next needs what a kernel wrote. In every mode:
+                // it defines the names a using unit links against (the
+                // `__gpu_deferred` twins) and replays a device `stop` on the
+                // host.
                 {"gpu_launch_sync", RunGpu},
                 {"device_launch_expand", RunGpu},
                 // Every array a StringFormat formats or a WRITE statement
@@ -570,8 +632,9 @@ namespace LCompilers {
                 // change the physical type of an array, and before its copy
                 // loops are lowered.
                 {"string_format_array_args"},
-                // The short loops of Metal device code are unrolled.
-                {"gpu_sequential_unroll", RunGpu},
+                // With --fast, the short loops of device code are unrolled
+                // on the devices that ask for it (Metal and HIP).
+                {"gpu_sequential_unroll", RunGpu | RunFast},
                 {"while_else"},
                 // Every call the passes above can create is in place, so each
                 // character dummy gets its hidden length argument here, and

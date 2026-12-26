@@ -12,6 +12,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <libasr/pass/gpu_offload_rewrite.h>
+#include <libasr/pass/replace_openmp.h>
 
 #include <algorithm>
 #include <set>
@@ -7255,6 +7256,44 @@ public:
                         && !ASRUtils::is_array(t),
                         "the condition of an OMPIf clause must be a "
                         "scalar logical");
+                    break;
+                }
+                case ASR::omp_clauseType::OMPLiveOut: {
+                    ASR::OMPLiveOut_t *c =
+                        ASR::down_cast<ASR::OMPLiveOut_t>(x.m_clauses[i]);
+                    bool independent = false;
+                    for (size_t j = 0; j < x.n_clauses; j++) {
+                        independent = independent || x.m_clauses[j]->type
+                            == ASR::omp_clauseType::OMPIndependent;
+                    }
+                    require(x.m_region == ASR::omp_region_typeType::ParallelDo
+                        && independent,
+                        "OMPLiveOut may only be a clause of a canonical "
+                        "parallel loop");
+                    // Each consumer lowers it for the types it has a copy
+                    // for; a loop that runs serially stores nothing back.
+                    require(x.m_exec_target
+                            == ASR::exec_targetType::ExecHostThreads
+                        || x.m_exec_target
+                            == ASR::exec_targetType::ExecDevice,
+                        "OMPLiveOut may only be a clause of a parallel loop "
+                        "assigned to the host threads or to the device");
+                    for (size_t j = 0; j < c->n_vars; j++) {
+                        if (x.m_exec_target
+                                != ASR::exec_targetType::ExecHostThreads
+                                || !ASR::is_a<ASR::Var_t>(*c->m_vars[j])) {
+                            continue;
+                        }
+                        ASR::symbol_t *v = ASRUtils::symbol_get_past_external(
+                            ASR::down_cast<ASR::Var_t>(c->m_vars[j])->m_v);
+                        require(ASR::is_a<ASR::Variable_t>(*v)
+                            && openmp_private_copy_supported(
+                                *ASR::down_cast<ASR::Variable_t>(v)),
+                            "a variable of the OMPLiveOut clause of a parallel "
+                            "loop assigned to the host threads must be one "
+                            "the host threads can have a copy of");
+                    }
+                    vars = c->m_vars; n_vars = c->n_vars;
                     break;
                 }
                 case ASR::omp_clauseType::OMPOverwrite: {

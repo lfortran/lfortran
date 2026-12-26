@@ -8,13 +8,16 @@ them knows anything about a particular application. Each proves that what it
 does preserves the meaning of the program, and leaves the loops as they are
 when it cannot.
 
-They run for `--gpu=cuda`, `--gpu=cuda_cpu` and `--gpu=hip` (on by default),
-right after the dispatch has assigned the loops (the pass
-`gpu_loop_transforms`, which runs `gpu_loop_fusion`, `gpu_time_skew`, then
-`gpu_index_set_split`, before `gpu_offload`; each of the three can also be run
-on its own with `--pass`), so their output is ordinary `do concurrent` nests
-and host code that the rest of the offload pipeline lowers as it lowers any
-other; Metal keeps its loops as written. `--gpu-loop-transforms` selects them:
+They transform the device loops with `--fast` for `--gpu=cuda`,
+`--gpu=cuda_cpu` and `--gpu=hip`; without `--fast` a device loop is lowered
+as written (see "Debug and `--fast`" in [GPU offloading](gpu_offloading.md)).
+They run right after the
+dispatch has assigned the loops (the pass `gpu_loop_transforms`, which runs
+`gpu_loop_fusion`, `gpu_time_skew`, then `gpu_index_set_split`, before
+`gpu_offload`; each of the three can also be run on its own with `--pass`),
+so their output is ordinary `do concurrent` nests and host code that the
+rest of the offload pipeline lowers as it lowers any other; Metal keeps its
+loops as written. With `--fast`, `--gpu-loop-opts` selects them:
 `all` (the default), `none`, or a comma separated list of `fuse`, `swap`,
 `split`, `jam` and `skew` (`swap` only applies to loops that are fused); any
 other value is an error. The choices that depend on the size of the device's
@@ -22,13 +25,63 @@ last-level cache ask the runtime for it (`lfortran_gpu_cache_bytes`: the L2
 size on CUDA, and on HIP the largest cache the kernel driver lists for the
 GPU, the 256 MiB Infinity Cache of an MI300) unless `--gpu-cache-bytes=N`
 states it (the tests use a small value to exercise the paths for large
-problems on small ones).
+problems on small ones). Without `--fast` neither option has an effect.
+
+`--fast` also turns on two rewrites that `gpu_offload` makes while it
+builds a kernel, which are not passes: on CUDA and HIP a nest of two or more
+dimensions runs in tiles of 32 iterations along the dimension its stores are
+contiguous in by 8 along a second one (`GpuDeviceCapabilities::tile_width`),
+so that a block reuses what its neighbours loaded, and on an NVIDIA GPU the
+threads of a warp combine their accumulators of a reduction, so that the
+host folds one slot per warp (`reduction_warp_slots`). Without `--fast` a
+nest is numbered in one flat range and every thread has a slot of its own.
 
 The measurements quoted below are of Formal's 2D advection-diffusion
 example (`--solver workspace --order 4`, the `split` kernel: per Runge-Kutta
 stage one loop computing four face flux arrays and one computing their
 divergence and the stage update), 1000 steps, on an NVIDIA RTX PRO 6000
 Blackwell (sm_120).
+
+## Thresholds per execution target
+
+The thresholds of the three transformations are not constants of the
+passes but the tuning of the execution target of each loop:
+`parallel_loop_tuning(pass_options, exec_target)` (`gpu_decline.cpp`)
+returns a `ParallelLoopTuning`, in which zero or false is off:
+
+| Field | CUDA, `cuda_cpu`, HIP | Option |
+|---|---|---|
+| `fuse_ops_per_byte` | 64 | `fuse` |
+| `fuse_swap` | on | `swap` |
+| `split_min_iterations` | 131072 | `split`, `--gpu-split-min` |
+| `split_jam` | on | `jam` |
+| `skew` | on | `skew` |
+
+The device's values are a tuning field of `GpuDeviceCapabilities`
+(`parallel_loops`), so only `--fast` sets them, and a transformation that
+`--gpu-loop-opts` leaves out is off there: nothing else reads that option.
+`--gpu-split-min=0` becomes a minimum of one iteration, which needs no
+run-time test (zero would turn the split off). Metal has
+them all off, and so does every target other than the device: a loop that
+runs on host threads, serially or on a target not yet decided. A pass only
+looks at a loop whose target has one of them on (`gpu_loop_nest`), and the
+copy nest a fusion adds runs on the target of the loops it serves.
+
+The pass `gpu_loop_transforms` therefore runs with `--fast` alone, not only
+with `--gpu`. In a compilation without a device every field of every target
+is off and the pass returns before it looks at the program, so nothing that
+belongs to a GPU (such as the query of the cache size) is reached.
+
+Host threads start all off because each region there is a fork-join: time
+skewing multiplies the regions by the number of bands, and a fusion without
+the swap adds a region that copies back per time step, so a transformation
+can lose more than it gains. Turning one on for them is a separate change,
+one transformation at a time, each with a benchmark where it wins at 8
+threads against the untransformed loop, a result test against GFortran
+under `--openmp --fast`, a host source for the cache size (the query exists
+only in the GPU runtimes), and `OMPOverwrite` allowed by the verifier on a
+host-thread region and ignored by `openmp`. The index-set split, which adds
+no region, would come first.
 
 ## Affine analysis (`gpu_affine.h`)
 
@@ -63,8 +116,9 @@ for Metal. A block-local rank-one map used only by one additive scalar fold
 over the identical full unit-stride domain can be replaced by a typed scalar
 assignment before each fold update. This preserves the producer's evaluation
 count, the scalar rounding boundary and the fold's addition order; it does
-not introduce SIMD reduction or reassociation. `--gpu-loop-transforms=none`
-disables it.
+not introduce SIMD reduction or reassociation. It runs with and without
+`--fast`, whatever `--gpu-loop-opts` selects: without it a valid program
+can need a workspace the host cannot size.
 
 The array must not escape, alias other storage, be volatile or have another
 reader or writer. A partial-domain fold, conditional multi-output producer,

@@ -470,16 +470,11 @@ public:
 
 void pass_gpu_dp4a(Allocator &al, ASR::TranslationUnit_t &unit,
         const PassOptions &pass_options) {
-    // Metal lowers the operation to vector arithmetic. CUDA requires native
-    // hardware; its CPU emulation and HIP keep the portable arithmetic.
-    const GpuDevice device = gpu_device_selected(pass_options);
-    if (device != GpuDevice::Metal &&
-            (device != GpuDevice::Cuda || !pass_options.gpu_cuda_warps)) {
-        return;
-    }
+    const GpuDeviceCapabilities caps = gpu_device_capabilities(pass_options);
+    if (caps.byte_dot_product == GpuByteDotProduct::None) return;
     ASR::symbol_t *dp4a = nullptr, *byte_perm = nullptr;
     Dp4aVisitor visitor(al, dp4a, byte_perm, unit.m_symtab);
-    visitor.replacer.has_byte_perm = device == GpuDevice::Cuda;
+    visitor.replacer.has_byte_perm = caps.byte_permute;
     std::function<void(SymbolTable*)> visit = [&](SymbolTable *scope) {
         // The visit can add `__dp4a` to the scope that is being walked.
         std::vector<ASR::symbol_t*> symbols;

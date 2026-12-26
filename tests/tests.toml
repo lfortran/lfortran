@@ -5296,6 +5296,7 @@ gpu_cuda_kernel = true
 
 [[test]]
 filename = "../integration_tests/gpu_array_reduction_05.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 [[test]]
@@ -5787,6 +5788,12 @@ filename = "../integration_tests/gpu_unsupported_07.f90"
 gpu_offload_cuda = true
 gpu_offload_metal = true
 
+# Two procedures the loop calls that call each other, on every device.
+[[test]]
+filename = "../integration_tests/gpu_unsupported_11.f90"
+gpu_offload_cuda = true
+gpu_offload_metal = true
+
 # A temporary of the compiler the host cannot size, allocated on the device
 # heap.
 [[test]]
@@ -5864,13 +5871,16 @@ gpu_cuda_kernel = true
 [[test]]
 filename = "../integration_tests/gpu_metal_480.f90"
 gpu_metal_kernel = true
+options = "--fast"
 
 [[test]]
 filename = "../integration_tests/gpu_residue_unroll_01.f90"
+options = "--fast"
 gpu_metal_kernel = true
 
 [[test]]
 filename = "../integration_tests/gpu_residue_unroll_03.f90"
+options = "--fast"
 gpu_metal_kernel = true
 # Real powers with small constant integer exponents in device code are the
 # products the host computes them with, not calls of `pow`.
@@ -5896,6 +5906,7 @@ gpu_metal_kernel = true
 # quarter.
 [[test]]
 filename = "../integration_tests/gpu_metal_485.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 [[test]]
@@ -5932,7 +5943,7 @@ options = "--gpu=cuda --pass=gpu_offload --cumulative"
 [[test]]
 filename = "../integration_tests/gpu_metal_707.f90"
 asr = true
-options = "--gpu=cuda --pass=gpu_offload --cumulative"
+options = "--fast --gpu=cuda --pass=gpu_offload --cumulative"
 
 # The slice of a per-thread workspace starts at the thread's index times the
 # slice size, multiplied in 64 bits (#15380): in a block (gpu_metal_710) and
@@ -5986,22 +5997,26 @@ gpu_cuda_kernel = true
 
 [[test]]
 filename = "../integration_tests/gpu_kernel_source_17.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 [[test]]
 filename = "../integration_tests/gpu_kernel_source_18.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 [[test]]
 filename = "../integration_tests/gpu_kernel_source_23.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 # With --descriptor-index-64 element offsets, extents and lower bounds are
 # 64-bit, so arrays of more than huge(0) elements are addressed unwrapped.
+# With --fast, so that the tiles and lanes of the kernels are covered too.
 # Compile-only: a device run copies 2 GB arrays there and back.
 [[test]]
 filename = "gpu_cuda_kernel_wide_arrays.f90"
-options = "--descriptor-index-64"
+options = "--fast --descriptor-index-64"
 gpu_cuda_kernel = true
 
 # With the same flag the allocatable components of an array of a derived
@@ -6027,9 +6042,10 @@ gpu_cuda_kernel = true
 # `long` and compute offsets in it. Arrays with a lower bound beyond huge(0)
 # reach the kernel as a component of a derived-type variable or of an array
 # of one, and through device routines: their lower bounds are `long` too.
+# With --fast, as the tests below, so that tiles and lanes are covered too.
 [[test]]
 filename = "../integration_tests/gpu_metal_600.f90"
-options = "--descriptor-index-64"
+options = "--fast --descriptor-index-64"
 gpu_cuda_kernel = true
 
 # Sections and sum() lowered inside the kernel, of arrays with a lower bound
@@ -6037,7 +6053,7 @@ gpu_cuda_kernel = true
 # compute their subscripts, in `long`.
 [[test]]
 filename = "../integration_tests/gpu_metal_601.f90"
-options = "--descriptor-index-64"
+options = "--fast --descriptor-index-64"
 gpu_cuda_kernel = true
 
 # Section assignments and sums of elemental expressions lowered inside the
@@ -6046,7 +6062,7 @@ gpu_cuda_kernel = true
 # subscripts are `long`.
 [[test]]
 filename = "../integration_tests/gpu_metal_690.f90"
-options = "--descriptor-index-64"
+options = "--fast --descriptor-index-64"
 gpu_cuda_kernel = true
 
 # Whole-array assignments to device data, run on the device as a loop over
@@ -6054,7 +6070,7 @@ gpu_cuda_kernel = true
 # same flag: the loop indices and the subscripts are `long`.
 [[test]]
 filename = "../integration_tests/gpu_metal_692.f90"
-options = "--descriptor-index-64"
+options = "--fast --descriptor-index-64"
 gpu_cuda_kernel = true
 
 # matmul lowered inside the kernel, of operands with lower bounds that do
@@ -6062,7 +6078,7 @@ gpu_cuda_kernel = true
 # of the other operands are computed, in `long`.
 [[test]]
 filename = "../integration_tests/gpu_metal_694.f90"
-options = "--descriptor-index-64"
+options = "--fast --descriptor-index-64"
 gpu_cuda_kernel = true
 
 # The same flag with an array whose first extent alone exceeds huge(0), and
@@ -6071,7 +6087,7 @@ gpu_cuda_kernel = true
 # copies to the device and back.
 [[test]]
 filename = "gpu_cuda_kernel_wide_stride.f90"
-options = "--descriptor-index-64"
+options = "--fast --descriptor-index-64"
 gpu_cuda_kernel = true
 
 # An integer(8) subscript of an array whose lower bound is beyond huge(0):
@@ -6082,14 +6098,17 @@ gpu_cuda_kernel = true
 
 [[test]]
 filename = "../integration_tests/gpu_kernel_source_24.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 [[test]]
 filename = "../integration_tests/gpu_kernel_source_25.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 [[test]]
 filename = "../integration_tests/gpu_metal_526.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 # The kernel numbers the 2**31 + 1 iterations in integer(8).
@@ -6114,12 +6133,13 @@ gpu_cuda_kernel = true
 # block built-ins before it numbers the iterations, flat and in tiles.
 [[test]]
 filename = "../integration_tests/gpu_metal_599.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 [[test]]
 filename = "../integration_tests/gpu_kernel_source_19.f90"
 gpu_cuda_kernel = true
-options = "--gpu-cache-bytes=32768"
+options = "--fast --gpu-cache-bytes=32768"
 
 [[test]]
 filename = "../integration_tests/gpu_kernel_source_16.f90"
@@ -6135,26 +6155,28 @@ gpu_metal_kernel = true
 # selection by `--gpu-loop-transforms`.
 [[test]]
 filename = "../integration_tests/gpu_kernel_source_20.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 [[test]]
 filename = "../integration_tests/gpu_kernel_source_21.f90"
 gpu_cuda_kernel = true
-options = "--gpu-loop-transforms=fuse"
+options = "--fast --gpu-loop-opts=fuse"
 
 [[test]]
 filename = "../integration_tests/gpu_kernel_source_22.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 [[test]]
 filename = "../integration_tests/gpu_metal_522.f90"
 gpu_cuda_kernel = true
-options = "--gpu-loop-transforms=none"
+options = "--fast --gpu-loop-opts=none"
 
 [[test]]
 filename = "../integration_tests/gpu_metal_523.f90"
 gpu_cuda_kernel = true
-options = "--gpu-loop-transforms=swap"
+options = "--fast --gpu-loop-opts=swap"
 
 # An unknown name in `--gpu-loop-transforms` is an error.
 [[test]]
@@ -6208,6 +6230,7 @@ options = "--gpu-chunk-limit=50"
 # its whole tiles included, has no chunks and keeps its constant bounds.
 [[test]]
 filename = "gpu_cuda_kernel_constant_extents.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 # Named-constant bounds are constants too: inlined, no bound arguments.
@@ -6227,7 +6250,7 @@ options = "--gpu-chunk-limit=48"
 [[test]]
 filename = "../integration_tests/gpu_metal_679.f90"
 gpu_cuda_kernel = true
-options = "--gpu-chunk-limit=480"
+options = "--fast --gpu-chunk-limit=480"
 
 [[test]]
 filename = "../integration_tests/gpu_liveout_01.f90"
@@ -6308,6 +6331,7 @@ gpu_cuda_kernel = true
 # holds none runs on the first lane, handing on what lives on after it.
 [[test]]
 filename = "../integration_tests/gpu_lanes_blocks_01.f90"
+options = "--fast"
 gpu_metal_kernel = true
 
 # The lanes share loops out that call functions the compiler implements
@@ -6315,6 +6339,7 @@ gpu_metal_kernel = true
 # but have no effect besides their value.
 [[test]]
 filename = "../integration_tests/gpu_lanes_calls_01.f90"
+options = "--fast"
 gpu_metal_kernel = true
 gpu_cuda_kernel = true
 
@@ -6322,6 +6347,7 @@ gpu_cuda_kernel = true
 # combined with simd_sum, simd_product, simd_min and simd_max.
 [[test]]
 filename = "../integration_tests/gpu_lanes_reduce_02.f90"
+options = "--fast"
 gpu_metal_kernel = true
 
 # Accumulators updated under an `if` (a maximum written as `if (v > m) m = v`,
@@ -6329,30 +6355,43 @@ gpu_metal_kernel = true
 # lanes of a warp and combined.
 [[test]]
 filename = "../integration_tests/gpu_lanes_reduce_03.f90"
+options = "--fast"
+gpu_cuda_kernel = true
+gpu_metal_kernel = true
+
+# A real sum inside an iteration keeps the order of the source without fast
+# math: no lanes share it out, while the integer sum next to it keeps them.
+[[test]]
+filename = "../integration_tests/gpu_lanes_reduce_04.f90"
+options = "--fast --no-fast-math"
 gpu_cuda_kernel = true
 gpu_metal_kernel = true
 
 # A loop whose body is a block with locals, shared out between the lanes.
 [[test]]
 filename = "../integration_tests/gpu_lanes_blocks_02.f90"
+options = "--fast"
 gpu_metal_kernel = true
 
 # A loop whose variable a later loop reuses inside a loop of its own,
 # shared out between the lanes.
 [[test]]
 filename = "../integration_tests/gpu_lanes_reuse_01.f90"
+options = "--fast"
 gpu_metal_kernel = true
 
 # The loops shared out between the lanes, which step by the lanes, are
 # unrolled on Metal like the sequential loops of device code.
 [[test]]
 filename = "../integration_tests/gpu_lanes_unroll_01.f90"
+options = "--fast"
 gpu_metal_kernel = true
 
 # A kernel's calls of small pure functions that run a loop are inlined, so
 # that the lanes of an iteration share the loop and combine its sum.
 [[test]]
 filename = "../integration_tests/gpu_inline_loop_calls_01.f90"
+options = "--fast"
 gpu_metal_kernel = true
 gpu_cuda_kernel = true
 
@@ -6361,11 +6400,13 @@ gpu_cuda_kernel = true
 # lane.
 [[test]]
 filename = "../integration_tests/gpu_inline_loop_subroutine_01.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 # Nested `do concurrent` loops shared out between the lanes.
 [[test]]
 filename = "../integration_tests/gpu_lanes_nested_01.f90"
+options = "--fast"
 gpu_metal_kernel = true
 
 # On an NVIDIA GPU, the loops of an iteration whose iterations are
@@ -6373,6 +6414,7 @@ gpu_metal_kernel = true
 # and in an iteration with automatic arrays.
 [[test]]
 filename = "../integration_tests/gpu_lanes_independent_01.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 # On an NVIDIA GPU, the phases of attention in one kernel: the `do concurrent`
@@ -6380,6 +6422,7 @@ gpu_cuda_kernel = true
 # where a plain loop with a sum is inside them.
 [[test]]
 filename = "../integration_tests/gpu_lanes_concurrent_01.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 # On an NVIDIA GPU, a nested `do concurrent` that assigns at subscripts that do
@@ -6387,6 +6430,7 @@ gpu_cuda_kernel = true
 # out between the lanes all the same.
 [[test]]
 filename = "../integration_tests/gpu_lanes_concurrent_02.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 # On an NVIDIA GPU, the sum over the codes of a group of a quantized
@@ -6394,6 +6438,7 @@ gpu_cuda_kernel = true
 # iterations.
 [[test]]
 filename = "../integration_tests/gpu_lanes_groups_01.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 # On an NVIDIA GPU, a sum over groups of a factor times the sum of a group's
@@ -6401,6 +6446,7 @@ gpu_cuda_kernel = true
 # once, after the loop over the groups.
 [[test]]
 filename = "../integration_tests/gpu_lanes_defer_01.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 # On an NVIDIA GPU, a statement that adds two terms to a sum at once
@@ -6408,6 +6454,7 @@ gpu_cuda_kernel = true
 # statements that add each are.
 [[test]]
 filename = "../integration_tests/gpu_lanes_chain_01.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 # On an NVIDIA GPU, the launch whose lanes are as many as the iterations of the
@@ -6415,18 +6462,21 @@ gpu_cuda_kernel = true
 # which each lane takes its one word without a loop around it.
 [[test]]
 filename = "../integration_tests/gpu_lanes_exact_01.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 # On an NVIDIA GPU, the term of a group that does not depend on the sum of its
 # codes is added up by the lanes, over the groups of their own, after the loop.
 [[test]]
 filename = "../integration_tests/gpu_lanes_term_01.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 # On an NVIDIA GPU, a launch of a few iterations gives each the lanes of a
 # whole block, which combine their values across warps in shared memory.
 [[test]]
 filename = "../integration_tests/gpu_lanes_block_02.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 # On an NVIDIA GPU, the elements a statement reads side by side (the four packed
@@ -6434,12 +6484,14 @@ gpu_cuda_kernel = true
 # as vectors of 16 bytes when the arrays start at a multiple of 16 bytes.
 [[test]]
 filename = "../integration_tests/gpu_wide_loads_01.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 # A sum read across the columns of an array, shared out between the lanes
 # of an iteration only for a launch of few iterations.
 [[test]]
 filename = "../integration_tests/gpu_lanes_scattered_01.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 # The portable integer dot product of four signed bytes (written with
@@ -6447,6 +6499,7 @@ gpu_cuda_kernel = true
 # CUDA dp4a instruction or Metal vector arithmetic; near misses stay arithmetic.
 [[test]]
 filename = "../integration_tests/gpu_dp4a_idiom_01.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 gpu_metal_kernel = true
 
@@ -6455,12 +6508,40 @@ gpu_metal_kernel = true
 # iterations only, and not repeated on every lane.
 [[test]]
 filename = "../integration_tests/gpu_lanes_scattered_02.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 # A loop in one branch of an `if` inside a loop, shared out between the
 # lanes.
 [[test]]
 filename = "../integration_tests/gpu_lanes_branches_01.f90"
+options = "--fast"
+gpu_metal_kernel = true
+
+# An array each iteration defines only in part before it reads it is
+# private to the iteration and starts with its value on entry
+# (lfortran/lfortran#15910): every store goes to the copy (`w1`), and the
+# kernel argument `w` is only read, to set the copy.
+[[test]]
+filename = "../integration_tests/do_concurrent_38.f90"
+gpu_cuda_kernel = true
+gpu_metal_kernel = true
+
+# A do concurrent the device runs inside an OpenMP construct of the host
+# threads: its kernel keeps the temporaries of an iteration as locals of
+# each thread, as for the same loop outside the construct.
+[[test]]
+filename = "../integration_tests/gpu_locality_in_openmp_01.f90"
+options = "--openmp"
+gpu_cuda_kernel = true
+
+# Arrays each iteration defines distinct elements or sections of stay
+# kernel arguments every thread shares, without a copy, as does an array
+# defined through a subscript the compiler cannot prove distinct, which
+# the program reads after the loop.
+[[test]]
+filename = "../integration_tests/do_concurrent_40.f90"
+gpu_cuda_kernel = true
 gpu_metal_kernel = true
 
 [[test]]
@@ -9196,12 +9277,14 @@ run = true
 # a lane (`#pragma unroll 4` for 128), with unsigned trip counts.
 [[test]]
 filename = "../integration_tests/gpu_lanes_const_trips_01.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 # The vectors and the scalar elements a loop of a wide-load kernel reads for
 # certain, read at the start of its body; not past an `exit`.
 [[test]]
 filename = "../integration_tests/gpu_wide_loads_hoist_01.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 # A q8 product of four rows per iteration runs an iteration on the 64 lanes
@@ -9209,24 +9292,28 @@ gpu_cuda_kernel = true
 # two rows on the 32 lanes of a warp.
 [[test]]
 filename = "../integration_tests/gpu_wide_rows_01.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 # Consecutive combinations of the lanes of a whole block (sums, maxima,
 # minima, products, of reals and integers) meet in shared memory together.
 [[test]]
 filename = "../integration_tests/gpu_lanes_block_03.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 # The rows that follow the sums an iteration's lanes combine are shared out
 # among the lanes (the device code needs no GPU to be written).
 [[test]]
 filename = "../integration_tests/gpu_lanes_split_01.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 # Rows that read a scalar only the first lane holds (the contribution of an
 # array reduction) stay on the first lane.
 [[test]]
 filename = "../integration_tests/gpu_lanes_split_02.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 # The lanes of an iteration read an element of an array and its first lane
@@ -9234,6 +9321,7 @@ gpu_cuda_kernel = true
 # be the same (`ss(i)` and `ss(i)`, not `ss(2*i)` and `ss(2*i - 1)`).
 [[test]]
 filename = "../integration_tests/gpu_lanes_disjoint_01.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 # A kernel whose iteration is a block of lanes that read vectors of 16 bytes
@@ -9241,6 +9329,7 @@ gpu_cuda_kernel = true
 # by its blocks.
 [[test]]
 filename = "../integration_tests/gpu_lanes_variants_01.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 # The arrays of an iteration that runs on all the threads of a block live in
@@ -9251,6 +9340,7 @@ gpu_cuda_kernel = true
 # out its sum and combine it through shared memory.
 [[test]]
 filename = "../integration_tests/gpu_block_shared_01.f90"
+options = "--fast"
 gpu_cuda_kernel = true
 
 # With --gpu-overlap every kernel waits for the one before it at entry; one
