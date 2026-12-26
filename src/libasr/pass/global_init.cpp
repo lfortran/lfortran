@@ -173,6 +173,16 @@ ASR::stmt_t* register_init_stmt(Allocator &al, const Location &loc,
         args.p, args.n, 0));
 }
 
+bool initializes_modules_at_startup(const ASR::TranslationUnit_t &unit,
+        const PassOptions &options) {
+    if (options.separate_compilation) return true;
+    if (!options.startup_initializers) return false;
+    for (auto &item : unit.m_symtab->get_scope()) {
+        if (ASR::is_a<ASR::Program_t>(*item.second)) return false;
+    }
+    return true;
+}
+
 void global_init_append_stmt(Allocator &al, ASR::Function_t *fn,
         ASR::stmt_t *stmt) {
     ASR::If_t *guard = guard_of(fn);
@@ -602,6 +612,7 @@ class GlobalInitWireVisitor {
         ASR::TranslationUnit_t &unit;
         bool separate_compilation;
         bool startup_initializers;
+        bool initializes_at_startup;
         // One import per (scope, initializer): a scope that calls the same
         // initializer twice must not gain two external symbols for it.
         std::map<std::pair<SymbolTable*, ASR::Function_t*>, ASR::symbol_t*> imports;
@@ -612,7 +623,9 @@ class GlobalInitWireVisitor {
                 const PassOptions &options):
             al(al_), unit(unit_),
             separate_compilation(options.separate_compilation),
-            startup_initializers(options.startup_initializers) {}
+            startup_initializers(options.startup_initializers),
+            initializes_at_startup(ASRUtils::initializes_modules_at_startup(
+                unit_, options)) {}
 
         // The symbol that names `callee` in `scope`, importing it if it belongs
         // to another module.
@@ -658,7 +671,7 @@ class GlobalInitWireVisitor {
             std::vector<std::string> module_order =
                 ASRUtils::determine_module_dependencies(unit);
 
-            if (separate_compilation) {
+            if (initializes_at_startup) {
                 wire_module_dependencies(module_order);
             }
 
@@ -670,7 +683,7 @@ class GlobalInitWireVisitor {
                     module_order);
             }
 
-            if (!has_program && separate_compilation) {
+            if (!has_program && initializes_at_startup) {
                 wire_translation_unit(module_order);
             }
         }
@@ -711,9 +724,9 @@ class GlobalInitWireVisitor {
             return dep_inits;
         }
 
-        // Under separate compilation, any object file's startup constructor
-        // may run before the object files of modules it depends on. Have each
-        // locally defined module initializer call the initializers of its
+        // Any object file's startup constructor may run before the object files
+        // or libraries of modules it depends on. Have each locally defined
+        // module initializer call the initializers of its
         // module dependencies first (inside its run-once guard) so module
         // initialization always runs in dependency order regardless of link
         // order.
@@ -768,10 +781,10 @@ class GlobalInitWireVisitor {
             return finder.found;
         }
 
-        // Under separate compilation, a translation unit without a program may
-        // define modules whose initializers will never be reached by the main
-        // program (for instance when only an external subroutine uses them, or
-        // when a non-Fortran main calls into a Fortran library). Register a
+        // A translation unit without a program may define modules whose
+        // initializers will never be reached by the main program (for instance
+        // when only an external subroutine uses them, or when a non-Fortran
+        // main calls into a Fortran library). Register a
         // translation-unit startup initializer so each defining object file
         // runs the initializers of the modules it defines, in dependency order,
         // before main() starts. Those that need the coarray runtime are only
@@ -947,8 +960,8 @@ void strip_run_once_guards(ASR::TranslationUnit_t &unit, Allocator &al,
     strip_of(unit.m_global_init, unit.m_symtab);
     for (auto &item : unit.m_symtab->get_scope()) {
         if (ASR::is_a<ASR::Module_t>(*item.second)) {
-            // Under separate compilation, a module initializer can be called
-            // both by its defining object file's startup hook and by a program
+            // A module initializer that the startup hook of its object file or
+            // library calls can also be called by a program or another module
             // that uses it, so its run-once guard must stay in place.
             if (keep_module_guards) continue;
             ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(item.second);
@@ -967,7 +980,8 @@ void pass_global_init_wire(Allocator &al, ASR::TranslationUnit_t &unit,
     GlobalInitWireVisitor v(al, unit, pass_options);
     v.visit_TranslationUnit();
     if (pass_options.fast) {
-        strip_run_once_guards(unit, al, pass_options.separate_compilation);
+        strip_run_once_guards(unit, al,
+            ASRUtils::initializes_modules_at_startup(unit, pass_options));
     }
     PassUtils::UpdateDependenciesVisitor u(al);
     u.visit_TranslationUnit(unit);

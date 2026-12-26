@@ -32,12 +32,14 @@ namespace LCompilers {
     // Nothing calls any of them twice in a single translation unit, so under
     // `--fast` (without `--separate-compilation`) the guard is dropped and
     // the body is the initialization statements themselves. Under separate
-    // compilation, each locally defined module's initializer first calls the
-    // initializers of the modules it depends on (in dependency order), a
-    // defining object file without a program wires its module initializers
-    // into the translation unit's startup hook so modules not `use`d by the
-    // main program are still initialized, and module guards are kept so any
-    // repeated call (across object files or from the program) is a no-op.
+    // compilation, and in the default mode in a translation unit without a
+    // program (a shared library, or a part of a program in C), each locally
+    // defined module's initializer first calls the initializers of the modules
+    // it depends on (in dependency order), a defining object file without a
+    // program wires its module initializers into the translation unit's startup
+    // hook so modules not `use`d by the main program are still initialized,
+    // and module guards are kept so any repeated call (across object files or
+    // from the program) is a no-op.
     // The guard of a module is a variable of the module: if several libraries
     // contain the module, the guard and the variables belong to the same copy.
     // An initializer that needs the coarray runtime is only registered by that
@@ -65,6 +67,13 @@ namespace LCompilers {
         // program runs the registered ones.
         ASR::stmt_t* register_init_stmt(Allocator &al, const Location &loc,
             ASR::symbol_t *init);
+
+        // Whether the target's startup initializes the modules defined in
+        // `unit`. The main program may not see them, or not be Fortran. In the
+        // default mode, a program initializes the modules that are compiled
+        // with it.
+        bool initializes_modules_at_startup(const ASR::TranslationUnit_t &unit,
+            const PassOptions &options);
 
         // Append `stmt` inside the run-once guard of `fn`.
         void global_init_append_stmt(Allocator &al, ASR::Function_t *fn,

@@ -1,0 +1,13 @@
+{
+    "basename": "llvm-coarray_register_01-8cbd27f",
+    "cmd": "lfortran --no-color --show-llvm {infile} -o {outfile}",
+    "infile": "tests/coarray_register_01.f90",
+    "infile_hash": "bf24af3a753a5bfaa11d1bbf9d7a2135a2189aead000606fbcb4fee2",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "llvm-coarray_register_01-8cbd27f.stdout",
+    "stdout_hash": "4cd69ec49813139a6b78cac62d5f2849d66a10c40462a6a1379282f2",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

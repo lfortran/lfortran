@@ -649,6 +649,9 @@ RUN(NAME stack_array_automatic_elements LABELS gfortran llvm
 # for LFortran and `-shared` for GFortran (see SHARED_LIBRARY_FILES above).
 # On macOS CMake uses `-dynamiclib` instead, and Windows needs an import library.
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    RUN(NAME global_init_19 LABELS llvm SHARED_LIBRARY_FILES global_init_19_lib.f90) # modules that the main program does not use; GFortran 16 leaves array pointers with an initial target unassociated
+    RUN(NAME global_init_21 LABELS gfortran llvm SHARED_LIBRARY_FILES global_init_21_lib.f90) # the main program uses the module of the library
+    RUN(NAME global_init_23 LABELS gfortran llvm SHARED_LIBRARY_FILES global_init_23_lib.f90 EXTRAFILES global_init_23_c.c) # C main program and a module with an initial target in the library
     RUN(NAME shared_library_01 LABELS gfortran llvm SHARED_LIBRARY_FILES shared_library_01_lib.f90)
 endif()
 
@@ -1634,6 +1637,7 @@ RUN(NAME global_init_10 LABELS gfortran llvm EXTRAFILES global_init_10_s.f90 glo
 RUN(NAME global_init_11 LABELS gfortran llvm EXTRAFILES global_init_11_m2.f90 global_init_11_m1.f90 EXTRA_ARGS --separate-compilation)
 RUN(NAME global_init_12 LABELS gfortran llvm EXTRAFILES global_init_12_s.f90 global_init_12_m.f90 EXTRA_ARGS --separate-compilation --all-mangling --mangle-underscore)
 RUN(NAME global_init_13 LABELS gfortran llvm EXTRAFILES global_init_13_m2.f90 EXTRA_ARGS --separate-compilation)
+RUN(NAME global_init_18 LABELS gfortran llvm EXTRAFILES global_init_18_c.c) # C main program, default mode
 RUN(NAME global_init_20 LABELS gfortran llvm EXTRAFILES global_init_20_m.f90 global_init_20_t.f90 EXTRA_ARGS --separate-compilation) # initial targets in a module that is linked last
 RUN(NAME pointer_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME pointer_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)

@@ -8272,6 +8272,13 @@ pass = "coarray,global_init_wire"
 options = "--coarray=true"
 
 [[test]]
+filename = "coarray_register_01.f90"
+llvm = true
+# The object file registers the initializer of its coarrays at startup. Only the
+# main program runs it.
+options = "--coarray=true"
+
+[[test]]
 filename = "coarray_saved_03.f90"
 fortran = true
 # The initializers of modules that use a module with a saved coarray, directly

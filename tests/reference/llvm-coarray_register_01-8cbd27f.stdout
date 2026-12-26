@@ -1,0 +1,153 @@
+; ModuleID = 'LFortran'
+source_filename = "LFortran"
+target datalayout = "..."
+
+%prif_coarray_handle.3 = type { void* }
+%array.1 = type { i64*, i64, i32, i8, i8, i8, i8, i64, i64, [1 x %dimension_descriptor] }
+%dimension_descriptor = type { i64, i64, i64 }
+%string_descriptor = type { i8*, i64 }
+
+@__module_21_coarray_register_01_m_co__coarray_data = global void* null
+@__module_21_coarray_register_01_m_co__coarray_handle = global %prif_coarray_handle.3 zeroinitializer
+@__module_21_coarray_register_01_m___lfortran_global_init_done_coarray_register_01_m = global i32 0
+@__module_21_coarray_register_01_m_co = global i32* null
+@global_array_0 = private constant [1 x i64] [i64 1]
+@global_array_1 = private constant [0 x i64] zeroinitializer
+@llvm.global_ctors = appending global [1 x { i32, void ()*, i8* }] [{ i32, void ()*, i8* } { i32 65535, void ()* @__lfortran_global_init_tu_coarray_register_01_m, i8* null }]
+
+define internal void @__lfortran_global_init_tu_coarray_register_01_m() {
+.entry:
+  call void @_lfortran_register_startup_initializer(void ()* @__module_21_coarray_register_01_m___lfortran_global_init_coarray_register_01_m)
+  br label %return
+
+return:                                           ; preds = %.entry
+  br label %FINALIZE_SYMTABLE___lfortran_global_init_tu_coarray_register_01_m
+
+FINALIZE_SYMTABLE___lfortran_global_init_tu_coarray_register_01_m: ; preds = %return
+  ret void
+}
+
+declare void @__module_4_prif_prif_allocate_coarray(%array.1*, %array.1*, i64*, void (i64)**, %prif_coarray_handle.3*, void**, i32*, i32*, i8*, i32*, %string_descriptor*, i32*, i64)
+
+declare void @__module_4_prif_prif_init(i32*, i32*)
+
+declare void @_lfortran_register_startup_initializer(void ()*)
+
+declare void @prif_coarray_cleanup_interface(i64)
+
+define void @__module_21_coarray_register_01_m___lfortran_global_init_coarray_register_01_m() {
+.entry:
+  %0 = call i8* @_lfortran_get_default_allocator()
+  %call_arg_value6 = alloca i64, align 8
+  %call_arg_value5 = alloca i32, align 4
+  %call_arg_value4 = alloca i32, align 4
+  %call_arg_value3 = alloca void (i64)*, align 8
+  %call_arg_value2 = alloca i64, align 8
+  %array_descriptor1 = alloca %array.1, align 8
+  %array_descriptor = alloca %array.1, align 8
+  %call_arg_value = alloca i32, align 4
+  %__libasr_created_variable_3 = alloca %string_descriptor, align 8
+  %__libasr_created_variable_2 = alloca %string_descriptor, align 8
+  %__libasr_created_variable_ = alloca i32, align 4
+  %__libasr_created_variable_1 = alloca i32, align 4
+  %__libasr_created_variable_2_buf = alloca [1 x i8], align 1
+  %1 = getelementptr [1 x i8], [1 x i8]* %__libasr_created_variable_2_buf, i32 0, i32 0
+  %2 = getelementptr %string_descriptor, %string_descriptor* %__libasr_created_variable_2, i32 0, i32 0
+  %3 = getelementptr %string_descriptor, %string_descriptor* %__libasr_created_variable_2, i32 0, i32 1
+  store i8* %1, i8** %2, align 8
+  store i64 0, i64* %3, align 8
+  store %string_descriptor zeroinitializer, %string_descriptor* %__libasr_created_variable_3, align 8
+  %4 = load i32, i32* @__module_21_coarray_register_01_m___lfortran_global_init_done_coarray_register_01_m, align 4
+  %5 = xor i32 %4, 1
+  %6 = icmp ne i32 %5, 0
+  br i1 %6, label %then, label %else
+
+then:                                             ; preds = %.entry
+  store i32 1, i32* @__module_21_coarray_register_01_m___lfortran_global_init_done_coarray_register_01_m, align 4
+  store i32 0, i32* %call_arg_value, align 4
+  call void @__module_4_prif_prif_init(i32* %__libasr_created_variable_, i32* %call_arg_value)
+  %7 = getelementptr %array.1, %array.1* %array_descriptor, i32 0, i32 0
+  store i64* getelementptr inbounds ([1 x i64], [1 x i64]* @global_array_0, i32 0, i32 0), i64** %7, align 8
+  %8 = getelementptr %array.1, %array.1* %array_descriptor, i32 0, i32 7
+  store i64 0, i64* %8, align 8
+  %9 = getelementptr %array.1, %array.1* %array_descriptor, i32 0, i32 3
+  store i8 1, i8* %9, align 1
+  %10 = getelementptr %array.1, %array.1* %array_descriptor, i32 0, i32 9
+  %11 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %10, i32 0, i32 0
+  %12 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %11, i32 0
+  %13 = getelementptr %dimension_descriptor, %dimension_descriptor* %12, i32 0, i32 2
+  %14 = getelementptr %dimension_descriptor, %dimension_descriptor* %12, i32 0, i32 0
+  %15 = getelementptr %dimension_descriptor, %dimension_descriptor* %12, i32 0, i32 1
+  store i64 1, i64* %13, align 8
+  store i64 1, i64* %14, align 8
+  store i64 1, i64* %15, align 8
+  %16 = getelementptr %array.1, %array.1* %array_descriptor, i32 0, i32 8
+  store i64 -1, i64* %16, align 8
+  %17 = getelementptr %array.1, %array.1* %array_descriptor, i32 0, i32 1
+  store i64 8, i64* %17, align 8
+  %18 = getelementptr %array.1, %array.1* %array_descriptor, i32 0, i32 4
+  store i8 10, i8* %18, align 1
+  %19 = getelementptr %array.1, %array.1* %array_descriptor, i32 0, i32 5
+  store i8 0, i8* %19, align 1
+  %20 = getelementptr %array.1, %array.1* %array_descriptor1, i32 0, i32 0
+  store i64* getelementptr inbounds ([0 x i64], [0 x i64]* @global_array_1, i32 0, i32 0), i64** %20, align 8
+  %21 = getelementptr %array.1, %array.1* %array_descriptor1, i32 0, i32 7
+  store i64 0, i64* %21, align 8
+  %22 = getelementptr %array.1, %array.1* %array_descriptor1, i32 0, i32 3
+  store i8 1, i8* %22, align 1
+  %23 = getelementptr %array.1, %array.1* %array_descriptor1, i32 0, i32 9
+  %24 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %23, i32 0, i32 0
+  %25 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %24, i32 0
+  %26 = getelementptr %dimension_descriptor, %dimension_descriptor* %25, i32 0, i32 2
+  %27 = getelementptr %dimension_descriptor, %dimension_descriptor* %25, i32 0, i32 0
+  %28 = getelementptr %dimension_descriptor, %dimension_descriptor* %25, i32 0, i32 1
+  store i64 1, i64* %26, align 8
+  store i64 1, i64* %27, align 8
+  store i64 0, i64* %28, align 8
+  %29 = getelementptr %array.1, %array.1* %array_descriptor1, i32 0, i32 8
+  store i64 -1, i64* %29, align 8
+  %30 = getelementptr %array.1, %array.1* %array_descriptor1, i32 0, i32 1
+  store i64 8, i64* %30, align 8
+  %31 = getelementptr %array.1, %array.1* %array_descriptor1, i32 0, i32 4
+  store i8 10, i8* %31, align 1
+  %32 = getelementptr %array.1, %array.1* %array_descriptor1, i32 0, i32 5
+  store i8 0, i8* %32, align 1
+  store i64 4, i64* %call_arg_value2, align 8
+  store void (i64)* null, void (i64)** %call_arg_value3, align 8
+  store i32 0, i32* %call_arg_value, align 4
+  %33 = getelementptr %string_descriptor, %string_descriptor* %__libasr_created_variable_2, i32 0, i32 0
+  %34 = load i8*, i8** %33, align 8
+  store i32 0, i32* %call_arg_value4, align 4
+  store i32 0, i32* %call_arg_value5, align 4
+  store i64 0, i64* %call_arg_value6, align 8
+  %35 = load i64, i64* %call_arg_value6, align 8
+  call void @__module_4_prif_prif_allocate_coarray(%array.1* %array_descriptor, %array.1* %array_descriptor1, i64* %call_arg_value2, void (i64)** %call_arg_value3, %prif_coarray_handle.3* @__module_21_coarray_register_01_m_co__coarray_handle, void** @__module_21_coarray_register_01_m_co__coarray_data, i32* %__libasr_created_variable_1, i32* %call_arg_value, i8* %34, i32* %call_arg_value4, %string_descriptor* %__libasr_created_variable_3, i32* %call_arg_value5, i64 %35)
+  %36 = load void*, void** @__module_21_coarray_register_01_m_co__coarray_data, align 8
+  %37 = bitcast void* %36 to i32*
+  store i32* %37, i32** @__module_21_coarray_register_01_m_co, align 8
+  %38 = load i32*, i32** @__module_21_coarray_register_01_m_co, align 8
+  store i32 5, i32* %38, align 4
+  br label %ifcont
+
+else:                                             ; preds = %.entry
+  br label %ifcont
+
+ifcont:                                           ; preds = %else, %then
+  br label %return
+
+return:                                           ; preds = %ifcont
+  br label %FINALIZE_SYMTABLE___lfortran_global_init_coarray_register_01_m
+
+FINALIZE_SYMTABLE___lfortran_global_init_coarray_register_01_m: ; preds = %return
+  br label %Finalize_Variable___libasr_created_variable_3
+
+Finalize_Variable___libasr_created_variable_3:    ; preds = %FINALIZE_SYMTABLE___lfortran_global_init_coarray_register_01_m
+  %39 = getelementptr %string_descriptor, %string_descriptor* %__libasr_created_variable_3, i32 0, i32 0
+  %40 = load i8*, i8** %39, align 8
+  call void @_lfortran_free_alloc(i8* %0, i8* %40)
+  ret void
+}
+
+declare void @_lfortran_free_alloc(i8*, i8*)
+
+declare i8* @_lfortran_get_default_allocator()
