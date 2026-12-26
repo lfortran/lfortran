@@ -89,6 +89,27 @@ if (HAVE_LFORTRAN_LLD)
     file(GLOB _llvm_polly_libs "${LLVM_LIBRARY_DIR}/libPolly*.a")
     list(APPEND _llvm_static_libs ${_llvm_polly_libs})
     list(SORT _llvm_static_libs)
+    # LLVM can link extensions such as Polly into its tools
+    # (LLVM_POLLY_LINK_INTO_TOOLS, used by Debian and apt.llvm.org). LLVMLTO,
+    # which LLD pulls in, then calls the extension's get<Name>PluginInfo().
+    # The extension archives (libPolly.a, libPollyISL.a) do not match the
+    # libLLVM*.a glob, so add them to the same link group: they also refer
+    # back into the LLVM archives.
+    include("${LLVM_DIR}/LLVMConfigExtensions.cmake" OPTIONAL)
+    foreach(_llvm_ext IN LISTS LLVM_STATIC_EXTENSIONS)
+        file(GLOB _llvm_ext_libs "${LLVM_LIBRARY_DIR}/lib${_llvm_ext}*.a")
+        if(NOT _llvm_ext_libs)
+            string(TOLOWER "${_llvm_ext}" _llvm_ext_lower)
+            message(FATAL_ERROR
+                "LLVM ${LLVM_PACKAGE_VERSION} links the ${_llvm_ext} extension "
+                "into its libraries (LLVM_STATIC_EXTENSIONS), but "
+                "${LLVM_LIBRARY_DIR} has no lib${_llvm_ext}*.a. Install the "
+                "static ${_llvm_ext} libraries that match this LLVM (for "
+                "example lib${_llvm_ext_lower}-${LLVM_VERSION_MAJOR}-dev).")
+        endif()
+        list(SORT _llvm_ext_libs)
+        list(APPEND _llvm_static_libs ${_llvm_ext_libs})
+    endforeach()
     if (APPLE)
         # Apple's linker searches every archive on the command line for each
         # undefined symbol, so the archives need no group. LLVM Support's
