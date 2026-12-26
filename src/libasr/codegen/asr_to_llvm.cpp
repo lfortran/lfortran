@@ -12364,6 +12364,18 @@ public:
                                 v->m_type, v->m_is_volatile);
                             continue;
                         }
+                        if (struct_array_constant_needs_deepcopy(
+                                member_init, v->m_type)) {
+                            // Copy each element into the string buffers that
+                            // the member's elements own. Copying the bytes
+                            // would leave them pointing at constant data, which
+                            // the scope-exit finalizer would try to free.
+                            store_struct_array_constant_to_target(
+                                get_struct_array_constant(member_init),
+                                ptr_member, v->m_type_declaration,
+                                v->m_type, v->m_is_volatile);
+                            continue;
+                        }
                         if (ASRUtils::has_static_pointer_target(*v)) {
                             LLVM::CreateStore(*builder,
                                 llvm::ConstantExpr::getPointerCast(
