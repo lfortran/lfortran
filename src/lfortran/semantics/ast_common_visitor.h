@@ -27673,9 +27673,13 @@ public:
                     std::string var_name = variable->m_name;
                     if (assumed_rank_arrays.find(var_name) != assumed_rank_arrays.end()) {
                         int rank = assumed_rank_arrays[var_name];
-                        ASR::ttype_t* elem_type = ASRUtils::extract_type(ASRUtils::expr_type(temp));
+                        ASR::ttype_t* temp_type = ASRUtils::expr_type(temp);
+                        ASR::ttype_t* elem_type = ASRUtils::extract_type(temp_type);
                         ASR::ttype_t* desc_type = select_rank_view_type(var_name, rank,
                             elem_type, arg_expr->base.loc);
+                        if (intrinsic_name == "c_f_ptr" && ASR::is_a<ASR::Pointer_t>(*temp_type)) {
+                            desc_type = ASRUtils::make_Pointer_t_util(al, arg_expr->base.loc, desc_type);
+                        }
                         ASR::asr_t* array_cast = ASRUtils::make_ArrayPhysicalCast_t_util(
                             al, arg_expr->base.loc, temp, ASR::array_physical_typeType::AssumedRankArray,
                             select_rank_view_physical_type(desc_type), desc_type, nullptr
@@ -31810,6 +31814,9 @@ public:
             case ASR::exprType::CoarrayRef:
                 return is_loc_addressable(
                     ASR::down_cast<ASR::CoarrayRef_t>(expr)->m_var);
+            case ASR::exprType::ArrayPhysicalCast:
+                return is_loc_addressable(
+                    ASR::down_cast<ASR::ArrayPhysicalCast_t>(expr)->m_arg);
             case ASR::exprType::GetPointer:
                 return true;
             case ASR::exprType::FunctionCall:
@@ -31842,8 +31849,11 @@ public:
         }
         ASR::ttype_t* intptr_type = ASRUtils::TYPE(
             ASR::make_Integer_t(al, loc, compiler_options.po.c_pointer_kind));
+        ASR::expr_t* base_orig = ASR::is_a<ASR::ArrayPhysicalCast_t>(*orig_arg)
+            ? ASR::down_cast<ASR::ArrayPhysicalCast_t>(orig_arg)->m_arg
+            : orig_arg;
         if (ASRUtils::is_class_type(ASRUtils::extract_type(ASRUtils::expr_type(orig_arg))) &&
-                !ASRUtils::is_assumed_type_dummy(orig_arg)) {
+                !ASRUtils::is_assumed_type_dummy(base_orig)) {
             return ASR::make_Cast_t(
                 al, loc, arg, ASR::cast_kindType::PointerToInteger, intptr_type,
                 nullptr, nullptr);
