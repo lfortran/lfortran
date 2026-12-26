@@ -7,16 +7,16 @@
             points:
                 (Module
                     (SymbolTable
-                        10
+                        11
                         {
                             point:
                                 (Struct
                                     (SymbolTable
-                                        11
+                                        12
                                         {
                                             x:
                                                 (Variable
-                                                    11
+                                                    12
                                                     x
                                                     []
                                                     Local
@@ -42,7 +42,7 @@
                                                 ),
                                             y:
                                                 (Variable
-                                                    11
+                                                    12
                                                     y
                                                     []
                                                     Local
@@ -93,11 +93,11 @@
                             point_dist_func:
                                 (Function
                                     (SymbolTable
-                                        12
+                                        13
                                         {
                                             a:
                                                 (Variable
-                                                    12
+                                                    13
                                                     a
                                                     []
                                                     In
@@ -111,7 +111,7 @@
                                                         .true.
                                                         .false.
                                                     )
-                                                    10 point
+                                                    11 point
                                                     Source
                                                     Public
                                                     Required
@@ -129,7 +129,7 @@
                                                 ),
                                             b:
                                                 (Variable
-                                                    12
+                                                    13
                                                     b
                                                     []
                                                     In
@@ -143,7 +143,7 @@
                                                         .true.
                                                         .false.
                                                     )
-                                                    10 point
+                                                    11 point
                                                     Source
                                                     Public
                                                     Required
@@ -161,7 +161,7 @@
                                                 ),
                                             distance:
                                                 (Variable
-                                                    12
+                                                    13
                                                     distance
                                                     []
                                                     ReturnVar
@@ -216,10 +216,10 @@
                                         Host
                                     )
                                     []
-                                    [(Var 12 a)
-                                    (Var 12 b)]
+                                    [(Var 13 a)
+                                    (Var 13 b)]
                                     []
-                                    (Var 12 distance)
+                                    (Var 13 distance)
                                     Public
                                     .false.
                                     .false.
@@ -228,11 +228,11 @@
                             point_dist_subrout:
                                 (Function
                                     (SymbolTable
-                                        13
+                                        14
                                         {
                                             a:
                                                 (Variable
-                                                    13
+                                                    14
                                                     a
                                                     []
                                                     In
@@ -246,7 +246,7 @@
                                                         .true.
                                                         .false.
                                                     )
-                                                    10 point
+                                                    11 point
                                                     Source
                                                     Public
                                                     Required
@@ -264,7 +264,7 @@
                                                 ),
                                             b:
                                                 (Variable
-                                                    13
+                                                    14
                                                     b
                                                     []
                                                     In
@@ -278,7 +278,7 @@
                                                         .true.
                                                         .false.
                                                     )
-                                                    10 point
+                                                    11 point
                                                     Source
                                                     Public
                                                     Required
@@ -296,7 +296,7 @@
                                                 ),
                                             distance:
                                                 (Variable
-                                                    13
+                                                    14
                                                     distance
                                                     []
                                                     Out
@@ -352,9 +352,9 @@
                                         Host
                                     )
                                     []
-                                    [(Var 13 a)
-                                    (Var 13 b)
-                                    (Var 13 distance)]
+                                    [(Var 14 a)
+                                    (Var 14 b)
+                                    (Var 14 distance)]
                                     []
                                     ()
                                     Public
@@ -364,7 +364,7 @@
                                 ),
                             rkind:
                                 (ExternalSymbol
-                                    10
+                                    11
                                     rkind
                                     4 real32
                                     lfortran_intrinsic_iso_fortran_env
@@ -385,13 +385,13 @@
             points@points_a:
                 (Module
                     (SymbolTable
-                        14
+                        15
                         {
                             1_point_x:
                                 (ExternalSymbol
-                                    14
+                                    15
                                     1_point_x
-                                    11 x
+                                    12 x
                                     points
                                     [point]
                                     x
@@ -399,9 +399,9 @@
                                 ),
                             1_point_y:
                                 (ExternalSymbol
-                                    14
+                                    15
                                     1_point_y
-                                    11 y
+                                    12 y
                                     points
                                     [point]
                                     y
@@ -409,9 +409,9 @@
                                 ),
                             point:
                                 (ExternalSymbol
-                                    14
+                                    15
                                     point
-                                    10 point
+                                    11 point
                                     points
                                     []
                                     point
@@ -420,11 +420,11 @@
                             point_dist_func:
                                 (Function
                                     (SymbolTable
-                                        15
+                                        16
                                         {
                                             a:
                                                 (Variable
-                                                    15
+                                                    16
                                                     a
                                                     []
                                                     In
@@ -438,7 +438,7 @@
                                                         .true.
                                                         .false.
                                                     )
-                                                    14 point
+                                                    15 point
                                                     Source
                                                     Public
                                                     Required
@@ -456,7 +456,7 @@
                                                 ),
                                             b:
                                                 (Variable
-                                                    15
+                                                    16
                                                     b
                                                     []
                                                     In
@@ -470,7 +470,7 @@
                                                         .true.
                                                         .false.
                                                     )
-                                                    14 point
+                                                    15 point
                                                     Source
                                                     Public
                                                     Required
@@ -488,7 +488,7 @@
                                                 ),
                                             distance:
                                                 (Variable
-                                                    15
+                                                    16
                                                     distance
                                                     []
                                                     ReturnVar
@@ -543,25 +543,25 @@
                                         Host
                                     )
                                     []
-                                    [(Var 15 a)
-                                    (Var 15 b)]
+                                    [(Var 16 a)
+                                    (Var 16 b)]
                                     [(Assignment
-                                        (Var 15 distance)
+                                        (Var 16 distance)
                                         (IntrinsicElementalFunction
                                             Sqrt
                                             [(RealBinOp
                                                 (RealBinOp
                                                     (RealBinOp
                                                         (StructInstanceMember
-                                                            (Var 15 a)
-                                                            14 1_point_x
+                                                            (Var 16 a)
+                                                            15 1_point_x
                                                             (Real 4)
                                                             ()
                                                         )
                                                         Sub
                                                         (StructInstanceMember
-                                                            (Var 15 b)
-                                                            14 1_point_x
+                                                            (Var 16 b)
+                                                            15 1_point_x
                                                             (Real 4)
                                                             ()
                                                         )
@@ -577,15 +577,15 @@
                                                 (RealBinOp
                                                     (RealBinOp
                                                         (StructInstanceMember
-                                                            (Var 15 a)
-                                                            14 1_point_y
+                                                            (Var 16 a)
+                                                            15 1_point_y
                                                             (Real 4)
                                                             ()
                                                         )
                                                         Sub
                                                         (StructInstanceMember
-                                                            (Var 15 b)
-                                                            14 1_point_y
+                                                            (Var 16 b)
+                                                            15 1_point_y
                                                             (Real 4)
                                                             ()
                                                         )
@@ -610,7 +610,7 @@
                                         .false.
                                         .false.
                                     )]
-                                    (Var 15 distance)
+                                    (Var 16 distance)
                                     Public
                                     .true.
                                     .true.
@@ -619,11 +619,11 @@
                             point_dist_subrout:
                                 (Function
                                     (SymbolTable
-                                        16
+                                        17
                                         {
                                             a:
                                                 (Variable
-                                                    16
+                                                    17
                                                     a
                                                     []
                                                     In
@@ -637,7 +637,7 @@
                                                         .true.
                                                         .false.
                                                     )
-                                                    14 point
+                                                    15 point
                                                     Source
                                                     Public
                                                     Required
@@ -655,7 +655,7 @@
                                                 ),
                                             b:
                                                 (Variable
-                                                    16
+                                                    17
                                                     b
                                                     []
                                                     In
@@ -669,7 +669,7 @@
                                                         .true.
                                                         .false.
                                                     )
-                                                    14 point
+                                                    15 point
                                                     Source
                                                     Public
                                                     Required
@@ -687,7 +687,7 @@
                                                 ),
                                             distance:
                                                 (Variable
-                                                    16
+                                                    17
                                                     distance
                                                     []
                                                     Out
@@ -743,26 +743,26 @@
                                         Host
                                     )
                                     []
-                                    [(Var 16 a)
-                                    (Var 16 b)
-                                    (Var 16 distance)]
+                                    [(Var 17 a)
+                                    (Var 17 b)
+                                    (Var 17 distance)]
                                     [(Assignment
-                                        (Var 16 distance)
+                                        (Var 17 distance)
                                         (IntrinsicElementalFunction
                                             Sqrt
                                             [(RealBinOp
                                                 (RealBinOp
                                                     (RealBinOp
                                                         (StructInstanceMember
-                                                            (Var 16 a)
-                                                            14 1_point_x
+                                                            (Var 17 a)
+                                                            15 1_point_x
                                                             (Real 4)
                                                             ()
                                                         )
                                                         Sub
                                                         (StructInstanceMember
-                                                            (Var 16 b)
-                                                            14 1_point_x
+                                                            (Var 17 b)
+                                                            15 1_point_x
                                                             (Real 4)
                                                             ()
                                                         )
@@ -778,15 +778,15 @@
                                                 (RealBinOp
                                                     (RealBinOp
                                                         (StructInstanceMember
-                                                            (Var 16 a)
-                                                            14 1_point_y
+                                                            (Var 17 a)
+                                                            15 1_point_y
                                                             (Real 4)
                                                             ()
                                                         )
                                                         Sub
                                                         (StructInstanceMember
-                                                            (Var 16 b)
-                                                            14 1_point_y
+                                                            (Var 17 b)
+                                                            15 1_point_y
                                                             (Real 4)
                                                             ()
                                                         )
@@ -819,7 +819,7 @@
                                 ),
                             rkind:
                                 (ExternalSymbol
-                                    14
+                                    15
                                     rkind
                                     4 real32
                                     lfortran_intrinsic_iso_fortran_env
@@ -876,7 +876,7 @@
             submodules_02:
                 (Program
                     (SymbolTable
-                        17
+                        18
                         {
                             
                         })

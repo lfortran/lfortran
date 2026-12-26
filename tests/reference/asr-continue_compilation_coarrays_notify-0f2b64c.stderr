@@ -1,0 +1,35 @@
+semantic error: notify variable of `notify wait` must be a scalar of type `notify_type` from `iso_fortran_env`, found event_type
+ --> tests/errors/continue_compilation_coarrays_notify.f90:8:17
+  |
+8 |     notify wait(e)
+  |                 ^ 
+
+semantic error: event variable of `event wait` must be a scalar of type `event_type` from `iso_fortran_env`, found notify_type
+  --> tests/errors/continue_compilation_coarrays_notify.f90:10:16
+   |
+10 |     event wait(n)
+   |                ^ 
+
+semantic error: notify variable of `notify wait` must not be coindexed
+  --> tests/errors/continue_compilation_coarrays_notify.f90:12:17
+   |
+12 |     notify wait(n[1])
+   |                 ^^^^ 
+
+semantic error: notify variable of `notify wait` must be a scalar, found an array
+  --> tests/errors/continue_compilation_coarrays_notify.f90:14:17
+   |
+14 |     notify wait(ns)
+   |                 ^^ 
+
+semantic error: `count` is not a valid specifier of `notify wait`
+  --> tests/errors/continue_compilation_coarrays_notify.f90:16:20
+   |
+16 |     notify wait(n, count=1)
+   |                    ^^^^^^^ 
+
+semantic error: `until_count` argument of `notify wait` must be a scalar integer, found real
+  --> tests/errors/continue_compilation_coarrays_notify.f90:18:20
+   |
+18 |     notify wait(n, until_count=1.5)
+   |                    ^^^^^^^^^^^^^^^ 

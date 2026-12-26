@@ -269,6 +269,7 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 %token <string> KW_ERRMSG
 %token <string> KW_ERROR
 %token <string> KW_EVENT
+%token <string> KW_NOTIFY
 %token <string> KW_EXIT
 %token <string> KW_EXTENDS
 %token <string> KW_EXTENSIBLE
@@ -556,6 +557,7 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 %type <ast> error_stop_statement
 %type <ast> event_post_statement
 %type <ast> event_wait_statement
+%type <ast> notify_wait_statement
 %type <ast> sync_all_statement
 %type <ast> sync_images_statement
 %type <ast> sync_memory_statement
@@ -1954,6 +1956,7 @@ other_single_line_statement
     | error_stop_statement
     | event_post_statement
     | event_wait_statement
+    | notify_wait_statement
     | exit_statement
     | forall_statement_single
     | format_statement
@@ -2619,6 +2622,13 @@ event_post_statement
             $$ = EVENT_POST1($4, $6, @$); }
     ;
 
+notify_wait_statement
+    : KW_NOTIFY KW_WAIT "(" expr ")" {
+            $$ = NOTIFY_WAIT($4, @$); }
+    | KW_NOTIFY KW_WAIT "(" expr "," event_wait_spec_list ")" {
+            $$ = NOTIFY_WAIT1($4, $6, @$); }
+    ;
+
 event_wait_statement
     : KW_EVENT KW_WAIT "(" expr ")" {
             $$ = EVENT_WAIT($4, @$); }
@@ -3047,6 +3057,7 @@ id
     | KW_ERRMSG { $$ = SYMBOL($1, @$); }
     | KW_ERROR { $$ = SYMBOL($1, @$); }
     | KW_EVENT { $$ = SYMBOL($1, @$); }
+    | KW_NOTIFY { $$ = SYMBOL($1, @$); }
     | KW_EXIT { $$ = SYMBOL($1, @$); }
     | KW_EXTENDS { $$ = SYMBOL($1, @$); }
     | KW_EXTENSIBLE { $$ = SYMBOL($1, @$); }

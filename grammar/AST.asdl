@@ -122,6 +122,7 @@ decl_stmt
     | ErrorStop(int label, expr? code, expr? quiet, trivia? trivia)
     | EventPost(int label, expr variable, event_attribute* stat, trivia? trivia)
     | EventWait(int label, expr variable, event_attribute* spec, trivia? trivia)
+    | NotifyWait(int label, expr variable, event_attribute* spec, trivia? trivia)
     | Exit(int label, identifier? stmt_name, trivia? trivia)
     | Flush(int label, expr* args, keyword* kwargs, trivia? trivia)
     | Wait(int label, expr* args, keyword* kwargs, trivia? trivia)

@@ -1,18 +1,18 @@
 #include <stdint.h>
 
-__device__ inline int dp4a_gpu_23(int a, int b, int c) {
+__device__ inline int dp4a_gpu_24(int a, int b, int c) {
     int r{};
     r = ((int)__dp4a(a, b, c));
     return r;
 }
 
-__device__ inline int _lcompilers_ieor_i32_gpu_26(int x, int y) {
+__device__ inline int _lcompilers_ieor_i32_gpu_27(int x, int y) {
     int _lcompilers_ieor_i32{};
     _lcompilers_ieor_i32 = (x ^ y);
     return _lcompilers_ieor_i32;
 }
 
-__device__ inline int _lcompilers_rshift_i32_gpu_27(int x, int y) {
+__device__ inline int _lcompilers_rshift_i32_gpu_28(int x, int y) {
     int _lcompilers_rshift_i32{};
     if ((((int)y) >= 32)) {
         _lcompilers_rshift_i32 = (x >> 31);
@@ -22,7 +22,7 @@ __device__ inline int _lcompilers_rshift_i32_gpu_27(int x, int y) {
     return _lcompilers_rshift_i32;
 }
 
-__device__ inline int _lcompilers_rshift_i321_gpu_28(int x, int y) {
+__device__ inline int _lcompilers_rshift_i321_gpu_29(int x, int y) {
     int _lcompilers_rshift_i321{};
     if ((((int)y) >= 32)) {
         _lcompilers_rshift_i321 = (x >> 31);
@@ -32,7 +32,7 @@ __device__ inline int _lcompilers_rshift_i321_gpu_28(int x, int y) {
     return _lcompilers_rshift_i321;
 }
 
-__device__ inline int _lcompilers_rshift_i322_gpu_29(int x, int y) {
+__device__ inline int _lcompilers_rshift_i322_gpu_30(int x, int y) {
     int _lcompilers_rshift_i322{};
     if ((((int)y) >= 32)) {
         _lcompilers_rshift_i322 = (x >> 31);
@@ -42,7 +42,7 @@ __device__ inline int _lcompilers_rshift_i322_gpu_29(int x, int y) {
     return _lcompilers_rshift_i322;
 }
 
-__device__ inline int _lcompilers_rshift_i323_gpu_30(int x, int y) {
+__device__ inline int _lcompilers_rshift_i323_gpu_31(int x, int y) {
     int _lcompilers_rshift_i323{};
     if ((((int)y) >= 32)) {
         _lcompilers_rshift_i323 = (x >> 31);
@@ -52,7 +52,7 @@ __device__ inline int _lcompilers_rshift_i323_gpu_30(int x, int y) {
     return _lcompilers_rshift_i323;
 }
 
-__device__ inline int _lcompilers_rshift_i324_gpu_31(int x, int y) {
+__device__ inline int _lcompilers_rshift_i324_gpu_32(int x, int y) {
     int _lcompilers_rshift_i324{};
     if ((((int)y) >= 32)) {
         _lcompilers_rshift_i324 = (x >> 31);
@@ -62,7 +62,7 @@ __device__ inline int _lcompilers_rshift_i324_gpu_31(int x, int y) {
     return _lcompilers_rshift_i324;
 }
 
-__device__ inline int _lcompilers_rshift_i325_gpu_32(int x, int y) {
+__device__ inline int _lcompilers_rshift_i325_gpu_33(int x, int y) {
     int _lcompilers_rshift_i325{};
     if ((((int)y) >= 32)) {
         _lcompilers_rshift_i325 = (x >> 31);
@@ -72,7 +72,7 @@ __device__ inline int _lcompilers_rshift_i325_gpu_32(int x, int y) {
     return _lcompilers_rshift_i325;
 }
 
-__device__ inline int _lcompilers_rshift_i326_gpu_33(int x, int y) {
+__device__ inline int _lcompilers_rshift_i326_gpu_34(int x, int y) {
     int _lcompilers_rshift_i326{};
     if ((((int)y) >= 32)) {
         _lcompilers_rshift_i326 = (x >> 31);
@@ -82,7 +82,7 @@ __device__ inline int _lcompilers_rshift_i326_gpu_33(int x, int y) {
     return _lcompilers_rshift_i326;
 }
 
-__device__ inline int _lcompilers_rshift_i327_gpu_34(int x, int y) {
+__device__ inline int _lcompilers_rshift_i327_gpu_35(int x, int y) {
     int _lcompilers_rshift_i327{};
     if ((((int)y) >= 32)) {
         _lcompilers_rshift_i327 = (x >> 31);
@@ -92,7 +92,7 @@ __device__ inline int _lcompilers_rshift_i327_gpu_34(int x, int y) {
     return _lcompilers_rshift_i327;
 }
 
-__device__ inline int _lcompilers_shiftl_i32_gpu_35(int x, int y) {
+__device__ inline int _lcompilers_shiftl_i32_gpu_36(int x, int y) {
     int _lcompilers_shiftl_i32{};
     if ((((int)y) >= 32)) {
         _lcompilers_shiftl_i32 = 0;
@@ -102,7 +102,7 @@ __device__ inline int _lcompilers_shiftl_i32_gpu_35(int x, int y) {
     return _lcompilers_shiftl_i32;
 }
 
-__device__ inline int _lcompilers_shiftl_i321_gpu_36(int x, int y) {
+__device__ inline int _lcompilers_shiftl_i321_gpu_37(int x, int y) {
     int _lcompilers_shiftl_i321{};
     if ((((int)y) >= 32)) {
         _lcompilers_shiftl_i321 = 0;
@@ -112,7 +112,7 @@ __device__ inline int _lcompilers_shiftl_i321_gpu_36(int x, int y) {
     return _lcompilers_shiftl_i321;
 }
 
-__device__ inline int _lcompilers_shiftl_i322_gpu_37(int x, int y) {
+__device__ inline int _lcompilers_shiftl_i322_gpu_38(int x, int y) {
     int _lcompilers_shiftl_i322{};
     if ((((int)y) >= 32)) {
         _lcompilers_shiftl_i322 = 0;
@@ -122,7 +122,7 @@ __device__ inline int _lcompilers_shiftl_i322_gpu_37(int x, int y) {
     return _lcompilers_shiftl_i322;
 }
 
-__device__ inline int _lcompilers_shiftl_i323_gpu_38(int x, int y) {
+__device__ inline int _lcompilers_shiftl_i323_gpu_39(int x, int y) {
     int _lcompilers_shiftl_i323{};
     if ((((int)y) >= 32)) {
         _lcompilers_shiftl_i323 = 0;
@@ -132,7 +132,7 @@ __device__ inline int _lcompilers_shiftl_i323_gpu_38(int x, int y) {
     return _lcompilers_shiftl_i323;
 }
 
-__device__ inline int _lcompilers_shiftl_i324_gpu_39(int x, int y) {
+__device__ inline int _lcompilers_shiftl_i324_gpu_40(int x, int y) {
     int _lcompilers_shiftl_i324{};
     if ((((int)y) >= 32)) {
         _lcompilers_shiftl_i324 = 0;
@@ -142,7 +142,7 @@ __device__ inline int _lcompilers_shiftl_i324_gpu_39(int x, int y) {
     return _lcompilers_shiftl_i324;
 }
 
-__device__ inline int _lcompilers_shiftl_i325_gpu_40(int x, int y) {
+__device__ inline int _lcompilers_shiftl_i325_gpu_41(int x, int y) {
     int _lcompilers_shiftl_i325{};
     if ((((int)y) >= 32)) {
         _lcompilers_shiftl_i325 = 0;
@@ -152,7 +152,7 @@ __device__ inline int _lcompilers_shiftl_i325_gpu_40(int x, int y) {
     return _lcompilers_shiftl_i325;
 }
 
-__device__ inline int _lcompilers_rshift_i328_gpu_41(int x, int y) {
+__device__ inline int _lcompilers_rshift_i328_gpu_42(int x, int y) {
     int _lcompilers_rshift_i328{};
     if ((((int)y) >= 32)) {
         _lcompilers_rshift_i328 = (x >> 31);
@@ -162,7 +162,7 @@ __device__ inline int _lcompilers_rshift_i328_gpu_41(int x, int y) {
     return _lcompilers_rshift_i328;
 }
 
-__device__ inline int _lcompilers_rshift_i329_gpu_42(int x, int y) {
+__device__ inline int _lcompilers_rshift_i329_gpu_43(int x, int y) {
     int _lcompilers_rshift_i329{};
     if ((((int)y) >= 32)) {
         _lcompilers_rshift_i329 = (x >> 31);
@@ -172,7 +172,7 @@ __device__ inline int _lcompilers_rshift_i329_gpu_42(int x, int y) {
     return _lcompilers_rshift_i329;
 }
 
-__device__ inline int _lcompilers_rshift_i3210_gpu_43(int x, int y) {
+__device__ inline int _lcompilers_rshift_i3210_gpu_44(int x, int y) {
     int _lcompilers_rshift_i3210{};
     if ((((int)y) >= 32)) {
         _lcompilers_rshift_i3210 = (x >> 31);
@@ -182,7 +182,7 @@ __device__ inline int _lcompilers_rshift_i3210_gpu_43(int x, int y) {
     return _lcompilers_rshift_i3210;
 }
 
-__device__ inline int _lcompilers_rshift_i3211_gpu_44(int x, int y) {
+__device__ inline int _lcompilers_rshift_i3211_gpu_45(int x, int y) {
     int _lcompilers_rshift_i3211{};
     if ((((int)y) >= 32)) {
         _lcompilers_rshift_i3211 = (x >> 31);
@@ -192,7 +192,7 @@ __device__ inline int _lcompilers_rshift_i3211_gpu_44(int x, int y) {
     return _lcompilers_rshift_i3211;
 }
 
-__device__ inline int _lcompilers_rshift_i3212_gpu_45(int x, int y) {
+__device__ inline int _lcompilers_rshift_i3212_gpu_46(int x, int y) {
     int _lcompilers_rshift_i3212{};
     if ((((int)y) >= 32)) {
         _lcompilers_rshift_i3212 = (x >> 31);
@@ -202,7 +202,7 @@ __device__ inline int _lcompilers_rshift_i3212_gpu_45(int x, int y) {
     return _lcompilers_rshift_i3212;
 }
 
-__device__ inline int _lcompilers_rshift_i3213_gpu_46(int x, int y) {
+__device__ inline int _lcompilers_rshift_i3213_gpu_47(int x, int y) {
     int _lcompilers_rshift_i3213{};
     if ((((int)y) >= 32)) {
         _lcompilers_rshift_i3213 = (x >> 31);
@@ -212,7 +212,7 @@ __device__ inline int _lcompilers_rshift_i3213_gpu_46(int x, int y) {
     return _lcompilers_rshift_i3213;
 }
 
-__device__ inline int _lcompilers_rshift_i3214_gpu_47(int x, int y) {
+__device__ inline int _lcompilers_rshift_i3214_gpu_48(int x, int y) {
     int _lcompilers_rshift_i3214{};
     if ((((int)y) >= 32)) {
         _lcompilers_rshift_i3214 = (x >> 31);
@@ -222,7 +222,7 @@ __device__ inline int _lcompilers_rshift_i3214_gpu_47(int x, int y) {
     return _lcompilers_rshift_i3214;
 }
 
-__device__ inline int _lcompilers_rshift_i3215_gpu_48(int x, int y) {
+__device__ inline int _lcompilers_rshift_i3215_gpu_49(int x, int y) {
     int _lcompilers_rshift_i3215{};
     if ((((int)y) >= 32)) {
         _lcompilers_rshift_i3215 = (x >> 31);
@@ -232,7 +232,7 @@ __device__ inline int _lcompilers_rshift_i3215_gpu_48(int x, int y) {
     return _lcompilers_rshift_i3215;
 }
 
-__device__ inline int _lcompilers_shiftl_i326_gpu_49(int x, int y) {
+__device__ inline int _lcompilers_shiftl_i326_gpu_50(int x, int y) {
     int _lcompilers_shiftl_i326{};
     if ((((int)y) >= 32)) {
         _lcompilers_shiftl_i326 = 0;
@@ -242,7 +242,7 @@ __device__ inline int _lcompilers_shiftl_i326_gpu_49(int x, int y) {
     return _lcompilers_shiftl_i326;
 }
 
-__device__ inline int _lcompilers_shiftl_i327_gpu_50(int x, int y) {
+__device__ inline int _lcompilers_shiftl_i327_gpu_51(int x, int y) {
     int _lcompilers_shiftl_i327{};
     if ((((int)y) >= 32)) {
         _lcompilers_shiftl_i327 = 0;
@@ -252,7 +252,7 @@ __device__ inline int _lcompilers_shiftl_i327_gpu_50(int x, int y) {
     return _lcompilers_shiftl_i327;
 }
 
-__device__ inline int _lcompilers_shiftl_i328_gpu_51(int x, int y) {
+__device__ inline int _lcompilers_shiftl_i328_gpu_52(int x, int y) {
     int _lcompilers_shiftl_i328{};
     if ((((int)y) >= 32)) {
         _lcompilers_shiftl_i328 = 0;
@@ -262,7 +262,7 @@ __device__ inline int _lcompilers_shiftl_i328_gpu_51(int x, int y) {
     return _lcompilers_shiftl_i328;
 }
 
-__device__ inline int _lcompilers_shiftl_i329_gpu_52(int x, int y) {
+__device__ inline int _lcompilers_shiftl_i329_gpu_53(int x, int y) {
     int _lcompilers_shiftl_i329{};
     if ((((int)y) >= 32)) {
         _lcompilers_shiftl_i329 = 0;
@@ -272,7 +272,7 @@ __device__ inline int _lcompilers_shiftl_i329_gpu_52(int x, int y) {
     return _lcompilers_shiftl_i329;
 }
 
-__device__ inline int _lcompilers_shiftl_i3210_gpu_53(int x, int y) {
+__device__ inline int _lcompilers_shiftl_i3210_gpu_54(int x, int y) {
     int _lcompilers_shiftl_i3210{};
     if ((((int)y) >= 32)) {
         _lcompilers_shiftl_i3210 = 0;
@@ -282,7 +282,7 @@ __device__ inline int _lcompilers_shiftl_i3210_gpu_53(int x, int y) {
     return _lcompilers_shiftl_i3210;
 }
 
-__device__ inline int _lcompilers_shiftl_i3211_gpu_54(int x, int y) {
+__device__ inline int _lcompilers_shiftl_i3211_gpu_55(int x, int y) {
     int _lcompilers_shiftl_i3211{};
     if ((((int)y) >= 32)) {
         _lcompilers_shiftl_i3211 = 0;
@@ -312,13 +312,13 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_17gpu_
     }
     __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
     i__dc = (__flat_idx + 1);
-    r1[((int)(i__dc) - (1))] = dp4a_gpu_23(a[((int)(i__dc) - (1))], b[((int)(i__dc) - (1))], c[((int)(i__dc) - (1))]);
-    r2[((int)(i__dc) - (1))] = dp4a_gpu_23(a[((int)(i__dc) - (1))], b[((int)(i__dc) - (1))], dp4a_gpu_23(a[((int)(i__dc) - (1))], b[((int)(i__dc) - (1))], 0));
+    r1[((int)(i__dc) - (1))] = dp4a_gpu_24(a[((int)(i__dc) - (1))], b[((int)(i__dc) - (1))], c[((int)(i__dc) - (1))]);
+    r2[((int)(i__dc) - (1))] = dp4a_gpu_24(a[((int)(i__dc) - (1))], b[((int)(i__dc) - (1))], dp4a_gpu_24(a[((int)(i__dc) - (1))], b[((int)(i__dc) - (1))], 0));
     r3[((int)(i__dc) - (1))] = ((int)__dp4a(a[((int)(i__dc) - (1))], b[((int)(i__dc) - (1))], c[((int)(i__dc) - (1))]));
-    r4[((int)(i__dc) - (1))] = (((int)__dp4a(_lcompilers_ieor_i32_gpu_26(a[((int)(i__dc) - (1))], 5), (b[((int)(i__dc) - (1))] + 0), (c[((int)(i__dc) - (1))] + 1))) + (i__dc - i__dc));
-    r5[((int)(i__dc) - (1))] = ((((c[((int)(i__dc) - (1))] + (_lcompilers_rshift_i32_gpu_27(_lcompilers_shiftl_i32_gpu_35(a[((int)(i__dc) - (1))], 24), 24) * _lcompilers_rshift_i321_gpu_28(_lcompilers_shiftl_i321_gpu_36(b[((int)(i__dc) - (1))], 24), 24))) + (_lcompilers_rshift_i322_gpu_29(_lcompilers_shiftl_i322_gpu_37(b[((int)(i__dc) - (1))], 16), 24) * _lcompilers_rshift_i323_gpu_30(_lcompilers_shiftl_i323_gpu_38(a[((int)(i__dc) - (1))], 16), 24))) + (_lcompilers_rshift_i324_gpu_31(_lcompilers_shiftl_i324_gpu_39(a[((int)(i__dc) - (1))], 8), 24) * _lcompilers_rshift_i325_gpu_32(_lcompilers_shiftl_i325_gpu_40(a[((int)(i__dc) - (1))], 8), 24))) + (_lcompilers_rshift_i326_gpu_33(a[((int)(i__dc) - (1))], 24) * _lcompilers_rshift_i327_gpu_34(b[((int)(i__dc) - (1))], 24)));
-    r6[((int)(i__dc) - (1))] = ((((c[((int)(i__dc) - (1))] + (_lcompilers_rshift_i328_gpu_41(_lcompilers_shiftl_i326_gpu_49(a[((int)(i__dc) - (1))], 24), 24) * _lcompilers_rshift_i329_gpu_42(_lcompilers_shiftl_i327_gpu_50(b[((int)(i__dc) - (1))], 24), 24))) + (_lcompilers_rshift_i3210_gpu_43(_lcompilers_shiftl_i328_gpu_51(a[((int)(i__dc) - (1))], 16), 24) * _lcompilers_rshift_i3211_gpu_44(_lcompilers_shiftl_i329_gpu_52(b[((int)(i__dc) - (1))], 16), 24))) + (_lcompilers_rshift_i3212_gpu_45(_lcompilers_shiftl_i3210_gpu_53(a[((int)(i__dc) - (1))], 16), 24) * _lcompilers_rshift_i3213_gpu_46(_lcompilers_shiftl_i3211_gpu_54(b[((int)(i__dc) - (1))], 16), 24))) + (_lcompilers_rshift_i3214_gpu_47(a[((int)(i__dc) - (1))], 24) * _lcompilers_rshift_i3215_gpu_48(b[((int)(i__dc) - (1))], 24)));
-    r7[((int)(i__dc) - (1))] = dp4a_gpu_23(a[((int)(i__dc) - (1))], a[((int)(i__dc) - (1))], c[((int)(i__dc) - (1))]);
-    r8[((int)(i__dc) - (1))] = (dp4a_gpu_23(b[((int)(i__dc) - (1))], a[((int)(i__dc) - (1))], 0) - dp4a_gpu_23(a[((int)(i__dc) - (1))], b[((int)(i__dc) - (1))], 0));
+    r4[((int)(i__dc) - (1))] = (((int)__dp4a(_lcompilers_ieor_i32_gpu_27(a[((int)(i__dc) - (1))], 5), (b[((int)(i__dc) - (1))] + 0), (c[((int)(i__dc) - (1))] + 1))) + (i__dc - i__dc));
+    r5[((int)(i__dc) - (1))] = ((((c[((int)(i__dc) - (1))] + (_lcompilers_rshift_i32_gpu_28(_lcompilers_shiftl_i32_gpu_36(a[((int)(i__dc) - (1))], 24), 24) * _lcompilers_rshift_i321_gpu_29(_lcompilers_shiftl_i321_gpu_37(b[((int)(i__dc) - (1))], 24), 24))) + (_lcompilers_rshift_i322_gpu_30(_lcompilers_shiftl_i322_gpu_38(b[((int)(i__dc) - (1))], 16), 24) * _lcompilers_rshift_i323_gpu_31(_lcompilers_shiftl_i323_gpu_39(a[((int)(i__dc) - (1))], 16), 24))) + (_lcompilers_rshift_i324_gpu_32(_lcompilers_shiftl_i324_gpu_40(a[((int)(i__dc) - (1))], 8), 24) * _lcompilers_rshift_i325_gpu_33(_lcompilers_shiftl_i325_gpu_41(a[((int)(i__dc) - (1))], 8), 24))) + (_lcompilers_rshift_i326_gpu_34(a[((int)(i__dc) - (1))], 24) * _lcompilers_rshift_i327_gpu_35(b[((int)(i__dc) - (1))], 24)));
+    r6[((int)(i__dc) - (1))] = ((((c[((int)(i__dc) - (1))] + (_lcompilers_rshift_i328_gpu_42(_lcompilers_shiftl_i326_gpu_50(a[((int)(i__dc) - (1))], 24), 24) * _lcompilers_rshift_i329_gpu_43(_lcompilers_shiftl_i327_gpu_51(b[((int)(i__dc) - (1))], 24), 24))) + (_lcompilers_rshift_i3210_gpu_44(_lcompilers_shiftl_i328_gpu_52(a[((int)(i__dc) - (1))], 16), 24) * _lcompilers_rshift_i3211_gpu_45(_lcompilers_shiftl_i329_gpu_53(b[((int)(i__dc) - (1))], 16), 24))) + (_lcompilers_rshift_i3212_gpu_46(_lcompilers_shiftl_i3210_gpu_54(a[((int)(i__dc) - (1))], 16), 24) * _lcompilers_rshift_i3213_gpu_47(_lcompilers_shiftl_i3211_gpu_55(b[((int)(i__dc) - (1))], 16), 24))) + (_lcompilers_rshift_i3214_gpu_48(a[((int)(i__dc) - (1))], 24) * _lcompilers_rshift_i3215_gpu_49(b[((int)(i__dc) - (1))], 24)));
+    r7[((int)(i__dc) - (1))] = dp4a_gpu_24(a[((int)(i__dc) - (1))], a[((int)(i__dc) - (1))], c[((int)(i__dc) - (1))]);
+    r8[((int)(i__dc) - (1))] = (dp4a_gpu_24(b[((int)(i__dc) - (1))], a[((int)(i__dc) - (1))], 0) - dp4a_gpu_24(a[((int)(i__dc) - (1))], b[((int)(i__dc) - (1))], 0));
 }
 

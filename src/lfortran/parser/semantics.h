@@ -1893,6 +1893,10 @@ void pos_to_linecol(const std::string &s, uint32_t position,
         EXPR(eventVar), nullptr, 0, nullptr)
 #define EVENT_WAIT1(eventVar, x, l) make_EventWait_t(p.m_a, l, 0, \
         EXPR(eventVar), VEC_CAST(x, event_attribute), x.size(), nullptr)
+#define NOTIFY_WAIT(notifyVar, l) make_NotifyWait_t(p.m_a, l, 0, \
+        EXPR(notifyVar), nullptr, 0, nullptr)
+#define NOTIFY_WAIT1(notifyVar, x, l) make_NotifyWait_t(p.m_a, l, 0, \
+        EXPR(notifyVar), VEC_CAST(x, event_attribute), x.size(), nullptr)
 
 Vec<ast_t*> empty_sync(Allocator &al) {
     Vec<ast_t*> v; v.reserve(al, 1);
@@ -3532,6 +3536,7 @@ void set_m_trivia(decl_stmt_t *s, trivia_t *trivia) {
         TRIVIA_SET(ErrorStop)
         TRIVIA_SET(EventPost)
         TRIVIA_SET(EventWait)
+        TRIVIA_SET(NotifyWait)
         TRIVIA_SET(Exit)
         TRIVIA_SET(Flush)
         TRIVIA_SET(Wait)
