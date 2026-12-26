@@ -18981,10 +18981,9 @@ static bool read_field(InputSource *inputSource, int read_width, bool advance_no
         int32_t status = input_end_status(inputSource->inputMethod == INPUT_FILE
             ? inputSource->file : NULL);
         // An earlier field may have taken the rest of a last record without a
-        // newline. A non-advancing READ gets there after its end of record.
-        record_ended = status == -1 && (advance_no
-            ? !pad_no && iostat && *iostat == -2 && in_unterminated_record(inputSource)
-            : pads_unterminated_record(inputSource, pad_no));
+        // newline.
+        record_ended = status == -1 && !advance_no
+            && pads_unterminated_record(inputSource, pad_no);
         if (!record_ended) {
             if (iostat) {
                 *iostat = status;
@@ -20680,10 +20679,7 @@ static void process_fmt_items_read(InputSource *inputSource,
             }
 
             if (control->finished) return;
-            if (iostat && *iostat != 0) {
-                if (!read_items_left(args, no_of_args, arg_idx, arr_cont)) return;
-                break;
-            }
+            if (iostat && *iostat != 0) return;
         }
     }
 }
