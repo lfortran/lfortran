@@ -2964,6 +2964,304 @@ def test_monolithic_native_object_symbol_names(lfortran, workdir):
     return failures
 
 
+def test_monolithic_archive_interface_module_not_linked(lfortran, workdir):
+    # A module with only interface bodies has no code, so its object file may be
+    # missing in the link. The procedures that are called through it must still
+    # be extracted from a static library, and those that are not called must not.
+    ar = shutil.which("ar")
+    if os.name == "nt" or not ar:
+        return []
+    failures = []
+    files = {
+        "ifaces.f90":
+            "module ifaces\n"
+            "    implicit none\n"
+            "    interface\n"
+            "        subroutine sub_opt(n, d)\n"
+            "            integer, intent(out) :: n\n"
+            "            integer, intent(in), optional :: d(:)\n"
+            "        end subroutine\n"
+            "        integer function fun_ext(i)\n"
+            "            integer, intent(in) :: i\n"
+            "        end function\n"
+            "        integer function fun_arg(i)\n"
+            "            integer, intent(in) :: i\n"
+            "        end function\n"
+            "        integer function fun_ptr(i)\n"
+            "            integer, intent(in) :: i\n"
+            "        end function\n"
+            "        subroutine sub_label(n) bind(c, name='Sub_Label_C')\n"
+            "            integer, intent(out) :: n\n"
+            "        end subroutine\n"
+            "        integer function fun_bound(i)\n"
+            "            integer, intent(in) :: i\n"
+            "        end function\n"
+            "        integer function replaced(i)\n"
+            "            integer, intent(in) :: i\n"
+            "        end function\n"
+            "        subroutine not_called(n)\n"
+            "            integer, intent(out) :: n\n"
+            "        end subroutine\n"
+            "    end interface\n"
+            "    interface gen\n"
+            "        subroutine gen_int(x)\n"
+            "            integer, intent(inout) :: x\n"
+            "        end subroutine\n"
+            "        subroutine gen_real(x)\n"
+            "            real, intent(inout) :: x\n"
+            "        end subroutine\n"
+            "    end interface\n"
+            "end module\n",
+        "reexport.f90":
+            "module reexport\n"
+            "    use ifaces\n"
+            "end module\n",
+        "types.f90":
+            "module types\n"
+            "    use ifaces\n"
+            "    implicit none\n"
+            "    type :: t\n"
+            "    contains\n"
+            "        procedure, nopass :: b => fun_bound\n"
+            "    end type\n"
+            "end module\n",
+        "sub_opt.f90":
+            "subroutine sub_opt(n, d)\n"
+            "    integer, intent(out) :: n\n"
+            "    integer, intent(in), optional :: d(:)\n"
+            "    n = -1\n"
+            "    if (present(d)) n = sum(d)\n"
+            "end subroutine\n",
+        "fun_ext.f90":
+            "integer function fun_ext(i)\n"
+            "    integer, intent(in) :: i\n"
+            "    fun_ext = i + 1\n"
+            "end function\n",
+        "fun_arg.f90":
+            "integer function fun_arg(i)\n"
+            "    integer, intent(in) :: i\n"
+            "    fun_arg = i + 2\n"
+            "end function\n",
+        "fun_ptr.f90":
+            "integer function fun_ptr(i)\n"
+            "    integer, intent(in) :: i\n"
+            "    fun_ptr = i + 3\n"
+            "end function\n",
+        "sub_label.f90":
+            "subroutine other_name(n) bind(c, name='Sub_Label_C')\n"
+            "    integer, intent(out) :: n\n"
+            "    n = 5\n"
+            "end subroutine\n",
+        # The Fortran name of sub_label, but not its binding label: not needed
+        "label_clash.f90":
+            "subroutine sub_label(n)\n"
+            "    integer, intent(out) :: n\n"
+            "    interface\n"
+            "        subroutine missing_everywhere(n)\n"
+            "            integer, intent(out) :: n\n"
+            "        end subroutine\n"
+            "    end interface\n"
+            "    call missing_everywhere(n)\n"
+            "end subroutine\n",
+        "fun_bound.f90":
+            "integer function fun_bound(i)\n"
+            "    integer, intent(in) :: i\n"
+            "    fun_bound = i + 4\n"
+            "end function\n",
+        # The object file my_replaced.o defines this procedure too: not needed
+        "replaced.f90":
+            "integer function replaced(i)\n"
+            "    integer, intent(in) :: i\n"
+            "    interface\n"
+            "        subroutine missing_everywhere(n)\n"
+            "            integer, intent(out) :: n\n"
+            "        end subroutine\n"
+            "    end interface\n"
+            "    call missing_everywhere(replaced)\n"
+            "end function\n",
+        "my_replaced.f90":
+            "integer function replaced(i)\n"
+            "    integer, intent(in) :: i\n"
+            "    replaced = i + 5\n"
+            "end function\n",
+        "gen.f90":
+            "subroutine gen_int(x)\n"
+            "    integer, intent(inout) :: x\n"
+            "    x = 2*x\n"
+            "end subroutine\n"
+            "subroutine gen_real(x)\n"
+            "    real, intent(inout) :: x\n"
+            "    x = 3*x\n"
+            "end subroutine\n",
+        "not_called.f90":
+            "subroutine not_called(n)\n"
+            "    integer, intent(out) :: n\n"
+            "    interface\n"
+            "        subroutine missing_everywhere(n)\n"
+            "            integer, intent(out) :: n\n"
+            "        end subroutine\n"
+            "    end interface\n"
+            "    call missing_everywhere(n)\n"
+            "end subroutine\n",
+        "main.f90":
+            "program main\n"
+            "    use reexport\n"
+            "    use types\n"
+            "    implicit none\n"
+            "    type(t) :: obj\n"
+            "    procedure(fun_ptr), pointer :: p\n"
+            "    integer :: n\n"
+            "    real :: x\n"
+            "    call sub_opt(n, [1, 2, 3])\n"
+            "    if (n /= 6) error stop 1\n"
+            "    call sub_opt(n)\n"
+            "    if (n /= -1) error stop 2\n"
+            "    if (fun_ext(10) /= 11) error stop 3\n"
+            "    if (apply(fun_arg, 10) /= 12) error stop 4\n"
+            "    p => fun_ptr\n"
+            "    if (p(10) /= 13) error stop 5\n"
+            "    call sub_label(n)\n"
+            "    if (n /= 5) error stop 6\n"
+            "    x = 2.0\n"
+            "    call gen(n)\n"
+            "    call gen(x)\n"
+            "    if (n /= 10 .or. abs(x - 6.0) > 1e-6) error stop 7\n"
+            "    if (obj%b(10) /= 14) error stop 8\n"
+            "    if (replaced(10) /= 15) error stop 9\n"
+            "contains\n"
+            "    integer function apply(f, i)\n"
+            "        interface\n"
+            "            integer function f(i)\n"
+            "                integer, intent(in) :: i\n"
+            "            end function\n"
+            "        end interface\n"
+            "        integer, intent(in) :: i\n"
+            "        apply = f(i)\n"
+            "    end function\n"
+            "end program\n",
+    }
+    members = ["sub_opt", "fun_ext", "fun_arg", "fun_ptr", "fun_bound", "label_clash",
+               "sub_label", "gen", "replaced", "not_called"]
+    for flags in [[], ["--mangle=underscore-ext"], ["--fast"], ["--separate-compilation"]]:
+        label = " ".join(flags) or "default"
+        with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+            for name, text in files.items():
+                with open(os.path.join(cwd, name), "w") as f:
+                    f.write(text)
+            for name in files:
+                failures += expect_ok(
+                    [lfortran, "--no-color"] + flags + ["-c", name], cwd,
+                    f"compile {name} ({label})")
+            failures += expect_ok(
+                [ar, "rcs", "libext.a"] + [m + ".o" for m in members], cwd,
+                f"create the library of external procedures ({label})")
+            exe = os.path.join(cwd, "app")
+            link_failures = expect_ok(
+                [lfortran, "--no-color"] + flags + ["main.o", "types.o", "my_replaced.o",
+                                                 "libext.a", "-o", exe], cwd,
+                f"link without the object files of the interface modules ({label})")
+            failures += link_failures
+            if not link_failures:
+                failures += expect_ok([exe], cwd, f"run the app ({label})")
+    return failures
+
+
+def test_monolithic_archive_deferred_binding_interface(lfortran, workdir):
+    # The interface of a deferred type-bound procedure is never called, so a
+    # library member that happens to have its name must not be extracted.
+    ar = shutil.which("ar")
+    if os.name == "nt" or not ar:
+        return []
+    failures = []
+    unrelated = (
+        "subroutine {name}(n)\n"
+        "    integer, intent(out) :: n\n"
+        "    interface\n"
+        "        subroutine missing_everywhere(n)\n"
+        "            integer, intent(out) :: n\n"
+        "        end subroutine\n"
+        "    end interface\n"
+        "    call missing_everywhere(n)\n"
+        "end subroutine\n")
+    files = {
+        "shapes_if.f90":
+            "module shapes_if\n"
+            "    implicit none\n"
+            "    abstract interface\n"
+            "        integer function corners_if(scale)\n"
+            "            integer, intent(in) :: scale\n"
+            "        end function\n"
+            "    end interface\n"
+            "    interface\n"
+            "        integer function edges_if(scale)\n"
+            "            integer, intent(in) :: scale\n"
+            "        end function\n"
+            "    end interface\n"
+            "end module\n",
+        "shapes.f90":
+            "module shapes\n"
+            "    use shapes_if\n"
+            "    implicit none\n"
+            "    type, abstract :: shape\n"
+            "    contains\n"
+            "        procedure(corners_if), nopass, deferred :: corners\n"
+            "        procedure(edges_if), nopass, deferred :: edges\n"
+            "    end type\n"
+            "end module\n",
+        "squares.f90":
+            "module squares\n"
+            "    use shapes\n"
+            "    implicit none\n"
+            "    type, extends(shape) :: square\n"
+            "    contains\n"
+            "        procedure, nopass :: corners => square_corners\n"
+            "        procedure, nopass :: edges => square_edges\n"
+            "    end type\n"
+            "contains\n"
+            "    integer function square_corners(scale)\n"
+            "        integer, intent(in) :: scale\n"
+            "        square_corners = 4*scale\n"
+            "    end function\n"
+            "    integer function square_edges(scale)\n"
+            "        integer, intent(in) :: scale\n"
+            "        square_edges = 4*scale + 1\n"
+            "    end function\n"
+            "end module\n",
+        "corners_if.f90": unrelated.format(name="corners_if"),
+        "edges_if.f90": unrelated.format(name="edges_if"),
+        "main.f90":
+            "program main\n"
+            "    use squares\n"
+            "    implicit none\n"
+            "    class(shape), allocatable :: s\n"
+            "    allocate(square :: s)\n"
+            "    if (s%corners(2) /= 8) error stop 1\n"
+            "    if (s%edges(2) /= 9) error stop 2\n"
+            "end program\n",
+    }
+    for flags in [[], ["--mangle=underscore-ext"], ["--fast"], ["--separate-compilation"]]:
+        label = " ".join(flags) or "default"
+        with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+            for name, text in files.items():
+                with open(os.path.join(cwd, name), "w") as f:
+                    f.write(text)
+                failures += expect_ok(
+                    [lfortran, "--no-color"] + flags + ["-c", name], cwd,
+                    f"compile {name} ({label})")
+            failures += expect_ok(
+                [ar, "rcs", "libnames.a", "corners_if.o", "edges_if.o"], cwd,
+                f"create the library with unrelated procedures ({label})")
+            exe = os.path.join(cwd, "app")
+            link_failures = expect_ok(
+                [lfortran, "--no-color"] + flags + ["main.o", "shapes.o", "squares.o",
+                                                 "libnames.a", "-o", exe], cwd,
+                f"link with unrelated procedures in the library ({label})")
+            failures += link_failures
+            if not link_failures:
+                failures += expect_ok([exe], cwd, f"run the app ({label})")
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--lfortran", required=True)
@@ -3034,6 +3332,12 @@ def main():
         args.lfortran, args.workdir
     )
     failures += test_monolithic_native_object_symbol_names(
+        args.lfortran, args.workdir
+    )
+    failures += test_monolithic_archive_interface_module_not_linked(
+        args.lfortran, args.workdir
+    )
+    failures += test_monolithic_archive_deferred_binding_interface(
         args.lfortran, args.workdir
     )
 
