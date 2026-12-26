@@ -7757,3 +7757,12 @@ subroutine cc1_equivalence_substring_common()
     equivalence (s(2:9), a)  ! {Error} Substring end index exceeds the string length
     equivalence (s(:n), b)  ! {Error} the bounds of a substring in EQUIVALENCE must be constant
 end subroutine
+
+! An element of the initial value does not fit in the integer kind
+subroutine cc1_array_conversion_overflow()
+    integer(1), parameter :: k1(2) = [300.5, 1.0]  ! {Error} Overflow in conversion from 'real(4)' to 'integer(1)'
+    integer, save :: k4(2) = [(1.0e10, 0.0), (1.0, 2.0)]  ! {Error} Overflow in conversion from 'complex(4)' to 'integer(4)'
+    integer(2) :: k2(2) = [32767.5, -32768.5]
+    integer(2) :: k3(2)
+    parameter (k3 = [1.0, 7.0e4])  ! {Error} Overflow in conversion from 'real(4)' to 'integer(2)'
+end subroutine

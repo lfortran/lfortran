@@ -104,6 +104,11 @@ class ReplaceInitExpr: public ASR::BaseExprReplacer<ReplaceInitExpr> {
         LCOMPILERS_ASSERT(x->m_type != nullptr);
         casted_type = ASRUtils::type_get_past_allocatable(
             ASRUtils::type_get_past_pointer(x->m_type));
+        if (ASR::is_a<ASR::ArrayConstructor_t>(*x->m_arg)) {
+            // The assignments made of the array constructor give all elements
+            // their values. The value would add one assignment per element.
+            x->m_value = nullptr;
+        }
         BaseExprReplacer<ReplaceInitExpr>::replace_Cast(x);
         perform_cast = perform_cast_copy;
         cast_kind = cast_kind_copy;
@@ -270,6 +275,27 @@ class InitExprVisitor : public ASR::CallReplacerOnExpressionsVisitor<InitExprVis
             current_scope = current_scope_copy;
         }
 
+        // The initial value of `x`, or its value if it is a conversion of a
+        // constant, e.g. of a real array to integer. The conversion of an
+        // array constructor with an implied do loop is left as it is: the
+        // program fills the array by a loop, and the executable does not
+        // hold its elements.
+        static ASR::expr_t* get_initial_value(const ASR::Variable_t &x) {
+            if (x.m_symbolic_value && ASR::is_a<ASR::Cast_t>(*x.m_symbolic_value)
+                    && ASRUtils::expr_value(x.m_symbolic_value)) {
+                ASR::expr_t* arg = ASR::down_cast<ASR::Cast_t>(x.m_symbolic_value)->m_arg;
+                if (ASR::is_a<ASR::ArrayConstructor_t>(*arg)) {
+                    ImpliedDoLoopFinder loops;
+                    loops.visit_expr(*arg);
+                    if (loops.found) {
+                        return x.m_symbolic_value;
+                    }
+                }
+                return ASRUtils::expr_value(x.m_symbolic_value);
+            }
+            return x.m_symbolic_value;
+        }
+
         // Whether `x` is an array of the main program whose initial value the
         // backend can lay out as static data.
         bool is_static_program_array(const ASR::Variable_t &x,
@@ -280,7 +306,7 @@ class InitExprVisitor : public ASR::CallReplacerOnExpressionsVisitor<InitExprVis
                     (x.m_storage != ASR::storage_typeType::Default &&
                      x.m_storage != ASR::storage_typeType::Save) ||
                     !x.m_symbolic_value || !x.m_value ||
-                    !ASR::is_a<ASR::ArrayConstant_t>(*x.m_symbolic_value) ||
+                    !ASR::is_a<ASR::ArrayConstant_t>(*get_initial_value(x)) ||
                     !ASR::is_a<ASR::ArrayConstant_t>(*x.m_value) ||
                     !ASR::is_a<ASR::Array_t>(*x.m_type) ||
                     ASRUtils::extract_physical_type(x.m_type)
@@ -300,8 +326,9 @@ class InitExprVisitor : public ASR::CallReplacerOnExpressionsVisitor<InitExprVis
                 // Variables of the main program have the SAVE attribute
                 // (F2018 8.5.16). One assignment per element would make the
                 // code and the compile time grow with the size of the array.
-                const_cast<ASR::Variable_t&>(x).m_storage =
-                    ASR::storage_typeType::Save;
+                ASR::Variable_t& xx = const_cast<ASR::Variable_t&>(x);
+                xx.m_symbolic_value = get_initial_value(x);
+                xx.m_storage = ASR::storage_typeType::Save;
                 return;
             }
             // A variable of a module, or a global an interactive cell declares
