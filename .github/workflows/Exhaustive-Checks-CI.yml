@@ -133,12 +133,14 @@ jobs:
         shell: bash -e {0}
         run: |
             pixi run -e llvm${{ matrix.llvm-version }} integration_tests -b metal -j3
+            pixi run -e llvm${{ matrix.llvm-version }} integration_tests -b metal -f -j3
 
       - name: Test full CUDA GPU backend on the CPU (Linux)
         if: matrix.os == 'ubuntu-latest' && matrix.llvm-version == '21'
         shell: bash -e {0}
         run: |
             pixi run -e llvm${{ matrix.llvm-version }} integration_tests -b cuda_cpu -j3
+            pixi run -e llvm${{ matrix.llvm-version }} integration_tests -b cuda_cpu -f -j3
 
       - name: Test Fortran Backend (Linux)
         if: matrix.os == 'ubuntu-latest' && matrix.llvm-version == '11'

@@ -62,7 +62,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_20gpu_
     __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
     i__dc2 = (__flat_idx + 1);
     #pragma unroll 16
-    for (__gpu_sec_i4 = 1; __gpu_sec_i4 <= ((((((int)4) + ((int)1)) - 1) - 2) + 1); __gpu_sec_i4++) {
+    for (__gpu_sec_i4 = 1; __gpu_sec_i4 <= ((((4 + 1) - 1) - 2) + 1); __gpu_sec_i4++) {
         tail[((int)((2 + (__gpu_sec_i4 - 1))) - (1))] = i__dc2;
     }
     out[((int)(i__dc2) - (1))] = tail[((int)((((i__dc2) % (3)) + 2)) - (1))];
@@ -81,7 +81,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_3_20gpu_
     __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
     i__dc3 = (__flat_idx + 1);
     #pragma unroll 16
-    for (__gpu_sec_i5 = 1; __gpu_sec_i5 <= (((((((int)4) + ((int)1)) - 1) - ((int)1)) / 2) + 1); __gpu_sec_i5++) {
+    for (__gpu_sec_i5 = 1; __gpu_sec_i5 <= (((((4 + 1) - 1) - 1) / 2) + 1); __gpu_sec_i5++) {
         odd[((int)((((int)1) + ((__gpu_sec_i5 - 1) * 2))) - (1))] = i__dc3;
     }
     out[((int)(i__dc3) - (1))] = odd[((int)(((2 * ((i__dc3) % (2))) + 1)) - (1))];
@@ -100,7 +100,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_4_20gpu_
     __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
     i__dc4 = (__flat_idx + 1);
     #pragma unroll 16
-    for (__gpu_sec_i6 = 1; __gpu_sec_i6 <= ((((int)3) + ((int)1)) - 1); __gpu_sec_i6++) {
+    for (__gpu_sec_i6 = 1; __gpu_sec_i6 <= ((3 + 1) - 1); __gpu_sec_i6++) {
         col[((int)(__gpu_sec_i6) - (1)) + (3 * ((int)(2) - (1)))] = i__dc4;
     }
     out[((int)(i__dc4) - (1))] = col[((int)((((i__dc4) % (3)) + 1)) - (1)) + (3 * ((int)(2) - (1)))];

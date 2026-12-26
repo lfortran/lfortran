@@ -637,6 +637,9 @@ end program
         options.gpu_backend = metal ? "metal" : "cuda";
         options.po.gpu_offload_metal = metal;
         options.po.gpu_offload_cuda = !metal;
+        // Metal gives the kernels lanes, whose expansion this checks, only
+        // with --fast.
+        options.po.fast = true;
         options.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
         FortranEvaluator evaluator(options);
         LocationManager lm;
@@ -715,15 +718,18 @@ namespace {
 
 // Runs the CUDA pipeline on the program `name` in `source`, with launches
 // of more than `chunk_limit` iterations run in chunks, and hands `visit`
-// each statement of its body.
+// each statement of its body. Tiles and lanes are optimizations, which only
+// `fast` (--fast) asks for.
 template <class Visit>
 void visit_cuda_program(const std::string &source,
         const std::string &filename, const std::string &name, Visit visit,
-        int64_t chunk_limit = 2147483647, bool warps = false) {
+        int64_t chunk_limit = 2147483647, bool warps = false,
+        bool fast = false) {
     CompilerOptions options;
     options.gpu_backend = "cuda";
     options.po.gpu_offload_cuda = true;
     options.po.gpu_cuda_warps = warps;
+    options.po.fast = fast;
     options.po.gpu_chunk_limit = chunk_limit;
     options.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
     FortranEvaluator evaluator(options);
@@ -759,14 +765,17 @@ std::vector<std::pair<int64_t, int64_t>> cuda_launch_geometry(
         const std::string &name) {
     GpuLaunchGeometry geometry;
     visit_cuda_program(source, filename, name,
-        [&](ASR::stmt_t &s) { geometry.visit_stmt(s); });
+        [&](ASR::stmt_t &s) { geometry.visit_stmt(s); }, 2147483647, false,
+        true);
     return geometry.launches;
 }
 
 // How many arrays every CUDA launch of the program `name` in `source` says
-// the kernel overwrites (write-discard).
+// the kernel overwrites (write-discard), with the optimizations of --fast
+// when `fast`.
 std::vector<size_t> cuda_launch_overwrites(const std::string &source,
-        const std::string &filename, const std::string &name) {
+        const std::string &filename, const std::string &name,
+        bool fast = false) {
     struct Overwrites : public ASR::BaseWalkVisitor<Overwrites> {
         std::vector<size_t> launches;
         void visit_GpuKernelLaunch(const ASR::GpuKernelLaunch_t &x) {
@@ -774,7 +783,8 @@ std::vector<size_t> cuda_launch_overwrites(const std::string &source,
         }
     } overwrites;
     visit_cuda_program(source, filename, name,
-        [&](ASR::stmt_t &s) { overwrites.visit_stmt(s); });
+        [&](ASR::stmt_t &s) { overwrites.visit_stmt(s); }, 2147483647, false,
+        fast);
     return overwrites.launches;
 }
 
@@ -1029,7 +1039,8 @@ end program
         }
     } launches;
     visit_cuda_program(source, "gpu_lanes_tiled.f90", "p",
-        [&](ASR::stmt_t &s) { launches.visit_stmt(s); }, 2147483647, true);
+        [&](ASR::stmt_t &s) { launches.visit_stmt(s); }, 2147483647, true,
+        true);
     CHECK(launches.tiled_with_lanes == 1);
     CHECK(launches.resets == launches.tiled_with_lanes);
 }
@@ -1122,7 +1133,7 @@ end program
             [&](ASR::stmt_t &s) {
                 launches.visit_stmt(s);
                 chunks.visit_stmt(s);
-            }, chunk_limit);
+            }, chunk_limit, false, true);
         check_launch_geometry(launches.launches, geometry);
         CHECK(chunks.dimensions == chunk_dimensions);
     };
@@ -1193,7 +1204,7 @@ end program
                 } chunks;
                 chunks.visit_stmt(s);
                 chunked += chunks.n;
-            }, chunk_limit);
+            }, chunk_limit, false, true);
         check_launch_geometry(launches.launches, geometry);
         CHECK(chunked == 0);
     };
@@ -1206,6 +1217,9 @@ end program
 TEST_CASE("A private map feeds an ordered reduction without a workspace") {
     std::string source = read_project_file(
         "integration_tests/gpu_private_reduction_01.f90");
+    // The fusion is not a loop transformation --gpu-loop-opts selects:
+    // without it a valid program can have a workspace that cannot be sized
+    // on the host.
     for (const std::string transforms : {"all", "none"}) {
         INFO(transforms);
         CompilerOptions options;
@@ -1235,7 +1249,7 @@ TEST_CASE("A private map feeds an ordered reduction without a workspace") {
             if (!ASRUtils::is_device_kernel(entry.second)) continue;
             auto* kernel = ASR::down_cast<ASR::Function_t>(entry.second);
             REQUIRE(kernel->m_gpu != nullptr);
-            CHECK(kernel->m_gpu->n_workspaces == (transforms == "all" ? 0 : 1));
+            CHECK(kernel->m_gpu->n_workspaces == 0);
             kernels++;
         }
         CHECK(kernels == 1);
@@ -1555,7 +1569,8 @@ TEST_CASE("GPU tiled launch tests run tiled nests") {
 TEST_CASE("Time skewing leaves the procedures parallel loops call") {
     // `smooth` runs inside the parallel loop of the program, where its own
     // parallel loops run serially: its time loop is not skewed (the skewed
-    // host loop would call the runtime from device code).
+    // host loop would call the runtime from device code). Time skewing is a
+    // loop transformation, which only --fast turns on.
     const std::string source = R"(
 module skew_callee_m
 implicit none
@@ -1593,6 +1608,7 @@ end program
     CompilerOptions options;
     options.gpu_backend = "cuda";
     options.po.gpu_offload_cuda = true;
+    options.po.fast = true;
     options.po.gpu_cache_bytes = 4096;
     options.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
     FortranEvaluator evaluator(options);
@@ -1662,11 +1678,12 @@ TEST_CASE("GPU split nests keep the write-discard of the loops they split") {
     // gpu_metal_527 splits a 1-D stencil (the split nest, then the original
     // nest for a domain without an interior) and a 2-D one (the jammed
     // nest, the plain split nest, the original nest). Each overwrites one
-    // array, which every launch must say.
+    // array, which every launch must say. The split is a loop
+    // transformation, which only --fast turns on.
     std::vector<size_t> expected = {1, 1, 1, 1, 1};
     std::vector<size_t> launches = cuda_launch_overwrites(
         read_project_file("integration_tests/gpu_metal_527.f90"),
-        "gpu_metal_527.f90", "gpu_metal_527");
+        "gpu_metal_527.f90", "gpu_metal_527", true);
     REQUIRE(launches.size() == expected.size());
     for (size_t i = 0; i < launches.size(); i++) {
         INFO("launch " << i);
@@ -3258,6 +3275,8 @@ TEST_CASE("A kernel's call of a small function that runs a loop is inlined") {
     CompilerOptions options;
     options.gpu_backend = "metal";
     options.po.gpu_offload_metal = true;
+    // Lanes, which combine the sums, are an optimization of --fast.
+    options.po.fast = true;
     options.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
     FortranEvaluator evaluator(options);
     LocationManager lm;

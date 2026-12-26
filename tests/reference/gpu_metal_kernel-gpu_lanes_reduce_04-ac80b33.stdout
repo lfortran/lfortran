@@ -1,0 +1,177 @@
+#include <metal_stdlib>
+using namespace metal;
+
+struct __ScalarArgs___lfortran_gpu_kernel_0_19gpu_lanes_reduce_04 {
+    int __gpu_lanes_gpu;
+};
+
+kernel void __lfortran_gpu_kernel_0_19gpu_lanes_reduce_04(
+    device float* a_gpu [[buffer(0)]],
+    device int* c_gpu [[buffer(1)]],
+    device int* k_gpu [[buffer(2)]],
+    device float* s_gpu [[buffer(3)]],
+    constant __ScalarArgs___lfortran_gpu_kernel_0_19gpu_lanes_reduce_04& __scalar_args [[buffer(4)]],
+    uint __gpu_grid_thread [[thread_position_in_grid]],
+    uint __gpu_simd_lane [[thread_index_in_simdgroup]])
+{
+    int __gpu_lanes_gpu = __scalar_args.__gpu_lanes_gpu;
+    uint __thread_id = __gpu_grid_thread / (uint)__gpu_lanes_gpu;
+    int __gpu_lane = (int)(__gpu_grid_thread % (uint)__gpu_lanes_gpu);
+    int __flat_idx_gpu;
+    int j__dc_gpu;
+    if ((((0 * 0) + __thread_id) >= 40)) {
+        return;
+    }
+    __flat_idx_gpu = ((0 * 0) + __thread_id);
+    j__dc_gpu = (__flat_idx_gpu + 1);
+    {
+        int __gpu_loop_end1_gpu;
+        int __gpu_loop_end2_gpu;
+        int __gpu_loop_end_gpu;
+        int __gpu_loop_group1_gpu;
+        int __gpu_loop_group2_gpu;
+        int __gpu_loop_group_gpu;
+        int __gpu_loop_start_gpu;
+        int ci_gpu;
+        int i_gpu;
+        float t_gpu;
+        t_gpu = ((float)0);
+        ci_gpu = 0;
+        __gpu_loop_end_gpu = 200;
+        i_gpu = 1;
+        if ((__gpu_loop_end_gpu >= 1)) {
+            for (__gpu_loop_group_gpu = 1; __gpu_loop_group_gpu <= (__gpu_loop_end_gpu - 15); __gpu_loop_group_gpu += 16) {
+                i_gpu = __gpu_loop_group_gpu;
+                t_gpu = (t_gpu + a_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                i_gpu = (__gpu_loop_group_gpu + 1);
+                t_gpu = (t_gpu + a_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                i_gpu = (__gpu_loop_group_gpu + 2);
+                t_gpu = (t_gpu + a_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                i_gpu = (__gpu_loop_group_gpu + 3);
+                t_gpu = (t_gpu + a_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                i_gpu = (__gpu_loop_group_gpu + 4);
+                t_gpu = (t_gpu + a_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                i_gpu = (__gpu_loop_group_gpu + 5);
+                t_gpu = (t_gpu + a_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                i_gpu = (__gpu_loop_group_gpu + 6);
+                t_gpu = (t_gpu + a_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                i_gpu = (__gpu_loop_group_gpu + 7);
+                t_gpu = (t_gpu + a_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                i_gpu = (__gpu_loop_group_gpu + 8);
+                t_gpu = (t_gpu + a_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                i_gpu = (__gpu_loop_group_gpu + 9);
+                t_gpu = (t_gpu + a_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                i_gpu = (__gpu_loop_group_gpu + 10);
+                t_gpu = (t_gpu + a_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                i_gpu = (__gpu_loop_group_gpu + 11);
+                t_gpu = (t_gpu + a_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                i_gpu = (__gpu_loop_group_gpu + 12);
+                t_gpu = (t_gpu + a_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                i_gpu = (__gpu_loop_group_gpu + 13);
+                t_gpu = (t_gpu + a_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                i_gpu = (__gpu_loop_group_gpu + 14);
+                t_gpu = (t_gpu + a_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                i_gpu = (__gpu_loop_group_gpu + 15);
+                t_gpu = (t_gpu + a_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+            }
+            for (i_gpu = __gpu_loop_group_gpu; i_gpu <= __gpu_loop_end_gpu; i_gpu++) {
+                t_gpu = (t_gpu + a_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+            }
+        }
+        if ((__gpu_lanes_gpu > 1)) {
+            if ((__gpu_lane != 0)) {
+                ci_gpu = 0;
+            }
+            __gpu_loop_start_gpu = (1 + (((int)__gpu_lane) * 1));
+            __gpu_loop_end1_gpu = 200;
+            i_gpu = __gpu_loop_start_gpu;
+            if ((__gpu_loop_end1_gpu >= __gpu_loop_start_gpu)) {
+                for (__gpu_loop_group1_gpu = __gpu_loop_start_gpu; __gpu_loop_group1_gpu <= (__gpu_loop_end1_gpu - (15 * (1 * ((int)__gpu_lanes_gpu)))); __gpu_loop_group1_gpu += (16 * (1 * ((int)__gpu_lanes_gpu)))) {
+                    i_gpu = __gpu_loop_group1_gpu;
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group1_gpu + (1 * (1 * ((int)__gpu_lanes_gpu))));
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group1_gpu + (2 * (1 * ((int)__gpu_lanes_gpu))));
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group1_gpu + (3 * (1 * ((int)__gpu_lanes_gpu))));
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group1_gpu + (4 * (1 * ((int)__gpu_lanes_gpu))));
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group1_gpu + (5 * (1 * ((int)__gpu_lanes_gpu))));
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group1_gpu + (6 * (1 * ((int)__gpu_lanes_gpu))));
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group1_gpu + (7 * (1 * ((int)__gpu_lanes_gpu))));
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group1_gpu + (8 * (1 * ((int)__gpu_lanes_gpu))));
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group1_gpu + (9 * (1 * ((int)__gpu_lanes_gpu))));
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group1_gpu + (10 * (1 * ((int)__gpu_lanes_gpu))));
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group1_gpu + (11 * (1 * ((int)__gpu_lanes_gpu))));
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group1_gpu + (12 * (1 * ((int)__gpu_lanes_gpu))));
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group1_gpu + (13 * (1 * ((int)__gpu_lanes_gpu))));
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group1_gpu + (14 * (1 * ((int)__gpu_lanes_gpu))));
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group1_gpu + (15 * (1 * ((int)__gpu_lanes_gpu))));
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                }
+                for (i_gpu = __gpu_loop_group1_gpu; i_gpu <= __gpu_loop_end1_gpu; i_gpu += (1 * ((int)__gpu_lanes_gpu))) {
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                }
+            }
+            ci_gpu = simd_sum(ci_gpu);
+        } else {
+            __gpu_loop_end2_gpu = 200;
+            i_gpu = 1;
+            if ((__gpu_loop_end2_gpu >= 1)) {
+                for (__gpu_loop_group2_gpu = 1; __gpu_loop_group2_gpu <= (__gpu_loop_end2_gpu - 15); __gpu_loop_group2_gpu += 16) {
+                    i_gpu = __gpu_loop_group2_gpu;
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group2_gpu + 1);
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group2_gpu + 2);
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group2_gpu + 3);
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group2_gpu + 4);
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group2_gpu + 5);
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group2_gpu + 6);
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group2_gpu + 7);
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group2_gpu + 8);
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group2_gpu + 9);
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group2_gpu + 10);
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group2_gpu + 11);
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group2_gpu + 12);
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group2_gpu + 13);
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group2_gpu + 14);
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                    i_gpu = (__gpu_loop_group2_gpu + 15);
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                }
+                for (i_gpu = __gpu_loop_group2_gpu; i_gpu <= __gpu_loop_end2_gpu; i_gpu++) {
+                    ci_gpu = (ci_gpu + k_gpu[((int)(i_gpu) - (1)) + (200 * ((int)(j__dc_gpu) - (1)))]);
+                }
+            }
+        }
+        if ((__gpu_lane == 0)) {
+            s_gpu[((int)(j__dc_gpu) - (1))] = t_gpu;
+            c_gpu[((int)(j__dc_gpu) - (1))] = ci_gpu;
+        }
+    }
+}
+

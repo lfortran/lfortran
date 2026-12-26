@@ -5,13 +5,12 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_20gpu_
     double* __restrict__ y)
 {
     int __flat_idx;
-    const double c =   2.82094791773878140e-01;
     int i__dc;
     if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= 8)) {
         return;
     }
     __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
     i__dc = (__flat_idx + 1);
-    y[((int)(i__dc) - (1))] = ((c * x[((int)(i__dc) - (1))]) + (  1.00000000000000000e+00 /   3.00000000000000000e+00));
+    y[((int)(i__dc) - (1))] = ((  2.82094791773878140e-01 * x[((int)(i__dc) - (1))]) +   3.33333333333333315e-01);
 }
 

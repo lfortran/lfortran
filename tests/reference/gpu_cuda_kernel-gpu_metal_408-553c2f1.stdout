@@ -53,7 +53,7 @@ __device__ inline float f_gpu_8(int n, float x, float* __gpu_heap_r4, int __gpu_
         __gpu_sum_res1 = (__gpu_sum_res1 + __gpu_heap_r4[((int)(((__gpu_heap_a_base + 1) + ((__gpu_heap_a_lb1 + (__gpu_sum_k1 - 1)) - __gpu_heap_a_lb1))) - (1))]);
     }
     __gpu_sum_tmp = __gpu_sum_res1;
-    r = (r + (((float)10) * __gpu_sum_tmp));
+    r = (r + (  1.00000000000000000e+01f * __gpu_sum_tmp));
     return r;
 }
 
@@ -81,7 +81,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
     }
     __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
     i__dc = (__flat_idx + 1);
-    y[((int)(i__dc) - (1))] = (f_gpu_8(2, x[((int)(i__dc) - (1))], __gpu_heap_r4, __gpu_heap_cap_r4, __gpu_heap_state, __gpu_stop_site, __gpu_stop_code) + ((float)0));
+    y[((int)(i__dc) - (1))] = (f_gpu_8(2, x[((int)(i__dc) - (1))], __gpu_heap_r4, __gpu_heap_cap_r4, __gpu_heap_state, __gpu_stop_site, __gpu_stop_code) +   0.00000000000000000e+00f);
     if ((__gpu_stop_site != 0)) {
         if ((__gpu_stop_status[((int)(1) - (1))] == 0)) {
             __gpu_stop_status[((int)((__gpu_stop_site + 1)) - (1))] = __gpu_stop_code;

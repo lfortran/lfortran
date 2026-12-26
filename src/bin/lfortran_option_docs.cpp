@@ -1392,6 +1392,8 @@ R"(Enable GPU offloading for `do concurrent` (and `!$omp parallel do` when
 `--gpu-offload-omp-loops` is set). Valid values: `metal` (macOS Metal), `cuda`
 (NVIDIA CUDA via `nvcc`), `cuda_cpu` (CPU emulation of CUDA device code via
 host `c++`, testable without a GPU), and `hip` (AMD ROCm HIP via `hipcc`).
+Without `--fast` (or `--fast-safe`) the device code is not optimized: each
+kernel is the plain lowering of its loop.
 
 ```console
 lfortran --gpu=cuda --gpu-arch=sm_90 prog.f90 -o prog
@@ -1430,21 +1432,23 @@ errors still fail compilation.)"},
             {"--gpu-loop-opts",
 R"(Select device loop transformations applied before GPU offloading on CUDA-family
 backends (`cuda`, `cuda_cpu`, `hip`): `all` (default), `none`, or a
-comma-separated subset of `fuse`, `swap`, `split`, `jam`, and `skew`.
+comma-separated subset of `fuse`, `swap`, `split`, `jam`, and `skew`. Takes
+effect only with `--fast` or `--fast-safe`; without them no loop
+transformation runs.
 
 ```console
-lfortran --gpu=cuda --gpu-loop-opts=fuse,split prog.f90 -o prog
+lfortran --gpu=cuda --fast --gpu-loop-opts=fuse,split prog.f90 -o prog
 ```)"},
 
             {"--gpu-cache-bytes",
 R"(Override the assumed GPU last-level cache size in bytes used by GPU loop
 transformations (default: `-1`, which queries the device cache size at
-runtime).)"},
+runtime). Takes effect only with `--fast` or `--fast-safe`.)"},
 
             {"--gpu-split-min",
 R"(Minimum iteration count required for GPU index-set loop splitting (default:
 `131072`). Smaller loops run unsplit; pass `0` to split every eligible loop
-that has an interior.)"},
+that has an interior. Takes effect only with `--fast` or `--fast-safe`.)"},
 
             // ================================================================
             // Symbol and Lookup Options

@@ -45,7 +45,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
         __gpu_heap___gpu_call_result_base = -1;
         __gpu_heap___libasr_created__subroutine_from_function__base = -1;
         k = 2;
-        if ((x[((int)(i__dc) - (1))] > ((float)3))) {
+        if ((x[((int)(i__dc) - (1))] >   3.00000000000000000e+00f)) {
             k = (k + 1);
         }
         __gpu_heap___gpu_call_result_lb1 = 1;
