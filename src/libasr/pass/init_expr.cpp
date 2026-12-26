@@ -334,6 +334,28 @@ class InitExprVisitor : public ASR::CallReplacerOnExpressionsVisitor<InitExprVis
                 || ASR::is_a<ASR::StructType_t>(*element_type);
         }
 
+        // Whether `x` is an array constructor whose items are scalars, implied
+        // do loops, and arrays that are stored. The size of an array
+        // constructor that is part of another expression is not computed
+        // correctly when it holds nested implied do loops (#22166).
+        static bool is_flat_array_constructor(ASR::expr_t* x) {
+            if (!ASR::is_a<ASR::ArrayConstructor_t>(*x)) {
+                return false;
+            }
+            ASR::ArrayConstructor_t* constructor =
+                ASR::down_cast<ASR::ArrayConstructor_t>(x);
+            for (size_t i = 0; i < constructor->n_args; i++) {
+                ASR::expr_t* item = constructor->m_args[i];
+                if (!ASR::is_a<ASR::ImpliedDoLoop_t>(*item) &&
+                        !ASR::is_a<ASR::Var_t>(*item) &&
+                        !ASR::is_a<ASR::ArrayConstant_t>(*item) &&
+                        ASRUtils::is_array(ASRUtils::expr_type(item))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         void visit_Variable(const ASR::Variable_t &x) {
             ASR::symbol_t* asr_owner = ASRUtils::get_asr_owner(&(x.base));
             if (is_static_program_array(x, asr_owner)) {
@@ -381,6 +403,18 @@ class InitExprVisitor : public ASR::CallReplacerOnExpressionsVisitor<InitExprVis
                 !ASRUtils::is_value_constant(x.m_value) &&
                 !ASRUtils::is_value_constant(
                     ASRUtils::expr_value(x.m_symbolic_value));
+            if (is_unfolded_reshape && !is_flat_array_constructor(
+                    ASR::down_cast<ASR::ArrayReshape_t>(symbolic_value)->m_array)) {
+                if (asr_owner && ASR::is_a<ASR::Program_t>(*asr_owner) &&
+                        !is_static_global && !x.m_common_block &&
+                        symbolic_value == x.m_symbolic_value) {
+                    // Left as it is, the variable would silently be zero
+                    throw LCompilersException("the initial value of `" +
+                        std::string(x.m_name) + "` is not supported yet: RESHAPE "
+                        "of an array constructor in another expression");
+                }
+                is_unfolded_reshape = false;
+            }
             // The initial value of a variable in a common block is the
             // initial value of the block's static storage, not code.
             // A constant initializer, including a derived-type StructConstant
