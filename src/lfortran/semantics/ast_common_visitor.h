@@ -35818,10 +35818,16 @@ public:
                         ASR::symbol_t* actual_decl = ASRUtils::symbol_get_past_external(type_decl);
                         if (ASR::is_a<ASR::Function_t>(*actual_decl)) {
                             ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(actual_decl);
+                            bool has_passed_object = x.n_member >= 1 &&
+                                proc_var->m_pass_attr != ASR::pass_attrType::NoPass &&
+                                proc_var->m_pass_attr != ASR::pass_attrType::NotMethod;
+                            Vec<ASR::expr_t*> explicit_dummies;
+                            ASR::Function_t explicit_interface = make_explicit_interface(
+                                f, has_passed_object, f2, explicit_dummies);
                             diag::Diagnostics diags;
                             visit_kwargs(args, x.m_keywords, x.n_keywords,
-                                f->m_args, f->n_args, x.base.base.loc, f,
-                                diags, 0);
+                                explicit_interface.m_args, explicit_interface.n_args,
+                                x.base.base.loc, &explicit_interface, diags);
                             if (diags.has_error()) {
                                 diag.diagnostics.insert(diag.diagnostics.end(),
                                     diags.diagnostics.begin(), diags.diagnostics.end());
