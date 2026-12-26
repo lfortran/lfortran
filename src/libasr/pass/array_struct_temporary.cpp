@@ -6045,6 +6045,64 @@ void get_where_mask_operands_read_in_place(ASR::expr_t* mask,
         }, false);
 }
 
+// Whether a call references the elemental `procedure` for each element of an array
+static bool is_elemental_array_reference(ASR::symbol_t* procedure,
+        const ASR::call_arg_t* args, size_t n_args) {
+    if( !ASRUtils::is_elemental(procedure) ) {
+        return false;
+    }
+    for( size_t i = 0; i < n_args; i++ ) {
+        if( args[i].m_value != nullptr &&
+                ASRUtils::is_array(ASRUtils::expr_type(args[i].m_value)) ) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether the scalar argument `i` of an elemental reference to `procedure` with
+// an array argument is a value that the procedure may change by defining a
+// variable, such as `x` in `x(1) + 0`, or `k` for a VALUE dummy argument. It is
+// evaluated before the loop over the elements.
+static bool is_evaluated_before_elemental_loop(const ASR::call_arg_t* args,
+        size_t i, ASR::symbol_t* procedure) {
+    ASR::expr_t* value = args[i].m_value;
+    ASR::Function_t* function = ASRUtils::get_function(procedure);
+    if( value == nullptr || args[i].m_by_reference || function == nullptr ||
+            i >= function->n_args ||
+            ASRUtils::is_value_constant(ASRUtils::expr_value(value)) ||
+            (function->m_return_var != nullptr &&
+             ASRUtils::get_FunctionType(function)->m_pure) ) {
+        return false;
+    }
+    ASR::Variable_t* dummy = ASRUtils::expr_to_variable_or_null(function->m_args[i]);
+    ASR::Variable_t* actual = ASRUtils::expr_to_variable_or_null(value);
+    ASR::ttype_t* type = ASRUtils::expr_type(value);
+    if( dummy == nullptr || (dummy->m_presence == ASR::presenceType::Optional &&
+            (ASRUtils::is_allocatable(type) || ASRUtils::is_pointer(type) ||
+             (actual != nullptr &&
+              actual->m_presence == ASR::presenceType::Optional))) ) {
+        // The argument may be absent
+        return false;
+    }
+    type = ASRUtils::type_get_past_allocatable_pointer(type);
+    return ASR::is_a<ASR::Integer_t>(*type) || ASR::is_a<ASR::Real_t>(*type) ||
+        ASR::is_a<ASR::Complex_t>(*type) || ASR::is_a<ASR::Logical_t>(*type);
+}
+
+// Whether `variable`, passed by value, is copied into a temporary before the
+// statement. The backend copies a scalar of another intrinsic type at the call
+// instead, because the call is not always evaluated, e.g. the one in
+// `i <= n .and. f((a(i)))`. But an elemental reference becomes a loop, and all
+// its iterations use the value that the scalar has before the first one.
+static bool is_copied_before_statement(ASR::expr_t* variable,
+        bool is_elemental_array_call) {
+    ASR::ttype_t* type = ASRUtils::type_get_past_allocatable_pointer(
+        ASRUtils::expr_type(variable));
+    return is_elemental_array_call || ASRUtils::is_array(type) ||
+        ASRUtils::is_character(*type) || ASR::is_a<ASR::StructType_t>(*type);
+}
+
 class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
 {
 
@@ -6751,7 +6809,7 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                 ASRUtils::expr_to_variable_or_null(orig_args[i]) : nullptr;
             if( is_call && current_body &&
                     ASRUtils::is_variable_passed_by_value(x_m_args, i, procedure) &&
-                    is_copied_before_call(arg_item.m_value) ) {
+                    is_copied_before_statement(arg_item.m_value, is_elemental_array_call) ) {
                 visit_call_arg(arg_item);
                 // A character variable passed to an array dummy argument or
                 // to one of another physical type is converted after the copy
@@ -6773,6 +6831,16 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                     push_arg(arg_item);
                     continue;
                 }
+            }
+            if( is_elemental_array_call && current_body &&
+                    is_evaluated_before_elemental_loop(x_m_args, i, procedure) ) {
+                visit_call_arg(arg_item);
+                arg_item.m_value = create_and_declare_temporary_variable_for_scalar(
+                    arg_item.m_value, name_hint, al, current_body, current_scope,
+                    exprs_with_target);
+                arg_item.m_by_reference = true; // to the temporary
+                push_arg(arg_item);
+                continue;
             }
             // A component of an array of derived type cannot be handed over as
             // it is: it is strided, while a dummy argument is reached either
@@ -7348,17 +7416,6 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             }
         }
         return temporary;
-    }
-
-    // Whether `variable`, passed by value, is copied into a temporary before
-    // the statement. The backend copies a scalar of another intrinsic type at
-    // the call instead, because the call is not always evaluated, e.g. the one
-    // in `i <= n .and. f((a(i)))`.
-    static bool is_copied_before_call(ASR::expr_t* variable) {
-        ASR::ttype_t* type = ASRUtils::type_get_past_allocatable_pointer(
-            ASRUtils::expr_type(variable));
-        return ASRUtils::is_array(type) || ASRUtils::is_character(*type) ||
-            ASR::is_a<ASR::StructType_t>(*type);
     }
 
     // The defined assignment `x1 = x2` passes `x2` by value. It is
@@ -8592,15 +8649,8 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         // LCOMPILERS_ASSERT(!x.m_dt || !ASRUtils::is_array(ASRUtils::expr_type(x.m_dt)));
         Vec<ASR::call_arg_t> x_m_args; x_m_args.reserve(al, x.n_args);
         ASR::expr_t **orig_args = get_dummy_args(x.m_name);
-        bool is_elemental_array_call = false;
-        if (ASRUtils::is_elemental(x.m_name)) {
-            for (size_t i = 0; i < x.n_args; i++) {
-                if (x.m_args[i].m_value && ASRUtils::is_array(
-                        ASRUtils::expr_type(x.m_args[i].m_value))) {
-                    is_elemental_array_call = true;
-                }
-            }
-        }
+        bool is_elemental_array_call = is_elemental_array_reference(
+            x.m_name, x.m_args, x.n_args);
         bool replaced_call_arg_copy = replaced_call_arg;
         replaced_call_arg = false;
         bool into_section_target = false;
