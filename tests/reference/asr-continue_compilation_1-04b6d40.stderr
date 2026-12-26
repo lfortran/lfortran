@@ -2856,6 +2856,18 @@ semantic error: the bounds of a substring in EQUIVALENCE must be constant
 7758 |     equivalence (s(:n), b)  ! {Error} the bounds of a substring in EQUIVALENCE must be constant
      |                  ^^^^^ not a constant substring
 
+semantic error: Expected initialization expression for kind
+    --> tests/errors/continue_compilation_1.f90:7761:11
+     |
+7761 | character(kind=*) function cc1_prefix_only_kind_star()  ! {Error} Expected initialization expression for kind
+     |           ^^^^^^ 
+
+semantic error: kind 3 is not supported for character, only 1 and 4 are
+    --> tests/errors/continue_compilation_1.f90:7765:11
+     |
+7765 | character(kind=3) function cc1_prefix_kind_3()  ! {Error} kind 3 is not supported for character, only 1 and 4 are
+     |           ^^^^^^ 
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |

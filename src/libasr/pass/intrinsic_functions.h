@@ -6476,6 +6476,9 @@ namespace Merge {
         std::string type_name = is_struct_type_arg
             ? ASRUtils::symbol_name(type_decl)
             : get_type_code(ASRUtils::extract_type(arg_types[0]));
+        int64_t char_kind = ASRUtils::is_character(*arg_types[0])
+            ? ASRUtils::get_string_type(arg_types[0])->m_kind : 1;
+        if (char_kind != 1) type_name += "_kind" + std::to_string(char_kind);
         std::string new_name = "_lcompilers_merge_" + type_name
             + "_" + get_type_code(ASRUtils::extract_type(arg_types[2]));
         declare_basic_variables(new_name);
@@ -6487,9 +6490,12 @@ namespace Merge {
             LCOMPILERS_ASSERT(
                 ASRUtils::is_character(*arg_types[1]) &&
                 ASRUtils::is_character(*return_type))
-            tsource_type = b.String(nullptr, ASR::AssumedLength);
-            fsource_type = b.String(nullptr, ASR::AssumedLength);
-            return_type  = b.allocatable(b.String(nullptr, ASR::DeferredLength));
+            tsource_type = b.String(nullptr, ASR::AssumedLength,
+                ASR::DescriptorString, char_kind);
+            fsource_type = b.String(nullptr, ASR::AssumedLength,
+                ASR::DescriptorString, char_kind);
+            return_type  = b.allocatable(b.String(nullptr, ASR::DeferredLength,
+                ASR::DescriptorString, char_kind));
         } else {
             tsource_type = ASRUtils::duplicate_type(al,
                 ASRUtils::extract_type(arg_types[0]));

@@ -4678,7 +4678,9 @@ static void move_containing_ptr_next(Serialization_Info* s_info){
         16/*INTEGER_128: 16 bytes = 128 bits*/ };
     if (s_info->current_is_string_array_elem) { // Array of strings (Consecutive memory)
         char* arr_str_ptr = *(char**)s_info->current_arg_info.current_arg;
-        s_info->temp_char_pp =  arr_str_ptr + s_info->current_arg_info.current_string_len;
+        // The length counts characters of `kind` bytes each.
+        s_info->temp_char_pp =  arr_str_ptr + s_info->current_arg_info.current_string_len
+            * s_info->current_arg_info.current_string_kind;
         s_info->current_arg_info.current_arg = (void*)&s_info->temp_char_pp;
     } else {
         int64_t element_size = (s_info->current_element_type == DTIO_TYPE) ?
@@ -5490,6 +5492,34 @@ static inline char* write_to_result_at_pos(lfortran_allocator_t* al,
         *used_len = new_end;
     }
     dest[*used_len] = '\0';
+    return dest;
+}
+
+// Writes `count` characters of `kind` bytes each as A or G editing does. With
+// a positive `width`, the field has that many characters: a shorter value is
+// right-justified, and of a longer one the first characters are written. A
+// value of kind > 1 becomes UTF-8, but widths still count characters.
+static char* write_character_field(lfortran_allocator_t* al, char* dest,
+        int64_t* used_len, int64_t* pos, const char* data, int64_t count,
+        int32_t kind, int64_t width) {
+    if (width > count) {
+        char* blanks = (char*)internal_malloc((size_t)(width - count));
+        memset(blanks, ' ', (size_t)(width - count));
+        dest = write_to_result_at_pos(al, dest, used_len, *pos, blanks, width - count);
+        *pos += width - count;
+        internal_free(blanks);
+    } else if (width > 0) {
+        count = width;
+    }
+    int64_t n_bytes = count;
+    char* encoded = NULL;
+    if (kind > 1) {
+        encoded = _lfortran_unicode_to_utf8(data, count, kind, &n_bytes);
+        data = encoded;
+    }
+    dest = write_to_result_at_pos(al, dest, used_len, *pos, data, n_bytes);
+    *pos += n_bytes;
+    internal_free(encoded);
     return dest;
 }
 
@@ -7073,49 +7103,14 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                     }
                     char* arg = *(char**)s_info.current_arg_info.current_arg;
                     if (arg == NULL) continue;
-                    // `current_string_len` counts characters. A kind 1 value is
-                    // already a byte string; a kind > 1 value is transcoded to
-                    // UTF-8 here, and the field width below stays a character
-                    // count, as the standard requires.
-                    int32_t char_kind = s_info.current_arg_info.current_string_kind;
-                    int64_t src_len = s_info.current_arg_info.current_string_len;
-                    char* encoded = NULL;
-                    int64_t arg_bytes = src_len;
-                    if (char_kind > 1) {
-                        encoded = _lfortran_unicode_to_utf8(arg, src_len, char_kind, &arg_bytes);
-                        arg = encoded;
+                    int64_t width = 0;
+                    if (strlen(value) > 1) {
+                        width = atoi(value + 1);
+                        if (width <= 0) continue;
                     }
-                    if (strlen(value) == 1) {
-                        // Simple 'A' format - use full string length, preserve embedded nulls
-                        result = write_to_result_at_pos(al, result, &result_extent, result_len, arg, arg_bytes);
-                        result_len += arg_bytes;
-                    } else {
-                        // 'Aw' format with width: right-justify if width > len, truncate leading part if width < len.
-                        int64_t width = atoi(value + 1);
-                        if (width <= 0) { internal_free(encoded); continue; }
-                        int64_t copy_chars = (width < src_len) ? width : src_len;
-                        int64_t pad_len = (width > src_len) ? (width - src_len) : 0;
-                        // Truncation is by characters, so re-encode just the
-                        // part that is kept.
-                        int64_t copy_bytes = copy_chars;
-                        char* truncated = NULL;
-                        if (char_kind > 1) {
-                            truncated = _lfortran_unicode_to_utf8(
-                                *(char**)s_info.current_arg_info.current_arg,
-                                copy_chars, char_kind, &copy_bytes);
-                        }
-                        int64_t field_len = pad_len + copy_bytes;
-                        char *field = (char*)internal_malloc((size_t)field_len);
-                        if (pad_len > 0) {
-                            memset(field, ' ', (size_t)pad_len);
-                        }
-                        memcpy(field + pad_len, truncated ? truncated : arg, (size_t)copy_bytes);
-                        result = write_to_result_at_pos(al, result, &result_extent, result_len, field, field_len);
-                        result_len += field_len;
-                        internal_free(field);
-                        internal_free(truncated);
-                    }
-                    internal_free(encoded);
+                    result = write_character_field(al, result, &result_extent, &result_len,
+                        arg, s_info.current_arg_info.current_string_len,
+                        s_info.current_arg_info.current_string_kind, width);
                 } else if (tolower(value[0]) == 'i') {
                     // Integer Editing ( I[w[.m]] )
                     char* temp_buf = (char*)internal_malloc(1); temp_buf[0] = '\0';
@@ -7547,8 +7542,10 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                         internal_free(temp_buf);
                     } else if (s_info.current_element_type == CHAR_PTR_TYPE ||
                         s_info.current_element_type == STRING_DESCRIPTOR_TYPE) {
-                        result = write_to_result_at_pos(al, result, &result_extent, result_len, char_val, s_info.current_arg_info.current_string_len);
-                        result_len += s_info.current_arg_info.current_string_len;
+                        if (char_val == NULL) continue;
+                        result = write_character_field(al, result, &result_extent, &result_len,
+                            char_val, s_info.current_arg_info.current_string_len,
+                            s_info.current_arg_info.current_string_kind, width);
                     } else if (is_logical_type(s_info.current_element_type)) {
                         result = write_to_result_at_pos(al, result, &result_extent, result_len, bool_val ? "T" : "F", 1);
                         result_len += 1;
@@ -10153,6 +10150,25 @@ LFORTRAN_API int _lfortran_str_compare(char *s1, int64_t s1_len, char *s2, int64
                 return (unsigned char)' ' - (unsigned char)s2[i];
             }
         }
+    }
+    return 0;
+}
+
+// The same for characters of `kind` bytes each; the lengths count characters.
+LFORTRAN_API int _lfortran_str_compare_kind(char *s1, int64_t s1_len,
+        char *s2, int64_t s2_len, int32_t kind) {
+    int64_t n = MAX(s1_len, s2_len);
+    for (int64_t i = 0; i < n; i++) {
+        uint32_t c1 = ' ', c2 = ' ';
+        if (i < s1_len) {
+            c1 = 0;
+            memcpy(&c1, s1 + i * kind, (size_t)kind);
+        }
+        if (i < s2_len) {
+            c2 = 0;
+            memcpy(&c2, s2 + i * kind, (size_t)kind);
+        }
+        if (c1 != c2) return c1 < c2 ? -1 : 1;
     }
     return 0;
 }
@@ -21589,8 +21605,16 @@ LFORTRAN_API void _lfortran_string_write(lfortran_allocator_t* al, char **str_ho
     int64_t str_len = 0;
     char* end_data = "";
     int64_t end_len = 0;
+    char* wide_encoded = NULL;
 
-    if(strcmp(format, "%s%s") == 0){
+    if(strcmp(format, "%S%s") == 0 || strcmp(format, "%S") == 0){
+        // A value of kind > 1: code units, which become a UTF-8 record.
+        str = va_arg(args, char*);
+        str_len = va_arg(args, int64_t);
+        int32_t str_kind = va_arg(args, int32_t);
+        wide_encoded = _lfortran_unicode_to_utf8(str, str_len, str_kind, &str_len);
+        str = wide_encoded;
+    } else if(strcmp(format, "%s%s") == 0){
         str = va_arg(args, char*);
         str_len = va_arg(args, int64_t);
         end_data = va_arg(args, char*);
@@ -21619,6 +21643,7 @@ LFORTRAN_API void _lfortran_string_write(lfortran_allocator_t* al, char **str_ho
             error_exit();
         } else { // Delegate error handling to the user.
             *iostat = 11;
+            internal_free(wide_encoded);
             return;
         }
     }
@@ -21705,6 +21730,7 @@ LFORTRAN_API void _lfortran_string_write(lfortran_allocator_t* al, char **str_ho
     }
 
     va_end(args);
+    internal_free(wide_encoded);
     int32_t final_iostat = (dtio_iostat != 0) ? dtio_iostat : write_iostat;
     if (iostat != NULL) {
         *iostat = final_iostat;
