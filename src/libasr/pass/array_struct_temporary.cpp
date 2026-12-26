@@ -4640,6 +4640,135 @@ bool is_same_designator_as_target(ASR::expr_t* x, ASR::expr_t* target) {
     return true;
 }
 
+// Finds a reference in the value of a character assignment that reads the
+// target other than in place. The target itself as an operand, as in
+// `s = s // "x"`, is read in place: only the element that is defined next is
+// read. An element of it, as in `s = s(1)(3:3) // s`, or the whole target as
+// an argument of a function is not. If the length of the target changes
+// before the value is evaluated, no reference is in place.
+class CharacterTargetReadFinder: public ASR::BaseWalkVisitor<CharacterTargetReadFinder> {
+    private:
+
+    ASR::expr_t* target;
+    ASR::symbol_t* root;
+    ASR::symbol_t* component;
+    bool in_place_allowed;
+
+    static ASR::symbol_t* get_component(ASR::expr_t* e) {
+        while( true ) {
+            e = ASRUtils::get_past_array_physical_cast(e);
+            if( ASR::is_a<ASR::ArraySection_t>(*e) ) {
+                e = ASR::down_cast<ASR::ArraySection_t>(e)->m_v;
+            } else if( ASR::is_a<ASR::ArrayItem_t>(*e) ) {
+                e = ASR::down_cast<ASR::ArrayItem_t>(e)->m_v;
+            } else if( ASR::is_a<ASR::StructInstanceMember_t>(*e) ) {
+                return ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_m);
+            } else {
+                return nullptr;
+            }
+        }
+    }
+
+    bool is_read_in_place(const ASR::expr_t& e) {
+        return in_place_allowed &&
+            is_same_designator_as_target(const_cast<ASR::expr_t*>(&e), target);
+    }
+
+    void visit_subscripts(ASR::array_index_t* args, size_t n_args) {
+        for( size_t i = 0; i < n_args; i++ ) {
+            for( ASR::expr_t* e: {args[i].m_left, args[i].m_right, args[i].m_step} ) {
+                if( e != nullptr ) {
+                    visit_expr(*e);
+                }
+            }
+        }
+    }
+
+    // Visits the parts of an expression that is not evaluated element by
+    // element with the target, such as `s` in `s(1)`
+    template <typename Visit>
+    void visit_not_in_place(Visit visit) {
+        bool in_place_allowed_copy = in_place_allowed;
+        in_place_allowed = false;
+        visit();
+        in_place_allowed = in_place_allowed_copy;
+    }
+
+    using Base = ASR::BaseWalkVisitor<CharacterTargetReadFinder>;
+
+    public:
+
+    bool found = false;
+
+    CharacterTargetReadFinder(ASR::expr_t* target_, ASR::symbol_t* root_,
+        bool in_place_allowed_): target(target_),
+        root(ASRUtils::symbol_get_past_external(root_)),
+        component(get_component(target_)), in_place_allowed(in_place_allowed_) {}
+
+    void visit_ttype(const ASR::ttype_t& /*x*/) {}
+
+    void visit_Var(const ASR::Var_t& x) {
+        if( ASRUtils::symbol_get_past_external(x.m_v) == root &&
+                !is_read_in_place(x.base) ) {
+            found = true;
+        }
+    }
+
+    void visit_ArrayItem(const ASR::ArrayItem_t& x) {
+        visit_not_in_place([&]() { Base::visit_ArrayItem(x); });
+    }
+
+    void visit_ArraySection(const ASR::ArraySection_t& x) {
+        if( !is_read_in_place(x.base) ) {
+            visit_not_in_place([&]() { Base::visit_ArraySection(x); });
+        }
+    }
+
+    void visit_StructInstanceMember(const ASR::StructInstanceMember_t& x) {
+        if( is_read_in_place(x.base) ) {
+            return;
+        }
+        if( component == nullptr ||
+            ASRUtils::symbol_get_past_external(x.m_m) == component ||
+            !ASRUtils::is_character(*x.m_type) ) {
+            visit_not_in_place([&]() { Base::visit_StructInstanceMember(x); });
+            return;
+        }
+        // Another character component is not part of the target, but the
+        // subscripts on the way to it may read the target.
+        ASR::expr_t* e = x.m_v;
+        while( true ) {
+            e = ASRUtils::get_past_array_physical_cast(e);
+            if( ASR::is_a<ASR::ArrayItem_t>(*e) ) {
+                ASR::ArrayItem_t* item = ASR::down_cast<ASR::ArrayItem_t>(e);
+                visit_subscripts(item->m_args, item->n_args);
+                e = item->m_v;
+            } else if( ASR::is_a<ASR::ArraySection_t>(*e) ) {
+                ASR::ArraySection_t* section = ASR::down_cast<ASR::ArraySection_t>(e);
+                visit_subscripts(section->m_args, section->n_args);
+                e = section->m_v;
+            } else if( ASR::is_a<ASR::StructInstanceMember_t>(*e) ) {
+                e = ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_v;
+            } else {
+                return;
+            }
+        }
+    }
+
+    void visit_FunctionCall(const ASR::FunctionCall_t& x) {
+        if( ASRUtils::is_elemental(x.m_name) ) {
+            Base::visit_FunctionCall(x);
+        } else {
+            visit_not_in_place([&]() { Base::visit_FunctionCall(x); });
+        }
+    }
+
+    void visit_IntrinsicArrayFunction(const ASR::IntrinsicArrayFunction_t& x) {
+        visit_not_in_place([&]() { Base::visit_IntrinsicArrayFunction(x); });
+    }
+};
+
 // Finds a reference that may read the storage of an assignment target
 // whose elements are reached only through `root` (see
 // get_unaliased_assignment_root): `root` itself or an associate name of it,
@@ -10905,6 +11034,9 @@ class ReplaceExprWithTemporaryVisitor:
             !ASRUtils::is_simply_contiguous(x.m_target);
         // Computed on the original target and value, before either is
         // bound to a temporary.
+        ASR::expr_t* target_before_replacement = x.m_target;
+        ASR::symbol_t* target_root = lhs_array_var ?
+            get_root_var(x.m_target) : nullptr;
         bool value_may_read_target_through_associate =
             !inside_where && x.m_overloaded == nullptr && !x.m_move_allocation &&
             lhs_array_var && ASRUtils::is_array(ASRUtils::expr_type(x.m_value)) &&
@@ -11027,6 +11159,29 @@ class ReplaceExprWithTemporaryVisitor:
         replacer.evaluate_function_references_once = evaluate_once_copy;
         replacer.in_array_context = false;
         replacer.lhs_var = nullptr;
+        // A character value is evaluated for each element of the target, so
+        // one that reads other elements of the target, e.g. `s(1)(3:3) // s`,
+        // is evaluated into a temporary first. So is any value that reads a
+        // deferred-length target that is reallocated: its length changes even
+        // if its shape does not, e.g. `v = v // "x"`.
+        bool is_character_value_reading_target = false;
+        if( target_root && !inside_where && x.m_overloaded == nullptr &&
+            !x.m_move_allocation &&
+            ASRUtils::is_character(*ASRUtils::expr_type(x.m_target)) &&
+            ASRUtils::is_character(*ASRUtils::expr_type(x.m_value)) &&
+            !ASR::is_a<ASR::Var_t>(
+                *ASRUtils::get_past_array_physical_cast(x.m_value)) ) {
+            bool is_reallocated_to_length_of_value =
+                ASRUtils::is_allocatable(x.m_target) &&
+                (x.m_realloc_lhs ||
+                 ASR::is_a<ASR::StructInstanceMember_t>(*x.m_target)) &&
+                ASRUtils::get_string_type(x.m_target)->m_len_kind ==
+                    ASR::string_length_kindType::DeferredLength;
+            CharacterTargetReadFinder finder(target_before_replacement,
+                target_root, !is_reallocated_to_length_of_value);
+            finder.visit_expr(*x.m_value);
+            is_character_value_reading_target = finder.found;
+        }
         // `w(idx)%u = ...` is assigned element by element through `w(idx(i))`
         // just like `w(idx) = ...`. Inside WHERE, array_op::visit_If expands
         // both the target and an elementwise RHS in the masked loop, so do not
@@ -11052,6 +11207,7 @@ class ReplaceExprWithTemporaryVisitor:
                    value_may_read_target_through_associate))) ||
             is_self_ref_allocatable_array ||
             is_bitcast_to_noncontiguous_target ||
+            is_character_value_reading_target ||
             is_defined_assignment_value_aliasing_target ) {
             ASR::ttype_t* value_type = ASRUtils::expr_type(x.m_value);
             if (ASRUtils::is_array(value_type)) {
