@@ -26156,6 +26156,14 @@ public:
                     array_arg_idx[i] = ASRUtils::expr_type(f->m_args[i]);
                 }
             }
+            // Whether a nonpolymorphic actual is passed to a polymorphic dummy.
+            // A cast to the type of the dummy would lose the dynamic type, so
+            // the call passes such an actual as without the option.
+            auto becomes_polymorphic = [](ASR::ttype_t* actual_elem,
+                    ASR::ttype_t* expected_elem) {
+                return ASRUtils::is_class_type(expected_elem)
+                    && !ASRUtils::is_class_type(actual_elem);
+            };
             Vec<ASR::call_arg_t> args_with_array_section;
             args_with_array_section.reserve(al, args.size());
             for (size_t i = 0; i < args.size(); i++) {
@@ -26253,8 +26261,9 @@ public:
 
                         ASR::array_physical_typeType actual_phys_type =
                             ASRUtils::extract_physical_type(actual_type);
-                        if (expected_n_dims_cast != actual_n_dims ||
-                                (legacy_explicit_shape_slice && actual_phys_type != expected_phys)) {
+                        if (!becomes_polymorphic(actual_elem, expected_elem) &&
+                                (expected_n_dims_cast != actual_n_dims ||
+                                (legacy_explicit_shape_slice && actual_phys_type != expected_phys))) {
                             ASR::ttype_t* cast_target_type = ASRUtils::duplicate_type_with_empty_dims(
                                 al, expected_arg_type, expected_phys, true);
                             ASR::asr_t* array_cast = ASRUtils::make_ArrayPhysicalCast_t_util(
@@ -26280,6 +26289,7 @@ public:
                                 actual_phys_type != expected_phys &&
                                 (expected_phys == ASR::array_physical_typeType::PointerArray ||
                                  expected_phys == ASR::array_physical_typeType::UnboundedPointerArray) &&
+                                !becomes_polymorphic(actual_elem, expected_elem) &&
                                 ASRUtils::types_equal(actual_elem, expected_elem,
                                     arg_expr, f->m_args[i], true)) {
                             // Legacy F77 code may pass a smaller fixed-size array

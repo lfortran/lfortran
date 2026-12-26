@@ -7605,6 +7605,8 @@ RUN(NAME legacy_array_sections_37 LABELS gfortran llvm EXTRA_ARGS --legacy-array
 RUN(NAME legacy_array_sections_38 LABELS gfortran llvm EXTRA_ARGS --legacy-array-sections)
 RUN(NAME legacy_array_sections_39 LABELS gfortran llvm EXTRA_ARGS --legacy-array-sections)
 RUN(NAME legacy_array_sections_40 LABELS gfortran llvm EXTRA_ARGS --legacy-array-sections)
+RUN(NAME legacy_array_sections_class_01 LABELS gfortran llvm EXTRA_ARGS --legacy-array-sections) # sections passed to class(*) and class(t) explicit-shape and assumed-size dummies
+RUN(NAME legacy_array_sections_class_02 LABELS llvm EXTRA_ARGS --legacy-array-sections) # ... of another rank to class(t) dummies; not gfortran: GFortran 16.2 passes them wrongly
 RUN(NAME legacy_array_sections_41 LABELS gfortran llvm EXTRA_ARGS --legacy-array-sections)
 RUN(NAME legacy_array_sections_42 LABELS gfortran llvm EXTRA_ARGS --legacy-array-sections --implicit-interface
     GFORTRAN_ARGS -std=legacy)
