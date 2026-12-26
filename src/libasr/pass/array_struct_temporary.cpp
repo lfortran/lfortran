@@ -968,9 +968,17 @@ static ASR::expr_t* create_temporary_variable_for_array_impl(Allocator& al,
         ASR::expr_t* const_value = ASRUtils::expr_value(value);
         ASR::ttype_t* const_type = ASRUtils::expr_type(const_value);
         ASR::ttype_t* var_type_for_param = value_type;
+        // The bounds of `value_type` can be expressions that are not folded,
+        // although those of the constant itself are constants.
+        bool only_constant_has_fixed_size =
+            ASRUtils::extract_n_dims_from_ttype(const_type) ==
+                ASRUtils::extract_n_dims_from_ttype(value_type) &&
+            ASRUtils::is_fixed_size_array(const_type) &&
+            !ASRUtils::is_fixed_size_array(value_type);
         if( ASRUtils::is_array(const_type) &&
-            ASRUtils::extract_physical_type(const_type) !=
-            ASRUtils::extract_physical_type(value_type) ) {
+            (ASRUtils::extract_physical_type(const_type) !=
+             ASRUtils::extract_physical_type(value_type) ||
+             only_constant_has_fixed_size) ) {
             var_type_for_param = const_type;
         }
         ASR::symbol_t* temporary_variable = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(
