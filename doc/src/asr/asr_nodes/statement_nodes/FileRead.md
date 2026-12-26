@@ -10,7 +10,7 @@ Transfers data from a unit into variables.
 FileRead(int label, expr? unit, expr? fmt, expr? iomsg, expr? iostat,
     expr? advance, expr? size, expr? id, expr? pos, expr* values,
     stmt? overloaded, bool is_formatted, symbol? nml, expr? rec,
-    expr? pad, expr? decimal)
+    expr? pad, expr? decimal, stmt* body)
 ```
 
 ### Arguments
@@ -33,6 +33,7 @@ FileRead(int label, expr? unit, expr? fmt, expr? iomsg, expr? iostat,
 | `rec` | the record number for a direct access read. |
 | `pad` | `yes` or `no`: whether a short record is padded with blanks. |
 | `decimal` | the decimal edit mode of the transfer: `comma` reads a comma as the decimal symbol and a semicolon as the list-directed value separator, `point` reads a point. It overrides the mode the unit was connected with, and is unset when the statement names none. |
+| `body` | the lowered form of `values`: statements that transfer the items in order, each one with a [FileReadItem](FileReadItem.md). Empty until the `implied_do_loops` pass lowers the statement. |
 
 ### Return values
 
@@ -47,6 +48,12 @@ be writable.
 
 With `nml`, `values` is empty: a namelist read transfers the variables of the
 group, matching them by name in the file.
+
+The frontend sets `values`. For unformatted and list-directed input, the
+`implied_do_loops` pass moves the items to `body`, and `values` is then empty.
+The statement starts the transfer, executes `body` and ends the transfer. The
+subscripts and bounds of an item can thus use the items before it, and are not
+evaluated after an error.
 
 ## Examples
 
@@ -76,6 +83,7 @@ group, matching them by name in the file.
   :rec nil
   :pad nil
   :decimal nil
+  :body []
 )
 ```
 
@@ -87,4 +95,4 @@ It comes from this complete ASR text document:
 
 ## See Also
 
-[FileWrite](FileWrite.md), [FileOpen](FileOpen.md), [Namelist](../symbol_nodes/Namelist.md)
+[FileReadItem](FileReadItem.md), [FileWrite](FileWrite.md), [FileOpen](FileOpen.md), [Namelist](../symbol_nodes/Namelist.md)

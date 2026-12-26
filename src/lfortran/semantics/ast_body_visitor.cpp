@@ -5268,7 +5268,7 @@ public:
                 } else if (_type == AST::decl_stmtType::Read) {
                     tmp = ASR::make_FileRead_t(al, loc, m_label, a_unit, a_fmt, a_iomsg,
                         a_iostat, a_advance, a_size, a_id, a_pos, a_values_vec.p, a_values_vec.size(),
-                        nullptr, formatted, a_nml, a_rec, a_pad, a_decimal);
+                        nullptr, formatted, a_nml, a_rec, a_pad, a_decimal, nullptr, 0);
                     print_statements[tmp] = std::make_pair(&r->base, label);
                 }
                 if (has_read_labels) {
@@ -5472,7 +5472,7 @@ public:
                             dup_or_null(a_id), item_pos, nullptr, 0,
                             multi_unformatted_overloads[vi],
                             false, nullptr, item_rec, dup_or_null(a_pad),
-                            dup_or_null(a_decimal)));
+                            dup_or_null(a_decimal), nullptr, 0));
                     }
                     group_stmts.push_back(al, item_stmt);
                     vi++;
@@ -5510,7 +5510,7 @@ public:
                             dup_or_null(a_id), item_pos, non_dtio_vals.p,
                             non_dtio_vals.size(), nullptr,
                             false, nullptr, item_rec, dup_or_null(a_pad),
-                            dup_or_null(a_decimal)));
+                            dup_or_null(a_decimal), nullptr, 0));
                     }
                     group_stmts.push_back(al, item_stmt);
                     if (non_dtio_i32_iostat_sym != nullptr) {
@@ -5633,7 +5633,7 @@ public:
                a_iostat, a_advance, a_size, a_id, a_pos,
                overloaded_stmt != nullptr ? nullptr : a_values_vec.p,
                overloaded_stmt != nullptr ? 0 : a_values_vec.size(),
-               overloaded_stmt, formatted, a_nml, a_rec, a_pad, a_decimal);
+               overloaded_stmt, formatted, a_nml, a_rec, a_pad, a_decimal, nullptr, 0);
         }
 
         if (separate_leading_blank) {
