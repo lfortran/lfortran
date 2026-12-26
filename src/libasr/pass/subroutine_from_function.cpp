@@ -530,6 +530,11 @@ public :
         x->m_v = get_resolved_symbol(x->m_v);
     }
 
+    void replace_StructInstanceMember(ASR::StructInstanceMember_t *x){
+        ASR::BaseExprReplacer<AllocateVarBasedOnFuncCall>::replace_StructInstanceMember(x);
+        x->m_m = get_resolved_symbol(x->m_m);
+    }
+
     /**
      *
      * =================== Entry Point ===================

@@ -67,6 +67,11 @@ public:
         x->m_v = named(x->m_v);
     }
 
+    void replace_StructInstanceMember(ASR::StructInstanceMember_t* x) {
+        ASR::BaseExprReplacer<DefaultValueImporter>::replace_StructInstanceMember(x);
+        x->m_m = named(x->m_m);
+    }
+
     // The member types of a derived type belong to its Struct.
     void replace_StructType(ASR::StructType_t* /*x*/) {}
 

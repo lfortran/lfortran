@@ -12366,6 +12366,8 @@ class ReplaceModuleVarWithValue:
         if (current_scope != nullptr) {
             *current_expr = ASRUtils::externalize_struct_refs_in_init(
                 al, *current_expr, current_scope);
+            ASRUtils::ProcedureTypeImporter(al, current_scope, true)
+                .replace_expr(*current_expr);
         }
         replace_expr(*current_expr);
     }
