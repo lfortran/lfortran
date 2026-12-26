@@ -377,37 +377,37 @@ semantic error: Variable 'd' is not declared
     |             ^ 'd' is undeclared
 
 semantic error: the associate name `y` is neither allocatable nor a pointer, so it cannot be allocated
-   --> tests/errors/continue_compilation_coarrays.f90:175:22
+   --> tests/errors/continue_compilation_coarrays.f90:176:22
     |
-175 |             allocate(y(3))
+176 |             allocate(y(3))
     |                      ^^^^ 
 
 semantic error: the associate name `y` is neither allocatable nor a pointer, so it cannot be deallocated
-   --> tests/errors/continue_compilation_coarrays.f90:182:24
+   --> tests/errors/continue_compilation_coarrays.f90:183:24
     |
-182 |             deallocate(y)
+183 |             deallocate(y)
     |                        ^ 
 
-semantic error: a coindexed reference to an associate name of a coarray component or of a section of an associate name is not supported yet
-   --> tests/errors/continue_compilation_coarrays.f90:189:22
+semantic error: a coindexed reference to this associate name of a coarray is not supported yet
+   --> tests/errors/continue_compilation_coarrays.f90:190:22
     |
-189 |             print *, n[1]
-    |                      ^^^^ `n` is associated with such a selector
+190 |             print *, r(1)[1]
+    |                      ^^^^^^^ `r` is associated with a selector that contains a coarray and is not supported yet
 
-semantic error: a coindexed reference to an associate name of a coarray component or of a section of an associate name is not supported yet
-   --> tests/errors/continue_compilation_coarrays.f90:196:22
+semantic error: a coindexed reference to this associate name of a coarray is not supported yet
+   --> tests/errors/continue_compilation_coarrays.f90:197:22
     |
-196 |             print *, r(1)[1]
-    |                      ^^^^^^^ `r` is associated with such a selector
-
-semantic error: Variable 'r' is not a coarray; coindex notation [..] requires a codimension attribute
-   --> tests/errors/continue_compilation_coarrays.f90:203:22
-    |
-203 |             print *, r(1)[1]
-    |                      ^^^^^^^ 
+197 |             print *, r(1)[1]
+    |                      ^^^^^^^ `r` is associated with a selector that contains a coarray and is not supported yet
 
 semantic error: a coindexed reference to a section of an associate name of a coarray section is not supported yet; only a single element is
-   --> tests/errors/continue_compilation_coarrays.f90:210:22
+   --> tests/errors/continue_compilation_coarrays.f90:204:22
     |
-210 |             print *, r(1:2)[1]
+204 |             print *, r(1:2)[1]
+    |                      ^^^^^^^^^ 
+
+semantic error: a coindexed reference to a section of an associate name of a coarray section is not supported yet; only a single element is
+   --> tests/errors/continue_compilation_coarrays.f90:211:22
+    |
+211 |             print *, n(1:2)[1]
     |                      ^^^^^^^^^ 

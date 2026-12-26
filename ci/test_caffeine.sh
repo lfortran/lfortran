@@ -201,6 +201,7 @@ opencoarrays_unsupported+=" coarrays_116"  # gfortran 13.4 fails to link this wi
 opencoarrays_unsupported+=" coarrays_117"  # OpenCoarrays re-initializes a main-program coarray after other images have already put to it
 opencoarrays_unsupported+=" coarrays_122"  # gfortran 13.4 rejects a coindexed associate name ("is not a coarray")
 opencoarrays_unsupported+=" coarrays_126"  # gfortran 13.4 rejects a coindexed associate name ("is not a coarray")
+opencoarrays_unsupported+=" coarrays_130"  # gfortran 13.4 rejects a coindexed associate name ("is not a coarray")
 
 # loop over $tests
 test_i=0
