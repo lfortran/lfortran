@@ -350,7 +350,8 @@ public:
                   } else if (dest_kind < 1000) {
                     // Preserve original value for PDT kind placeholders (>= 1000);
                     // ast_common_visitor.h clears it after initializer checks.
-                    value = nullptr;
+                    value = fold_array_cast(al, a_loc, value,
+                        ASR::cast_kindType::RealToInteger, dest_type2);
                   }
                 }
             }
