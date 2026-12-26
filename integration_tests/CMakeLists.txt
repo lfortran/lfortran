@@ -6370,6 +6370,9 @@ RUN(NAME read_104 LABELS gfortran llvm)
 RUN(NAME read_105 LABELS gfortran llvm)
 RUN(NAME read_106 LABELS gfortran llvm)
 RUN(NAME read_107 LABELS gfortran llvm)
+RUN(NAME read_144 LABELS gfortran llvm) # T and TL in an internal file with several records
+RUN(NAME read_145 LABELS gfortran llvm) # fields after the end of an internal file
+RUN(NAME read_146 FAIL LABELS llvm) # field after the end of an internal file with PAD="NO"
 RUN(NAME read_108 LABELS gfortran llvm)
 RUN(NAME read_109 LABELS gfortran llvm)
 RUN(NAME read_formatted_array_item_01 LABELS gfortran llvm)
