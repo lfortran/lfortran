@@ -21,7 +21,6 @@ kernel void __lfortran_gpu_kernel_0_19gpu_lanes_reduce_03(
     int __flat_idx_gpu;
     int __gpu_lane_after_gpu;
     int j__dc_gpu;
-    const int n_gpu = 1003;
     if ((((0 * 0) + __thread_id) >= 40)) {
         return;
     }
@@ -54,7 +53,7 @@ kernel void __lfortran_gpu_kernel_0_19gpu_lanes_reduce_03(
                 if ((lo_gpu > a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))])) {
                     lo_gpu = a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))];
                 }
-                if ((a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] < ((float)(-(40))))) {
+                if ((a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] <  -4.00000000000000000e+01)) {
                     count_gpu = (count_gpu + 1);
                 }
                 if ((((k_gpu) % (3)) == 0)) {
@@ -73,7 +72,7 @@ kernel void __lfortran_gpu_kernel_0_19gpu_lanes_reduce_03(
                 if ((lo_gpu > a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))])) {
                     lo_gpu = a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))];
                 }
-                if ((a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] < ((float)(-(40))))) {
+                if ((a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] <  -4.00000000000000000e+01)) {
                     count_gpu = (count_gpu + 1);
                 }
                 if ((((k_gpu) % (3)) == 0)) {
@@ -88,15 +87,15 @@ kernel void __lfortran_gpu_kernel_0_19gpu_lanes_reduce_03(
                 lo_gpu =   3.40282346638528860e+38;
                 total_gpu =   0.00000000000000000e+00;
             }
-            __gpu_lane_after_gpu = (__gpu_residue_first_gpu + (((int)(((((((n_gpu - 2) - __gpu_residue_first_gpu) + 3) / 3) > 0)) ? (((((n_gpu - 2) - __gpu_residue_first_gpu) + 3) / 3)) : (0))) * 3));
-            for (__gpu_residue_group_gpu = (__gpu_residue_first_gpu + (((int)__gpu_lane) * 3)); __gpu_residue_group_gpu <= (n_gpu - 2); __gpu_residue_group_gpu += (3 * ((int)__gpu_lanes_gpu))) {
+            __gpu_lane_after_gpu = (__gpu_residue_first_gpu + (((int)(((((((1003 - 2) - __gpu_residue_first_gpu) + 3) / 3) > 0)) ? (((((1003 - 2) - __gpu_residue_first_gpu) + 3) / 3)) : (0))) * 3));
+            for (__gpu_residue_group_gpu = (__gpu_residue_first_gpu + (((int)__gpu_lane) * 3)); __gpu_residue_group_gpu <= (1003 - 2); __gpu_residue_group_gpu += (3 * ((int)__gpu_lanes_gpu))) {
                 if ((a_gpu[((int)(__gpu_residue_group_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] > hi_gpu)) {
                     hi_gpu = a_gpu[((int)(__gpu_residue_group_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))];
                 }
                 if ((lo_gpu > a_gpu[((int)(__gpu_residue_group_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))])) {
                     lo_gpu = a_gpu[((int)(__gpu_residue_group_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))];
                 }
-                if ((a_gpu[((int)(__gpu_residue_group_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] < ((float)(-(40))))) {
+                if ((a_gpu[((int)(__gpu_residue_group_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] <  -4.00000000000000000e+01)) {
                     count_gpu = (count_gpu + 1);
                 }
                 total_gpu = (total_gpu + a_gpu[((int)(__gpu_residue_group_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))]);
@@ -106,7 +105,7 @@ kernel void __lfortran_gpu_kernel_0_19gpu_lanes_reduce_03(
                 if ((lo_gpu > a_gpu[((int)((__gpu_residue_group_gpu + 1)) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))])) {
                     lo_gpu = a_gpu[((int)((__gpu_residue_group_gpu + 1)) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))];
                 }
-                if ((a_gpu[((int)((__gpu_residue_group_gpu + 1)) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] < ((float)(-(40))))) {
+                if ((a_gpu[((int)((__gpu_residue_group_gpu + 1)) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] <  -4.00000000000000000e+01)) {
                     count_gpu = (count_gpu + 1);
                 }
                 if ((a_gpu[((int)((__gpu_residue_group_gpu + 2)) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] > hi_gpu)) {
@@ -115,7 +114,7 @@ kernel void __lfortran_gpu_kernel_0_19gpu_lanes_reduce_03(
                 if ((lo_gpu > a_gpu[((int)((__gpu_residue_group_gpu + 2)) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))])) {
                     lo_gpu = a_gpu[((int)((__gpu_residue_group_gpu + 2)) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))];
                 }
-                if ((a_gpu[((int)((__gpu_residue_group_gpu + 2)) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] < ((float)(-(40))))) {
+                if ((a_gpu[((int)((__gpu_residue_group_gpu + 2)) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] <  -4.00000000000000000e+01)) {
                     count_gpu = (count_gpu + 1);
                 }
             }
@@ -125,14 +124,14 @@ kernel void __lfortran_gpu_kernel_0_19gpu_lanes_reduce_03(
             total_gpu = simd_sum(total_gpu);
             __gpu_residue_group_gpu = __gpu_lane_after_gpu;
         } else {
-            for (__gpu_residue_group_gpu = __gpu_residue_first_gpu; __gpu_residue_group_gpu <= (n_gpu - 2); __gpu_residue_group_gpu += 3) {
+            for (__gpu_residue_group_gpu = __gpu_residue_first_gpu; __gpu_residue_group_gpu <= (1003 - 2); __gpu_residue_group_gpu += 3) {
                 if ((a_gpu[((int)(__gpu_residue_group_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] > hi_gpu)) {
                     hi_gpu = a_gpu[((int)(__gpu_residue_group_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))];
                 }
                 if ((lo_gpu > a_gpu[((int)(__gpu_residue_group_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))])) {
                     lo_gpu = a_gpu[((int)(__gpu_residue_group_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))];
                 }
-                if ((a_gpu[((int)(__gpu_residue_group_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] < ((float)(-(40))))) {
+                if ((a_gpu[((int)(__gpu_residue_group_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] <  -4.00000000000000000e+01)) {
                     count_gpu = (count_gpu + 1);
                 }
                 total_gpu = (total_gpu + a_gpu[((int)(__gpu_residue_group_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))]);
@@ -142,7 +141,7 @@ kernel void __lfortran_gpu_kernel_0_19gpu_lanes_reduce_03(
                 if ((lo_gpu > a_gpu[((int)((__gpu_residue_group_gpu + 1)) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))])) {
                     lo_gpu = a_gpu[((int)((__gpu_residue_group_gpu + 1)) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))];
                 }
-                if ((a_gpu[((int)((__gpu_residue_group_gpu + 1)) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] < ((float)(-(40))))) {
+                if ((a_gpu[((int)((__gpu_residue_group_gpu + 1)) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] <  -4.00000000000000000e+01)) {
                     count_gpu = (count_gpu + 1);
                 }
                 if ((a_gpu[((int)((__gpu_residue_group_gpu + 2)) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] > hi_gpu)) {
@@ -151,7 +150,7 @@ kernel void __lfortran_gpu_kernel_0_19gpu_lanes_reduce_03(
                 if ((lo_gpu > a_gpu[((int)((__gpu_residue_group_gpu + 2)) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))])) {
                     lo_gpu = a_gpu[((int)((__gpu_residue_group_gpu + 2)) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))];
                 }
-                if ((a_gpu[((int)((__gpu_residue_group_gpu + 2)) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] < ((float)(-(40))))) {
+                if ((a_gpu[((int)((__gpu_residue_group_gpu + 2)) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] <  -4.00000000000000000e+01)) {
                     count_gpu = (count_gpu + 1);
                 }
             }
@@ -163,14 +162,14 @@ kernel void __lfortran_gpu_kernel_0_19gpu_lanes_reduce_03(
                 lo_gpu =   3.40282346638528860e+38;
                 total_gpu =   0.00000000000000000e+00;
             }
-            for (k_gpu = (__gpu_residue_group_gpu + (((int)__gpu_lane) * 1)); k_gpu <= n_gpu; k_gpu += (1 * ((int)__gpu_lanes_gpu))) {
+            for (k_gpu = (__gpu_residue_group_gpu + (((int)__gpu_lane) * 1)); k_gpu <= 1003; k_gpu += (1 * ((int)__gpu_lanes_gpu))) {
                 if ((a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] > hi_gpu)) {
                     hi_gpu = a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))];
                 }
                 if ((lo_gpu > a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))])) {
                     lo_gpu = a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))];
                 }
-                if ((a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] < ((float)(-(40))))) {
+                if ((a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] <  -4.00000000000000000e+01)) {
                     count_gpu = (count_gpu + 1);
                 }
                 if ((((k_gpu) % (3)) == 0)) {
@@ -182,14 +181,14 @@ kernel void __lfortran_gpu_kernel_0_19gpu_lanes_reduce_03(
             lo_gpu = simd_min(lo_gpu);
             total_gpu = simd_sum(total_gpu);
         } else {
-            for (k_gpu = __gpu_residue_group_gpu; k_gpu <= n_gpu; k_gpu++) {
+            for (k_gpu = __gpu_residue_group_gpu; k_gpu <= 1003; k_gpu++) {
                 if ((a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] > hi_gpu)) {
                     hi_gpu = a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))];
                 }
                 if ((lo_gpu > a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))])) {
                     lo_gpu = a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))];
                 }
-                if ((a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] < ((float)(-(40))))) {
+                if ((a_gpu[((int)(k_gpu) - (1)) + (1003 * ((int)(j__dc_gpu) - (1)))] <  -4.00000000000000000e+01)) {
                     count_gpu = (count_gpu + 1);
                 }
                 if ((((k_gpu) % (3)) == 0)) {

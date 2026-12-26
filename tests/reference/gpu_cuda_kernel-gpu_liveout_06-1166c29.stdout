@@ -70,14 +70,13 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_1_14gpu_
     int __flat_idx;
     int i__dc1;
     int m;
-    const int n = 100000;
     if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= 100000)) {
         return;
     }
     __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
     i__dc1 = (__flat_idx + 1);
     m = __gpu_buf_m[((int)(1) - (1))];
-    if ((i__dc1 == n)) {
+    if ((i__dc1 == 100000)) {
         set_gpu_22(m, i__dc1);
         __gpu_buf_m[((int)(1) - (1))] = m;
     }

@@ -149,7 +149,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
         const long __lfortran_trips_0 = ((((((long)__dim_v_0) + ((long)__lb_v_0)) - ((long)1)) - ((long)__lb_v_0)) + ((long)1)) >= __gpu_sec_i ? (long)((unsigned long long)(((((((long)__dim_v_0) + ((long)__lb_v_0)) - ((long)1)) - ((long)__lb_v_0)) + ((long)1)) - __gpu_sec_i) / (unsigned long long)((((long)1) * ((long)__gpu_lanes)))) + 1 : 0;
         #pragma unroll 16
         for (long __lfortran_count_0 = 0; __lfortran_count_0 < __lfortran_trips_0; __lfortran_count_0++, __gpu_sec_i += (((long)1) * ((long)__gpu_lanes))) {
-            v[((long)((((long)__lb_v_0) + (__gpu_sec_i - ((long)1)))) - (__lb_v_0)) + (__dim_v_0 * ((long)((unsigned int)((j__dc) - (__lb_v_1)))))] = (z[((long)((((long)__lb_z_0) + (__gpu_sec_i - ((long)1)))) - (__lb_z_0)) + (__dim_z_0 * ((long)((unsigned int)((j__dc) - (__lb_z_1)))))] + ((float)1));
+            v[((long)((((long)__lb_v_0) + (__gpu_sec_i - ((long)1)))) - (__lb_v_0)) + (__dim_v_0 * ((long)((unsigned int)((j__dc) - (__lb_v_1)))))] = (z[((long)((((long)__lb_z_0) + (__gpu_sec_i - ((long)1)))) - (__lb_z_0)) + (__dim_z_0 * ((long)((unsigned int)((j__dc) - (__lb_z_1)))))] +   1.00000000000000000e+00f);
         }
     } else {
         long __dim_v_0 = __scalar_args.__dim_v_0;
@@ -176,7 +176,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_0_13gpu_
         const long __lfortran_trips_0 = ((((((long)__dim_v_0) + ((long)__lb_v_0)) - ((long)1)) - ((long)__lb_v_0)) + ((long)1)) >= __gpu_sec_i ? (long)((unsigned long long)(((((((long)__dim_v_0) + ((long)__lb_v_0)) - ((long)1)) - ((long)__lb_v_0)) + ((long)1)) - __gpu_sec_i) / (unsigned long long)((((long)1) * ((long)__gpu_lanes)))) + 1 : 0;
         #pragma unroll 16
         for (long __lfortran_count_0 = 0; __lfortran_count_0 < __lfortran_trips_0; __lfortran_count_0++, __gpu_sec_i += (((long)1) * ((long)__gpu_lanes))) {
-            v[((long)((((long)__lb_v_0) + (__gpu_sec_i - ((long)1)))) - (__lb_v_0)) + (__dim_v_0 * ((long)((unsigned int)((j__dc) - (__lb_v_1)))))] = (z[((long)((((long)__lb_z_0) + (__gpu_sec_i - ((long)1)))) - (__lb_z_0)) + (__dim_z_0 * ((long)((unsigned int)((j__dc) - (__lb_z_1)))))] + ((float)1));
+            v[((long)((((long)__lb_v_0) + (__gpu_sec_i - ((long)1)))) - (__lb_v_0)) + (__dim_v_0 * ((long)((unsigned int)((j__dc) - (__lb_v_1)))))] = (z[((long)((((long)__lb_z_0) + (__gpu_sec_i - ((long)1)))) - (__lb_z_0)) + (__dim_z_0 * ((long)((unsigned int)((j__dc) - (__lb_z_1)))))] +   1.00000000000000000e+00f);
         }
     }
 }

@@ -1,13 +1,13 @@
 ! Named constant arrays of a derived type, and a named constant with an
 ! array component of a derived type, read only through designators with a
 ! compile-time value: in a device procedure, in a block of the loop body
-! and in the loop body. Registered with --fast, which puts the values in
-! place of the designators, so device code does not read the constants and
-! the loop is offloaded; without it, reading them is declined (see
-! gpu_decline_34). An element of a constant array whose component is read,
-! as the value of an assignment in a block or as a bound of a do loop in
-! the loop body or in a device procedure, may itself be put in place of its
-! read, and is a value of the device struct then.
+! and in the loop body. Device code has the values in place of the
+! designators in every mode, so it does not read the constants and the loop
+! is offloaded; reading them is declined (see gpu_decline_34). Registered
+! with and without --fast. An element of a constant array whose component
+! is read, as the value of an assignment in a block or as a bound of a do
+! loop in the loop body or in a device procedure, may itself be put in place
+! of its read, and is a value of the device struct then.
 module gpu_metal_593_m
 implicit none
 type :: pt

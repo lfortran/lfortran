@@ -15,15 +15,12 @@ namespace {
 
 class GpuLaunchSupport {
     GpuDecline &reason;
-    const std::set<ASR::expr_t*> *replaceable;
     bool unsupported(const GpuDecline &failure) {
         reason = failure;
         return false;
     }
 public:
-    GpuLaunchSupport(GpuDecline &reason,
-            const std::set<ASR::expr_t*> *replaceable)
-            : reason(reason), replaceable(replaceable) {
+    explicit GpuLaunchSupport(GpuDecline &reason) : reason(reason) {
         reason = GpuDecline();
     }
     bool is_numeric_scalar(ASR::ttype_t *type) {
@@ -366,30 +363,12 @@ public:
     // or as the value of a named constant a statement names, that the
     // device struct cannot be given the value of. Constants device code
     // does not read, such as one only another constant is declared with,
-    // or one read only where --fast puts the value read in place of the
-    // read, are not looked at.
+    // or one read only where its compile-time value was put in place of
+    // the read (gpu_create_kernel_layout), are not looked at.
     class StructConstantFinder :
             public ASRUtils::BlockBodyWalkVisitor<StructConstantFinder> {
     public:
         GpuDecline found;
-        // The expressions pass_replace_with_compile_time_values puts their
-        // compile-time values in place of (--fast), or nullptr: device
-        // code reads those values rather than the expressions.
-        const std::set<ASR::expr_t*> *replaceable = nullptr;
-
-        void visit_expr(const ASR::expr_t &x) {
-            if (replaceable && replaceable->count(
-                    const_cast<ASR::expr_t*>(&x))) {
-                ASR::expr_t *value = ASRUtils::expr_value(
-                    const_cast<ASR::expr_t*>(&x));
-                if (value != &x) {
-                    if (value) visit_expr(*value);
-                    return;
-                }
-            }
-            ASRUtils::BlockBodyWalkVisitor<StructConstantFinder>
-                ::visit_expr(x);
-        }
 
         void visit_body(ASR::stmt_t **body, size_t n_body) {
             for (size_t i = 0; i < n_body && !found.declined(); i++) {
@@ -481,7 +460,6 @@ public:
         }
         if (opaque.found.declined()) return unsupported(opaque.found);
         StructConstantFinder constants;
-        constants.replaceable = replaceable;
         constants.visit_body(kernel->m_body, kernel->n_body);
         for (size_t i = 0; i < device_functions.n; i++) {
             ASR::Function_t *function =
@@ -1216,7 +1194,7 @@ ASR::expr_t* gpu_workspace_host_extent(Allocator &al,
 
 bool gpu_create_kernel_layout(Allocator &al, ASR::Function_t &kernel,
         const std::vector<GpuKernelLaunchSite> &sites, GpuDecline &decline,
-        bool values_replaced, int offset_kind) {
+        int offset_kind) {
     if (kernel.m_gpu) return true;
     LCOMPILERS_ASSERT(!sites.empty());
     std::string unresolved_workspace;
@@ -1259,19 +1237,16 @@ bool gpu_create_kernel_layout(Allocator &al, ASR::Function_t &kernel,
         return true;
     };
     if (!close_graph(&kernel)) return false;
-    // What device code reads once --fast has put compile-time values in
-    // place of the expressions that have them.
-    std::set<ASR::expr_t*> replaceable;
-    if (values_replaced) {
-        collect_compile_time_value_replacements(al, kernel, replaceable);
-        for (size_t i = 0; i < device_functions.n; i++) {
-            collect_compile_time_value_replacements(al,
-                *ASR::down_cast<ASR::Function_t>(device_functions[i]),
-                replaceable);
-        }
+    // Device code reads the compile-time value of an expression that has
+    // one, in every mode, so a constant it reads only through such an
+    // expression, such as an element of a named constant array of a derived
+    // type, does not decide whether the kernel is accepted.
+    replace_with_compile_time_values_in_function(al, kernel);
+    for (size_t i = 0; i < device_functions.n; i++) {
+        replace_with_compile_time_values_in_function(al,
+            *ASR::down_cast<ASR::Function_t>(device_functions[i]));
     }
-    GpuLaunchSupport support(decline,
-        values_replaced ? &replaceable : nullptr);
+    GpuLaunchSupport support(decline);
     auto workspaces = collect_gpu_vla_workspaces(kernel, 0, true);
     for (const auto &site : sites) {
         if (!support.supported(&kernel.base, site.launch->m_args,

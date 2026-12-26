@@ -394,6 +394,10 @@ macro(RUN_UTIL RUN_FAIL RUN_NAME RUN_FILE_NAME RUN_LABELS RUN_EXTRAFILES RUN_EXT
             add_executable(${name} ${file_name}.f90 ${extra_files})
             target_compile_options(${name} PUBLIC $<$<COMPILE_LANGUAGE:Fortran>:--gpu=${LFORTRAN_BACKEND} ${extra_args}>)
             target_link_options(${name} PUBLIC --gpu=${LFORTRAN_BACKEND})
+            # The loops the device does not run can run on the host threads.
+            if ("--openmp" IN_LIST extra_args)
+                target_link_options(${name} PUBLIC --openmp --openmp-lib-dir=$ENV{CONDA_PREFIX}/lib)
+            endif()
             if (static_library_files)
                 set(library_device_args --gpu=${LFORTRAN_BACKEND})
                 if (host_static_library)
@@ -1762,6 +1766,7 @@ RUN(NAME gpu_elemental_reduction_01 LABELS gfortran llvm metal cuda NO_FAST_MATH
 RUN(NAME gpu_private_reduction_01 LABELS gfortran llvm metal cuda NO_FAST_MATH)
 RUN(NAME gpu_private_reduction_02 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_private_map_forwarding_01 LABELS gfortran llvm metal cuda NO_FAST_MATH)
+RUN(NAME gpu_private_map_forwarding_02 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-loop-opts=none)
 RUN(NAME gpu_residue_unroll_01 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_residue_unroll_02 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_residue_unroll_03 FAIL LABELS gfortran llvm metal cuda)
@@ -6190,6 +6195,26 @@ RUN(NAME dead_array_store_03 LABELS gfortran llvm
         EXTRAFILES dead_array_store_03_pending.f90)
 RUN(NAME dead_array_store_04 LABELS gfortran llvm)
 RUN(NAME dead_code_removal_01 LABELS gfortran llvm)
+# NO_FAST: the value of the function reference these tests evaluate is not
+# needed, so a processor may skip it, and with --fast dead_code_removal does
+# (#20870). With a GPU backend and without --fast, dead_branch_removal drops
+# no reference to a function the program defines, so the program evaluates it
+# as without a GPU backend.
+RUN(NAME gpu_dead_branch_removal_01 LABELS gfortran llvm cuda NO_FAST)
+RUN(NAME gpu_dead_branch_removal_02 LABELS gfortran llvm cuda NO_FAST)
+RUN(NAME gpu_dead_branch_removal_03 LABELS gfortran llvm cuda NO_FAST)
+# With --gpu-cpu-fallback and without --fast nothing is folded before
+# the device check, so the dead statement keeps each of these loops on the
+# CPU. Each also holds something the device cannot run that the check does not
+# see, and fails to compile once the loop goes to the device.
+# NO_FAST: with --fast the dead WRITE is removed and the loop goes to the
+# device, which rejects the variable the statement left in the BLOCK (#20869).
+RUN(NAME gpu_dead_branch_removal_04 LABELS gfortran llvm cuda NO_FAST EXTRA_ARGS --gpu-cpu-fallback)
+# The device cannot take the character dummy argument (#21065). With --fast
+# the call is removed. No llvm label: the test needs --openmp in EXTRA_ARGS
+# for the cuda run, and the llvm backend would compile with it but link
+# without the OpenMP runtime. llvm_omp is its host run.
+RUN(NAME gpu_dead_branch_removal_05 LABELS gfortran llvm_omp cuda EXTRA_ARGS --openmp --gpu-offload-omp-loops --gpu-cpu-fallback GFORTRAN_ARGS -fopenmp)
 
 RUN(NAME finalization_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME finalization_02 LABELS gfortran llvm EXTRA_ARGS -g GFORTRAN_ARGS -g)
@@ -9551,7 +9576,8 @@ RUN(NAME gpu_workspace_guard_01 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_workspace_guard_02 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_workspace_guard_03 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_592 LABELS gfortran llvm metal cuda)
-RUN(NAME gpu_metal_593 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast)
+RUN(NAME gpu_metal_593 LABELS gfortran llvm metal cuda)
+RUN(NAME gpu_metal_593_fast FILE gpu_metal_593 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast)
 RUN(NAME gpu_metal_594 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_595 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_595_fast FILE gpu_metal_595 LABELS gfortran llvm metal cuda EXTRA_ARGS --fast)
@@ -9866,6 +9892,8 @@ RUN(NAME gpu_unsupported_05 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_unsupported_06 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cpu-fallback)
 RUN(NAME gpu_unsupported_07 LABELS gfortran llvm metal cuda EXTRA_ARGS --gpu-cpu-fallback)
 RUN(NAME gpu_unsupported_08 LABELS gfortran llvm metal cuda)
+RUN(NAME gpu_unsupported_09 LABELS gfortran llvm cuda)
+RUN(NAME gpu_unsupported_10 LABELS gfortran llvm cuda)
 
 RUN(NAME gpu_kernel_source_01 LABELS gfortran llvm)
 RUN(NAME gpu_kernel_source_02 LABELS gfortran llvm)

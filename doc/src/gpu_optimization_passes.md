@@ -63,8 +63,9 @@ for Metal. A block-local rank-one map used only by one additive scalar fold
 over the identical full unit-stride domain can be replaced by a typed scalar
 assignment before each fold update. This preserves the producer's evaluation
 count, the scalar rounding boundary and the fold's addition order; it does
-not introduce SIMD reduction or reassociation. `--gpu-loop-transforms=none`
-disables it.
+not introduce SIMD reduction or reassociation. It runs with and without
+`--fast`, whatever `--gpu-loop-opts` selects: without it a valid program
+can need a workspace the host cannot size.
 
 The array must not escape, alias other storage, be volatile or have another
 reader or writer. A partial-domain fold, conditional multi-output producer,

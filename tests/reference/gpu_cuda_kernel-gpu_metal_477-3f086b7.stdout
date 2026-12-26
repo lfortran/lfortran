@@ -8,7 +8,7 @@ __device__ inline void work_device_gt_gpu_28(float* a, int n, float& r, float* w
     __libasr_index_0_1 = ((int)1);
     #pragma unroll 16
     for (__libasr_index_0_ = 1; __libasr_index_0_ <= (1 + max(0, n) - 1); __libasr_index_0_++) {
-        w[((int)(__libasr_index_0_) - (1))] = (a[((int)(__libasr_index_0_1) - (1))] + ((float)1));
+        w[((int)(__libasr_index_0_) - (1))] = (a[((int)(__libasr_index_0_1) - (1))] +   1.00000000000000000e+00f);
         __libasr_index_0_1 = (__libasr_index_0_1 + 1);
     }
     __gpu_sum_res =   0.00000000000000000e+00f;
@@ -54,7 +54,7 @@ __device__ inline void work_device_gt_gpu_29(float* a, int n, float& r, float* w
     __libasr_index_0_1 = ((int)1);
     #pragma unroll 16
     for (__libasr_index_0_ = 1; __libasr_index_0_ <= (1 + max(0, n) - 1); __libasr_index_0_++) {
-        w[((int)(__libasr_index_0_) - (1))] = (a[((int)(__libasr_index_0_1) - (1))] + ((float)1));
+        w[((int)(__libasr_index_0_) - (1))] = (a[((int)(__libasr_index_0_1) - (1))] +   1.00000000000000000e+00f);
         __libasr_index_0_1 = (__libasr_index_0_1 + 1);
     }
     __gpu_sum_res =   0.00000000000000000e+00f;

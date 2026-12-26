@@ -90,16 +90,16 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_26gpu_
     {
         long __gpu_frame;
         int __gpu_frame_i__dc;
-        if ((((long)i__dc) < (((long)1) + ((long)1)))) {
-            __gpu_frame = ((((long)i__dc) - ((((long)1) + ((long)1)) - ((((long)1) + (((long)1) - ((long)1))) / ((long)1)))) * ((long)1));
+        if ((((long)i__dc) < ((long)2))) {
+            __gpu_frame = ((((long)i__dc) - (((long)2) - (((long)1) / ((long)1)))) * ((long)1));
             if ((__gpu_frame < ((long)1))) {
                 if ((__gpu_frame < ((long)1))) {
                     __gpu_frame_i__dc = ((int)(((long)1) + __gpu_frame));
                 } else {
-                    __gpu_frame_i__dc = ((int)(((((long)100000) + ((long)1)) - ((long)0)) + (__gpu_frame - ((long)1))));
+                    __gpu_frame_i__dc = ((int)(((long)100001) + (__gpu_frame - ((long)1))));
                 }
                 if ((__gpu_frame_i__dc == 1)) {
-                    f.u[((int)(1) - (1))] = ((float)(-(1)));
+                    f.u[((int)(1) - (1))] = ((float)-1);
                 } else {
                     f.u[((int)(__gpu_frame_i__dc) - (1))] = ((float)__gpu_frame_i__dc);
                 }
@@ -121,7 +121,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_3_26gpu_
     __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
     i__dc = (__flat_idx + 1);
     if ((i__dc == 1)) {
-        f.u[((int)(1) - (1))] = ((float)(-(1)));
+        f.u[((int)(1) - (1))] = ((float)-1);
     } else {
         f.u[((int)(i__dc) - (1))] = ((float)i__dc);
     }
@@ -162,7 +162,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_4_26gpu_
     }
     __gpu_private_w_t[((int)(1) - (1))] = x[((int)(i__dc) - (__lb_x_0))];
     w.t[((int)(1) - (1))] = __gpu_private_w_t[((int)(1) - (1))];
-    __gpu_private_w_t[((int)(2) - (1))] = (((float)2) * x[((int)(i__dc) - (__lb_x_0))]);
+    __gpu_private_w_t[((int)(2) - (1))] = (  2.00000000000000000e+00f * x[((int)(i__dc) - (__lb_x_0))]);
     w.t[((int)(2) - (1))] = __gpu_private_w_t[((int)(2) - (1))];
     b[((int)(i__dc) - (__lb_b_0))] = (__gpu_private_w_t[((int)(1) - (1))] + __gpu_private_w_t[((int)(2) - (1))]);
 }
@@ -213,6 +213,6 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_5_26gpu_
         w.t[((int)(__libasr_index_0_3) - (1))] = __gpu_private_w_t[((int)(__libasr_index_0_4) - (1))];
         __libasr_index_0_4 = (__libasr_index_0_4 + 1);
     }
-    b[((int)(i__dc) - (__lb_b_0))] = (__gpu_private_w_t[((int)(1) - (1))] + (((float)2) * __gpu_private_w_t[((int)(2) - (1))]));
+    b[((int)(i__dc) - (__lb_b_0))] = (__gpu_private_w_t[((int)(1) - (1))] + (  2.00000000000000000e+00f * __gpu_private_w_t[((int)(2) - (1))]));
 }
 

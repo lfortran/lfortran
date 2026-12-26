@@ -886,8 +886,7 @@ void pass_gpu_kernel_finalize(Allocator &al, ASR::TranslationUnit_t &unit,
     for (const auto &entry : sites.sites) {
         GpuDecline decline;
         if (!gpu_create_kernel_layout(al, *entry.first, entry.second,
-                decline, options.fast,
-                gpu_device_capabilities(options).offset_kind)) {
+                decline, gpu_device_capabilities(options).offset_kind)) {
             report_gpu_decline(options,
                 entry.second.front().launch->base.base.loc, decline);
         }
