@@ -8,6 +8,7 @@
 #include <libasr/pass/pass_utils.h>
 #include <libasr/pass/gpu_device_struct_storage.h>
 #include <set>
+#include <type_traits>
 #include <unordered_map>
 #include<unordered_set>
 
@@ -356,10 +357,10 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
                 if ( sym_to_renamed.find(sym) != sym_to_renamed.end()
                         && startswith(sym_to_renamed[sym], "_") ) {
                     sym_to_renamed[sym] = current_scope->parent->get_unique_name(
-                        "f" + sym_to_renamed[sym]);
+                        "f" + sym_to_renamed[sym], false);
                 } else if ( startswith(x.m_name, "_") ) {
                     sym_to_renamed[sym] = current_scope->parent->get_unique_name(
-                        "f" + std::string(x.m_name));
+                        "f" + std::string(x.m_name), false);
                 }
             }
             if ( c_mangling ) {
@@ -409,6 +410,7 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
             // A blank NAME= has no binding label and stays eligible.
             bool global_definition = !ASRUtils::is_declaration_deftype(f_type->m_deftype)
                 && f_type->m_abi == ASR::abiType::Source
+                && x.m_access != ASR::accessType::Private
                 && ASRUtils::is_tu_scope(x.m_symtab->parent);
             bool has_binding_label = f_type->m_abi == ASR::abiType::BindC
                 && !(f_type->m_bindc_name && f_type->m_bindc_name[0] == '\0');
@@ -475,10 +477,10 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
             if ( sym_to_renamed.find(sym) != sym_to_renamed.end()
                     && startswith(sym_to_renamed[sym], "_") ) {
                 sym_to_renamed[sym] = current_scope->get_unique_name("v" +
-                    sym_to_renamed[sym]);
+                    sym_to_renamed[sym], false);
             } else if ( startswith(x.m_name, "_") ) {
                 sym_to_renamed[sym] = current_scope->get_unique_name("v" +
-                    std::string(x.m_name));
+                    std::string(x.m_name), false);
             }
         }
         if ( c_mangling ) {
@@ -711,6 +713,17 @@ class UniqueSymbolVisitor: public ASR::BaseWalkVisitor<UniqueSymbolVisitor> {
     }
 
 
+    void rename_global_init(char *&global_init) {
+        if (global_init == nullptr) return;
+        auto symbol = current_scope->find(global_init);
+        if (symbol != current_scope->end()) {
+            auto replacement = sym_to_new_name.find(symbol->second);
+            if (replacement != sym_to_new_name.end()) {
+                global_init = s2c(al, replacement->second);
+            }
+        }
+    }
+
     void visit_TranslationUnit(const ASR::TranslationUnit_t &x) {
         ASR::TranslationUnit_t& xx = const_cast<ASR::TranslationUnit_t&>(x);
         const std::map<std::string, ASR::symbol_t*> *current_scope_copy = current_scope;
@@ -718,6 +731,7 @@ class UniqueSymbolVisitor: public ASR::BaseWalkVisitor<UniqueSymbolVisitor> {
         for (auto &a : xx.m_symtab->get_scope()) {
             visit_symbol(*a.second);
         }
+        rename_global_init(xx.m_global_init);
         rename_symbols(xx.m_symtab);
         current_scope = current_scope_copy;
     }
@@ -734,6 +748,10 @@ class UniqueSymbolVisitor: public ASR::BaseWalkVisitor<UniqueSymbolVisitor> {
         current_scope = &x.m_symtab->get_scope();
         for (auto &a : x.m_symtab->get_scope()) {
                 visit_symbol(*a.second);
+        }
+        if constexpr (std::is_same_v<T, ASR::Program_t>
+                || std::is_same_v<T, ASR::Module_t>) {
+            rename_global_init(xx.m_global_init);
         }
         rename_symbols(xx.m_symtab);
         current_scope = current_scope_copy;

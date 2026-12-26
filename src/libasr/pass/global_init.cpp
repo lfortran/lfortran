@@ -7,6 +7,7 @@
 #include <libasr/pass/pass_utils.h>
 
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -533,14 +534,16 @@ class GlobalInitWireVisitor {
 
         Allocator &al;
         ASR::TranslationUnit_t &unit;
+        bool separate_compilation;
         // One import per (scope, initializer): a scope that calls the same
         // initializer twice must not gain two external symbols for it.
         std::map<std::pair<SymbolTable*, ASR::Function_t*>, ASR::symbol_t*> imports;
 
     public:
 
-        GlobalInitWireVisitor(Allocator &al_, ASR::TranslationUnit_t &unit_):
-            al(al_), unit(unit_) {}
+        GlobalInitWireVisitor(Allocator &al_, ASR::TranslationUnit_t &unit_,
+                bool separate_compilation_):
+            al(al_), unit(unit_), separate_compilation(separate_compilation_) {}
 
         // A call to `callee` written in `scope`, importing it if it belongs to
         // another module.
@@ -579,11 +582,166 @@ class GlobalInitWireVisitor {
             std::vector<std::string> module_order =
                 ASRUtils::determine_module_dependencies(unit);
 
+            if (separate_compilation) {
+                wire_module_dependencies(module_order);
+            }
+
+            bool has_program = false;
             for (auto &item : unit.m_symtab->get_scope()) {
                 if (!ASR::is_a<ASR::Program_t>(*item.second)) continue;
+                has_program = true;
                 wire_program(ASR::down_cast<ASR::Program_t>(item.second),
                     module_order);
             }
+
+            if (!has_program && separate_compilation) {
+                wire_translation_unit(module_order);
+            }
+        }
+
+        // Initializers of every module `m` transitively depends on, in
+        // `module_order`.
+        std::vector<ASR::Function_t*> module_dependency_inits(
+                ASR::Module_t *m,
+                const std::vector<std::string> &module_order) {
+            std::set<std::string> needed;
+            std::vector<ASR::Module_t*> worklist;
+            worklist.push_back(m);
+            auto add_dep = [&](const std::string &dep) {
+                if (dep == m->m_name || !needed.insert(dep).second) return;
+                ASR::symbol_t *sym = unit.m_symtab->get_symbol(dep);
+                if (sym != nullptr && ASR::is_a<ASR::Module_t>(*sym)) {
+                    worklist.push_back(ASR::down_cast<ASR::Module_t>(sym));
+                }
+            };
+            while (!worklist.empty()) {
+                ASR::Module_t *cur = worklist.back();
+                worklist.pop_back();
+                for (size_t i = 0; i < cur->n_dependencies; i++) {
+                    add_dep(cur->m_dependencies[i]);
+                }
+                if (cur->m_parent_module != nullptr) {
+                    add_dep(cur->m_parent_module);
+                }
+            }
+            std::vector<ASR::Function_t*> dep_inits;
+            for (const auto &name : module_order) {
+                if (needed.find(name) == needed.end()) continue;
+                ASR::symbol_t *sym = unit.m_symtab->get_symbol(name);
+                if (sym == nullptr || !ASR::is_a<ASR::Module_t>(*sym)) continue;
+                ASR::Function_t *fn = global_init_of(sym);
+                if (fn != nullptr) dep_inits.push_back(fn);
+            }
+            return dep_inits;
+        }
+
+        // Under separate compilation, any object file's startup constructor
+        // may run before the object files of modules it depends on. Have each
+        // locally defined module initializer call the initializers of its
+        // module dependencies first (inside its run-once guard) so module
+        // initialization always runs in dependency order regardless of link
+        // order.
+        void wire_module_dependencies(
+                const std::vector<std::string> &module_order) {
+            for (const auto &name : module_order) {
+                ASR::symbol_t *sym = unit.m_symtab->get_symbol(name);
+                if (sym == nullptr || !ASR::is_a<ASR::Module_t>(*sym)) continue;
+                ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(sym);
+                if (ASRUtils::is_module_defined_separately(
+                        *m, separate_compilation)) {
+                    continue;
+                }
+                ASR::Function_t *fn = global_init_of(sym);
+                if (fn == nullptr || fn->n_body == 0) continue;
+                std::vector<ASR::Function_t*> dep_inits =
+                    module_dependency_inits(m, module_order);
+                if (dep_inits.empty()) continue;
+                const Location &loc = m->base.base.loc;
+                std::vector<ASR::stmt_t*> calls;
+                calls.reserve(dep_inits.size());
+                for (ASR::Function_t *dep_fn : dep_inits) {
+                    calls.push_back(call_of(fn->m_symtab, dep_fn, loc));
+                }
+                ASRUtils::global_init_prepend_stmts(al, fn, calls);
+            }
+        }
+
+        // Under separate compilation, a translation unit without a program may
+        // define modules whose initializers will never be reached by the main
+        // program (for instance when only an external subroutine uses them, or
+        // when a non-Fortran main calls into a Fortran library). Register a
+        // translation-unit startup initializer so each defining object file
+        // runs the initializers of the modules it defines, in dependency order,
+        // before main() starts.
+        void wire_translation_unit(
+                const std::vector<std::string> &module_order) {
+            std::vector<ASR::Function_t*> all_module_inits;
+            std::vector<ASR::Function_t*> local_module_inits;
+            std::string first_defined_mod;
+            for (const auto &name : module_order) {
+                ASR::symbol_t *sym = unit.m_symtab->get_symbol(name);
+                if (sym == nullptr || !ASR::is_a<ASR::Module_t>(*sym)) continue;
+                ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(sym);
+                ASR::Function_t *fn = global_init_of(sym);
+                if (fn == nullptr) continue;
+                all_module_inits.push_back(fn);
+                if (ASRUtils::is_module_defined_separately(
+                        *m, separate_compilation)) {
+                    continue;
+                }
+                if (first_defined_mod.empty()) first_defined_mod = name;
+                local_module_inits.push_back(fn);
+            }
+
+            const Location &loc = unit.base.base.loc;
+            if (unit.m_global_init != nullptr) {
+                if (all_module_inits.empty()) return;
+                ASR::symbol_t *sym = unit.m_symtab->get_symbol(unit.m_global_init);
+                LCOMPILERS_ASSERT(sym && ASR::is_a<ASR::Function_t>(*sym));
+                ASR::Function_t *tu_fn = ASR::down_cast<ASR::Function_t>(sym);
+                std::vector<ASR::stmt_t*> calls;
+                calls.reserve(all_module_inits.size());
+                for (ASR::Function_t *fn : all_module_inits) {
+                    calls.push_back(call_of(tu_fn->m_symtab, fn, loc));
+                }
+                if (tu_fn->m_symtab->get_symbol(
+                        ASRUtils::global_init_guard_name) != nullptr) {
+                    ASRUtils::global_init_prepend_stmts(al, tu_fn, calls);
+                } else {
+                    Vec<ASR::stmt_t*> body;
+                    body.reserve(al, calls.size() + tu_fn->n_body);
+                    for (ASR::stmt_t *s : calls) body.push_back(al, s);
+                    for (size_t i = 0; i < tu_fn->n_body; i++) {
+                        body.push_back(al, tu_fn->m_body[i]);
+                    }
+                    tu_fn->m_body = body.p;
+                    tu_fn->n_body = body.size();
+                }
+                return;
+            }
+
+            if (local_module_inits.empty()) return;
+
+            // Private access gives the translation-unit wrapper internal
+            // linkage in the object file so distinct translation units can
+            // never collide at link time.
+            std::string fn_name = unit.m_symtab->get_unique_name(
+                ASRUtils::global_init_prefix + "tu_" + first_defined_mod, false);
+            SymbolTable *fn_symtab = al.make_new<SymbolTable>(unit.m_symtab);
+            Vec<ASR::stmt_t*> body;
+            body.reserve(al, local_module_inits.size());
+            for (ASR::Function_t *fn : local_module_inits) {
+                body.push_back(al, call_of(fn_symtab, fn, loc));
+            }
+            ASR::asr_t *fn = ASRUtils::make_Function_t_util(al, loc, fn_symtab,
+                s2c(al, fn_name), nullptr, 0, nullptr, 0,
+                body.p, body.n, nullptr,
+                ASR::abiType::Source, ASR::accessType::Private,
+                ASR::deftypeType::Implementation, nullptr,
+                false, false, false, false, false, nullptr, 0,
+                false, false, false, nullptr);
+            unit.m_symtab->add_symbol(fn_name, ASR::down_cast<ASR::symbol_t>(fn));
+            unit.m_global_init = s2c(al, fn_name);
         }
 
         // Every initializer the program can observe runs before its first
@@ -645,6 +803,9 @@ namespace {
 // happen. It is never touched here, in any mode.
 void strip_run_once_guard(Allocator &al, ASR::Function_t *fn) {
     if (fn->n_body != 1 || !ASR::is_a<ASR::If_t>(*fn->m_body[0])) return;
+    if (fn->m_symtab->get_symbol(ASRUtils::global_init_guard_name) == nullptr) {
+        return;
+    }
     ASR::If_t *guard = ASR::down_cast<ASR::If_t>(fn->m_body[0]);
     // The first statement inside is the one that marks the guard as taken.
     LCOMPILERS_ASSERT(guard->n_body >= 1);
@@ -656,7 +817,8 @@ void strip_run_once_guard(Allocator &al, ASR::Function_t *fn) {
     fn->m_symtab->erase_symbol(ASRUtils::global_init_guard_name);
 }
 
-void strip_run_once_guards(ASR::TranslationUnit_t &unit, Allocator &al) {
+void strip_run_once_guards(ASR::TranslationUnit_t &unit, Allocator &al,
+        bool keep_module_guards) {
     auto strip_of = [&](char *name, SymbolTable *scope) {
         if (name == nullptr) return;
         ASR::symbol_t *sym = scope->get_symbol(name);
@@ -670,6 +832,10 @@ void strip_run_once_guards(ASR::TranslationUnit_t &unit, Allocator &al) {
     strip_of(unit.m_global_init, unit.m_symtab);
     for (auto &item : unit.m_symtab->get_scope()) {
         if (ASR::is_a<ASR::Module_t>(*item.second)) {
+            // Under separate compilation, a module initializer can be called
+            // both by its defining object file's startup hook and by a program
+            // that uses it, so its run-once guard must stay in place.
+            if (keep_module_guards) continue;
             ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(item.second);
             strip_of(m->m_global_init, m->m_symtab);
         } else if (ASR::is_a<ASR::Program_t>(*item.second)) {
@@ -683,9 +849,11 @@ void strip_run_once_guards(ASR::TranslationUnit_t &unit, Allocator &al) {
 
 void pass_global_init_wire(Allocator &al, ASR::TranslationUnit_t &unit,
         const PassOptions &pass_options) {
-    GlobalInitWireVisitor v(al, unit);
+    GlobalInitWireVisitor v(al, unit, pass_options.separate_compilation);
     v.visit_TranslationUnit();
-    if (pass_options.fast) strip_run_once_guards(unit, al);
+    if (pass_options.fast) {
+        strip_run_once_guards(unit, al, pass_options.separate_compilation);
+    }
     PassUtils::UpdateDependenciesVisitor u(al);
     u.visit_TranslationUnit(unit);
 }
