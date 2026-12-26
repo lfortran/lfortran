@@ -1600,6 +1600,7 @@ public:
             void visit_FileOpen(const ASR::FileOpen_t &s) { fail_stmt(s.base.base.loc, "FileOpen"); }
             void visit_FileClose(const ASR::FileClose_t &s) { fail_stmt(s.base.base.loc, "FileClose"); }
             void visit_FileRead(const ASR::FileRead_t &s) { fail_stmt(s.base.base.loc, "FileRead"); }
+            void visit_FileReadItem(const ASR::FileReadItem_t &s) { fail_stmt(s.base.base.loc, "FileReadItem"); }
             void visit_FileWrite(const ASR::FileWrite_t &s) { fail_stmt(s.base.base.loc, "FileWrite"); }
             void visit_FileBackspace(const ASR::FileBackspace_t &s) { fail_stmt(s.base.base.loc, "FileBackspace"); }
             void visit_FileRewind(const ASR::FileRewind_t &s) { fail_stmt(s.base.base.loc, "FileRewind"); }
@@ -5981,6 +5982,9 @@ public:
     void visit_FileRead(const FileRead_t& x) {
         require(x.m_overloaded == nullptr || x.n_values == 0,
             "FileRead::m_values must be empty when m_overloaded is set");
+        require(x.n_body == 0 || (x.n_values == 0 && x.m_overloaded == nullptr
+                && x.m_nml == nullptr),
+            "FileRead::m_body must be the only input list of the statement");
         for (auto *output : {x.m_iostat, x.m_iomsg, x.m_size, x.m_id}) {
             verify_association_definable(output);
         }
@@ -6001,7 +6005,26 @@ public:
         if (check_string_format_array_args && !x.m_overloaded && !x.m_nml) {
             verify_transfer_arrays(x.m_unit, x.m_values, x.n_values, true);
         }
+        bool inside_read_body_copy = inside_read_body;
+        inside_read_body = x.n_body > 0;
         BaseWalkVisitor<VerifyVisitor>::visit_FileRead(x);
+        inside_read_body = inside_read_body_copy;
+    }
+
+    bool inside_read_body = false;
+
+    void visit_FileReadItem(const FileReadItem_t& x) {
+        require(inside_read_body, "FileReadItem must be in the body of a FileRead");
+        verify_io_item_definable(x.m_value, true);
+        require((x.m_last == nullptr) == (x.m_count == nullptr) &&
+                (x.m_count == nullptr || (ASR::is_a<ASR::ArrayItem_t>(*x.m_value) &&
+                    ASR::is_a<ASR::ArrayItem_t>(*x.m_last))),
+            "FileReadItem::m_count needs the first and the last array element");
+        if (check_string_format_array_args) {
+            ASR::expr_t* value = x.m_value;
+            verify_transfer_arrays(nullptr, &value, 1, true);
+        }
+        BaseWalkVisitor<VerifyVisitor>::visit_FileReadItem(x);
     }
 
     void visit_FileOpen(const FileOpen_t &x) {

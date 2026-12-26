@@ -198,6 +198,7 @@
             :rec nil
             :pad nil
             :decimal nil
+            :body []
           )
           (FileWrite
             :label -1

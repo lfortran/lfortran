@@ -36,6 +36,7 @@ FileEndfile
 FileInquire
 FileOpen
 FileRead
+FileReadItem
 FileRewind
 FileWrite
 Flush

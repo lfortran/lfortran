@@ -3111,6 +3111,16 @@ public:
         return true;
     }
 
+    static bool contains_derived_type_item(ASR::expr_t* item) {
+        if (!ASR::is_a<ASR::ImpliedDoLoop_t>(*item)) {
+            return ASR::is_a<ASR::StructType_t>(
+                *ASRUtils::extract_type(ASRUtils::expr_type(item)));
+        }
+        ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(item);
+        return std::any_of(idl->m_values, idl->m_values + idl->n_values,
+            contains_derived_type_item);
+    }
+
     // Expands the implied-do loops of a READ input list. The backend does a
     // formatted READ with a nested implied-do loop as one data transfer that
     // runs its loops. So such a READ keeps its list unexpanded if the
@@ -4664,7 +4674,16 @@ public:
                         ASR::down_cast<ASR::ImpliedDoLoop_t>(a_values_vec[i]));
                 }
             }
-            expand_implied_do_loops_for_read(a_values_vec, post_stmts, a_fmt != nullptr);
+            // The implied_do_loops pass lowers the loops of any other READ,
+            // but a defined input procedure is only found for a single item.
+            bool has_derived_type_item = false;
+            for (size_t i = 0; i < a_values_vec.size(); i++) {
+                has_derived_type_item = has_derived_type_item ||
+                    contains_derived_type_item(a_values_vec[i]);
+            }
+            if (a_fmt != nullptr || has_derived_type_item) {
+                expand_implied_do_loops_for_read(a_values_vec, post_stmts, a_fmt != nullptr);
+            }
             if (a_nml) {
                 auto *group = ASR::down_cast<ASR::Namelist_t>(
                     ASRUtils::symbol_get_past_external(a_nml));
@@ -5268,7 +5287,7 @@ public:
                 } else if (_type == AST::decl_stmtType::Read) {
                     tmp = ASR::make_FileRead_t(al, loc, m_label, a_unit, a_fmt, a_iomsg,
                         a_iostat, a_advance, a_size, a_id, a_pos, a_values_vec.p, a_values_vec.size(),
-                        nullptr, formatted, a_nml, a_rec, a_pad, a_decimal);
+                        nullptr, formatted, a_nml, a_rec, a_pad, a_decimal, nullptr, 0);
                     print_statements[tmp] = std::make_pair(&r->base, label);
                 }
                 if (has_read_labels) {
@@ -5472,7 +5491,7 @@ public:
                             dup_or_null(a_id), item_pos, nullptr, 0,
                             multi_unformatted_overloads[vi],
                             false, nullptr, item_rec, dup_or_null(a_pad),
-                            dup_or_null(a_decimal)));
+                            dup_or_null(a_decimal), nullptr, 0));
                     }
                     group_stmts.push_back(al, item_stmt);
                     vi++;
@@ -5510,7 +5529,7 @@ public:
                             dup_or_null(a_id), item_pos, non_dtio_vals.p,
                             non_dtio_vals.size(), nullptr,
                             false, nullptr, item_rec, dup_or_null(a_pad),
-                            dup_or_null(a_decimal)));
+                            dup_or_null(a_decimal), nullptr, 0));
                     }
                     group_stmts.push_back(al, item_stmt);
                     if (non_dtio_i32_iostat_sym != nullptr) {
@@ -5633,7 +5652,7 @@ public:
                a_iostat, a_advance, a_size, a_id, a_pos,
                overloaded_stmt != nullptr ? nullptr : a_values_vec.p,
                overloaded_stmt != nullptr ? 0 : a_values_vec.size(),
-               overloaded_stmt, formatted, a_nml, a_rec, a_pad, a_decimal);
+               overloaded_stmt, formatted, a_nml, a_rec, a_pad, a_decimal, nullptr, 0);
         }
 
         if (separate_leading_blank) {

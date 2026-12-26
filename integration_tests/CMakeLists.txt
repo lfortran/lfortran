@@ -6407,6 +6407,8 @@ RUN(NAME read_140 LABELS gfortran llvm) # list-directed READ with vector-subscri
 RUN(NAME read_vector_subscript_01 LABELS gfortran llvm)
 RUN(NAME read_implied_do_bounds_01 LABELS gfortran llvm EXTRA_ARGS --legacy-array-sections) # subscripts of (a(i), i=1,n) in a READ within the bounds
 RUN(NAME read_implied_do_bounds_02 FAIL LABELS gfortran llvm NO_FAST GFORTRAN_ARGS -fcheck=bounds) # ... and past the end of the array
+RUN(NAME read_implied_do_count_01 LABELS gfortran llvm) # READ loops whose steps or variables are near the largest integer
+RUN(NAME read_implied_do_count_02 FAIL LABELS gfortran llvm NO_FAST GFORTRAN_ARGS -fcheck=bounds) # ... and that leave the array
 RUN(NAME read_141 LABELS gfortran llvm) # READ without items from unit 5 connected to a file
 RUN(NAME read_component_of_array_01 LABELS gfortran llvm) # READ into a component of each element of an array
 RUN(NAME read_error_01 LABELS gfortran llvm) # an error in an item ends the READ, and the next READ starts at the next record
@@ -6434,6 +6436,15 @@ RUN(NAME read_implied_do_substring_01 LABELS gfortran llvm) # substring items in
 RUN(NAME read_implied_do_kind_1 LABELS gfortran llvm) # implied-do READ whose loop variable kind differs from its bounds
 RUN(NAME read_inline_function_01 LABELS gfortran llvm) # with --fast, a function in the input list of a READ is not called before it
 RUN(NAME read_implied_do_auto_01 LABELS gfortran llvm) # implied-do READ into automatic arrays (#21229)
+RUN(NAME read_array_kinds_01 LABELS gfortran llvm) # scalars, arrays and loops of several integer and logical kinds, without a format
+RUN(NAME read_array_char_eof_01 LABELS gfortran llvm) # character array elements after the end of a stream file keep their values
+RUN(NAME read_array_char_eof_02 FAIL LABELS gfortran llvm) # ... and the end without IOSTAT= is an error
+RUN(NAME read_item_order_01 LABELS gfortran llvm) # bounds and subscripts of READ items that use the items before them
+RUN(NAME read_item_order_02 LABELS gfortran llvm) # ... and are not used after an error
+RUN(NAME read_item_order_03 LABELS llvm) # ... and call no function then (GFortran does)
+RUN(NAME read_item_order_04 LABELS gfortran llvm) # ... and are lowered like any other statement
+RUN(NAME read_item_order_05 LABELS gfortran llvm) # ... and pass a component of an array to a function (#21969)
+RUN(NAME read_item_order_06 LABELS gfortran llvm)
 RUN(NAME read_formatted_array_loop_01 LABELS gfortran llvm) # a formatted READ into an array in a loop does not use more stack on every iteration (#21414)
 RUN(NAME read_unconnected_unit_01 LABELS gfortran llvm)
 RUN(NAME write_direct_record_01 LABELS gfortran llvm) # REC= and record length of an unformatted direct access WRITE
@@ -8016,6 +8027,7 @@ RUN(NAME openmp_66 LABELS llvm_omp  gfortran GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_67 LABELS llvm_omp  gfortran GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_68 LABELS llvm_omp  gfortran GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_69 LABELS llvm_omp  gfortran GFORTRAN_ARGS -fopenmp)
+RUN(NAME openmp_read_item_order_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_70 LABELS metal cuda EXTRA_ARGS --openmp)
 RUN(NAME openmp_71 LABELS metal cuda EXTRA_ARGS --openmp)
 RUN(NAME openmp_72 LABELS metal cuda EXTRA_ARGS --openmp)

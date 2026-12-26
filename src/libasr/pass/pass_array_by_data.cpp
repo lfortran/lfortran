@@ -85,6 +85,7 @@ public:
                 xx.m_nml = new_nml;
             }
         }
+        ASR::BaseWalkVisitor<BlockCallRemapper>::visit_FileRead(x);
     }
 
     void visit_FileWrite(const ASR::FileWrite_t& x) {

@@ -2205,7 +2205,29 @@ public:
         }
         handle_line_truncation(r, 2);
         r += "\n";
+        // Fortran has no statement for one item of a READ that has been
+        // lowered, so its body is only shown as comments
+        std::string indent_copy = indent;
+        indent = "";
+        for (size_t i = 0; i < x.n_body; i++) {
+            visit_stmt(*x.m_body[i]);
+            std::istringstream lines(src);
+            for (std::string line; std::getline(lines, line);) {
+                r += indent_copy + "! " + line + "\n";
+            }
+        }
+        indent = indent_copy;
         src = r;
+    }
+
+    void visit_FileReadItem(const ASR::FileReadItem_t &x) {
+        visit_expr(*x.m_value);
+        std::string r = indent + "read item " + src;
+        if (x.m_last) {
+            visit_expr(*x.m_last);
+            r += ", ..., " + src;
+        }
+        src = r + "\n";
     }
 
     // void visit_FileBackspace(const ASR::FileBackspace_t &x) {}

@@ -7593,6 +7593,24 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         CallReplacerOnExpressionsVisitor::visit_FileWrite(x);
     }
 
+    void visit_FileReadItem(const ASR::FileReadItem_t& x) {
+        ASR::expr_t*& value = const_cast<ASR::FileReadItem_t&>(x).m_value;
+        if ((ASR::is_a<ASR::ComplexRe_t>(*value) || ASR::is_a<ASR::ComplexIm_t>(*value)) &&
+                ASRUtils::is_array(ASRUtils::expr_type(value))) {
+            bind_complex_part_target(value);
+        } else if (body_after_curr_stmt != nullptr && !inside_where &&
+                is_definable_array_substring(value)) {
+            value = copy_in_copy_out_expr(value, true, "_file_read_");
+        } else {
+            // A section becomes a pointer to it, which the next visitor
+            // puts in its place
+            ASR::expr_t** values = &value;
+            size_t n_values = 1;
+            visit_IO(values, n_values, "file_read");
+        }
+        CallReplacerOnExpressionsVisitor::visit_FileReadItem(x);
+    }
+
     void visit_FileRead(const ASR::FileRead_t& x) {
         // For FileRead, skip ImpliedDoLoop (handled directly in codegen)
         // Process only non-ImpliedDoLoop values through visit_IO. An array
