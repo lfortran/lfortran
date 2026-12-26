@@ -4909,14 +4909,19 @@ public:
             v = try_declare_implicit_variable(loc, var_name);
             if (!v) {
                 if (_processing_dimensions && !compiler_options.std_f23_conformance) {
-                    // Declare an implicit variable with integer type
+                    // Declare an implicit variable with integer type. It is a
+                    // dummy argument, or a variable that a later COMMON
+                    // statement puts in a common block.
+                    ASR::intentType intent = current_common_block_objects.count(
+                        var_name) > 0 && !is_current_dummy_arg(var_name)
+                        ? ASRUtils::intent_local : ASRUtils::intent_unspecified;
                     ASR::ttype_t *type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, compiler_options.po.default_integer_kind));
                     SetChar variable_dependencies_vec;
                     variable_dependencies_vec.reserve(al, 1);
                     ASRUtils::collect_variable_dependencies(al, variable_dependencies_vec, type);
                     v = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(al, loc,
                         current_scope, s2c(al, var_name), variable_dependencies_vec.p,
-                        variable_dependencies_vec.size(), ASRUtils::intent_unspecified, nullptr, nullptr,
+                        variable_dependencies_vec.size(), intent, nullptr, nullptr,
                         ASR::storage_typeType::Default, type, nullptr,
                         current_procedure_abi_type, ASR::Public,
                         ASR::presenceType::Required, false));
