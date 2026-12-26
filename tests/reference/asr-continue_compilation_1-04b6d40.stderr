@@ -9258,6 +9258,36 @@ semantic error: output of an implied-do loop with run-time bounds or step and va
 7693 |     print *, (i, x, i=1,n)  ! {Error} run-time bounds or step is not supported yet
      |                         ~ not a constant expression
 
+semantic error: The end expression of the implied do loop must be a scalar integer, not real(4)
+    --> tests/errors/continue_compilation_1.f90:7703:24
+     |
+7703 |     data (b(i), i = 1, 4.2) / 4*0 /  ! {Error} The end expression of the implied do loop must be a scalar integer, not real(4)
+     |                        ^^^ 
+
+semantic error: The end expression of the implied do loop must be a scalar integer, not logical(4)
+    --> tests/errors/continue_compilation_1.f90:7704:28
+     |
+7704 |     print *, (a(i), i = 1, l)  ! {Error} The end expression of the implied do loop must be a scalar integer, not logical(4)
+     |                            ^ 
+
+semantic error: The start expression of the implied do loop must be a scalar integer, not integer(4)[:]
+    --> tests/errors/continue_compilation_1.f90:7705:25
+     |
+7705 |     print *, (a(i), i = n, 4)  ! {Error} The start expression of the implied do loop must be a scalar integer, not integer(4)[:]
+     |                         ^ 
+
+semantic error: The increment expression of the implied do loop must be a scalar integer, not string
+    --> tests/errors/continue_compilation_1.f90:7706:31
+     |
+7706 |     print *, (a(i), i = 1, 4, "a")  ! {Error} The increment expression of the implied do loop must be a scalar integer, not string
+     |                               ^^^ 
+
+semantic error: The end expression of the implied do loop must be a scalar integer, not real(4)
+    --> tests/errors/continue_compilation_1.f90:7707:21
+     |
+7707 |     a = [(i, i = 1, r)]  ! {Error} The end expression of the implied do loop must be a scalar integer, not real(4)
+     |                     ^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

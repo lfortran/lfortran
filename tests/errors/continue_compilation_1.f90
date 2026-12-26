@@ -7693,3 +7693,16 @@ subroutine cc1_implied_do_character_array_component(x, k, n)
     print *, (i, x, i=1,n)  ! {Error} run-time bounds or step is not supported yet
     print '(*(2i0,2a))', (i, x(i), i=1,n)
 end subroutine
+
+! The start, end and increment of an implied DO loop are scalar integers; only
+! an input/output list accepts real ones, with a warning
+subroutine cc1_implied_do_control()
+    integer :: i, a(4), n(1), b(4)
+    logical :: l
+    real :: r
+    data (b(i), i = 1, 4.2) / 4*0 /  ! {Error} The end expression of the implied do loop must be a scalar integer, not real(4)
+    print *, (a(i), i = 1, l)  ! {Error} The end expression of the implied do loop must be a scalar integer, not logical(4)
+    print *, (a(i), i = n, 4)  ! {Error} The start expression of the implied do loop must be a scalar integer, not integer(4)[:]
+    print *, (a(i), i = 1, 4, "a")  ! {Error} The increment expression of the implied do loop must be a scalar integer, not string
+    a = [(i, i = 1, r)]  ! {Error} The end expression of the implied do loop must be a scalar integer, not real(4)
+end subroutine cc1_implied_do_control
