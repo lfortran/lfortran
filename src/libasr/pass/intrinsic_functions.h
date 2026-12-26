@@ -8604,6 +8604,16 @@ namespace StringConcat {
         if (s1_char) memcpy(result + phys_s0, s1_char, phys_s1);
         result[phys_s0 + phys_s1] = '\0';
 
+        // The length of the type depends on the loop variable for an item of
+        // an implied do loop, e.g. `repeat("a", i)//"b"`
+        int64_t value_len;
+        if (!extract_value(ASR::down_cast<ASR::String_t>(
+                extract_type(value_type))->m_len, value_len)) {
+            value_type = ASRBuilder(al, loc).String(
+                make_ConstantWithType(make_IntegerConstant_t, s0_len + s1_len, int32, loc),
+                ASR::string_length_kindType::ExpressionLength,
+                ASR::string_physical_typeType::DescriptorString, s0_type->m_kind);
+        }
         return make_ConstantWithType(make_StringConstant_t, result, value_type, loc);
     }
 
