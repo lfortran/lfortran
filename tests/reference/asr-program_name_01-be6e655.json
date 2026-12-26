@@ -1,0 +1,13 @@
+{
+    "basename": "asr-program_name_01-be6e655",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/program_name_01.f90",
+    "infile_hash": "3061119e624463c12fc02a6e62900c572de37e2747e9d99aea88e188",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-program_name_01-be6e655.stderr",
+    "stderr_hash": "8a24b83523f56ec7655a3f6bbe30d92be1a7067ae1e6dfce503dc16e",
+    "returncode": 1
+}

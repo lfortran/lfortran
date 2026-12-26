@@ -156,6 +156,10 @@ bool is_iso_c_null_symbol(SymbolTable* scope, ASR::symbol_t* sym);
 bool is_iso_c_ptr_type_symbol(SymbolTable* scope, ASR::symbol_t* sym);
 bool is_iso_c_funptr_type_symbol(SymbolTable* scope, ASR::symbol_t* sym);
 bool is_iso_fortran_env_team_type_symbol(SymbolTable* scope, ASR::symbol_t* sym);
+bool is_iso_fortran_env_event_type_symbol(SymbolTable* scope, ASR::symbol_t* sym);
+// Whether `sym` is the type `type_name` of the intrinsic iso_fortran_env
+bool is_iso_fortran_env_type_symbol(SymbolTable* scope, ASR::symbol_t* sym,
+    const std::string &type_name);
 ASR::cptr_kindType cptr_kind_from_type_declaration(SymbolTable* scope,
         ASR::symbol_t* type_decl);
 ASR::ttype_t* make_cptr_type(Allocator& al, const Location& loc,
@@ -678,6 +682,17 @@ static inline ASR::expr_t* get_past_array_physical_cast(ASR::expr_t* x) {
         return x;
     }
     return get_past_array_physical_cast(ASR::down_cast<ASR::ArrayPhysicalCast_t>(x)->m_arg);
+}
+
+// The array whose elements have the length of the elements of `x`: `reshape`
+// does not change the length, so it is the source of a (nested) `reshape`.
+static inline ASR::expr_t* get_string_length_source(ASR::expr_t* x) {
+    ASR::expr_t* array = get_past_array_physical_cast(x);
+    if( !ASR::is_a<ASR::ArrayReshape_t>(*array) ) {
+        return x;
+    }
+    return get_string_length_source(
+        ASR::down_cast<ASR::ArrayReshape_t>(array)->m_array);
 }
 
 // `x` past any ArrayPhysicalCast and StringPhysicalCast, which change only
@@ -1607,6 +1622,10 @@ static inline bool is_type_bound_generic(ASR::symbol_t *sym) {
     return owner != nullptr && ASR::is_a<ASR::symbol_t>(*owner)
         && ASR::is_a<ASR::Struct_t>(*ASR::down_cast<ASR::symbol_t>(owner));
 }
+
+// The type-bound generic `name` of the derived type of `operand`, which may be
+// an array, or of the nearest type that it extends; null if there is none.
+ASR::symbol_t* type_bound_generic(ASR::expr_t* operand, const std::string &name);
 
 // Whether `sym` is a symbol of `scope` or of a scope that contains it.
 static inline bool is_symbol_of_scope_chain(SymbolTable *scope, ASR::symbol_t *sym) {
@@ -2684,6 +2703,12 @@ ASR::asr_t* getStructInstanceMember_t(Allocator& al, const Location& loc,
 ASR::symbol_t* host_generic(ASR::symbol_t* generic, const std::string &name,
     bool is_function);
 
+// Whether the rank of an operand of a defined operation agrees with the dummy
+// argument: the ranks are equal, unless the function is elemental or the dummy
+// is assumed-rank. The extents of explicit-shape dummies are not compared.
+bool operand_rank_matches_dummy(ASR::ttype_t* operand_type,
+    ASR::ttype_t* dummy_type, bool is_elemental);
+
 // The intrinsic operator `intrinsic_op_name` is looked up in `curr_scope`,
 // or is `generic` if given.
 bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
@@ -3274,19 +3299,10 @@ ImpliedDoExpansion expand_implied_do_loop(Allocator &al,
     ASR::ImpliedDoLoop_t* idl, Vec<ASR::expr_t*> &result,
     uint64_t max_values = std::numeric_limits<uint64_t>::max());
 
-// Flattens one iteration's values of `idl` (expanding any constant-bound
-// nested implied-do loops that do not reuse an enclosing loop variable) into
-// `items` and returns whether every item can be stored in a temporary struct
-// (see `wrap_tuple_io_items` in the `implied_do_loops` pass).
-bool flatten_tuple_io_items(Allocator &al, ASR::ImpliedDoLoop_t* idl,
-    Vec<ASR::expr_t*> &items,
-    const std::vector<ASR::symbol_t*> &enclosing = {});
-
-// Whether the formatted output implied-do loop `idl` with values of different
-// types can be lowered by wrapping each iteration's values into a temporary
-// struct (see `wrap_tuple_io_items` in the `implied_do_loops` pass).
-bool can_wrap_tuple_io_items(Allocator &al, ASR::ImpliedDoLoop_t* idl,
-    std::vector<ASR::symbol_t*> enclosing = {});
+// Whether the values of the formatted output implied-do loop `idl`, which have
+// different types, can be stored in an array of a derived type (see
+// `stored_io_items` in the `implied_do_loops` pass).
+bool can_store_io_items(ASR::ImpliedDoLoop_t* idl);
 
 // Returns a copy of `expr`, a value of an implied-do loop with the variable
 // `var`, with every reference to `var` replaced by `value`, e.g. the value
@@ -4723,12 +4739,38 @@ class ExprStmtWithScopeDuplicator: public ASR::BaseExprStmtDuplicator<ExprStmtWi
     public:
     SymbolTable* current_scope;
     bool use_resolve_symbol = false;
+    // The scope of the block that `current_scope` is a copy of
+    SymbolTable* original_scope = nullptr;
     ExprStmtWithScopeDuplicator(Allocator &al, SymbolTable* current_scope): BaseExprStmtDuplicator(al), current_scope(current_scope) {}
+
+    // The scope to look up the name of `symbol` from. The copied blocks whose
+    // originals lie between the reference and the declaration of `symbol` are
+    // skipped: they can declare another symbol of the same name, such as the
+    // associate name in the block `x => x` of a SELECT TYPE (x) construct.
+    SymbolTable* lookup_scope(ASR::symbol_t* symbol) {
+        auto is_block = [](SymbolTable* scope) {
+            if (scope == nullptr || scope->asr_owner == nullptr ||
+                    !ASR::is_a<ASR::symbol_t>(*scope->asr_owner)) {
+                return false;
+            }
+            ASR::symbol_t* owner = ASR::down_cast<ASR::symbol_t>(scope->asr_owner);
+            return ASR::is_a<ASR::Block_t>(*owner) ||
+                ASR::is_a<ASR::AssociateBlock_t>(*owner);
+        };
+        SymbolTable* declared_in = ASRUtils::symbol_parent_symtab(symbol);
+        SymbolTable* copy = current_scope;
+        for (SymbolTable* scope = original_scope;
+                scope != declared_in && is_block(scope) && is_block(copy);
+                scope = scope->parent) {
+            copy = copy->parent;
+        }
+        return copy;
+    }
 
     ASR::asr_t* duplicate_Var(ASR::Var_t* x) {
         std::string name = ASRUtils::symbol_name(x->m_v);
         ASR::symbol_t* m_v = use_resolve_symbol
-            ? current_scope->resolve_symbol(name)
+            ? lookup_scope(x->m_v)->resolve_symbol(name)
             : current_scope->get_symbol(name);
         if (m_v == nullptr) {
             return ASR::make_Var_t(al, x->base.base.loc, x->m_v);
@@ -4905,10 +4947,11 @@ class SymbolDuplicator {
         SymbolTable* destination_symtab);
 
     // Re-duplicate the statements of a Block/AssociateBlock body inside
-    // the new scope `new_symtab`, resolving every symbol reference
-    // through the new scope chain. Returns false (leaving `new_body`
-    // unusable) if any statement could not be duplicated.
+    // the new scope `new_symtab`, a copy of `orig_symtab`, resolving every
+    // symbol reference through the new scope chain. Returns false (leaving
+    // `new_body` unusable) if any statement could not be duplicated.
     bool reduplicate_body_in_scope(SymbolTable *new_symtab,
+            SymbolTable *orig_symtab,
             ASR::stmt_t **orig_body, size_t orig_n_body,
             Vec<ASR::stmt_t*> &new_body);
 
@@ -5770,6 +5813,18 @@ T* set_data_complex(T* data, ASR::expr_t** a_args, size_t n_args) {
     return data;
 }
 
+// The storage of `len` characters of kind `kind` with the value `s`, padded
+// with blanks or truncated: one byte for each character of default kind, and
+// the code point in `kind` bytes for another kind.
+std::string string_constant_storage(const ASR::StringConstant_t* s,
+    int64_t len, int kind);
+
+// Pads `storage` with blanks, or truncates it, to `len` characters of kind
+// `kind`.
+void resize_character_storage(std::string &storage, int64_t len, int kind);
+
+// The data of an ArrayConstant. The characters of a string are stored as by
+// `string_constant_storage`.
 void* set_ArrayConstant_data(ASR::expr_t** a_args, size_t n_args, ASR::ttype_t* a_type);
 
 int64_t get_ArrayConstant_data_size(size_t n_args, ASR::ttype_t* a_type);
@@ -5789,6 +5844,11 @@ inline ASR::asr_t* make_ArrayConstant_t_util(Allocator &al,
     return ASR::make_ArrayConstant_t(
         al, loc, n_data, data, array_type, storage_format);
 }
+
+// Converts a string constant to the character kind `kind`; its length does not
+// change. Returns nullptr if the constant cannot be converted.
+ASR::expr_t* convert_string_constant_kind(Allocator& al, const Location& loc,
+    ASR::StringConstant_t* s, int kind);
 
 // pad (with ' ') or trim character string 'value'
 ASR::expr_t* adjust_character_length(ASR::expr_t* value, int64_t lhs_len, int64_t rhs_len, const Location& loc, Allocator& al);
@@ -5923,6 +5983,14 @@ inline bool is_stringToArray_cast_needed(ASR::ttype_t* const argument_ty, ASR::t
 
 ASR::Cast_t* cast_string_to_array(Allocator &al, ASR::expr_t* const string_expr, ASR::ttype_t* const array_type);
 
+// The declared length of an array dummy of default character kind that is passed
+// as a pointer to its data. The actual argument is associated with such a dummy
+// by the sequence of its characters, so its elements can have another length
+// (F2023 15.5.2.12). A null pointer if the length is assumed, or if the
+// arguments are not such character arrays.
+ASR::expr_t* get_sequence_dummy_string_length(ASR::ttype_t* arg_type,
+    ASR::ttype_t* dummy_type, ASR::array_physical_typeType cast_physical_type);
+
 void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
     ASR::call_arg_t* a_args, size_t n_args, ASR::expr_t* a_dt, ASR::stmt_t** cast_stmt,
     bool implicit_argument_casting, SymbolTable* current_scope = nullptr, std::optional<std::reference_wrapper<SetChar>> current_function_dependencies = std::nullopt);
@@ -5960,12 +6028,26 @@ ASR::asr_t* make_SubroutineCall_t_util(
 /*
     Checks if the function `f` is elemental and any of argument in
     `args` is an array type, if yes, it returns the first array
-    argument, otherwise returns nullptr
+    argument, otherwise returns nullptr. An argument of an optional
+    dummy is returned only if there is no other array: it can be absent,
+    and has no shape then (F2018 15.5.2.12).
 */
 ASR::expr_t* find_first_array_arg_if_elemental(
     const ASR::Function_t* f,
     const Vec<ASR::call_arg_t>& args
 );
+
+// The array argument that the elemental reference `call` has the shape of, or
+// nullptr if there is none
+ASR::expr_t* elemental_call_shape_arg(const ASR::FunctionCall_t& call);
+
+// The type of a defined binary operation by the elemental function `f` with an
+// array operand: `type`, that of the function result, with the shape of the
+// first array operand. nullptr if `f` is not elemental or both operands are
+// scalars. The passed object of a type-bound operator is not in the argument
+// list of the call, so the shape has to come from the operands.
+ASR::ttype_t* elemental_operation_type(Allocator& al, const ASR::Function_t* f,
+    ASR::ttype_t* type, ASR::expr_t* left, ASR::expr_t* right);
 
 static inline void promote_ints_to_kind_8(ASR::expr_t** m_args, size_t n_args,
     Allocator& al, const Location& loc) {

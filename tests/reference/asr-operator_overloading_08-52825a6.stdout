@@ -105,26 +105,19 @@
                     (Print
                         (StringFormat
                             ()
-                            [(OverloadedBinOp
-                                (Var 5 a)
-                                Div
-                                (IntegerConstant 0 (Integer 4) Decimal)
-                                (Integer 4)
-                                ()
-                                (FunctionCall
-                                    5 custom_div@~div
-                                    5 ~div
-                                    [((Var 5 a))
-                                    ((IntegerConstant 0 (Integer 4) Decimal))]
-                                    (StructType
-                                        [(Integer 4)]
-                                        []
-                                        .true.
-                                        .false.
-                                    )
-                                    ()
-                                    ()
+                            [(FunctionCall
+                                5 custom_div@~div
+                                5 ~div
+                                [((Var 5 a))
+                                ((IntegerConstant 0 (Integer 4) Decimal))]
+                                (StructType
+                                    [(Integer 4)]
+                                    []
+                                    .true.
+                                    .false.
                                 )
+                                ()
+                                ()
                             )]
                             FormatFortran
                             []

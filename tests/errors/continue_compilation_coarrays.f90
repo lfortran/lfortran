@@ -183,6 +183,27 @@ contains
             deallocate(y)
         end associate
     end subroutine
+    subroutine cc_coarray_associate_scalar_subscript()
+        integer, allocatable :: m(:, :)[:]
+        allocate(m(2, 2)[*])
+        associate (r => m(:, 2))
+            print *, r(1)[1]
+        end associate
+    end subroutine
+    subroutine cc_coarray_associate_vector_subscript()
+        integer, allocatable :: s(:)[:]
+        allocate(s(5)[*])
+        associate (r => s([1, 3]))
+            print *, r(1)[1]
+        end associate
+    end subroutine
+    subroutine cc_coarray_associate_section_reference()
+        integer, allocatable :: s(:)[:]
+        allocate(s(5)[*])
+        associate (r => s(2:4))
+            print *, r(1:2)[1]
+        end associate
+    end subroutine
     subroutine cc_coarray_associate_section_range()
         type(cc_coarray_associate_t) :: d
         allocate(d%v(3)[*])

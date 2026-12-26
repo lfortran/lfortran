@@ -18,6 +18,7 @@ integer(4), dimension(1) :: c
 integer(4), dimension(2) :: d
 type(__module_4_prif_prif_team_type) :: t
 call __module_4_prif_prif_init()
+call __module_4_prif_prif_this_image_no_coarray(this_image=__lfortran_caf_initial_image_index)
 call __module_4_prif_prif_sync_all()
 c = lcompilers_prif_this_image_coarray_corank1_k4(__cac_a__coarray_handle)
 d = lcompilers_prif_this_image_coarray_corank2_k4(__cac_b__coarray_handle)
@@ -87,6 +88,13 @@ interface
         character(len=:, kind=1), allocatable, intent(inout), optional :: errmsg_alloc
         integer(4), intent(out), optional :: stat
     end subroutine __module_4_prif_prif_sync_all
+end interface
+
+interface
+    subroutine __module_4_prif_prif_this_image_no_coarray(team, this_image)
+        type(__module_4_prif_prif_team_type), intent(in), optional :: team
+        integer(4), intent(out) :: this_image
+    end subroutine __module_4_prif_prif_this_image_no_coarray
 end interface
 
 interface

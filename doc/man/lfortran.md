@@ -63,7 +63,7 @@ Boolean and warning flags accept `--no-<flag>` to negate. Run
 - `--std STD`: Standard mode: lf, f23, legacy (default: lf)
 - `--infer`: Enable type inference mode
 - `--fixed-form`: Parse source as fixed-form Fortran
-- `--fixed-form-infer`: Infer fixed form from .f/.F extension
+- `--fixed-form-infer`: Infer fixed form from file extension
 - `--fixed-line-length N`: Fixed-form line length (>=7 or none; default: 72)
 - `--implicit-typing`: Allow implicit typing
 - `--implicit-interface`: Allow implicit procedure interfaces

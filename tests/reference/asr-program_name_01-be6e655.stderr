@@ -1,0 +1,49 @@
+semantic error: 'program_name_01' is the main program and cannot be referenced as a procedure
+  --> tests/errors/program_name_01.f90:24:14
+   |
+24 |     external program_name_01  ! {Error} 'program_name_01' is the main program and cannot be referenced as a procedure
+   |              ^^^^^^^^^^^^^^^ 
+
+semantic error: Symbol 'program_name_01' must be a variable or a procedure
+ --> tests/errors/program_name_01.f90:3:5
+  |
+3 |     program_name_01 = 3  ! {Error} cannot use a 'Program' as a variable
+  |     ^^^^^^^^^^^^^^^ cannot use a 'Program' as a variable
+  |
+2 |    program program_name_01
+  |    ~~~~~~~~~~~~~~~~~~~~~~~...
+...
+  |
+11 |    end program
+  | ...~~~~~~~~~~~ 'program_name_01' declared as a 'Program' here
+
+semantic error: Symbol 'program_name_01' must be a variable or a procedure
+ --> tests/errors/program_name_01.f90:8:9
+  |
+8 |         program_name_01 = 4  ! {Error} cannot use a 'Program' as a variable
+  |         ^^^^^^^^^^^^^^^ cannot use a 'Program' as a variable
+  |
+2 |    program program_name_01
+  |    ~~~~~~~~~~~~~~~~~~~~~~~...
+...
+  |
+11 |    end program
+  | ...~~~~~~~~~~~ 'program_name_01' declared as a 'Program' here
+
+semantic error: Symbol type not supported
+ --> tests/errors/program_name_01.f90:9:9
+  |
+9 |         call program_name_01  ! {Error} Symbol type not supported
+  |         ^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: 'program_name_01' is the main program and cannot be referenced as a procedure
+  --> tests/errors/program_name_01.f90:15:5
+   |
+15 |     call program_name_01  ! {Error} 'program_name_01' is the main program and cannot be referenced as a procedure
+   |     ^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: 'program_name_01' is the main program and cannot be referenced as a procedure
+  --> tests/errors/program_name_01.f90:19:9
+   |
+19 |     y = program_name_01(3.0)  ! {Error} 'program_name_01' is the main program and cannot be referenced as a procedure
+   |         ^^^^^^^^^^^^^^^^^^^^ 

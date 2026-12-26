@@ -93,6 +93,7 @@ integer(4) :: lfortran_implied_do_i1
 integer(4) :: n
 integer(4), pointer :: s
 call __module_4_prif_prif_init()
+call __module_4_prif_prif_this_image_no_coarray(this_image=__lfortran_caf_initial_image_index)
 call __module_4_prif_prif_sync_all()
 n = lcompilers_prif_num_images()
 a = [(lfortran_implied_do_i, lfortran_implied_do_i = 1, 10)]

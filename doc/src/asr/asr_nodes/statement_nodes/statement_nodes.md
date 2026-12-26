@@ -25,6 +25,8 @@ DictInsert
 DoConcurrentLoop
 DoLoop
 ErrorStop
+EventPost
+EventWait
 Exit
 ExplicitDeallocate
 Expr

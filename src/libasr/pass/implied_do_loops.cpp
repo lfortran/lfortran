@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -22,6 +23,51 @@ namespace LCompilers {
 
 using ASR::down_cast;
 using ASR::is_a;
+
+// Whether an item of an implied-do loop is an array or references a function
+// or a constructor, which array_struct_temporary evaluates into a temporary
+class NeedsTemporaryVisitor: public ASR::BaseWalkVisitor<NeedsTemporaryVisitor> {
+private:
+    bool found = false;
+
+public:
+    NeedsTemporaryVisitor() {
+        visit_compile_time_value = false;
+    }
+
+    static bool check(ASR::ImpliedDoLoop_t* idl) {
+        NeedsTemporaryVisitor visitor;
+        for( size_t i = 0; i < idl->n_values; i++ ) {
+            visitor.check_item(idl->m_values[i]);
+        }
+        return visitor.found;
+    }
+
+    void check_item(ASR::expr_t* item) {
+        found = found || ASRUtils::is_array(ASRUtils::expr_type(item));
+        visit_expr(*item);
+    }
+
+    void visit_ImpliedDoLoop(const ASR::ImpliedDoLoop_t& x) {
+        for( size_t i = 0; i < x.n_values; i++ ) {
+            check_item(x.m_values[i]);
+        }
+    }
+
+    void visit_FunctionCall(const ASR::FunctionCall_t& x) {
+        found = found || x.m_value == nullptr;
+    }
+
+    void visit_IntrinsicArrayFunction(const ASR::IntrinsicArrayFunction_t& x) {
+        found = found || x.m_value == nullptr;
+    }
+
+    void visit_ArrayConstructor(const ASR::ArrayConstructor_t& x) {
+        found = found || x.m_value == nullptr;
+    }
+
+    void visit_ttype(const ASR::ttype_t& /*x*/) {}
+};
 
 class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
 
@@ -34,6 +80,9 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
     SymbolTable* current_scope;
     ASR::expr_t* result_var;
     int result_counter;
+    // The start of the names of temporaries. `create_var` reuses a variable
+    // of the same name and type.
+    std::string name_prefix;
     std::map<ASR::expr_t*, ASR::expr_t*>& resultvar2value;
     bool realloc_lhs, allocate_target;
     const LCompilers::PassOptions& pass_options;
@@ -212,11 +261,16 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         ASR::dimension_t* m_dims = nullptr;
         size_t n_dims = ASRUtils::extract_dimensions_from_ttype(type, m_dims);
         if( n_dims > 0 && m_dims[0].m_length != nullptr ) {
-            ASR::expr_t* size = to_index_kind(m_dims[0].m_length);
+            // An extent is zero if the upper bound is below the lower bound
+            auto extent = [&](size_t d) {
+                return to_index_kind(ASRUtils::Max::create_extent(al,
+                    m_dims[d].m_length));
+            };
+            ASR::expr_t* size = extent(0);
             for( size_t d = 1; d < n_dims; d++ ) {
                 if( m_dims[d].m_length == nullptr ) break;
                 ASRUtils::ASRBuilder b(al, expr->base.loc);
-                size = b.Mul(size, to_index_kind(m_dims[d].m_length));
+                size = b.Mul(size, extent(d));
             }
             return size;
         }
@@ -352,10 +406,6 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         }
         int64_t const_elements = 0;
         ASR::expr_t* implied_doloop_size_ = nullptr;
-        // Track whether size came from a runtime expression (e.g. FunctionCall
-        // returning allocatable array) vs a nested ImpliedDoLoop/ArrayConstructor.
-        // The size of the latter may be counted with a loop.
-        bool has_runtime_array_size = false;
         // The number of elements of one iteration, `const_elements` and
         // `implied_doloop_size_` (nullptr if there are none). False if the
         // size of a nested loop or constructor can only be computed with
@@ -364,7 +414,6 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
                 bool clamp_sizes) -> bool {
             const_elements = 0;
             implied_doloop_size_ = nullptr;
-            has_runtime_array_size = false;
             for( size_t i = 0; i < implied_doloop->n_values; i++ ) {
                 if( ASR::is_a<ASR::ImpliedDoLoop_t>(*implied_doloop->m_values[i]) ) {
                     ASR::expr_t* idl_size = get_ImpliedDoLoop_size(
@@ -400,33 +449,13 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
                         if( ASRUtils::is_fixed_size_array(element_type) ) {
                             const_elements += ASRUtils::get_fixed_size_of_array(element_type);
                         } else {
-                            has_runtime_array_size = true;
                             ASR::expr_t* element_array_size = to_index_kind(
                                 get_array_expr_size(implied_doloop->m_values[i]));
-                            // The size expression may reference the loop variable
-                            // (e.g. size(a(i)%values())). Since this expression is
-                            // evaluated before the loop starts, replace the loop
-                            // variable with its start value so the index is valid.
-                            if (ASR::is_a<ASR::Var_t>(*implied_doloop->m_var)) {
-                                ASR::symbol_t* lv_sym = ASR::down_cast<ASR::Var_t>(
-                                    implied_doloop->m_var)->m_v;
-                                ASRUtils::ExprStmtDuplicator dup(al);
-                                element_array_size = dup.duplicate_expr(element_array_size);
-                                class ReplaceLoopVar : public ASR::BaseExprReplacer<ReplaceLoopVar> {
-                                public:
-                                    Allocator& al;
-                                    ASR::symbol_t* sym;
-                                    ASR::expr_t* replacement;
-                                    ReplaceLoopVar(Allocator& a, ASR::symbol_t* s, ASR::expr_t* r)
-                                        : al(a), sym(s), replacement(r) {}
-                                    void replace_Var(ASR::Var_t* x) {
-                                        if (x->m_v == sym) *current_expr = replacement;
-                                    }
-                                };
-                                ReplaceLoopVar replacer(al, lv_sym, implied_doloop->m_start);
-                                replacer.current_expr = &element_array_size;
-                                replacer.replace_expr(element_array_size);
-                            }
+                            // Passes replace expressions in place, so the size
+                            // does not share any with the value.
+                            ASRUtils::ExprStmtDuplicator duplicator(al);
+                            element_array_size = duplicator.duplicate_expr(
+                                element_array_size);
                             if( implied_doloop_size_ == nullptr ) {
                                 implied_doloop_size_ = element_array_size;
                             } else {
@@ -447,12 +476,12 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         if (ASR::is_a<ASR::Var_t>(*implied_doloop->m_var)) {
             loop_var_sym = ASR::down_cast<ASR::Var_t>(implied_doloop->m_var)->m_v;
         }
-        // A nested size that needs statements is taken to depend on the
-        // variable: its statements are put in the loop that counts the
-        // elements.
+        // The size of a value can depend on the variable, as in `(a(i:), i = 1, n)`:
+        // a loop then counts the elements. A nested size that needs
+        // statements is taken to depend on it: its statements are put in the
+        // loop that counts the elements.
         bool inner_depends_on_var = (loop_var_sym != nullptr && (!sized ||
             (implied_doloop_size_ != nullptr &&
-             !has_runtime_array_size &&
              ASRUtils::expr_references_symbol(implied_doloop_size_, loop_var_sym))));
 
         if (inner_depends_on_var) {
@@ -828,6 +857,15 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         return first_len;
     }
 
+    // With --openmp this pass runs twice. The second run must not take the
+    // temporaries of the first one, which can still be in use.
+    void skip_used_result_names(const std::string& suffix) {
+        while (current_scope->get_symbol("__libasr__created__var__" +
+                std::to_string(result_counter) + "_" + suffix)) {
+            result_counter++;
+        }
+    }
+
     bool should_defer_array_constructor_arg(ASR::expr_t* arg) {
         if( arg == nullptr ) return false;
         if( ASR::is_a<ASR::ArrayConstructor_t>(*arg) ) {
@@ -851,18 +889,25 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
             ASR::is_a<ASR::IntrinsicArrayFunction_t>(*arg) ) {
             return true;
         }
+        ASR::expr_t* inner = ASRUtils::get_past_array_physical_cast(arg);
+        while( ASR::is_a<ASR::Cast_t>(*inner) &&
+               ASRUtils::is_array(ASRUtils::expr_type(
+                   ASR::down_cast<ASR::Cast_t>(inner)->m_arg)) ) {
+            inner = ASRUtils::get_past_array_physical_cast(
+                ASR::down_cast<ASR::Cast_t>(inner)->m_arg);
+        }
+        // An element of an array component of an array, as in `w(2:3)%u(1)`,
+        // is shaped like `w(2:3)`. array_struct_temporary copies it.
+        if( ASR::is_a<ASR::ArrayItem_t>(*inner) &&
+            ASRUtils::struct_base_lending_shape(
+                ASR::down_cast<ASR::ArrayItem_t>(inner)) != nullptr ) {
+            return true;
+        }
         // For rank >= 2 array expressions that are not directly indexable
         // (e.g. unary minus `-b`, binary ops `a * 2.0`), PassUtils::visit_ArrayConstructor
         // cannot index them directly with ArrayItem. Defer to array_struct_temporary
         // + array_op which materialize them into a temporary variable first.
         if( ASRUtils::extract_n_dims_from_ttype(arg_type) > 1 ) {
-            ASR::expr_t* inner = ASRUtils::get_past_array_physical_cast(arg);
-            while( ASR::is_a<ASR::Cast_t>(*inner) &&
-                   ASRUtils::is_array(ASRUtils::expr_type(
-                       ASR::down_cast<ASR::Cast_t>(inner)->m_arg)) ) {
-                inner = ASRUtils::get_past_array_physical_cast(
-                    ASR::down_cast<ASR::Cast_t>(inner)->m_arg);
-            }
             if( !ASR::is_a<ASR::Var_t>(*inner) &&
                 !ASR::is_a<ASR::ArrayConstant_t>(*inner) &&
                 !ASR::is_a<ASR::ArraySection_t>(*inner) &&
@@ -874,11 +919,54 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         return false;
     }
 
+    // Replaces each implied-do loop with an item that needs a temporary in
+    // the constructor `x`, which is left to array_struct_temporary, by a
+    // temporary. That pass evaluates such an item once, in front of the
+    // loop, where the variable of the loop is not defined. The constructors
+    // in the other items are replaced for the same reason.
+    void replace_loops_with_array_items(ASR::ArrayConstructor_t* x) {
+        for( size_t i = 0; i < x->n_args; i++ ) {
+            if( ASR::is_a<ASR::ArrayConstructor_t>(*x->m_args[i]) ) {
+                replace_loops_with_array_items(
+                    ASR::down_cast<ASR::ArrayConstructor_t>(x->m_args[i]));
+                continue;
+            }
+            if( !ASR::is_a<ASR::ImpliedDoLoop_t>(*x->m_args[i]) ) {
+                // The constructors in the operands or arguments of the item
+                ASR::expr_t** current_expr_copy = current_expr;
+                bool allocate_target_copy = allocate_target;
+                current_expr = &(x->m_args[i]);
+                allocate_target = false;
+                self().replace_expr(x->m_args[i]);
+                allocate_target = allocate_target_copy;
+                current_expr = current_expr_copy;
+                continue;
+            }
+            if( !NeedsTemporaryVisitor::check(ASR::down_cast<ASR::ImpliedDoLoop_t>(x->m_args[i])) ) {
+                continue;
+            }
+            Vec<ASR::expr_t*> args;
+            args.reserve(al, 1);
+            args.push_back(al, x->m_args[i]);
+            ASR::expr_t* loop = ASRUtils::EXPR(ASR::make_ArrayConstructor_t(al,
+                x->m_args[i]->base.loc, args.p, args.size(), x->m_type, nullptr,
+                x->m_storage_format, x->m_struct_var));
+            ASR::expr_t** current_expr_copy = current_expr;
+            bool allocate_target_copy = allocate_target;
+            current_expr = &(x->m_args[i]);
+            // The target of an assignment gets the size of `x`
+            allocate_target = false;
+            replace_ArrayConstructor(ASR::down_cast<ASR::ArrayConstructor_t>(loop));
+            allocate_target = allocate_target_copy;
+            current_expr = current_expr_copy;
+        }
+    }
+
     void replace_ArrayConstructor(ASR::ArrayConstructor_t* x) {
         // The statements that evaluate a constructor are put in front of
         // the FORALL, where its indices are not defined. A constructor that
-        // depends on them is left to array_struct_temporary, which runs
-        // after the FORALL is lowered to loops.
+        // depends on them is lowered by the forall pass, when the FORALL is
+        // a loop.
         if (depends_on_forall_index(&x->base)) {
             return;
         }
@@ -888,8 +976,10 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         // would expand these into invalid do-loops (e.g. lbound(expr, ...) or
         // ArrayItem on an expression). The downstream passes
         // (array_struct_temporary + array_op) handle these cases properly.
+        // Only its implied-do loops with array items are evaluated here.
         for( size_t i = 0; i < x->n_args; i++ ) {
             if( should_defer_array_constructor_arg(x->m_args[i]) ) {
+                replace_loops_with_array_items(x);
                 return;
             }
         }
@@ -977,7 +1067,8 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         } else if (x->n_args > 0 && x->m_args[0]) {
             struct_var = x->m_args[0];
         }
-        result_var = PassUtils::create_var(result_counter, "_array_constructor_",
+        skip_used_result_names(name_prefix + "_array_constructor_");
+        result_var = PassUtils::create_var(result_counter, name_prefix + "_array_constructor_",
                         loc, result_type_, al, current_scope, struct_var);
         result_counter += 1;
         *current_expr = result_var;
@@ -1050,7 +1141,12 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
             pass_result.push_back(al, allocate_stmt);
         }
         for (size_t i = 0; i < x->n_args; i++) {
-            if(ASR::is_a<ASR::ArrayItem_t>(*x->m_args[i]) || ASR::is_a<ASR::ArraySection_t>(*x->m_args[i]) || ASR::is_a<ASR::FunctionCall_t>(*x->m_args[i])){
+            // The constructors in a scalar item, as in `[a, sum([(f(i), i=1, n)])]`,
+            // are evaluated before it
+            if (!ASRUtils::is_array(ASRUtils::expr_type(x->m_args[i])) ||
+                    ASR::is_a<ASR::ArrayItem_t>(*x->m_args[i]) ||
+                    ASR::is_a<ASR::ArraySection_t>(*x->m_args[i]) ||
+                    ASR::is_a<ASR::FunctionCall_t>(*x->m_args[i])) {
                 ASR::expr_t** temp = current_expr;
                 current_expr = &(x->m_args[i]);
                 self().replace_expr(x->m_args[i]);
@@ -1151,7 +1247,8 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         if (is_named_constant) {
             result_var = PassUtils::create_named_array_constant(al, x, current_scope);
         } else {
-            result_var = PassUtils::create_var(result_counter, "_array_constant_",
+            skip_used_result_names(name_prefix + "_array_constant_");
+            result_var = PassUtils::create_var(result_counter, name_prefix + "_array_constant_",
                             loc, result_type_, al, current_scope, struct_expr);
         }
         result_counter += 1;
@@ -1266,13 +1363,11 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
 
         Allocator& al;
         bool remove_original_statement, allocate_target = false;
-        bool print = false, file_write = false;
         ASR::expr_t* m_unit = nullptr;
         ASR::expr_t* m_iomsg = nullptr;
         ASR::expr_t* m_iostat = nullptr;
         ASR::expr_t* m_decimal = nullptr;
         ASR::expr_t* m_delim = nullptr;
-        ReplaceArrayConstant replacer;
         Vec<ASR::stmt_t*> pass_result;
         // Statements to put after the statement being visited
         Vec<ASR::stmt_t*> pass_result_after;
@@ -1282,22 +1377,23 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
 
     public:
 
+        ReplaceArrayConstant replacer;
+
         int get_index_kind() const {
             return pass_options.descriptor_index_64 ? 8 : 4;
         }
 
         ArrayConstantVisitor(Allocator& al_, const LCompilers::PassOptions& pass_options_) :
         al(al_), remove_original_statement(false),
+        parent_body(nullptr), pass_options(pass_options_),
         replacer(al_, pass_result, remove_original_statement,
-            resultvar2value, pass_options_.realloc_lhs_arrays, allocate_target, pass_options_),
-        parent_body(nullptr), pass_options(pass_options_) {
+            resultvar2value, pass_options_.realloc_lhs_arrays, allocate_target, pass_options_) {
             call_replacer_on_value = false;
             replacer.call_replacer_on_value = false;
             pass_result.n = 0;
             pass_result.reserve(al, 0);
             pass_result_after.n = 0;
             pass_result_after.reserve(al, 0);
-            print = false, file_write = false;
             m_unit = nullptr;
             m_iomsg = nullptr;
             m_iostat = nullptr;
@@ -1334,40 +1430,6 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             replacer.replace_expr(*current_expr);
         }
 
-        // Helper to check if an expression contains StringTrim
-        bool contains_string_trim(ASR::expr_t* expr) {
-            if (!expr) return false;
-            if (ASR::is_a<ASR::IntrinsicElementalFunction_t>(*expr)) {
-                ASR::IntrinsicElementalFunction_t* f = ASR::down_cast<ASR::IntrinsicElementalFunction_t>(expr);
-                if (f->m_intrinsic_id == static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::StringTrim)) {
-                    return true;
-                }
-                // Check arguments recursively
-                for (size_t i = 0; i < f->n_args; i++) {
-                    if (contains_string_trim(f->m_args[i])) return true;
-                }
-            } else if (ASR::is_a<ASR::ImpliedDoLoop_t>(*expr)) {
-                ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(expr);
-                for (size_t i = 0; i < idl->n_values; i++) {
-                    if (contains_string_trim(idl->m_values[i])) return true;
-                }
-            } else if (ASR::is_a<ASR::ArrayConstructor_t>(*expr)) {
-                ASR::ArrayConstructor_t* arr = ASR::down_cast<ASR::ArrayConstructor_t>(expr);
-                for (size_t i = 0; i < arr->n_args; i++) {
-                    if (contains_string_trim(arr->m_args[i])) return true;
-                }
-            }
-            return false;
-        }
-
-        // Check if an implied do loop contains StringTrim in any of its values
-        bool implied_do_loop_has_string_trim(ASR::ImpliedDoLoop_t* idl) {
-            for (size_t i = 0; i < idl->n_values; i++) {
-                if (contains_string_trim(idl->m_values[i])) return true;
-            }
-            return false;
-        }
-
         static bool has_function_call(ASR::expr_t* expr) {
             class HasFunctionCall : public ASR::BaseWalkVisitor<HasFunctionCall> {
                 public:
@@ -1379,6 +1441,20 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             HasFunctionCall has_call;
             has_call.visit_expr(*expr);
             return has_call.found;
+        }
+
+        // Whether `test` holds for a value of `idl` or of a loop nested in it.
+        template <typename Test>
+        static bool any_value(ASR::ImpliedDoLoop_t* idl, const Test& test) {
+            for (size_t i = 0; i < idl->n_values; i++) {
+                ASR::expr_t* value = idl->m_values[i];
+                if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value)
+                        ? any_value(ASR::down_cast<ASR::ImpliedDoLoop_t>(value), test)
+                        : test(value)) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         static void collect_character_items(ASR::ImpliedDoLoop_t* idl,
@@ -1452,13 +1528,41 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             return false;
         }
 
+        // Appends the statements of `pass_result` to `body`. The loop that
+        // evaluates a constructor can have constructors in its items, as in
+        // `[(sum([(i*k, i=1, n)]), k=1, m)]`. Its body is visited like that of
+        // any other loop, so that they are evaluated in every iteration, where
+        // the variable of the loop is defined.
+        void add_generated_statements(Vec<ASR::stmt_t*> &body) {
+            Vec<ASR::stmt_t*> generated;
+            generated.from_pointer_n_copy(al, pass_result.p, pass_result.size());
+            for (size_t j = 0; j < generated.size(); j++) {
+                if (ASR::is_a<ASR::DoLoop_t>(*generated[j])) {
+                    pass_result.n = 0;
+                    pass_result.reserve(al, 1);
+                    Vec<ASR::stmt_t*>* parent_body_copy = parent_body;
+                    parent_body = &body;
+                    // The bounds of the loop can be shared with the size in
+                    // the allocation of the temporary, which must not get
+                    // the constructors that are replaced here
+                    ASRUtils::ExprStmtDuplicator duplicator(al);
+                    duplicator.success = true;
+                    ASR::stmt_t* copy = duplicator.duplicate_stmt(generated[j]);
+                    if (duplicator.success) {
+                        generated.p[j] = copy;
+                    }
+                    visit_stmt(*generated[j]);
+                    parent_body = parent_body_copy;
+                }
+                body.push_back(al, generated[j]);
+            }
+        }
+
         void transform_stmts(ASR::stmt_t **&m_body, size_t &n_body) {
             Vec<ASR::stmt_t*> body;
             body.reserve(al, n_body);
             if( parent_body ) {
-                for (size_t j=0; j < pass_result.size(); j++) {
-                    parent_body->push_back(al, pass_result[j]);
-                }
+                add_generated_statements(*parent_body);
             }
 
             for (size_t i = 0; i < n_body; i++) {
@@ -1471,14 +1575,15 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 parent_body = &body;
                 visit_stmt(*m_body[i]);
                 parent_body = parent_body_copy;
-                for (size_t j = 0; j < pass_result.size(); j++) {
-                    body.push_back(al, pass_result[j]);
-                }
-                if( !remove_original_statement ) {
+                bool keep_original_statement = !remove_original_statement;
+                Vec<ASR::stmt_t*> after;
+                after.from_pointer_n_copy(al, pass_result_after.p, pass_result_after.size());
+                add_generated_statements(body);
+                if( keep_original_statement ) {
                     body.push_back(al, m_body[i]);
                 }
-                for (size_t j = 0; j < pass_result_after.size(); j++) {
-                    body.push_back(al, pass_result_after[j]);
+                for (size_t j = 0; j < after.size(); j++) {
+                    body.push_back(al, after[j]);
                 }
                 pass_result_after.n = 0;
                 remove_original_statement = false;
@@ -1488,6 +1593,45 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             replacer.result_var = nullptr;
             pass_result.n = 0;
             pass_result.reserve(al, 0);
+        }
+
+        // The condition of a DO WHILE is evaluated before every iteration, so
+        // the statements that evaluate its constructors go into the loop:
+        // `do while (sum([n, n]) < 10)` becomes `do while (.true.)`, these
+        // statements and `if (.not. (sum(t) < 10)) exit`.
+        void visit_WhileLoop(const ASR::WhileLoop_t &x) {
+            ASR::WhileLoop_t& xx = const_cast<ASR::WhileLoop_t&>(x);
+            Vec<ASR::stmt_t*> body;
+            body.reserve(al, x.n_body + 1);
+            pass_result.n = 0;
+            pass_result.reserve(al, 1);
+            ASR::expr_t** current_expr_copy = current_expr;
+            current_expr = &xx.m_test;
+            this->call_replacer();
+            current_expr = current_expr_copy;
+            this->visit_expr(*x.m_test);
+            add_generated_statements(body);
+            pass_result.n = 0;
+            transform_stmts(xx.m_body, xx.n_body);
+            transform_stmts(xx.m_orelse, xx.n_orelse);
+            if (body.empty()) {
+                return;
+            }
+            const Location& loc = x.base.base.loc;
+            ASRUtils::ASRBuilder builder(al, loc);
+            Vec<ASR::stmt_t*> exit_body;
+            exit_body.from_pointer_n_copy(al, x.m_orelse, x.n_orelse);
+            exit_body.push_back(al, ASRUtils::STMT(ASR::make_Exit_t(al, loc, x.m_name)));
+            body.push_back(al, ASRUtils::STMT(ASR::make_If_t(al, loc, nullptr,
+                builder.Not(x.m_test), exit_body.p, exit_body.size(), nullptr, 0)));
+            for (size_t i = 0; i < x.n_body; i++) {
+                body.push_back(al, x.m_body[i]);
+            }
+            xx.m_test = builder.logical_true();
+            xx.m_body = body.p;
+            xx.n_body = body.size();
+            xx.m_orelse = nullptr;
+            xx.n_orelse = 0;
         }
 
         void visit_ForAllSingle(const ASR::ForAllSingle_t &x) {
@@ -1598,303 +1742,392 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 ASRUtils::ImpliedDoExpansionBlocker::None;
         }
 
-        ASR::ttype_t* deferred_length_string(const Location& loc, int kind) {
+        // The items that one implied do loop of an output list transfers, as
+        // an array with an element for each iteration (see store_io_items).
+        struct IoItemArray {
+            ASR::ImpliedDoLoop_t* loop = nullptr;
+            // The values of one iteration. A nested loop is nullptr here and
+            // its array is in `nested`.
+            std::vector<ASR::expr_t*> values;
+            std::vector<std::unique_ptr<IoItemArray>> nested;
+            // An element: the value itself, or a derived type `struct_sym`
+            // with a component for each value.
+            ASR::ttype_t* element_type = nullptr;
+            ASR::symbol_t* type_declaration = nullptr;
+            bool is_struct = false;
+        };
+
+        ASR::ttype_t* allocatable_vector(const Location& loc, ASR::ttype_t* element_type,
+                int rank = 1) {
+            Vec<ASR::dimension_t> dims;
+            dims.reserve(al, rank);
+            for (int i = 0; i < rank; i++) {
+                ASR::dimension_t dim;
+                dim.loc = loc;
+                dim.m_start = nullptr;
+                dim.m_length = nullptr;
+                dims.push_back(al, dim);
+            }
             return ASRUtils::TYPE(ASR::make_Allocatable_t(al, loc,
-                ASRUtils::TYPE(ASR::make_String_t(al, loc, kind, nullptr,
-                    ASR::DeferredLength, ASR::DescriptorString))));
+                ASRUtils::make_Array_t_util(al, loc, element_type, dims.p, dims.size(),
+                    ASR::abiType::Source, false,
+                    ASR::array_physical_typeType::DescriptorArray, true)));
         }
 
-        // I/O items may have different character lengths. Store each in a
-        // descriptor member, rather than padding them into a character array,
-        // so one StringFormat consumes the entire implied-do and its siblings.
-        ASR::expr_t* wrap_character_io_items(ASR::expr_t* value) {
-            if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value)) {
-                ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(value);
-                Vec<ASR::expr_t*> values;
-                values.reserve(al, idl->n_values);
-                for (size_t i = 0; i < idl->n_values; i++) {
-                    values.push_back(al, wrap_character_io_items(idl->m_values[i]));
-                }
-                return ASRUtils::EXPR(ASR::make_ImpliedDoLoop_t(al,
-                    value->base.loc, values.p, values.size(), idl->m_var,
-                    idl->m_start, idl->m_end, idl->m_increment,
-                    ASRUtils::expr_type(values[0]), nullptr));
-            }
+        // The type that stores the scalar or array output item `value` at its
+        // own shape and character length, and the declaration of its derived
+        // type.
+        ASR::ttype_t* io_item_type(ASR::expr_t* value, ASR::symbol_t*& type_declaration) {
             const Location& loc = value->base.loc;
-            int kind = ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(value));
-            std::string name = "~io_character_item_" + std::to_string(kind);
-            SymbolTable* global_scope = current_scope;
-            while (global_scope->parent) global_scope = global_scope->parent;
-            ASR::symbol_t* sym = global_scope->get_symbol(name);
-            if (!sym) {
-                SymbolTable* members_scope = al.make_new<SymbolTable>(global_scope);
-                ASRUtils::ASRBuilder b(al, loc);
-                b.Variable(members_scope, "text",
-                    deferred_length_string(loc, kind), ASR::Local);
-                Vec<char*> members;
-                members.reserve(al, 1);
-                members.push_back(al, s2c(al, "text"));
-                sym = ASR::down_cast<ASR::symbol_t>(ASR::make_Struct_t(al,
-                    loc, members_scope, s2c(al, name), nullptr, nullptr, 0,
-                    members.p, members.size(), nullptr, 0, ASR::Source,
-                    ASR::Public, false, false, false, nullptr, 0, nullptr,
-                    nullptr, nullptr, 0, nullptr));
-                ASR::down_cast<ASR::Struct_t>(sym)->m_struct_signature =
-                    ASRUtils::make_StructType_t_util(al, loc, sym, true);
-                global_scope->add_symbol(name, sym);
-            }
-            Vec<ASR::call_arg_t> args;
-            args.reserve(al, 1);
-            ASR::call_arg_t arg;
-            arg.loc = loc;
-            arg.m_value = value;
-            args.push_back(al, arg);
-            return ASRUtils::EXPR(ASR::make_StructConstructor_t(al, loc,
-                sym, args.p, args.size(), ASRUtils::make_StructType_t_util(
-                    al, loc, sym, true), nullptr));
-        }
-
-        // Items of different types: one struct per iteration, so one array holds them all.
-        ASR::expr_t* wrap_tuple_io_items(ASR::ImpliedDoLoop_t* idl,
-                std::vector<ASR::symbol_t*> enclosing = {}) {
-            ASR::expr_t* item = nullptr;
-            if (idl->n_values == 1 && ASR::is_a<ASR::ImpliedDoLoop_t>(*idl->m_values[0])) {
-                if (ASR::is_a<ASR::Var_t>(*idl->m_var)) {
-                    enclosing.push_back(ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v);
-                }
-                item = wrap_tuple_io_items(
-                    ASR::down_cast<ASR::ImpliedDoLoop_t>(idl->m_values[0]), enclosing);
+            ASR::ttype_t* type = ASRUtils::expr_type(value);
+            ASR::ttype_t* element_type = ASRUtils::extract_type(type);
+            bool deferred_length = false;
+            type_declaration = nullptr;
+            if (ASR::is_a<ASR::String_t>(*element_type)) {
+                ASR::String_t* str = ASR::down_cast<ASR::String_t>(element_type);
+                int64_t len = 0;
+                deferred_length = !str->m_len ||
+                    !ASRUtils::extract_value(ASRUtils::expr_value(str->m_len), len);
+                element_type = ASRUtils::TYPE(ASR::make_String_t(al, loc, str->m_kind,
+                    deferred_length ? nullptr
+                        : ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, len,
+                            ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)))),
+                    deferred_length ? ASR::DeferredLength : ASR::ExpressionLength,
+                    ASR::DescriptorString));
             } else {
-                item = make_io_tuple_item(idl, enclosing);
-            }
-            if (!item) {
-                return nullptr;
-            }
-            Vec<ASR::expr_t*> values;
-            values.reserve(al, 1);
-            values.push_back(al, item);
-            return ASRUtils::EXPR(ASR::make_ImpliedDoLoop_t(al, idl->base.base.loc,
-                values.p, values.size(), idl->m_var, idl->m_start, idl->m_end,
-                idl->m_increment, ASRUtils::expr_type(item), nullptr));
-        }
-
-        ASR::expr_t* make_io_tuple_item(ASR::ImpliedDoLoop_t* idl,
-                const std::vector<ASR::symbol_t*> &enclosing = {}) {
-            Vec<ASR::expr_t*> items;
-            items.reserve(al, idl->n_values);
-            if (!ASRUtils::flatten_tuple_io_items(al, idl, items, enclosing)) {
-                return nullptr;
-            }
-            const Location& loc = idl->base.base.loc;
-            Vec<ASR::ttype_t*> member_types;
-            member_types.reserve(al, items.size());
-            Vec<ASR::symbol_t*> member_type_decls;
-            member_type_decls.reserve(al, items.size());
-            std::set<std::string> dependency_names;
-            for (size_t i = 0; i < items.size(); i++) {
-                ASR::expr_t* value = items[i];
-                ASR::ttype_t* type = ASRUtils::type_get_past_allocatable_pointer(
-                    ASRUtils::expr_type(value));
-                ASR::symbol_t* type_decl = nullptr;
-                if (ASR::is_a<ASR::String_t>(*type)) {
-                    ASR::String_t* str = ASR::down_cast<ASR::String_t>(type);
-                    int64_t len = 0;
-                    if (str->m_len && ASRUtils::extract_value(
-                            ASRUtils::expr_value(str->m_len), len)) {
-                        type = ASRUtils::TYPE(ASR::make_String_t(al, loc, str->m_kind,
-                            ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, len,
-                                ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)))),
-                            ASR::ExpressionLength, ASR::DescriptorString));
-                    } else {
-                        // Every iteration stores the value at its own length
-                        type = deferred_length_string(loc, str->m_kind);
-                    }
-                } else if (ASR::is_a<ASR::StructType_t>(*type)) {
-                    type_decl = ASRUtils::get_struct_sym_from_struct_expr(value);
-                    if (!ASRUtils::is_visible_from(type_decl, current_scope)) {
-                        type_decl = ASRUtils::import_symbol(al, type_decl,
+                if (ASR::is_a<ASR::StructType_t>(*element_type)) {
+                    type_declaration = ASRUtils::get_struct_sym_from_struct_expr(value);
+                    if (!ASRUtils::is_visible_from(type_declaration, current_scope)) {
+                        type_declaration = ASRUtils::import_symbol(al, type_declaration,
                             current_scope, ASR::accessType::Private, "1_");
                     }
-                    dependency_names.insert(ASRUtils::symbol_name(type_decl));
-                    type = ASRUtils::duplicate_type(al, type);
-                } else {
-                    type = ASRUtils::duplicate_type(al, type);
                 }
-                member_types.push_back(al, type);
-                member_type_decls.push_back(al, type_decl);
+                element_type = ASRUtils::duplicate_type(al, element_type);
             }
-            SymbolTable* struct_scope = current_scope;
-            std::string name = struct_scope->get_unique_name(
-                "~io_tuple_item_" + std::to_string(struct_scope->counter));
-            SymbolTable* members_scope = al.make_new<SymbolTable>(struct_scope);
+            if (ASRUtils::is_array(type)) {
+                return allocatable_vector(loc, element_type,
+                    ASRUtils::extract_n_dims_from_ttype(type));
+            }
+            return deferred_length ? ASRUtils::TYPE(ASR::make_Allocatable_t(al, loc,
+                element_type)) : element_type;
+        }
+
+        std::unique_ptr<IoItemArray> make_io_item_array(ASR::ImpliedDoLoop_t* idl) {
+            const Location& loc = idl->base.base.loc;
+            std::unique_ptr<IoItemArray> array = std::make_unique<IoItemArray>();
+            array->loop = idl;
+            for (size_t i = 0; i < idl->n_values; i++) {
+                ASR::expr_t* value = idl->m_values[i];
+                bool is_loop = ASR::is_a<ASR::ImpliedDoLoop_t>(*value);
+                array->values.push_back(is_loop ? nullptr : value);
+                array->nested.push_back(is_loop ? make_io_item_array(
+                    ASR::down_cast<ASR::ImpliedDoLoop_t>(value)) : nullptr);
+            }
+
+            std::vector<ASR::ttype_t*> types;
+            std::vector<ASR::symbol_t*> declarations;
+            for (size_t i = 0; i < array->values.size(); i++) {
+                ASR::symbol_t* declaration = nullptr;
+                if (array->nested[i]) {
+                    declaration = array->nested[i]->type_declaration;
+                    types.push_back(allocatable_vector(loc, array->nested[i]->element_type));
+                } else {
+                    types.push_back(io_item_type(array->values[i], declaration));
+                }
+                declarations.push_back(declaration);
+            }
+            if (types.size() == 1 && !ASRUtils::is_allocatable(types[0])) {
+                array->element_type = types[0];
+                array->type_declaration = declarations[0];
+                return array;
+            }
+
+            SymbolTable* members_scope = al.make_new<SymbolTable>(current_scope);
             ASRUtils::ASRBuilder b(al, loc);
             Vec<char*> members;
-            members.reserve(al, member_types.size());
-            for (size_t i = 0; i < member_types.size(); i++) {
+            members.reserve(al, types.size());
+            std::set<std::string> dependency_names;
+            for (size_t i = 0; i < types.size(); i++) {
                 std::string member = "item_" + std::to_string(i + 1);
-                b.Variable(members_scope, member, member_types[i], ASR::Local,
-                    member_type_decls[i]);
+                b.Variable(members_scope, member, types[i], ASR::Local, declarations[i]);
                 members.push_back(al, s2c(al, member));
+                if (declarations[i]) {
+                    dependency_names.insert(ASRUtils::symbol_name(declarations[i]));
+                }
             }
             SetChar dependencies;
             dependencies.reserve(al, dependency_names.size());
-            for (const std::string &dep : dependency_names) {
-                dependencies.push_back(al, s2c(al, dep));
+            for (const std::string &name : dependency_names) {
+                dependencies.push_back(al, s2c(al, name));
             }
-            ASR::symbol_t* sym = ASR::down_cast<ASR::symbol_t>(ASR::make_Struct_t(al,
+            std::string name = current_scope->get_unique_name(
+                "~io_items_" + std::to_string(current_scope->counter));
+            // The ABI tells the backend that the components of the type are
+            // output items, so that an array component stands for its elements
+            array->type_declaration = ASR::down_cast<ASR::symbol_t>(ASR::make_Struct_t(al,
                 loc, members_scope, s2c(al, name), nullptr, dependencies.p,
                 dependencies.size(), members.p, members.size(), nullptr, 0,
-                ASR::Source, ASR::Public, false, false, false, nullptr, 0,
+                ASR::Intrinsic, ASR::Public, false, false, false, nullptr, 0,
                 nullptr, nullptr, nullptr, 0, nullptr));
-            ASR::down_cast<ASR::Struct_t>(sym)->m_struct_signature =
-                ASRUtils::make_StructType_t_util(al, loc, sym, true);
-            struct_scope->add_symbol(name, sym);
-            Vec<ASR::call_arg_t> args;
-            args.reserve(al, items.size());
-            for (size_t i = 0; i < items.size(); i++) {
-                ASR::call_arg_t arg;
-                arg.loc = items[i]->base.loc;
-                arg.m_value = items[i];
-                args.push_back(al, arg);
-            }
-            return ASRUtils::EXPR(ASR::make_StructConstructor_t(al, loc, sym,
-                args.p, args.size(), ASRUtils::make_StructType_t_util(al, loc, sym, true),
-                nullptr));
+            array->is_struct = true;
+            array->element_type = ASRUtils::make_StructType_t_util(al, loc,
+                array->type_declaration, true);
+            ASR::down_cast<ASR::Struct_t>(array->type_declaration)->m_struct_signature =
+                array->element_type;
+            current_scope->add_symbol(name, array->type_declaration);
+            return array;
         }
 
-        bool character_io_items(ASR::ImpliedDoLoop_t* idl) {
-            for (size_t i = 0; i < idl->n_values; i++) {
-                ASR::expr_t* value = idl->m_values[i];
-                if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value)) {
-                    if (!character_io_items(ASR::down_cast<ASR::ImpliedDoLoop_t>(value))) return false;
-                } else if (ASRUtils::is_array(ASRUtils::expr_type(value)) ||
+        ASR::expr_t* io_item_variable(const Location& loc, const std::string& prefix,
+                ASR::ttype_t* type, ASR::symbol_t* type_declaration = nullptr) {
+            ASRUtils::ASRBuilder b(al, loc);
+            return b.Variable(current_scope, current_scope->get_unique_name(prefix), type,
+                ASR::Local, type_declaration);
+        }
+
+        // Appends to `body` the statements that store the items of the loop
+        // of `items` in the unallocated array `target`:
+        //
+        //     allocate(target(n))        ! n is the number of iterations
+        //     do k = 1, n
+        //         var = start + (k - 1)*step
+        //         target(k)%item_1 = value_1
+        //         target(k)%item_2 = value_2
+        //         ...
+        //     end do
+        //     var = start + n*step
+        //
+        // Every value is evaluated once, in the order of the output list. An
+        // array value allocates its component, and a nested loop is stored in
+        // its component in the same way.
+        void store_io_items(const IoItemArray& items, ASR::expr_t* target,
+                Vec<ASR::stmt_t*>& body) {
+            ASR::ImpliedDoLoop_t* idl = items.loop;
+            const Location& loc = idl->base.base.loc;
+            ASRUtils::ASRBuilder b(al, loc);
+            ASRUtils::ExprStmtDuplicator duplicator(al);
+            ASR::ttype_t* var_type = ASRUtils::extract_type(ASRUtils::expr_type(idl->m_var));
+            int kind = std::max(replacer.get_index_kind(),
+                ASRUtils::extract_kind_from_ttype_t(var_type));
+            ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, kind));
+            auto convert = [&](ASR::expr_t* expr, ASR::ttype_t* type) {
+                return ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(expr)) ==
+                    ASRUtils::extract_kind_from_ttype_t(type) ? expr : b.i2i_t(expr, type);
+            };
+            // A bound or step is evaluated once, in the type of the variable
+            auto evaluate = [&](ASR::expr_t* expr) {
+                if (!expr) return b.i_t(1, int_type);
+                if (ASR::expr_t* value = ASRUtils::expr_value(expr)) {
+                    return convert(value, int_type);
+                }
+                ASR::expr_t* var = io_item_variable(loc, "__implied_do_bound", int_type);
+                body.push_back(al, b.Assignment(var, convert(convert(
+                    duplicator.duplicate_expr(expr), var_type), int_type)));
+                return var;
+            };
+            ASR::expr_t* start = evaluate(idl->m_start);
+            ASR::expr_t* end = evaluate(idl->m_end);
+            ASR::expr_t* step = evaluate(idl->m_increment);
+            ASR::expr_t* n = io_item_variable(loc, "__implied_do_trips", int_type);
+            body.push_back(al, b.Assignment(n, ASRUtils::get_triplet_extent(al, loc,
+                start, end, step, int_type, true)));
+
+            Vec<ASR::dimension_t> dims;
+            dims.reserve(al, 1);
+            ASR::dimension_t dim;
+            dim.loc = loc;
+            dim.m_start = b.i_t(1, int_type);
+            dim.m_length = n;
+            dims.push_back(al, dim);
+            ASR::expr_t* len = nullptr;
+            if (ASR::is_a<ASR::String_t>(*items.element_type)) {
+                len = ASR::down_cast<ASR::String_t>(items.element_type)->m_len;
+            }
+            body.push_back(al, b.Allocate(target, dims.p, dims.size(), len));
+
+            ASR::expr_t* k = io_item_variable(loc, "__implied_do_trip", int_type);
+            auto set_variable = [&](ASR::expr_t* trip) {
+                return b.Assignment(idl->m_var, convert(b.Add(start,
+                    b.Mul(trip, step)), var_type));
+            };
+            std::vector<ASR::stmt_t*> loop_body;
+            loop_body.push_back(set_variable(b.Sub(k, b.i_t(1, int_type))));
+            ASR::expr_t* element = b.ArrayItem_01(target, {k});
+            for (size_t i = 0; i < items.values.size(); i++) {
+                ASR::expr_t* item = element;
+                if (items.is_struct) {
+                    ASR::Struct_t* type = ASR::down_cast<ASR::Struct_t>(items.type_declaration);
+                    item = ASRUtils::EXPR(ASRUtils::getStructInstanceMember_t(al, loc,
+                        (ASR::asr_t*) element, items.type_declaration,
+                        type->m_symtab->get_symbol(type->m_members[i]), current_scope));
+                }
+                if (items.nested[i]) {
+                    Vec<ASR::stmt_t*> nested_body;
+                    nested_body.reserve(al, 8);
+                    store_io_items(*items.nested[i], item, nested_body);
+                    loop_body.insert(loop_body.end(), nested_body.p,
+                        nested_body.p + nested_body.size());
+                } else {
+                    loop_body.push_back(ASRUtils::STMT(ASRUtils::make_Assignment_t_util(al,
+                        loc, item, items.values[i], nullptr,
+                        ASRUtils::is_allocatable(ASRUtils::expr_type(item)), false)));
+                }
+            }
+            body.push_back(al, b.DoLoop(k, b.i_t(1, int_type), n, loop_body));
+            body.push_back(al, set_variable(n));
+        }
+
+        // Adds `body` before the current statement. The array constructors in
+        // it are replaced as in the statements of the program.
+        void add_before_statement(Vec<ASR::stmt_t*>& body) {
+            ASR::stmt_t** stmts = body.p;
+            size_t n_stmts = body.size();
+            Vec<ASR::stmt_t*> saved_result = pass_result, saved_after = pass_result_after;
+            Vec<ASR::stmt_t*>* saved_parent_body = parent_body;
+            ASR::expr_t* saved_result_var = replacer.result_var;
+            bool saved_remove = remove_original_statement;
+            bool saved_realloc_lhs = replacer.realloc_lhs;
+            pass_result.reserve(al, 1);
+            pass_result_after.reserve(al, 1);
+            parent_body = nullptr;
+            replacer.realloc_lhs = true;
+            transform_stmts(stmts, n_stmts);
+            replacer.realloc_lhs = saved_realloc_lhs;
+            remove_original_statement = saved_remove;
+            replacer.result_var = saved_result_var;
+            parent_body = saved_parent_body;
+            pass_result_after = saved_after;
+            pass_result = saved_result;
+            for (size_t i = 0; i < n_stmts; i++) {
+                pass_result.push_back(al, stmts[i]);
+            }
+        }
+
+        // Whether `value` has an array constructor with an implied do loop that
+        // calls a function, as in `[(f(l), l=1, i)]`.
+        static bool has_loop_with_function_call(ASR::expr_t* value) {
+            class HasLoop : public ASR::BaseWalkVisitor<HasLoop> {
+                public:
+                bool found = false;
+                void visit_ImpliedDoLoop(const ASR::ImpliedDoLoop_t &x) {
+                    found = found || has_function_call(const_cast<ASR::expr_t*>(&x.base));
+                }
+            };
+            HasLoop has_loop;
+            has_loop.visit_expr(*value);
+            return has_loop.found;
+        }
+
+        // Whether `value` calls a function with an array result.
+        static bool has_array_function_call(ASR::expr_t* value) {
+            class HasArrayCall : public ASR::BaseWalkVisitor<HasArrayCall> {
+                public:
+                bool found = false;
+                void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+                    found = found || ASRUtils::is_array(x.m_type);
+                    ASR::BaseWalkVisitor<HasArrayCall>::visit_FunctionCall(x);
+                }
+            };
+            HasArrayCall has_call;
+            has_call.visit_expr(*value);
+            return has_call.found;
+        }
+
+        // Whether `value` cannot be evaluated in the output statement: it has
+        // an array constructor with an implied do loop that calls a function,
+        // or it is one of character values, such as the substrings
+        // `c(:)(1:i)`, whose type has their number and length, in which an
+        // expansion does not replace the loop variable.
+        static bool has_to_be_stored(ASR::expr_t* value) {
+            if (has_loop_with_function_call(value)) {
+                return true;
+            }
+            if (!ASR::is_a<ASR::ArrayConstructor_t>(*value) ||
                     !ASRUtils::is_character(*ASRUtils::expr_type(value))) {
-                    return false;
-                }
+                return false;
             }
-            return true;
+            ASR::ArrayConstructor_t* array = ASR::down_cast<ASR::ArrayConstructor_t>(value);
+            return array->n_args == 1 && ASR::is_a<ASR::ImpliedDoLoop_t>(*array->m_args[0]);
         }
 
-        // Replace the implied-do argument `i` of a StringFormat whose values
-        // are all character (see character_io_items) by an array of
-        // descriptor items, so every value is written at its own length.
-        void replace_with_character_io_items(ASR::StringFormat_t* string_format,
-                size_t i, ASR::expr_t* value) {
-            value = wrap_character_io_items(value);
-            ASR::asr_t* items = create_array_constant(*string_format, value);
-            string_format->m_args[i] = ASRUtils::EXPR(items);
-            replacer.result_var = value;
-            resultvar2value[value] = ASRUtils::EXPR(items);
-            ASR::expr_t** saved_expr = current_expr;
-            current_expr = &string_format->m_args[i];
-            this->call_replacer();
-            current_expr = saved_expr;
-            this->visit_expr(*string_format->m_args[i]);
+        // Whether the values of `idl` cannot be the values of one array
+        // constructor: values of different types, character values of
+        // different lengths, values of rank 2 or more, or array results of
+        // functions, which would also be called to size the array. The latter
+        // stay in the constructor if the backend cannot write stored items.
+        bool needs_separate_values(ASR::ImpliedDoLoop_t* idl) {
+            return ASR::is_a<ASR::Tuple_t>(*idl->m_type) ||
+                implied_do_loop_has_varying_string_length(idl) ||
+                any_value(idl, [&](ASR::expr_t* value) {
+                    int rank = ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(value));
+                    return rank > 1 || (rank == 1 && has_array_function_call(value) &&
+                        !has_loop_with_function_call(value) &&
+                        pass_options.supports_stored_io_items);
+                });
         }
 
-        ASR::stmt_t* create_do_loop_form_idl(ASR::ImpliedDoLoop_t* x, const ASR::StringFormat_t &source) {
-            ASR::stmt_t* do_loop = nullptr;
-
-            ASR::do_loop_head_t do_loop_head;
-            do_loop_head.loc = x->base.base.loc; do_loop_head.m_v = x->m_var;
-            do_loop_head.m_start = x->m_start; do_loop_head.m_end = x->m_end;
-            do_loop_head.m_increment = x->m_increment;
-
-            Vec<ASR::stmt_t*> do_loop_body; do_loop_body.reserve(al, 1);
-
-            if (x->n_values == 1 && ASR::is_a<ASR::ImpliedDoLoop_t>(*x->m_values[0])) {
-                do_loop_body.push_back(al, create_do_loop_form_idl(
-                    ASR::down_cast<ASR::ImpliedDoLoop_t>(x->m_values[0]), source));
-                return ASRUtils::STMT(ASRUtils::make_DoLoop_t_util(al, x->base.base.loc,
-                    nullptr, do_loop_head, do_loop_body.p, do_loop_body.size(), nullptr, 0));
+        // Reports the output loop `idl`, which is neither expanded nor stored.
+        ASR::expr_t* report_unsupported_io_items(ASR::expr_t* idl) {
+            std::string msg = "output of this implied-do loop is not supported "
+                "by this backend yet";
+            if (pass_options.diagnostics == nullptr) {
+                throw LCompilersException(msg);
             }
+            pass_options.diagnostics->message_label(msg, {idl->base.loc},
+                "its items have different types, shapes or character lengths, "
+                "and it is not expanded at compile time",
+                diag::Level::Error, diag::Stage::ASRPass);
+            return idl;
+        }
 
-            Vec<ASR::expr_t*> args;
-            args.reserve(al, x->n_values);
-            for (size_t i = 0; i < x->n_values; i++ ) {
-                if ( ASR::is_a<ASR::ImpliedDoLoop_t>(*x->m_values[i]) ) {
-                    ASR::ImpliedDoLoop_t* nested_idl =
-                        ASR::down_cast<ASR::ImpliedDoLoop_t>(x->m_values[i]);
-                    Vec<ASR::expr_t*> expanded_values;
-                    expanded_values.reserve(al, 8);
-                    if (expand_implied_do_loop_flat(nested_idl, expanded_values)) {
-                        for (size_t j = 0; j < expanded_values.size(); j++) {
-                            args.push_back(al, expanded_values[j]);
-                        }
-                        continue;
-                    }
-                    ASR::expr_t* nested_val = x->m_values[i];
-                    bool can_materialize = true;
-                    if (ASR::is_a<ASR::Tuple_t>(*nested_idl->m_type)) {
-                        ASR::expr_t* wrapped = wrap_tuple_io_items(nested_idl);
-                        if (wrapped) {
-                            nested_val = wrapped;
-                        } else {
-                            can_materialize = false;
-                        }
-                    } else if (implied_do_loop_has_varying_string_length(nested_idl) ||
-                               implied_do_loop_has_string_trim(nested_idl)) {
-                        if (character_io_items(nested_idl)) {
-                            nested_val = wrap_character_io_items(nested_val);
-                        } else {
-                            can_materialize = false;
-                        }
-                    }
-                    if (can_materialize) {
-                        ASR::expr_t* arr_expr = ASRUtils::EXPR(
-                            create_array_constant(source, nested_val));
-                        Vec<ASR::stmt_t*> saved_pass_result = pass_result;
-                        bool saved_remove = remove_original_statement;
-                        pass_result.p = nullptr;
-                        pass_result.n = 0;
-                        pass_result.max = 0;
-                        pass_result.reserve(al, 4);
-                        replacer.result_var = nested_val;
-                        resultvar2value[nested_val] = arr_expr;
-                        ASR::expr_t** saved_current_expr = current_expr;
-                        current_expr = &arr_expr;
-                        this->call_replacer();
-                        current_expr = saved_current_expr;
-                        for (size_t j = 0; j < pass_result.size(); j++) {
-                            do_loop_body.push_back(al, pass_result[j]);
-                        }
-                        pass_result = saved_pass_result;
-                        remove_original_statement = saved_remove;
-                        args.push_back(al, arr_expr);
-                    } else {
-                        do_loop_body.push_back(al, create_do_loop_form_idl(nested_idl, source));
-                    }
-                } else {
-                    args.push_back(al, x->m_values[i]);
-                }
+        // How many values an output loop may have to be expanded into them.
+        // The compile time grows faster than linearly with their number.
+        // A loop that cannot be stored, or not be written by the backend when
+        // it is, or that calls functions, which would run before those of the
+        // items in front of it, has no limit.
+        uint64_t max_expanded_values(ASR::ImpliedDoLoop_t* idl) {
+            if (!ASR::is_a<ASR::Tuple_t>(*idl->m_type)) {
+                return ASRUtils::implied_do_loop_folded_bounds_expansion_limit;
             }
-            
-            if (args.size() > 0) {
-                ASR::expr_t* fmt_val = ASRUtils::EXPR(ASR::make_StringFormat_t(al,x->base.base.loc, source.m_fmt,
-                    args.p, args.size(), ASR::string_format_kindType::FormatFortran,
-                    source.m_dtio_bindings, source.n_dtio_bindings, source.m_dtio_unit,
-                    ASRUtils::TYPE(ASR::make_Allocatable_t(al, x->base.base.loc, 
-                        ASRUtils::TYPE(ASR::make_String_t(al,x->base.base.loc, 1,
-                            nullptr,
-                            ASR::string_length_kindType::DeferredLength,
-                            ASR::string_physical_typeType::DescriptorString)))),
-                    nullptr));
-                Vec<ASR::expr_t*> print_values;
-                print_values.reserve(al, 1);
-                print_values.push_back(al, fmt_val);
-                ASR::stmt_t* stmt = nullptr;
-                if ( print ) {
-                    stmt = ASRUtils::STMT(ASRUtils::make_print_t_util(al, x->base.base.loc, print_values.p, print_values.size()));
-                } else {
-                    // this will be file_write
-                    LCOMPILERS_ASSERT(file_write);
-                    stmt = ASRUtils::STMT(ASR::make_FileWrite_t(al, x->base.base.loc, 0, m_unit, nullptr, nullptr, nullptr, print_values.p, print_values.size(), nullptr, nullptr, nullptr, true, nullptr, nullptr, nullptr, nullptr, m_decimal, m_delim));
-                }
-                do_loop_body.push_back(al, stmt);
-            }
-            
-            do_loop = ASRUtils::STMT(ASRUtils::make_DoLoop_t_util(al, x->base.base.loc, nullptr, do_loop_head, do_loop_body.p, do_loop_body.size(), nullptr, 0));
-            return do_loop;
+            return pass_options.supports_stored_io_items &&
+                    ASRUtils::can_store_io_items(idl) && !any_value(idl, has_function_call)
+                ? ASRUtils::implied_do_loop_expansion_limit
+                : std::numeric_limits<uint64_t>::max();
+        }
+
+        // The items of an implied do loop of an output list that one array
+        // cannot hold, because they have different types, shapes or character
+        // lengths, are stored before the statement in an array of a derived
+        // type with a component for each item (see store_io_items):
+        //
+        //     print *, 'x', (k, a(:, k), k = 1, n)
+        //
+        // becomes
+        //
+        //     type :: items
+        //         integer :: item_1
+        //         real, allocatable :: item_2(:)
+        //     end type
+        //     type(items), allocatable :: t(:)
+        //     ! store the items in `t`
+        //     print *, 'x', t
+        //
+        // so that the statement remains one data transfer. The runtime
+        // library takes the values from the components, in order.
+        ASR::expr_t* stored_io_items(ASR::ImpliedDoLoop_t* idl) {
+            const Location& loc = idl->base.base.loc;
+            ASRUtils::ASRBuilder b(al, loc);
+            std::unique_ptr<IoItemArray> items = make_io_item_array(idl);
+            ASR::expr_t* target = io_item_variable(loc, "__implied_do_items",
+                allocatable_vector(loc, items->element_type), items->type_declaration);
+            Vec<ASR::stmt_t*> body;
+            body.reserve(al, 8);
+            // The statement may run more than once
+            body.push_back(al, b.Deallocate(target));
+            store_io_items(*items, target, body);
+
+            add_before_statement(body);
+            return target;
         }
 
         // A part of the record of an unformatted WRITE that is split into
@@ -2086,15 +2319,15 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             return true;
         }
 
-        // The value of `bound` of the outermost loop, evaluated before the
-        // statement into a variable unless it is a constant.
-        ASR::expr_t* bound_before_statement(ASR::expr_t* bound) {
-            if (ASRUtils::expr_value(bound)) return ASRUtils::expr_value(bound);
-            std::string name = current_scope->get_unique_name("__implied_do_bound");
+        // The value of `expr`, evaluated before the statement into a variable
+        // unless it is a constant.
+        ASR::expr_t* value_before_statement(ASR::expr_t* expr) {
+            if (ASRUtils::expr_value(expr)) return ASRUtils::expr_value(expr);
+            std::string name = current_scope->get_unique_name("__implied_do_value");
             ASR::stmt_t* assign = nullptr;
             ASRUtils::ExprStmtDuplicator duplicator(al);
             ASR::expr_t* var = PassUtils::create_auxiliary_variable_for_expr(
-                duplicator.duplicate_expr(bound), name, al, current_scope, assign);
+                duplicator.duplicate_expr(expr), name, al, current_scope, assign);
             pass_result.push_back(al, assign);
             return var;
         }
@@ -2115,10 +2348,10 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             head.loc = idl->base.base.loc;
             head.m_v = idl->m_var;
             if (outermost) {
-                head.m_start = bound_before_statement(idl->m_start);
-                head.m_end = bound_before_statement(idl->m_end);
+                head.m_start = value_before_statement(idl->m_start);
+                head.m_end = value_before_statement(idl->m_end);
                 head.m_increment = idl->m_increment
-                    ? bound_before_statement(idl->m_increment) : nullptr;
+                    ? value_before_statement(idl->m_increment) : nullptr;
             } else {
                 head.m_start = duplicator.duplicate_expr(idl->m_start);
                 head.m_end = duplicator.duplicate_expr(idl->m_end);
@@ -2127,6 +2360,193 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             }
             return ASRUtils::STMT(ASRUtils::make_DoLoop_t_util(al, idl->base.base.loc,
                 nullptr, head, body.p, body.size(), nullptr, 0));
+        }
+
+        // Replaces variables by their values, but not where the address of
+        // the variable is taken (`c_loc(j)`, `loc(j)`).
+        class ReplaceVariablesByValues :
+                public ASR::BaseExprReplacer<ReplaceVariablesByValues> {
+        public:
+            Allocator& al;
+            const std::map<ASR::symbol_t*, ASR::expr_t*>& value_of;
+
+            ReplaceVariablesByValues(Allocator& al_,
+                const std::map<ASR::symbol_t*, ASR::expr_t*>& value_of_) :
+                al(al_), value_of(value_of_) {}
+
+            void replace_Var(ASR::Var_t* x) {
+                auto value = value_of.find(x->m_v);
+                if (value == value_of.end()) return;
+                ASRUtils::ExprStmtDuplicator duplicator(al);
+                *current_expr = duplicator.duplicate_expr(value->second);
+            }
+
+            void replace_GetPointer(ASR::GetPointer_t* x) {
+                if (ASR::is_a<ASR::Var_t>(*x->m_arg)) return;
+                ASR::BaseExprReplacer<ReplaceVariablesByValues>::replace_GetPointer(x);
+            }
+
+            void replace_CLoc(ASR::CLoc_t* x) {
+                if (ASR::is_a<ASR::Var_t>(*x->m_arg)) return;
+                ASR::BaseExprReplacer<ReplaceVariablesByValues>::replace_CLoc(x);
+            }
+        };
+
+        // A copy of `expr` in which each variable of `value_of` is replaced by
+        // its value.
+        ASR::expr_t* replace_variables(ASR::expr_t* expr,
+                std::map<ASR::symbol_t*, ASR::expr_t*>& value_of) {
+            if (!expr || value_of.empty()) return expr;
+            ASRUtils::ExprStmtDuplicator duplicator(al);
+            ASR::expr_t* copy = duplicator.duplicate_expr(expr);
+            ReplaceVariablesByValues replacer(al, value_of);
+            replacer.current_expr = &copy;
+            replacer.replace_expr(copy);
+            return copy;
+        }
+
+        // The value of the variable of `idl` after the loop from `m` to `n`
+        // with step `s`, `m + max((n - m + s) / s, 0) * s`, or nullptr if it
+        // is not known before the statement: a bound calls a function, which
+        // must be called only once, or uses one of the `unknown` variables,
+        // or the variable has 8 bytes.
+        // It is computed with 8 byte integers, because `n - m` and the value
+        // can be outside the range of the kind of the variable.
+        ASR::expr_t* value_after_loop(ASR::ImpliedDoLoop_t* idl,
+                const std::set<ASR::symbol_t*>& unknown) {
+            ASR::ttype_t* type = ASRUtils::expr_type(idl->m_var);
+            if (!ASR::is_a<ASR::Var_t>(*idl->m_var) ||
+                    ASRUtils::extract_kind_from_ttype_t(type) >= 8) {
+                return nullptr;
+            }
+            for (ASR::expr_t* bound : {idl->m_start, idl->m_end, idl->m_increment}) {
+                if (bound && (has_function_call(bound) || references_any(bound, unknown))) {
+                    return nullptr;
+                }
+            }
+            ASRUtils::ASRBuilder b(al, idl->base.base.loc);
+            ASRUtils::ExprStmtDuplicator dup(al);
+            ASR::ttype_t* type_int64 = ASRUtils::TYPE(
+                ASR::make_Integer_t(al, idl->base.base.loc, 8));
+            auto as_int64 = [&](ASR::expr_t* bound) {
+                return bound ? b.i2i_t(dup.duplicate_expr(bound), type_int64)
+                    : b.i64(1);
+            };
+            ASR::expr_t* length = b.Sub(as_int64(idl->m_end), as_int64(idl->m_start));
+            ASR::expr_t* trips = b.Max(b.Div(b.Add(length, as_int64(idl->m_increment)),
+                as_int64(idl->m_increment)), b.i64(0));
+            return b.i2i_t(b.Add(as_int64(idl->m_start),
+                b.Mul(trips, as_int64(idl->m_increment))), ASRUtils::extract_type(type));
+        }
+
+        // The unit, REC=, POS= and the format of an output statement are
+        // evaluated before the items are transferred, so they see the
+        // variables `vars` of the implied do loops as they are before the
+        // statement.
+        void set_implied_do_variables_of_specifier(ASR::expr_t*& specifier,
+                const std::vector<ASR::symbol_t*>& vars) {
+            if (!specifier) return;
+            std::map<ASR::symbol_t*, ASR::expr_t*> value_of;
+            for (ASR::symbol_t* var : vars) {
+                if (value_of.count(var) == 0 &&
+                        ASRUtils::expr_references_symbol(specifier, var)) {
+                    value_of[var] = value_before_statement(ASRUtils::EXPR(
+                        ASR::make_Var_t(al, specifier->base.loc, var)));
+                }
+            }
+            specifier = replace_variables(specifier, value_of);
+        }
+
+        // Collects the variables of all implied do loops of an output list.
+        static void output_list_variables(ASR::expr_t** values, size_t n_values,
+                std::vector<ASR::symbol_t*>& vars) {
+            for (size_t i = 0; i < n_values; i++) {
+                if (ASR::is_a<ASR::StringFormat_t>(*values[i])) {
+                    ASR::StringFormat_t* format = ASR::down_cast<ASR::StringFormat_t>(values[i]);
+                    output_list_variables(format->m_args, format->n_args, vars);
+                } else if (ASR::is_a<ASR::ImpliedDoLoop_t>(*values[i])) {
+                    implied_do_variables(
+                        ASR::down_cast<ASR::ImpliedDoLoop_t>(values[i]), vars);
+                }
+            }
+        }
+
+        // Whether the bounds of the implied do loop `idl` refer to `var`.
+        static bool bounds_reference(ASR::expr_t* idl, ASR::symbol_t* var) {
+            ASR::ImpliedDoLoop_t* loop = ASR::down_cast<ASR::ImpliedDoLoop_t>(idl);
+            return ASRUtils::expr_references_symbol(loop->m_start, var) ||
+                ASRUtils::expr_references_symbol(loop->m_end, var) ||
+                ASRUtils::expr_references_symbol(loop->m_increment, var);
+        }
+
+        // The items of an output list are evaluated in order: an item before
+        // an implied do loop has the value that the variable of the loop had
+        // before, and an item after it the value that the loop leaves. This
+        // pass evaluates the loops before the statement or expands them, so
+        // the value that an item outside of a loop needs is stored in a
+        // variable before the statement.
+        void set_implied_do_variables_of_items(ASR::expr_t** values, size_t n_values) {
+            std::vector<std::vector<ASR::symbol_t*>> nests(n_values);
+            for (size_t i = 0; i < n_values; i++) {
+                if (ASR::is_a<ASR::StringFormat_t>(*values[i])) {
+                    ASR::StringFormat_t* format = ASR::down_cast<ASR::StringFormat_t>(values[i]);
+                    std::vector<ASR::symbol_t*> vars;
+                    output_list_variables(format->m_args, format->n_args, vars);
+                    set_implied_do_variables_of_specifier(format->m_fmt, vars);
+                    set_implied_do_variables_of_items(format->m_args, format->n_args);
+                } else if (ASR::is_a<ASR::ImpliedDoLoop_t>(*values[i])) {
+                    implied_do_variables(
+                        ASR::down_cast<ASR::ImpliedDoLoop_t>(values[i]), nests[i]);
+                }
+            }
+            // The values at item `i` of the variables of implied do loops
+            std::map<ASR::symbol_t*, ASR::expr_t*> value_of;
+            // The variables of earlier loops whose value is not known
+            std::set<ASR::symbol_t*> unknown;
+            for (size_t i = 0; i < n_values; i++) {
+                // Item `i` can use the variable of a later loop, and the bounds
+                // of a loop its own variable (`j = j, n`)
+                for (size_t j = i; j < n_values; j++) {
+                    for (ASR::symbol_t* var : nests[j]) {
+                        if (value_of.count(var) == 0 && unknown.count(var) == 0 &&
+                                (j == i ? bounds_reference(values[i], var)
+                                : ASRUtils::expr_references_symbol(values[i], var))) {
+                            value_of[var] = value_before_statement(ASRUtils::EXPR(
+                                ASR::make_Var_t(al, values[i]->base.loc, var)));
+                        }
+                    }
+                }
+                if (!ASR::is_a<ASR::ImpliedDoLoop_t>(*values[i])) {
+                    values[i] = replace_variables(values[i], value_of);
+                    continue;
+                }
+                if (!value_of.empty()) {
+                    ASRUtils::ExprStmtDuplicator duplicator(al);
+                    values[i] = duplicator.duplicate_expr(values[i]);
+                }
+                ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(values[i]);
+                idl->m_start = replace_variables(idl->m_start, value_of);
+                idl->m_end = replace_variables(idl->m_end, value_of);
+                idl->m_increment = replace_variables(idl->m_increment, value_of);
+                std::set<ASR::symbol_t*> unknown_before = unknown;
+                for (ASR::symbol_t* var : nests[i]) {
+                    value_of.erase(var);
+                    unknown.insert(var);
+                }
+                for (size_t j = 0; j < idl->n_values; j++) {
+                    idl->m_values[j] = replace_variables(idl->m_values[j], value_of);
+                }
+                ASR::expr_t* value = value_after_loop(idl, unknown_before);
+                if (!value) continue;
+                ASR::symbol_t* var = ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v;
+                for (size_t j = i + 1; j < n_values; j++) {
+                    if (ASRUtils::expr_references_symbol(values[j], var)) {
+                        value_of[var] = value_before_statement(value);
+                        unknown.erase(var);
+                        break;
+                    }
+                }
+            }
         }
 
         // An implied do loop of an output list leaves its variable at its
@@ -2151,7 +2571,7 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
         }
 
         void visit_Print(const ASR::Print_t &x) {
-            print = true;
+            set_implied_do_variables_of_items(const_cast<ASR::expr_t**>(&x.m_text), 1);
             set_implied_do_variables_after(const_cast<ASR::expr_t**>(&x.m_text), 1);
             /*
                 integer :: i
@@ -2171,7 +2591,6 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 if( !remove_original_statement ) {
                     this->visit_expr(*print_stmt->m_text);
                 }
-                print = false;
             } else {
                 LCOMPILERS_ASSERT_MSG(false, "print should support stringFormat or single string");
             }
@@ -2192,167 +2611,35 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 ASR::expr_t* value = x.m_args[i];
                 if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value)) {
                     ASR::ImpliedDoLoop_t* implied_do_loop = ASR::down_cast<ASR::ImpliedDoLoop_t>(value);
-                    // Character values of differing lengths cannot share one
-                    // temporary array. Expand a short loop, and otherwise
-                    // make each value a separate descriptor item, so that
-                    // this one StringFormat writes every value at its own
-                    // length, together with the siblings of the loop.
-                    if (implied_do_loop_has_varying_string_length(implied_do_loop)) {
-                        bool character_items = character_io_items(implied_do_loop);
-                        Vec<ASR::expr_t*> expanded_values;
-                        expanded_values.reserve(al, 16);
-                        if (expand_implied_do_loop_flat(implied_do_loop, expanded_values,
-                                character_items ?
-                                ASRUtils::implied_do_loop_folded_bounds_expansion_limit :
-                                std::numeric_limits<uint64_t>::max())) {
-                            Vec<ASR::expr_t*> new_args;
-                            new_args.reserve(al, x.n_args + expanded_values.size());
-                            for (size_t j = 0; j < i; j++) {
-                                new_args.push_back(al, x.m_args[j]);
-                            }
-                            for (size_t j = 0; j < expanded_values.size(); j++) {
-                                new_args.push_back(al, expanded_values.p[j]);
-                            }
-                            for (size_t j = i + 1; j < x.n_args; j++) {
-                                new_args.push_back(al, x.m_args[j]);
-                            }
-                            string_format_stmt->m_args = new_args.p;
-                            string_format_stmt->n_args = new_args.size();
-                            i = i + expanded_values.size() - 1;
-                            continue;
+                    // Expand a loop whose values one temporary array cannot
+                    // hold into its values, unless it is long or has bounds
+                    // that are not known, and otherwise store the values.
+                    if (needs_separate_values(implied_do_loop)) {
+                        Vec<ASR::expr_t*> values;
+                        values.reserve(al, 16);
+                        if (any_value(implied_do_loop, has_to_be_stored) ||
+                                !expand_implied_do_loop_flat(implied_do_loop, values,
+                                    max_expanded_values(implied_do_loop))) {
+                            values.n = 0;
+                            values.push_back(al, pass_options.supports_stored_io_items ?
+                                stored_io_items(implied_do_loop) :
+                                report_unsupported_io_items(value));
                         }
-                        if (character_items) {
-                            replace_with_character_io_items(string_format_stmt, i, value);
-                            continue;
+                        Vec<ASR::expr_t*> new_args;
+                        new_args.reserve(al, x.n_args + values.size());
+                        for (size_t j = 0; j < i; j++) {
+                            new_args.push_back(al, x.m_args[j]);
                         }
-                    }
-                    if (ASR::is_a<ASR::Tuple_t>(*implied_do_loop->m_type)) {
-                        Vec<ASR::expr_t*> expanded_values;
-                        expanded_values.reserve(al, 16);
-                        if (expand_implied_do_loop_flat(implied_do_loop, expanded_values)) {
-                            Vec<ASR::expr_t*> new_args;
-                            new_args.reserve(al, x.n_args + expanded_values.size());
-                            for (size_t j = 0; j < i; j++) {
-                                new_args.push_back(al, x.m_args[j]);
-                            }
-                            for (size_t j = 0; j < expanded_values.size(); j++) {
-                                new_args.push_back(al, expanded_values.p[j]);
-                            }
-                            for (size_t j = i + 1; j < x.n_args; j++) {
-                                new_args.push_back(al, x.m_args[j]);
-                            }
-                            string_format_stmt->m_args = new_args.p;
-                            string_format_stmt->n_args = new_args.size();
-                            i = i + expanded_values.size() - 1;
-                            continue;
+                        for (size_t j = 0; j < values.size(); j++) {
+                            new_args.push_back(al, values[j]);
                         }
-                        ASR::expr_t* items = wrap_tuple_io_items(implied_do_loop);
-                        if (items) {
-                            value = items;
-                            implied_do_loop = ASR::down_cast<ASR::ImpliedDoLoop_t>(items);
+                        for (size_t j = i + 1; j < x.n_args; j++) {
+                            new_args.push_back(al, x.m_args[j]);
                         }
-                    }
-                    // Use do-loop approach ONLY for formatted I/O (not list-directed)
-                    // with Tuple types or when values contain StringTrim
-                    // (to preserve variable-length trimmed strings instead of storing in fixed-length array)
-                    bool is_internal_file = false;
-                    if (file_write && m_unit != nullptr) {
-                        ASR::ttype_t* unit_type = ASRUtils::extract_type(ASRUtils::expr_type(m_unit));
-                        is_internal_file = ASR::is_a<ASR::String_t>(*unit_type);
-                    }
-                    if ( (x.m_fmt != nullptr) &&
-                         (ASR::is_a<ASR::Tuple_t>(*implied_do_loop->m_type) ||
-                          (!is_internal_file &&
-                           implied_do_loop_has_string_trim(implied_do_loop))) ) {
-                        // Try flat expansion first to preserve sibling args.
-                        // Values of different types cannot share a temporary
-                        // array, so an internal file is expanded too; only a
-                        // write per iteration would overwrite it.
-                        Vec<ASR::expr_t*> expanded_values;
-                        expanded_values.reserve(al, 16);
-                        if (expand_implied_do_loop_flat(implied_do_loop, expanded_values)) {
-                            Vec<ASR::expr_t*> new_args;
-                            new_args.reserve(al, x.n_args + expanded_values.size());
-                            for (size_t j = 0; j < i; j++) {
-                                new_args.push_back(al, x.m_args[j]);
-                            }
-                            for (size_t j = 0; j < expanded_values.size(); j++) {
-                                new_args.push_back(al, expanded_values.p[j]);
-                            }
-                            for (size_t j = i + 1; j < x.n_args; j++) {
-                                new_args.push_back(al, x.m_args[j]);
-                            }
-                            string_format_stmt->m_args = new_args.p;
-                            string_format_stmt->n_args = new_args.size();
-                            i = i + expanded_values.size() - 1;
-                            continue;
-                        }
-                        if (character_io_items(implied_do_loop)) {
-                            replace_with_character_io_items(string_format_stmt, i, value);
-                            continue;
-                        }
-                        if (!is_internal_file) {
-                            // Use DO loop to preserve trim() semantics.
-                            // When there are sibling args (n_args > 1), merge
-                            // non-IDL siblings into the IDL values so each
-                            // iteration writes all values together. Skip sibling
-                            // ImpliedDoLoops — they have their own bounds and
-                            // must produce independent DO loops (otherwise the
-                            // nested inner loop overwrites the shared loop
-                            // variable).
-                            ASR::ImpliedDoLoop_t* idl_for_loop = implied_do_loop;
-                            if (x.n_args > 1) {
-                                Vec<ASR::expr_t*> merged_values;
-                                merged_values.reserve(al, x.n_args + implied_do_loop->n_values - 1);
-                                for (size_t j = 0; j < i; j++) {
-                                    if (!ASR::is_a<ASR::ImpliedDoLoop_t>(*x.m_args[j])) {
-                                        merged_values.push_back(al, x.m_args[j]);
-                                    }
-                                }
-                                for (size_t j = 0; j < implied_do_loop->n_values; j++) {
-                                    merged_values.push_back(al, implied_do_loop->m_values[j]);
-                                }
-                                for (size_t j = i + 1; j < x.n_args; j++) {
-                                    if (!ASR::is_a<ASR::ImpliedDoLoop_t>(*x.m_args[j])) {
-                                        merged_values.push_back(al, x.m_args[j]);
-                                    }
-                                }
-                                if (merged_values.size() != implied_do_loop->n_values) {
-                                    idl_for_loop = ASR::down_cast2<ASR::ImpliedDoLoop_t>(
-                                        ASR::make_ImpliedDoLoop_t(al, implied_do_loop->base.base.loc,
-                                            merged_values.p, merged_values.size(),
-                                            implied_do_loop->m_var,
-                                            implied_do_loop->m_start, implied_do_loop->m_end,
-                                            implied_do_loop->m_increment,
-                                            implied_do_loop->m_type, implied_do_loop->m_value));
-                                }
-                            }
-                            remove_original_statement = true;
-                            pass_result.push_back(al, create_do_loop_form_idl(idl_for_loop, x));
-                            continue;
-                        }
-                    }
-                    if ( (x.m_fmt == nullptr) &&
-                         ASR::is_a<ASR::Tuple_t>(*implied_do_loop->m_type) ) {
-                        Vec<ASR::expr_t*> expanded_values;
-                        expanded_values.reserve(al, 16);
-                        if (expand_implied_do_loop_flat(implied_do_loop, expanded_values)) {
-                            Vec<ASR::expr_t*> new_args;
-                            new_args.reserve(al, x.n_args + expanded_values.size());
-                            for (size_t j = 0; j < i; j++) {
-                                new_args.push_back(al, x.m_args[j]);
-                            }
-                            for (size_t j = 0; j < expanded_values.size(); j++) {
-                                new_args.push_back(al, expanded_values.p[j]);
-                            }
-                            for (size_t j = i + 1; j < x.n_args; j++) {
-                                new_args.push_back(al, x.m_args[j]);
-                            }
-                            string_format_stmt->m_args = new_args.p;
-                            string_format_stmt->n_args = new_args.size();
-                            i = i + expanded_values.size() - 1;
-                            continue;
-                        }
+                        string_format_stmt->m_args = new_args.p;
+                        string_format_stmt->n_args = new_args.size();
+                        i = i + values.size() - 1;
+                        continue;
                     }
                     ASR::asr_t* array_constant = create_array_constant(x, value);
                     string_format_stmt->m_args[i] = ASRUtils::EXPR(array_constant);
@@ -3008,13 +3295,190 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             return nullptr;
         }
 
-        // Expand a vector-subscripted array selection in a READ input list
-        // into nested ImpliedDoLoops over scalar ArrayItems in column-major
-        // order, so elements are read directly into the target array.
-        ASR::expr_t* expand_vector_subscript_selection(ASR::expr_t* expr) {
-            if (!ASRUtils::is_vector_subscripted_selection(expr)) {
-                return expr;
+        // Adds the variables that `x` refers to to `variables`.
+        static void add_variables(ASR::expr_t* x, std::set<ASR::symbol_t*>& variables) {
+            class Collector : public ASR::BaseWalkVisitor<Collector> {
+                std::set<ASR::symbol_t*>& variables;
+            public:
+                Collector(std::set<ASR::symbol_t*>& variables_) : variables(variables_) {}
+                void visit_Var(const ASR::Var_t& x) {
+                    variables.insert(x.m_v);
+                }
+            } collector(variables);
+            collector.visit_expr(*x);
+        }
+
+        // The items of the READ input list before the one that is being
+        // expanded, and the variables of the implied DO loops around it
+        std::vector<ASR::expr_t*> read_items_before;
+        std::set<ASR::symbol_t*> read_loop_variables;
+
+        static bool has_pointer_component(ASR::expr_t* x) {
+            class PointerComponent : public ASR::BaseWalkVisitor<PointerComponent> {
+            public:
+                bool found = false;
+                void visit_StructInstanceMember(const ASR::StructInstanceMember_t& x) {
+                    found = found || ASRUtils::is_pointer(ASRUtils::symbol_type(x.m_m));
+                    ASR::BaseWalkVisitor<PointerComponent>::visit_StructInstanceMember(x);
+                }
+            } component;
+            component.visit_expr(*x);
+            return component.found;
+        }
+
+        // Whether only procedures with host access to it can refer to the
+        // variable of the input item `item` by themselves; adds the scope of
+        // the variable to `scopes`. False for a variable of a module or a
+        // common block, a pointer, a target and a component.
+        static bool is_local_read_item(ASR::expr_t* item, std::set<SymbolTable*>& scopes) {
+            if (ASR::is_a<ASR::ImpliedDoLoop_t>(*item)) {
+                ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(item);
+                for (size_t i = 0; i < idl->n_values; i++) {
+                    if (!is_local_read_item(idl->m_values[i], scopes)) return false;
+                }
+                return true;
             }
+            if (ASR::is_a<ASR::ArrayItem_t>(*item)) {
+                item = ASR::down_cast<ASR::ArrayItem_t>(item)->m_v;
+            } else if (ASR::is_a<ASR::ArraySection_t>(*item)) {
+                item = ASR::down_cast<ASR::ArraySection_t>(item)->m_v;
+            }
+            if (!ASR::is_a<ASR::Var_t>(*item)) return false;
+            ASR::symbol_t* sym = ASR::down_cast<ASR::Var_t>(item)->m_v;
+            if (!ASR::is_a<ASR::Variable_t>(*sym)) return false;
+            ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(sym);
+            if (var->m_target_attr || ASRUtils::is_pointer(var->m_type)) return false;
+            ASR::asr_t* owner = var->m_parent_symtab->asr_owner;
+            if (!owner || !ASR::is_a<ASR::symbol_t>(*owner) ||
+                    !(ASR::is_a<ASR::Function_t>(*ASR::down_cast<ASR::symbol_t>(owner)) ||
+                      ASR::is_a<ASR::Block_t>(*ASR::down_cast<ASR::symbol_t>(owner)) ||
+                      ASR::is_a<ASR::Program_t>(*ASR::down_cast<ASR::symbol_t>(owner)))) {
+                return false;
+            }
+            scopes.insert(var->m_parent_symtab);
+            return true;
+        }
+
+        // Whether a function that `x` refers to may read a variable that an
+        // item of `read_items_before` defines, other than as its argument.
+        bool functions_may_read_items(ASR::expr_t* x) {
+            class Callees : public ASR::BaseWalkVisitor<Callees> {
+            public:
+                std::vector<ASR::symbol_t*> names;
+                void visit_FunctionCall(const ASR::FunctionCall_t& x) {
+                    names.push_back(x.m_name);
+                    ASR::BaseWalkVisitor<Callees>::visit_FunctionCall(x);
+                }
+                void visit_Var(const ASR::Var_t& x) {
+                    // A procedure that is an argument may be called
+                    if (!ASR::is_a<ASR::Variable_t>(
+                            *ASRUtils::symbol_get_past_external(x.m_v))) {
+                        names.push_back(x.m_v);
+                    }
+                }
+            } callees;
+            callees.visit_expr(*x);
+            if (callees.names.empty()) return false;
+            std::set<SymbolTable*> scopes;
+            for (ASR::expr_t* item : read_items_before) {
+                if (!is_local_read_item(item, scopes)) return true;
+            }
+            for (ASR::symbol_t* name : callees.names) {
+                ASR::symbol_t* callee = ASRUtils::symbol_get_past_external(name);
+                if (!ASR::is_a<ASR::Function_t>(*callee)) return true;
+                for (SymbolTable* scope = ASRUtils::symbol_parent_symtab(callee);
+                        scope; scope = scope->parent) {
+                    if (scopes.count(scope) > 0) return true;
+                }
+            }
+            return false;
+        }
+
+        // Whether the READ statement itself may define a variable that the
+        // value of `x` depends on, so that `x` cannot be evaluated before
+        // the statement (Fortran 2023 12.6.4.5.1).
+        bool may_depend_on_read_items(ASR::expr_t* x) {
+            if (references_any(x, read_loop_variables)) return true;
+            if (read_items_before.empty()) return false;
+            if (functions_may_read_items(x) || has_pointer_component(x)) return true;
+            std::set<ASR::symbol_t*> read, defined;
+            add_variables(x, read);
+            for (ASR::expr_t* item : read_items_before) {
+                add_variables(item, defined);
+            }
+            bool reads_variable = false;
+            for (ASR::symbol_t* sym : read) {
+                ASR::symbol_t* s = ASRUtils::symbol_get_past_external(sym);
+                if (!ASR::is_a<ASR::Variable_t>(*s)) continue;
+                reads_variable = true;
+                ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(s);
+                if (defined.count(sym) > 0 || var->m_target_attr ||
+                        ASRUtils::is_pointer(var->m_type)) {
+                    return true;
+                }
+            }
+            if (!reads_variable) return false;
+            // A pointer may be another name for a variable that `x` reads.
+            // Associate names and equivalenced variables are pointers here,
+            // also for variables without the TARGET attribute.
+            for (ASR::symbol_t* sym : defined) {
+                ASR::symbol_t* s = ASRUtils::symbol_get_past_external(sym);
+                if (ASR::is_a<ASR::Variable_t>(*s) && ASRUtils::is_pointer(
+                        ASR::down_cast<ASR::Variable_t>(s)->m_type)) {
+                    return true;
+                }
+            }
+            for (ASR::expr_t* item : read_items_before) {
+                if (has_pointer_component(item)) return true;
+            }
+            return false;
+        }
+
+        // Evaluates the vector subscript `vec`, e.g. `[(i, i=n,1,-1)]` or
+        // `n - v`, into an array before the READ statement and returns that
+        // array, or nullptr if this could change its value.
+        ASR::expr_t* evaluate_vector_subscript(ASR::expr_t* vec, const Location& loc) {
+            if (may_depend_on_read_items(vec)) return nullptr;
+            if (ASR::is_a<ASR::FunctionCall_t>(*vec) &&
+                    !ASRUtils::is_allocatable(ASRUtils::expr_type(vec))) {
+                // A function stores its result directly into the target of
+                // an assignment, which would have to be allocated before.
+                // An operand is returned into a temporary instead.
+                ASR::expr_t* zero = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                    al, loc, 0, ASRUtils::extract_type(ASRUtils::expr_type(vec))));
+                ASRUtils::make_ArrayBroadcast_t_util(al, loc, vec, zero);
+                vec = ASRUtils::EXPR(ASR::make_IntegerBinOp_t(al, loc, vec,
+                    ASR::binopType::Add, zero, ASRUtils::expr_type(vec), nullptr));
+            }
+            ASR::ttype_t* type = ASRUtils::TYPE(ASRUtils::make_Allocatable_t_util(
+                al, loc, ASRUtils::create_array_type_with_empty_dims(al, 1,
+                    ASRUtils::expr_type(vec))));
+            std::string name = current_scope->get_unique_name("__vsub_");
+            ASR::expr_t* array = PassUtils::create_auxiliary_variable(
+                loc, name, al, current_scope, type);
+            ASR::stmt_t* assign = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
+                al, loc, array, vec, nullptr, true, false));
+            visit_stmt(*assign);
+            if (!remove_original_statement) {
+                pass_result.push_back(al, assign);
+            }
+            remove_original_statement = false;
+            return array;
+        }
+
+        struct LoopSpec {
+            ASR::expr_t* iv;
+            ASR::expr_t* start;
+            ASR::expr_t* end;
+            ASR::expr_t* step;
+        };
+
+        // Return the scalar element of the section or vector-subscripted
+        // selection `expr` for one iteration of the loops, which are appended
+        // to `loops` from the innermost to the outermost, or nullptr if a
+        // vector subscript is not directly indexable.
+        ASR::expr_t* index_selection(ASR::expr_t* expr,
+                std::vector<LoopSpec>& loops) {
             ASR::array_index_t* m_args = nullptr;
             size_t n_args = 0;
             ASRUtils::extract_indices(expr, m_args, n_args);
@@ -3027,13 +3491,6 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 ASR::make_Integer_t(al, loc, ikind));
             ASRUtils::ExprStmtDuplicator dup(al);
 
-            struct LoopSpec {
-                ASR::expr_t* iv;
-                ASR::expr_t* start;
-                ASR::expr_t* end;
-                ASR::expr_t* step;
-            };
-            std::vector<LoopSpec> loops;
             Vec<ASR::array_index_t> scalar_args;
             scalar_args.reserve(al, n_args);
 
@@ -3051,7 +3508,11 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                     ASR::expr_t* elem_idx = decompose_vector_subscript(
                         arg.m_right, iv, start, end, step, loc);
                     if (!elem_idx) {
-                        return expr;
+                        ASR::expr_t* vec = evaluate_vector_subscript(arg.m_right, loc);
+                        if (!vec) {
+                            return nullptr;
+                        }
+                        elem_idx = decompose_vector_subscript(vec, iv, start, end, step, loc);
                     }
                     arg.m_left = nullptr;
                     arg.m_right = elem_idx;
@@ -3081,38 +3542,129 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 }
             }
 
-            if (loops.empty()) {
-                return expr;
-            }
-
             ASR::ttype_t* elem_type = ASRUtils::duplicate_type(al,
                 ASRUtils::type_get_past_array(
                     ASRUtils::type_get_past_allocatable_pointer(
                         ASRUtils::expr_type(expr))));
-            ASR::expr_t* result = ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_util(
+            return ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_util(
                 al, loc, base, scalar_args.p, scalar_args.size(),
                 elem_type, ASR::arraystorageType::ColMajor, nullptr));
+        }
 
-            for (size_t i = 0; i < loops.size(); i++) {
+        // Same as `index_selection`, for a whole array: a variable or an
+        // array component of a scalar.
+        ASR::expr_t* index_whole_array(ASR::expr_t* array,
+                std::vector<LoopSpec>& loops) {
+            const Location& loc = array->base.loc;
+            int ikind = get_index_kind();
+            ASR::ttype_t* int_type = ASRUtils::TYPE(
+                ASR::make_Integer_t(al, loc, ikind));
+            ASRUtils::ExprStmtDuplicator dup(al);
+            int rank = ASRUtils::extract_n_dims_from_ttype(
+                ASRUtils::expr_type(array));
+            Vec<ASR::expr_t*> indices;
+            indices.reserve(al, rank);
+            for (int dim = 1; dim <= rank; dim++) {
+                std::string name = current_scope->get_unique_name("__component_idx_");
+                ASR::expr_t* iv = PassUtils::create_auxiliary_variable(
+                    loc, name, al, current_scope, int_type);
+                indices.push_back(al, iv);
+                loops.push_back({iv,
+                    PassUtils::get_bound(dup.duplicate_expr(array), dim,
+                        "lbound", al, ikind),
+                    PassUtils::get_bound(dup.duplicate_expr(array), dim,
+                        "ubound", al, ikind), nullptr});
+            }
+            return PassUtils::create_array_ref(array, indices, al, current_scope);
+        }
+
+        // Same as `index_selection`, for a component of each element of an
+        // array, such as `a%n`, `a(:, 1)%x(2)` or `a(k)%b%n`: index the array
+        // that gives the reference its shape and select the component of that
+        // element. Return nullptr for any other expression.
+        ASR::expr_t* index_component_of_array(ASR::expr_t* expr,
+                std::vector<LoopSpec>& loops) {
+            if (!ASRUtils::is_array(ASRUtils::expr_type(expr))) {
+                return nullptr;
+            }
+            ASR::ArrayItem_t* item = nullptr;
+            ASR::expr_t* component = expr;
+            if (ASR::is_a<ASR::ArrayItem_t>(*expr)) {
+                item = ASR::down_cast<ASR::ArrayItem_t>(expr);
+                component = item->m_v;
+            }
+            ASR::expr_t* part = ASRUtils::get_struct_member_chain_array_part(component);
+            if (part == component) {
+                return nullptr;
+            }
+            ASR::expr_t* elem = nullptr;
+            if (ASR::is_a<ASR::ArraySection_t>(*part) ||
+                    ASRUtils::is_vector_subscripted_selection(part)) {
+                elem = index_selection(part, loops);
+            } else if (ASR::is_a<ASR::Var_t>(*part) ||
+                    ASR::is_a<ASR::StructInstanceMember_t>(*part)) {
+                elem = index_whole_array(part, loops);
+            } else {
+                elem = index_component_of_array(part, loops);
+            }
+            if (!elem) {
+                return nullptr;
+            }
+            elem = PassUtils::rebuild_struct_member_chain(al, component, part, elem);
+            if (elem && item) {
+                elem = ASRUtils::EXPR(ASRUtils::make_ArrayItem_t_util(
+                    al, item->base.base.loc, elem, item->m_args, item->n_args,
+                    ASRUtils::extract_type(item->m_type),
+                    item->m_storage_format, nullptr));
+            }
+            return elem;
+        }
+
+        // Expand an item of a READ input list that is a vector-subscripted
+        // selection or a component of each element of an array into nested
+        // ImpliedDoLoops over its scalar elements in column-major order, so
+        // that they are read directly into the target array. Its elements are
+        // not contiguous, and an array descriptor cannot describe them all.
+        ASR::expr_t* expand_noncontiguous_read_item(ASR::expr_t* expr) {
+            std::vector<LoopSpec> loops;
+            ASR::expr_t* result = ASRUtils::is_vector_subscripted_selection(expr)
+                ? index_selection(expr, loops)
+                : index_component_of_array(expr, loops);
+            if (!result || loops.empty()) {
+                return expr;
+            }
+            ASR::ttype_t* elem_type = ASRUtils::expr_type(result);
+            for (const LoopSpec& loop : loops) {
                 Vec<ASR::expr_t*> idl_vals;
                 idl_vals.reserve(al, 1);
                 idl_vals.push_back(al, result);
                 result = ASRUtils::EXPR(ASR::make_ImpliedDoLoop_t(
-                    al, loc, idl_vals.p, idl_vals.size(),
-                    loops[i].iv, loops[i].start, loops[i].end, loops[i].step,
+                    al, expr->base.loc, idl_vals.p, idl_vals.size(),
+                    loop.iv, loop.start, loop.end, loop.step,
                     elem_type, nullptr));
             }
             return result;
         }
 
-        bool expand_vector_subscript_read_items(ASR::expr_t** values,
+        bool expand_noncontiguous_read_items(ASR::expr_t** values,
                 size_t n_values) {
             bool changed = false;
             for (size_t i = 0; i < n_values; i++) {
                 if (!values[i]) continue;
                 if (ASR::is_a<ASR::ImpliedDoLoop_t>(*values[i])) {
                     ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(values[i]);
-                    if (expand_vector_subscript_read_items(idl->m_values, idl->n_values)) {
+                    // An item of the loop follows all of them, of the
+                    // iteration before
+                    size_t n_before = read_items_before.size();
+                    std::set<ASR::symbol_t*> loop_variables = read_loop_variables;
+                    add_variables(idl->m_var, read_loop_variables);
+                    read_items_before.insert(read_items_before.end(),
+                        idl->m_values, idl->m_values + idl->n_values);
+                    bool loop_changed = expand_noncontiguous_read_items(
+                        idl->m_values, idl->n_values);
+                    read_items_before.resize(n_before);
+                    read_loop_variables = loop_variables;
+                    if (loop_changed) {
                         changed = true;
                         if (idl->n_values == 1) {
                             idl->m_type = ASRUtils::expr_type(idl->m_values[0]);
@@ -3129,18 +3681,19 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                             }
                         }
                     }
-                } else if (ASRUtils::is_vector_subscripted_selection(values[i])) {
-                    ASR::expr_t* expanded = expand_vector_subscript_selection(values[i]);
+                } else {
+                    ASR::expr_t* expanded = expand_noncontiguous_read_item(values[i]);
                     if (expanded != values[i]) {
                         values[i] = expanded;
                         changed = true;
                     }
                 }
+                read_items_before.push_back(values[i]);
             }
             return changed;
         }
 
-        void expand_vector_subscript_read(ASR::FileRead_t& x) {
+        void expand_noncontiguous_read(ASR::FileRead_t& x) {
             ASR::expr_t** values = x.m_values;
             size_t n_values = x.n_values;
             if (x.m_fmt && ASR::is_a<ASR::IntegerConstant_t>(*x.m_fmt) &&
@@ -3149,7 +3702,9 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 values = sf->m_args;
                 n_values = sf->n_args;
             }
-            expand_vector_subscript_read_items(values, n_values);
+            read_items_before.clear();
+            expand_noncontiguous_read_items(values, n_values);
+            read_items_before.clear();
         }
 
         void visit_FileRead(const ASR::FileRead_t &x) {
@@ -3158,7 +3713,7 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 remove_original_statement = false;
                 return;
             }
-            expand_vector_subscript_read(const_cast<ASR::FileRead_t&>(x));
+            expand_noncontiguous_read(const_cast<ASR::FileRead_t&>(x));
             if (x.m_fmt) {
                 check_nested_implied_do_read(x);
             }
@@ -3169,7 +3724,15 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
         }
 
         void visit_FileWrite(const ASR::FileWrite_t &x) {
-            file_write = true;
+            if (!x.m_overloaded) {
+                std::vector<ASR::symbol_t*> vars;
+                output_list_variables(x.m_values, x.n_values, vars);
+                ASR::FileWrite_t& write = const_cast<ASR::FileWrite_t&>(x);
+                for (ASR::expr_t** specifier : {&write.m_unit, &write.m_rec, &write.m_pos}) {
+                    set_implied_do_variables_of_specifier(*specifier, vars);
+                }
+                set_implied_do_variables_of_items(x.m_values, x.n_values);
+            }
             set_implied_do_variables_after(x.m_values, x.n_values);
             m_unit = x.m_unit;
             m_iomsg = x.m_iomsg;
@@ -3179,7 +3742,6 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             if (x.m_overloaded) {
                 this->visit_stmt(*x.m_overloaded);
                 remove_original_statement = false;
-                file_write = false;
                 return;
             }
 
@@ -3250,7 +3812,6 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             if (split_record) {
                 split_unformatted_write(x);
             }
-            file_write = false;
         }
 
         void visit_CPtrToPointer(const ASR::CPtrToPointer_t& x) {
@@ -3285,5 +3846,18 @@ void pass_replace_implied_do_loops(Allocator &al,
     u.visit_TranslationUnit(unit);
 }
 
+void replace_implied_do_loops(Allocator &al, SymbolTable *scope,
+    Vec<ASR::stmt_t*> &stmts, const std::string &name_prefix, int &counter,
+    const PassOptions &pass_options) {
+    ArrayConstantVisitor v(al, pass_options);
+    v.replacer.name_prefix = name_prefix;
+    v.replacer.result_counter = counter;
+    v.current_scope = scope;
+    ASR::stmt_t **body = stmts.p;
+    size_t n_body = stmts.size();
+    v.transform_stmts(body, n_body);
+    stmts.from_pointer_n(body, n_body);
+    counter = v.replacer.result_counter;
+}
 
 } // namespace LCompilers

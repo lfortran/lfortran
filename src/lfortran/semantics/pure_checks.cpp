@@ -121,21 +121,33 @@ bool PureChecks::local_not_saved(const ASR::Function_t &f,
     return false;
 }
 
-void PureChecks::check_assignment_target(ASR::symbol_t *base,
-        SymbolTable *scope, const Location &loc, diag::Diagnostics &diag,
-        const CompilerOptions &compiler_options) {
-    SymbolTable *procedure_scope = scope;
-    while (procedure_scope) {
-        ASR::asr_t *owner = procedure_scope->asr_owner;
+SymbolTable *PureChecks::pure_procedure_scope(SymbolTable *scope) {
+    for (; scope; scope = scope->parent) {
+        ASR::asr_t *owner = scope->asr_owner;
         if (owner && ASR::is_a<ASR::symbol_t>(*owner) &&
                 ASR::is_a<ASR::Function_t>(*ASR::down_cast<ASR::symbol_t>(owner))) {
             ASR::Function_t *procedure = ASR::down_cast<ASR::Function_t>(
                 ASR::down_cast<ASR::symbol_t>(owner));
-            if (!ASRUtils::get_FunctionType(procedure)->m_pure) return;
-            break;
+            return ASRUtils::get_FunctionType(procedure)->m_pure ? scope : nullptr;
         }
-        procedure_scope = procedure_scope->parent;
     }
+    return nullptr;
+}
+
+void PureChecks::check_wait_statement(SymbolTable *scope, const Location &loc,
+        diag::Diagnostics &diag) {
+    if (!pure_procedure_scope(scope)) return;
+    diag.add(diag::Diagnostic(
+        "WAIT statement is not allowed inside a PURE procedure",
+        diag::Level::Error, diag::Stage::Semantic, {
+            diag::Label("", {loc})}));
+    throw SemanticAbort();
+}
+
+void PureChecks::check_assignment_target(ASR::symbol_t *base,
+        SymbolTable *scope, const Location &loc, diag::Diagnostics &diag,
+        const CompilerOptions &compiler_options) {
+    SymbolTable *procedure_scope = pure_procedure_scope(scope);
     if (!procedure_scope || !base) return;
     if (!assignment_target_is_local(*base, procedure_scope, scope, loc, diag)
             && !compiler_options.continue_compilation) {

@@ -230,7 +230,8 @@
                             []
                         )
                     )
-                    (AttrStat
+                    (AttrEventWaitKwArg
+                        stat
                         status
                     )]
                     ()

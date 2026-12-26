@@ -198,6 +198,7 @@ opencoarrays_unsupported+=" coarrays_98"  # gfortran 13.4 rejects a coindexed ac
 opencoarrays_unsupported+=" coarrays_99"  # gfortran 13.4 + OpenCoarrays put garbage into a character(len=*) coarray dummy section, d(1:2)[n] = ["p", "q"] (error stop 3)
 opencoarrays_unsupported+=" coarrays_100"  # gfortran 13.4 rejects a coindexed actual argument of an INTENT(INOUT) dummy ("Non-variable expression in variable definition context"); gfortran 16.2 compiles it
 opencoarrays_unsupported+=" coarrays_116"  # gfortran 13.4 fails to link this with OpenCoarrays (undefined caf_token)
+opencoarrays_unsupported+=" coarrays_117"  # OpenCoarrays re-initializes a main-program coarray after other images have already put to it
 opencoarrays_unsupported+=" coarrays_122"  # gfortran 13.4 rejects a coindexed associate name ("is not a coarray")
 opencoarrays_unsupported+=" coarrays_126"  # gfortran 13.4 rejects a coindexed associate name ("is not a coarray")
 opencoarrays_unsupported+=" coarrays_130"  # gfortran 13.4 rejects a coindexed associate name ("is not a coarray")

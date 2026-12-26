@@ -135,21 +135,14 @@
                                 "T*T:"
                                 (String 1 (IntegerConstant 4 (Integer 4) Decimal) ExpressionLength DescriptorString)
                             )
-                            (OverloadedBinOp
-                                (Var 5 t)
-                                Mul
-                                (Var 5 t)
+                            (FunctionCall
+                                5 logical_and@~mul
+                                5 ~mul
+                                [((Var 5 t))
+                                ((Var 5 t))]
                                 (Logical 4)
                                 ()
-                                (FunctionCall
-                                    5 logical_and@~mul
-                                    5 ~mul
-                                    [((Var 5 t))
-                                    ((Var 5 t))]
-                                    (Logical 4)
-                                    ()
-                                    ()
-                                )
+                                ()
                             )]
                             FormatFortran
                             []
@@ -167,21 +160,14 @@
                                 "T*F:"
                                 (String 1 (IntegerConstant 4 (Integer 4) Decimal) ExpressionLength DescriptorString)
                             )
-                            (OverloadedBinOp
-                                (Var 5 t)
-                                Mul
-                                (Var 5 f)
+                            (FunctionCall
+                                5 logical_and@~mul
+                                5 ~mul
+                                [((Var 5 t))
+                                ((Var 5 f))]
                                 (Logical 4)
                                 ()
-                                (FunctionCall
-                                    5 logical_and@~mul
-                                    5 ~mul
-                                    [((Var 5 t))
-                                    ((Var 5 f))]
-                                    (Logical 4)
-                                    ()
-                                    ()
-                                )
+                                ()
                             )]
                             FormatFortran
                             []
@@ -199,21 +185,14 @@
                                 "F*T:"
                                 (String 1 (IntegerConstant 4 (Integer 4) Decimal) ExpressionLength DescriptorString)
                             )
-                            (OverloadedBinOp
-                                (Var 5 f)
-                                Mul
-                                (Var 5 t)
+                            (FunctionCall
+                                5 logical_and@~mul
+                                5 ~mul
+                                [((Var 5 f))
+                                ((Var 5 t))]
                                 (Logical 4)
                                 ()
-                                (FunctionCall
-                                    5 logical_and@~mul
-                                    5 ~mul
-                                    [((Var 5 f))
-                                    ((Var 5 t))]
-                                    (Logical 4)
-                                    ()
-                                    ()
-                                )
+                                ()
                             )]
                             FormatFortran
                             []
@@ -231,21 +210,14 @@
                                 "F*F:"
                                 (String 1 (IntegerConstant 4 (Integer 4) Decimal) ExpressionLength DescriptorString)
                             )
-                            (OverloadedBinOp
-                                (Var 5 f)
-                                Mul
-                                (Var 5 f)
+                            (FunctionCall
+                                5 logical_and@~mul
+                                5 ~mul
+                                [((Var 5 f))
+                                ((Var 5 f))]
                                 (Logical 4)
                                 ()
-                                (FunctionCall
-                                    5 logical_and@~mul
-                                    5 ~mul
-                                    [((Var 5 f))
-                                    ((Var 5 f))]
-                                    (Logical 4)
-                                    ()
-                                    ()
-                                )
+                                ()
                             )]
                             FormatFortran
                             []
@@ -263,21 +235,14 @@
                                 "T+T:"
                                 (String 1 (IntegerConstant 4 (Integer 4) Decimal) ExpressionLength DescriptorString)
                             )
-                            (OverloadedBinOp
-                                (Var 5 t)
-                                Add
-                                (Var 5 t)
-                                (Logical 4)
+                            (FunctionCall
+                                5 bin_add@~add
+                                5 ~add
+                                [((Var 5 t))
+                                ((Var 5 t))]
+                                (Integer 4)
                                 ()
-                                (FunctionCall
-                                    5 bin_add@~add
-                                    5 ~add
-                                    [((Var 5 t))
-                                    ((Var 5 t))]
-                                    (Integer 4)
-                                    ()
-                                    ()
-                                )
+                                ()
                             )]
                             FormatFortran
                             []
@@ -295,21 +260,14 @@
                                 "T+F:"
                                 (String 1 (IntegerConstant 4 (Integer 4) Decimal) ExpressionLength DescriptorString)
                             )
-                            (OverloadedBinOp
-                                (Var 5 t)
-                                Add
-                                (Var 5 f)
-                                (Logical 4)
+                            (FunctionCall
+                                5 bin_add@~add
+                                5 ~add
+                                [((Var 5 t))
+                                ((Var 5 f))]
+                                (Integer 4)
                                 ()
-                                (FunctionCall
-                                    5 bin_add@~add
-                                    5 ~add
-                                    [((Var 5 t))
-                                    ((Var 5 f))]
-                                    (Integer 4)
-                                    ()
-                                    ()
-                                )
+                                ()
                             )]
                             FormatFortran
                             []
@@ -327,21 +285,14 @@
                                 "F+T:"
                                 (String 1 (IntegerConstant 4 (Integer 4) Decimal) ExpressionLength DescriptorString)
                             )
-                            (OverloadedBinOp
-                                (Var 5 f)
-                                Add
-                                (Var 5 t)
-                                (Logical 4)
+                            (FunctionCall
+                                5 bin_add@~add
+                                5 ~add
+                                [((Var 5 f))
+                                ((Var 5 t))]
+                                (Integer 4)
                                 ()
-                                (FunctionCall
-                                    5 bin_add@~add
-                                    5 ~add
-                                    [((Var 5 f))
-                                    ((Var 5 t))]
-                                    (Integer 4)
-                                    ()
-                                    ()
-                                )
+                                ()
                             )]
                             FormatFortran
                             []
@@ -359,21 +310,14 @@
                                 "F+F:"
                                 (String 1 (IntegerConstant 4 (Integer 4) Decimal) ExpressionLength DescriptorString)
                             )
-                            (OverloadedBinOp
-                                (Var 5 f)
-                                Add
-                                (Var 5 f)
-                                (Logical 4)
+                            (FunctionCall
+                                5 bin_add@~add
+                                5 ~add
+                                [((Var 5 f))
+                                ((Var 5 f))]
+                                (Integer 4)
                                 ()
-                                (FunctionCall
-                                    5 bin_add@~add
-                                    5 ~add
-                                    [((Var 5 f))
-                                    ((Var 5 f))]
-                                    (Integer 4)
-                                    ()
-                                    ()
-                                )
+                                ()
                             )]
                             FormatFortran
                             []

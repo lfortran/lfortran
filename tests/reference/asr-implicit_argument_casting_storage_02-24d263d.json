@@ -1,0 +1,13 @@
+{
+    "basename": "asr-implicit_argument_casting_storage_02-24d263d",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/implicit_argument_casting_storage_02.f90",
+    "infile_hash": "ffbd8020d6ff4a54190ffe662b3429caa9dae61367321a84ea56a92c",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-implicit_argument_casting_storage_02-24d263d.stderr",
+    "stderr_hash": "b3653cb852f9828919111658ebe31286d1a59ad78be0d72b3d4f495b",
+    "returncode": 1
+}

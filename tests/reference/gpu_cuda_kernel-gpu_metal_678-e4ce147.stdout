@@ -364,7 +364,6 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_7_13gpu_
     int __tiles;
     int i__dc7;
     int j__dc7;
-    const int lo = -2;
     if ((__tiled == 0)) {
         if ((((blockIdx.x * blockDim.x) + threadIdx.x) >= (11 * (((__loop_end_1 >= __loop_start_1)) ? (((__loop_end_1 - __loop_start_1) + 1)) : (0))))) {
             return;
@@ -388,7 +387,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_7_13gpu_
         }
         j__dc7 = (__ordinal + __loop_start_1);
     }
-    g[((int)(i__dc7) - (lo)) + (11 * ((int)(j__dc7) - (1)))] = ((100 * i__dc7) + j__dc7);
+    g[((int)(i__dc7) - (-2)) + (11 * ((int)(j__dc7) - (1)))] = ((100 * i__dc7) + j__dc7);
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_8_13gpu_metal_678 {
@@ -418,7 +417,6 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_8_13gpu_
     int __gpu_stride;
     int i__dc8;
     int j__dc8;
-    const int lo = -2;
     __gpu_iterations = (10 * (((__loop_end_1 >= __loop_start_1)) ? (((__loop_end_1 - __loop_start_1) + 1)) : (0)));
     __gpu_stride = (((__gpu_iterations > 262144)) ? (262144) : (__gpu_iterations));
     __flat_idx = ((blockIdx.x * blockDim.x) + threadIdx.x);
@@ -437,25 +435,25 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_8_13gpu_
             i__dc8 = ((__flat_idx - ((__flat_idx / ((8 - -1) + 1)) * ((8 - -1) + 1))) + -1);
             __flat_idx = (__flat_idx / ((8 - -1) + 1));
             j__dc8 = (__flat_idx + __loop_start_1);
-            __gpu_accumulator = (__gpu_accumulator + g[((int)(i__dc8) - (lo)) + (11 * ((int)(j__dc8) - (1)))]);
+            __gpu_accumulator = (__gpu_accumulator + g[((int)(i__dc8) - (-2)) + (11 * ((int)(j__dc8) - (1)))]);
             __gpu_iteration = (__gpu_iteration + __gpu_stride);
             __flat_idx = __gpu_iteration;
             i__dc8 = ((__flat_idx - ((__flat_idx / ((8 - -1) + 1)) * ((8 - -1) + 1))) + -1);
             __flat_idx = (__flat_idx / ((8 - -1) + 1));
             j__dc8 = (__flat_idx + __loop_start_1);
-            __gpu_accumulator = (__gpu_accumulator + g[((int)(i__dc8) - (lo)) + (11 * ((int)(j__dc8) - (1)))]);
+            __gpu_accumulator = (__gpu_accumulator + g[((int)(i__dc8) - (-2)) + (11 * ((int)(j__dc8) - (1)))]);
             __gpu_iteration = (__gpu_iteration + __gpu_stride);
             __flat_idx = __gpu_iteration;
             i__dc8 = ((__flat_idx - ((__flat_idx / ((8 - -1) + 1)) * ((8 - -1) + 1))) + -1);
             __flat_idx = (__flat_idx / ((8 - -1) + 1));
             j__dc8 = (__flat_idx + __loop_start_1);
-            __gpu_accumulator = (__gpu_accumulator + g[((int)(i__dc8) - (lo)) + (11 * ((int)(j__dc8) - (1)))]);
+            __gpu_accumulator = (__gpu_accumulator + g[((int)(i__dc8) - (-2)) + (11 * ((int)(j__dc8) - (1)))]);
             __gpu_iteration = (__gpu_iteration + __gpu_stride);
             __flat_idx = __gpu_iteration;
             i__dc8 = ((__flat_idx - ((__flat_idx / ((8 - -1) + 1)) * ((8 - -1) + 1))) + -1);
             __flat_idx = (__flat_idx / ((8 - -1) + 1));
             j__dc8 = (__flat_idx + __loop_start_1);
-            __gpu_accumulator = (__gpu_accumulator + g[((int)(i__dc8) - (lo)) + (11 * ((int)(j__dc8) - (1)))]);
+            __gpu_accumulator = (__gpu_accumulator + g[((int)(i__dc8) - (-2)) + (11 * ((int)(j__dc8) - (1)))]);
         }
         #pragma unroll 16
         for (__gpu_iteration = (((blockIdx.x * blockDim.x) + threadIdx.x) + (((__gpu_iterations - ((blockIdx.x * blockDim.x) + threadIdx.x)) / (4 * __gpu_stride)) * (4 * __gpu_stride))); __gpu_stride > 0 ? __gpu_iteration <= (__gpu_iterations - 1) : __gpu_iteration >= (__gpu_iterations - 1); __gpu_iteration += __gpu_stride) {
@@ -463,7 +461,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_8_13gpu_
             i__dc8 = ((__flat_idx - ((__flat_idx / ((8 - -1) + 1)) * ((8 - -1) + 1))) + -1);
             __flat_idx = (__flat_idx / ((8 - -1) + 1));
             j__dc8 = (__flat_idx + __loop_start_1);
-            __gpu_accumulator = (__gpu_accumulator + g[((int)(i__dc8) - (lo)) + (11 * ((int)(j__dc8) - (1)))]);
+            __gpu_accumulator = (__gpu_accumulator + g[((int)(i__dc8) - (-2)) + (11 * ((int)(j__dc8) - (1)))]);
         }
     }
     __gpu_accumulator = __lfortran_lane_reduce<0>(__gpu_accumulator, 32, 0xffffffffu);

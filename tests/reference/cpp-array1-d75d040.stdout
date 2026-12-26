@@ -23,6 +23,36 @@ struct dimension_descriptor
     int32_t lower_bound, length, stride;
 };
 
+struct b8_2_1
+{
+    Kokkos::View<bool*>* data;
+    dimension_descriptor dims[1];
+    bool is_allocated;
+
+    b8_2_1(Kokkos::View<bool*>* data_): data{data_} {};
+};
+
+
+struct b8_3_2_2
+{
+    Kokkos::View<bool*>* data;
+    dimension_descriptor dims[2];
+    bool is_allocated;
+
+    b8_3_2_2(Kokkos::View<bool*>* data_): data{data_} {};
+};
+
+
+struct b8_2_1_2_3
+{
+    Kokkos::View<bool*>* data;
+    dimension_descriptor dims[3];
+    bool is_allocated;
+
+    b8_2_1_2_3(Kokkos::View<bool*>* data_): data{data_} {};
+};
+
+
 struct f32_5_1
 {
     Kokkos::View<float*>* data;
@@ -91,9 +121,27 @@ namespace {
 
 void main2() {
     bool a;
-    Kokkos::View<bool[2]>& b;
-    Kokkos::View<bool[3][2]>& b2;
-    Kokkos::View<bool[2][1][2]>& b3;
+    Kokkos::View<bool*> b_data("b_data", 2);
+    b8_2_1 b_value(&b_data);
+    b8_2_1* b = &b_value;
+    b->dims[0].lower_bound = 1;
+    b->dims[0].length = 2;
+    Kokkos::View<bool*> b2_data("b2_data", 6);
+    b8_3_2_2 b2_value(&b2_data);
+    b8_3_2_2* b2 = &b2_value;
+    b2->dims[0].lower_bound = 1;
+    b2->dims[0].length = 3;
+    b2->dims[1].lower_bound = 1;
+    b2->dims[1].length = 2;
+    Kokkos::View<bool*> b3_data("b3_data", 4);
+    b8_2_1_2_3 b3_value(&b3_data);
+    b8_2_1_2_3* b3 = &b3_value;
+    b3->dims[0].lower_bound = 1;
+    b3->dims[0].length = 2;
+    b3->dims[1].lower_bound = 1;
+    b3->dims[1].length = 1;
+    b3->dims[2].lower_bound = 1;
+    b3->dims[2].length = 2;
     float d;
     Kokkos::View<float*> e_data("e_data", 5);
     f32_5_1 e_value(&e_data);

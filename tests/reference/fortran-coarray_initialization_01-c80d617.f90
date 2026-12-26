@@ -51,6 +51,7 @@ integer(4), dimension(:), pointer, save :: d
 integer(4) :: me
 call __lfortran_global_init_coarray_initialization_01()
 call __module_4_prif_prif_init()
+call __module_4_prif_prif_this_image_no_coarray(this_image=__lfortran_caf_initial_image_index)
 call __module_4_prif_prif_sync_all()
 me = lcompilers_prif_this_image()
 call mod_sub()

@@ -297,6 +297,79 @@ class FunctionSubroutineCallVisitor: public ASR::BaseWalkVisitor<FunctionSubrout
         }
 };
 
+// Collects the names of the procedures that a symbol calls or declares as an
+// interface.
+class ProcedureNameCollector: public ASR::BaseWalkVisitor<ProcedureNameCollector> {
+    public:
+        std::unordered_set<std::string> names;
+
+        void visit_Function(const ASR::Function_t &x) {
+            if (ASRUtils::get_FunctionType(x)->m_deftype == ASR::deftypeType::Interface) {
+                names.insert(x.m_name);
+            }
+            BaseWalkVisitor::visit_Function(x);
+        }
+
+        void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+            names.insert(ASRUtils::symbol_name(x.m_name));
+            BaseWalkVisitor::visit_FunctionCall(x);
+        }
+
+        void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
+            names.insert(ASRUtils::symbol_name(x.m_name));
+            BaseWalkVisitor::visit_SubroutineCall(x);
+        }
+};
+
+// Finds the global and module symbols that can contain calls to a procedure,
+// so that looking up the callers of one procedure does not walk the whole
+// program. The names are collected once. This pass moves calls only into
+// symbols that it creates, and those are never skipped.
+class ProcedureCallIndex {
+    private:
+        bool built = false;
+        std::unordered_set<const ASR::symbol_t*> indexed_symbols;
+        std::unordered_map<std::string, std::unordered_set<const ASR::symbol_t*>> symbols_by_name;
+
+        template <typename F>
+        static void for_each_symbol(const ASR::TranslationUnit_t &unit, F visit) {
+            for (auto &item : unit.m_symtab->get_scope()) {
+                if (ASR::is_a<ASR::Module_t>(*item.second)) {
+                    for (auto &member : ASR::down_cast<ASR::Module_t>(item.second)->m_symtab->get_scope()) {
+                        visit(member.second);
+                    }
+                } else {
+                    visit(item.second);
+                }
+            }
+        }
+
+        void build(const ASR::TranslationUnit_t &unit) {
+            for_each_symbol(unit, [&](const ASR::symbol_t *sym) {
+                ProcedureNameCollector collector;
+                collector.visit_symbol(*sym);
+                for (const std::string &name : collector.names) {
+                    symbols_by_name[name].insert(sym);
+                }
+                indexed_symbols.insert(sym);
+            });
+            built = true;
+        }
+
+    public:
+        template <typename Visitor>
+        void visit_possible_callers(const ASR::TranslationUnit_t &unit,
+                const std::string &name, Visitor &visitor) {
+            if (!built) build(unit);
+            const std::unordered_set<const ASR::symbol_t*> &callers = symbols_by_name[name];
+            for_each_symbol(unit, [&](const ASR::symbol_t *sym) {
+                if (callers.count(sym) || !indexed_symbols.count(sym)) {
+                    visitor.visit_symbol(*sym);
+                }
+            });
+        }
+};
+
 class ReplaceReductionVariable: public ASR::BaseExprReplacer<ReplaceReductionVariable> {
     private:
         Allocator& al;
@@ -1051,7 +1124,7 @@ class DoConcurrentStatementVisitor : public ASR::CallReplacerOnExpressionsVisito
             duplicator.fixup_nested_block_bodies(copy->m_symtab, block->m_symtab);
             Vec<ASR::stmt_t*> body;
             if (!duplicator.reduplicate_body_in_scope(copy->m_symtab,
-                    block->m_body, block->n_body, body)) {
+                    block->m_symtab, block->m_body, block->n_body, body)) {
                 copies.failed = true;
                 copies.diagnostics.message_label(
                     "could not copy block body while outlining an openmp region",
@@ -1092,7 +1165,7 @@ class DoConcurrentStatementVisitor : public ASR::CallReplacerOnExpressionsVisito
             duplicator.fixup_nested_block_bodies(copy->m_symtab, block->m_symtab);
             Vec<ASR::stmt_t*> body;
             if (!duplicator.reduplicate_body_in_scope(copy->m_symtab,
-                    block->m_body, block->n_body, body)) {
+                    block->m_symtab, block->m_body, block->n_body, body)) {
                 copies.failed = true;
                 copies.diagnostics.message_label(
                     "could not copy associate block body while outlining an openmp region",
@@ -1950,6 +2023,7 @@ class ParallelRegionVisitor :
         ASR::expr_t* tdata_expr_copy;
         ASR::symbol_t* thread_data_sym_copy;
         OpenMPOutlineState program_procedure_copies;
+        ProcedureCallIndex procedure_calls;
         // BindReference statements for thread_data frames declared in each scope,
         // prepended to the start of that scope's body so every frame member is
         // bound before any branch, loop, or use of the frame.
@@ -2542,6 +2616,11 @@ class ParallelRegionVisitor :
                         }
                     }
 
+                    // callers are affected only through dummy arguments
+                    if (array_arguments.empty() || is_interface) {
+                        return;
+                    }
+
                     // search for function / subroutine calls to existing function
                     std::vector<SymbolTable*> scopes;
                     scoped_array_variable_map.clear();
@@ -2552,7 +2631,9 @@ class ParallelRegionVisitor :
                     while (global_scope->parent != nullptr) {
                         global_scope = global_scope->parent;
                     }
-                    if (!is_interface) fsv.visit_TranslationUnit(*ASR::down_cast2<ASR::TranslationUnit_t>(global_scope->asr_owner));
+                    procedure_calls.visit_possible_callers(
+                        *ASR::down_cast2<ASR::TranslationUnit_t>(global_scope->asr_owner),
+                        func->m_name, fsv);
 
                     std::vector<SymbolTable*> unique_scopes;
                     for(auto it: scopes) {
@@ -2717,6 +2798,10 @@ class ParallelRegionVisitor :
             }
             current_scope = saved_scope;
         }
+
+        // A FORALL contains no OpenMP construct. Lowering the IF of its mask
+        // here would replace the whole FORALL by that IF.
+        void visit_ForAllSingle(const ASR::ForAllSingle_t & /*x*/) {}
 
         void visit_AssociateBlock(const ASR::AssociateBlock_t & /*x*/) {}
 
@@ -3035,6 +3120,11 @@ class ParallelRegionVisitor :
                 al, loc,
                 static_cast<int64_t>(ASRUtils::IntrinsicImpureFunctions::Allocated),
                 args.p, args.n, 0,
+                ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
+        }
+
+        ASR::expr_t* make_associated_check(const Location& loc, ASR::expr_t* var_expr) {
+            return ASRUtils::EXPR(ASR::make_PointerAssociated_t(al, loc, var_expr, nullptr,
                 ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
         }
 
@@ -5570,7 +5660,7 @@ class ParallelRegionVisitor :
             // pointer in the outlined function) or private to it.
             std::map<ASR::symbol_t*, ASR::expr_t*> private_copies;
             std::vector<ASR::stmt_t*> reduction_combines;
-            std::vector<ASR::expr_t*> reduction_array_copies;
+            std::vector<ASR::expr_t*> private_array_copies;
             for (size_t j = 0; j < reduction_clauses.size(); j++) {
                 for (size_t i = 0; i < reduction_clauses[j]->n_vars; i++) {
                     std::string red_var_name = ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(reduction_clauses[j]->m_vars[i])->m_v);
@@ -5579,28 +5669,9 @@ class ParallelRegionVisitor :
                     ASR::ttype_t* original_type = ASRUtils::symbol_type(original_sym);
                     ASR::expr_t* private_copy = nullptr;
                     if (ASRUtils::is_array(original_type)) {
-                        private_copy = b.Variable(current_scope, current_scope->get_unique_name(red_var_name + "_reduction"),
-                            descriptor_pointer_type(original_type), ASR::intentType::Local, nullptr, ASR::abiType::BindC);
-                        ASR::expr_t* original_var = resolve_shared_descriptor_expr(current_scope, red_var_name, loc);
-                        size_t n_dims = ASRUtils::extract_n_dims_from_ttype(original_type);
-                        Vec<ASR::dimension_t> dims; dims.reserve(al, n_dims);
-                        ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
-                        for (size_t d = 0; d < n_dims; d++) {
-                            ASR::dimension_t dim;
-                            dim.loc = loc;
-                            dim.m_start = b.ArrayLBound(original_var, d + 1);
-                            dim.m_length = b.ArraySize(original_var, b.i32(d + 1), int_type);
-                            dims.push_back(al, dim);
-                        }
-                        ASR::stmt_t* alloc_stmt = b.Allocate(private_copy, dims.p, dims.n);
-                        if (ASRUtils::is_pointer(original_type)) {
-                            ASR::expr_t* is_associated = ASRUtils::EXPR(ASR::make_PointerAssociated_t(al, loc,
-                                original_var, nullptr, ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
-                            nested_lowered_body.push_back(b.If(is_associated, {alloc_stmt}, {}));
-                        } else {
-                            nested_lowered_body.push_back(alloc_stmt);
-                        }
-                        reduction_array_copies.push_back(private_copy);
+                        private_copy = make_private_array_copy(original_sym, red_var_name,
+                            "_reduction", loc, nested_lowered_body);
+                        private_array_copies.push_back(private_copy);
                     } else {
                         private_copy = b.Variable(current_scope, current_scope->get_unique_name(red_var_name + "_reduction"),
                             ASRUtils::type_get_past_pointer(original_type), ASR::intentType::Local, nullptr, ASR::abiType::BindC);
@@ -5635,8 +5706,8 @@ class ParallelRegionVisitor :
                         ASR::down_cast<ASR::Var_t>(head.m_v)->m_v));
                 }
                 std::vector<ASR::stmt_t*> copy_in;
-                if (!make_private_scalar_copies(x, "do", loop_variables, false,
-                        private_copies, copy_in)) {
+                if (!make_private_copies(x, "do", loop_variables, false,
+                        private_copies, copy_in, private_array_copies)) {
                     return;
                 }
                 for (ASR::stmt_t* stmt : copy_in) {
@@ -5732,11 +5803,7 @@ class ParallelRegionVisitor :
                 nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
                     import_omp_runtime_symbol(loc, "gomp_atomic_end"), nullptr, nullptr, 0, nullptr, false)));
             }
-            for (ASR::expr_t* array_copy : reduction_array_copies) {
-                ASR::expr_t* is_associated = ASRUtils::EXPR(ASR::make_PointerAssociated_t(al, loc,
-                    array_copy, nullptr, ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
-                nested_lowered_body.push_back(b.If(is_associated, {b.Deallocate(array_copy)}, {}));
-            }
+            free_private_array_copies(private_array_copies, loc, nested_lowered_body);
 
             bool has_nowait = false;
             for (size_t i = 0; i < x.n_clauses; i++) {
@@ -7179,8 +7246,9 @@ class ParallelRegionVisitor :
             // copy of the private variables
             std::map<ASR::symbol_t*, ASR::expr_t*> private_copies;
             std::vector<ASR::stmt_t*> copy_in;
-            if (!make_private_scalar_copies(x, "sections", {}, false,
-                    private_copies, copy_in)) {
+            std::vector<ASR::expr_t*> private_array_copies;
+            if (!make_private_copies(x, "sections", {}, false,
+                    private_copies, copy_in, private_array_copies)) {
                 return;
             }
             if (!private_copies.empty()) {
@@ -7190,6 +7258,7 @@ class ParallelRegionVisitor :
                     copy_in.begin(), copy_in.end());
             }
             nested_lowered_body.push_back(while_loop);
+            free_private_array_copies(private_array_copies, loc, nested_lowered_body);
             
             // Call GOMP_sections_end()
             nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
@@ -7230,8 +7299,9 @@ class ParallelRegionVisitor :
             // private variables
             std::map<ASR::symbol_t*, ASR::expr_t*> private_copies;
             std::vector<ASR::stmt_t*> single_body_s;
-            if (!make_private_scalar_copies(x, "single", {}, false,
-                    private_copies, single_body_s)) {
+            std::vector<ASR::expr_t*> private_array_copies;
+            if (!make_private_copies(x, "single", {}, false,
+                    private_copies, single_body_s, private_array_copies)) {
                 return;
             }
             if (!private_copies.empty()) {
@@ -7243,6 +7313,7 @@ class ParallelRegionVisitor :
             for(size_t i=0;i<single_body.size();i++){
                 single_body_s.push_back(single_body[i]);
             }
+            free_private_array_copies(private_array_copies, loc, single_body_s);
 
             // Create if statement for single region
             nested_lowered_body.push_back(b.If(condition, single_body_s, {}));
@@ -7294,26 +7365,124 @@ class ParallelRegionVisitor :
                 && accessibility->second == ASR::omp_clauseType::OMPShared;
         }
 
+        // Whether a construct lowered inline can give the thread a copy of the
+        // array `sym`, named `name` in the current scope. A pointer array of
+        // the program has no storage to copy, an assumed-size array has no
+        // size, and an array whose descriptor the threads share (one that the
+        // region allocates or deallocates) was already replaced in the body
+        // by a member of the thread data.
+        bool can_copy_private_array(ASR::symbol_t* sym, const std::string &name) {
+            ASR::ttype_t* type = ASRUtils::symbol_type(ASRUtils::symbol_get_past_external(sym));
+            if (!ASRUtils::is_array(type) || is_program_pointer_array(current_scope, name)) {
+                return false;
+            }
+            ASR::Array_t* array_type = ASR::down_cast<ASR::Array_t>(
+                ASRUtils::type_get_past_allocatable_pointer(type));
+            if (array_type->m_physical_type
+                        == ASR::array_physical_typeType::UnboundedPointerArray
+                    || array_type->m_physical_type
+                        == ASR::array_physical_typeType::AssumedRankArray) {
+                return false;
+            }
+            if (!(ASR::is_a<ASR::Integer_t>(*array_type->m_type)
+                    || ASR::is_a<ASR::Real_t>(*array_type->m_type)
+                    || ASR::is_a<ASR::Complex_t>(*array_type->m_type)
+                    || ASR::is_a<ASR::Logical_t>(*array_type->m_type))) {
+                return false;
+            }
+            auto members = program_procedure_copies.shared_descriptor_members.find(
+                enclosing_non_block_scope(current_scope));
+            return members == program_procedure_copies.shared_descriptor_members.end()
+                || members->second.count(name) == 0;
+        }
+
+        // Declares a copy of the array `original_sym`, named `name` in the
+        // current scope, that the thread owns, and adds the statements that
+        // allocate it with the bounds of the original to `stmts`:
+        //     if (<the original has storage>) then
+        //         allocate(copy(lbound(original):ubound(original)))
+        //         copy = original    ! with copy_data
+        //     else
+        //         nullify(copy)
+        //     end if
+        ASR::expr_t* make_private_array_copy(ASR::symbol_t* original_sym,
+                const std::string &name, const std::string &suffix,
+                const Location &loc, std::vector<ASR::stmt_t*> &stmts,
+                bool copy_data = false) {
+            ASRUtils::ASRBuilder b(al, loc);
+            ASR::ttype_t* original_type = ASRUtils::symbol_type(original_sym);
+            // The body may reallocate its copy of an allocatable array
+            bool is_allocatable = ASR::is_a<ASR::Allocatable_t>(*original_type);
+            ASR::expr_t* copy = b.Variable(current_scope,
+                current_scope->get_unique_name(name + suffix),
+                is_allocatable ? original_type : descriptor_pointer_type(original_type),
+                ASR::intentType::Local, nullptr,
+                is_allocatable ? ASR::abiType::Source : ASR::abiType::BindC);
+            ASR::expr_t* original = resolve_shared_descriptor_expr(current_scope, name, loc);
+            size_t n_dims = ASRUtils::extract_n_dims_from_ttype(original_type);
+            Vec<ASR::dimension_t> dims; dims.reserve(al, n_dims);
+            ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+            for (size_t d = 0; d < n_dims; d++) {
+                ASR::dimension_t dim;
+                dim.loc = loc;
+                dim.m_start = b.ArrayLBound(original, d + 1);
+                dim.m_length = b.ArraySize(original, b.i32(d + 1), int_type);
+                dims.push_back(al, dim);
+            }
+            std::vector<ASR::stmt_t*> allocate_copy = {b.Allocate(copy, dims.p, dims.n)};
+            if (copy_data) {
+                allocate_copy.push_back(b.Assignment(copy, original));
+            }
+            if (is_allocatable) {
+                stmts.push_back(b.If(make_allocated_check(loc, original), allocate_copy, {}));
+            } else if (ASRUtils::is_pointer(original_type)) {
+                Vec<ASR::expr_t*> copies;
+                copies.reserve(al, 1);
+                copies.push_back(al, copy);
+                stmts.push_back(b.If(make_associated_check(loc, original), allocate_copy,
+                    {ASRUtils::STMT(ASR::make_Nullify_t(al, loc, copies.p, copies.n))}));
+            } else {
+                stmts.insert(stmts.end(), allocate_copy.begin(), allocate_copy.end());
+            }
+            return copy;
+        }
+
+        // Adds to `stmts` the statements that free the copies made by
+        // make_private_array_copy at the end of the construct
+        void free_private_array_copies(const std::vector<ASR::expr_t*> &copies,
+                const Location &loc, std::vector<ASR::stmt_t*> &stmts) {
+            ASRUtils::ASRBuilder b(al, loc);
+            for (ASR::expr_t* copy : copies) {
+                ASR::expr_t* has_storage = ASRUtils::is_allocatable(ASRUtils::expr_type(copy))
+                    ? make_allocated_check(loc, copy) : make_associated_check(loc, copy);
+                stmts.push_back(b.If(has_storage, {b.Deallocate(copy)}, {}));
+            }
+        }
+
         // The private and firstprivate clauses of a construct that the
         // pass lowers inline, in the function the thread runs, give the
-        // thread storage of its own for each listed scalar (OpenMP 5.2,
-        // 5.4.3 and 5.4.4): the thread may share the original with the
+        // thread storage of its own for each listed scalar and array (OpenMP
+        // 5.2, 5.4.3 and 5.4.4): the thread may share the original with the
         // other threads of an enclosing parallel region, which was outlined
         // into a function. Each copy is added to `private_copies`, for the
         // body to use instead of the original, and a firstprivate copy is
         // initialized from the original by a statement added to `copy_in`.
-        // The variables named in `excluded` keep using the original. A
-        // private variable of another type is not copied yet (#13032). When
+        // The variables named in `excluded` keep using the original. The
+        // copies of arrays are also added to `array_copies`, for
+        // free_private_array_copies to free after the construct. A private
+        // variable of another type, or an array that the pass cannot copy (see
+        // can_copy_private_array), is not copied yet (#13032). When
         // `reject_unsupported` is set, such a variable is rejected when the
         // threads of an enclosing region share it, or when it is static
         // storage (a module variable or a saved variable of a procedure)
         // that threads calling the procedure share; otherwise it keeps
         // using the original. Returns false after reporting an error.
-        bool make_private_scalar_copies(const ASR::OMPRegion_t &x,
+        bool make_private_copies(const ASR::OMPRegion_t &x,
                 const std::string &construct,
                 const std::set<std::string> &excluded, bool reject_unsupported,
                 std::map<ASR::symbol_t*, ASR::expr_t*> &private_copies,
-                std::vector<ASR::stmt_t*> &copy_in) {
+                std::vector<ASR::stmt_t*> &copy_in,
+                std::vector<ASR::expr_t*> &array_copies) {
             ASRUtils::ASRBuilder b(al, x.base.base.loc);
             for (size_t i = 0; i < x.n_clauses; i++) {
                 ASR::expr_t** vars = nullptr;
@@ -7339,6 +7508,14 @@ class ParallelRegionVisitor :
                     ASR::symbol_t* target = ASRUtils::symbol_get_past_external(sym);
                     if (!ASR::is_a<ASR::Variable_t>(*target)) continue;
                     ASR::ttype_t* type = ASRUtils::symbol_type(target);
+                    if (!reject_unsupported && can_copy_private_array(sym, name)) {
+                        ASR::expr_t* copy = make_private_array_copy(sym, name,
+                            "_" + construct + "_private", x.base.base.loc, copy_in,
+                            first_private);
+                        private_copies[sym] = copy;
+                        array_copies.push_back(copy);
+                        continue;
+                    }
                     bool shared = is_shared_by_enclosing_region(sym, name);
                     // In an outlined function, a shared scalar is a pointer
                     // to the original
@@ -7412,7 +7589,7 @@ class ParallelRegionVisitor :
         // listed scalar, added to `private_copies` for the loop body to use
         // instead of the original. The enclosing parallel region shares the
         // original (see worksharing_lastprivate_names). A copy that
-        // make_private_scalar_copies made for a firstprivate clause of a do
+        // make_private_copies made for a firstprivate clause of a do
         // is reused; for a combined parallel do, the copy of a variable that
         // a firstprivate clause names too is initialized by a statement
         // added to `copy_in`. Either way `needs_barrier` is set: every thread
@@ -7528,7 +7705,7 @@ class ParallelRegionVisitor :
         // do that: a reduction then accumulates directly into its variable,
         // and the loop variable ends as a sequential loop leaves it. A
         // private scalar still gets storage of its own (see
-        // make_private_scalar_copies). A private variable of another type
+        // make_private_copies). A private variable of another type
         // keeps using the original, which is local to the thread, except for
         // a dummy argument of a procedure called from a parallel region: the
         // actual argument may be shared, which the pass cannot see.
@@ -7541,8 +7718,9 @@ class ParallelRegionVisitor :
 
             std::map<ASR::symbol_t*, ASR::expr_t*> private_copies;
             std::vector<ASR::stmt_t*> copy_in;
-            if (!make_private_scalar_copies(x, "simd", {}, true,
-                    private_copies, copy_in)) {
+            std::vector<ASR::expr_t*> private_array_copies;
+            if (!make_private_copies(x, "simd", {}, true,
+                    private_copies, copy_in, private_array_copies)) {
                 return;
             }
             if (!private_copies.empty()) {

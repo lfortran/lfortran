@@ -41,6 +41,11 @@ public:
             visit_ttype(*fn->m_function_signature);
             for (size_t i = 0; i < fn->n_args; i++) visit_expr(*fn->m_args[i]);
             if (fn->m_return_var) visit_expr(*fn->m_return_var);
+            // What the procedure declares can refer to this scope too: the
+            // interface of a dummy procedure IMPORTs its types from here.
+            for (const auto &nested : fn->m_symtab->get_scope()) {
+                visit_symbol(*nested.second);
+            }
         }
     }
 
@@ -164,9 +169,6 @@ void prune_dead_function_locals(ASR::Function_t *fn) {
             // body is stripped when its scope is processed), together with
             // the host symbols its interface and declarations refer to.
             collector.mark_symbol(s);
-            for (const auto &nested : ASR::down_cast<ASR::Function_t>(s)->m_symtab->get_scope()) {
-                collector.visit_symbol(*nested.second);
-            }
         }
     }
 

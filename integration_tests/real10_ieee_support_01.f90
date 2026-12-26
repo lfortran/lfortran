@@ -1,6 +1,6 @@
 program real10_ieee_support_01
     ! The ieee_support_* inquiries of ieee_arithmetic accept a real(10)
-    ! argument, and the reference without X stays true (#20689).
+    ! argument, and the reference without X stays true (#20689, #20959).
     use, intrinsic :: ieee_arithmetic
     implicit none
     integer, parameter :: xp = 10
@@ -29,4 +29,8 @@ program real10_ieee_support_01
     if (.not. ieee_support_sqrt()) error stop
     if (.not. ieee_support_io()) error stop
     if (.not. ieee_support_rounding(ieee_nearest)) error stop
+
+    if (.not. ieee_support_datatype(a)) error stop
+    if (.not. ieee_support_inf(a)) error stop
+    if (.not. ieee_support_nan(a)) error stop
 end program

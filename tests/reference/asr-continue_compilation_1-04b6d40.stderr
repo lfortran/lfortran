@@ -1294,10 +1294,10 @@ semantic error: Symbol 'cc1_plna_gen' must be a variable or a procedure
     --> tests/errors/continue_compilation_1.f90:2886:54
      |
 2886 |     procedure(cc1_plnm_f), pointer :: cc1_plnm_p4 => cc1_plna_gen  ! {Error} Symbol 'cc1_plna_gen' must be a variable or a procedure
-     |                                                      ^^^^^^^^^^^^ cannot use a 'GenericProcedure' as a variable
+     |                                                      ^^^^^^^^^^^^ cannot use a 'generic interface' as a variable
      |
    1 | ! If you need a function, put it into the module below and remove the same
-     |  ~ 'cc1_plna_gen' declared as a 'GenericProcedure' here
+     |  ~ 'cc1_plna_gen' declared as a 'generic interface' here
 
 semantic error: type mismatch in initialization: `integer` cannot be assigned to `FunctionType(return_type: integer) pointer`
     --> tests/errors/continue_compilation_1.f90:2884:54
@@ -1309,10 +1309,10 @@ semantic error: Symbol 'cc1_plnm_gen' must be a variable or a procedure
     --> tests/errors/continue_compilation_1.f90:2885:54
      |
 2885 |     procedure(cc1_plnm_f), pointer :: cc1_plnm_p3 => cc1_plnm_gen  ! {Error} Symbol 'cc1_plnm_gen' must be a variable or a procedure
-     |                                                      ^^^^^^^^^^^^ cannot use a 'GenericProcedure' as a variable
+     |                                                      ^^^^^^^^^^^^ cannot use a 'generic interface' as a variable
      |
    1 | ! If you need a function, put it into the module below and remove the same
-     |  ~ 'cc1_plnm_gen' declared as a 'GenericProcedure' here
+     |  ~ 'cc1_plnm_gen' declared as a 'generic interface' here
 
 semantic error: a procedure pointer component of a named constant cannot be an initial procedure target
     --> tests/errors/continue_compilation_1.f90:3030:66
@@ -2621,13 +2621,13 @@ warning: Real constant overflows its kind (4)
 warning: non-standard Fortran 77-style initialization (extension)
     --> tests/errors/continue_compilation_1.f90:6736:16
      |
-6736 |     integer(8) cc1_hint_big(3) /99999999999999999999_8, 1_8, 2_8/  ! {Error} Integer constants larger than 2^64-1 are not implemented yet
+6736 |     integer(8) cc1_hint_big(3) /99999999999999999999_8, 1_8, 2_8/  ! {Error} integer constant '99999999999999999999' is out of range for integer(8)
      |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
 
-semantic error: Integer constants larger than 2^64-1 are not implemented yet
+semantic error: integer constant '99999999999999999999' is out of range for integer(8)
     --> tests/errors/continue_compilation_1.f90:6736:33
      |
-6736 |     integer(8) cc1_hint_big(3) /99999999999999999999_8, 1_8, 2_8/  ! {Error} Integer constants larger than 2^64-1 are not implemented yet
+6736 |     integer(8) cc1_hint_big(3) /99999999999999999999_8, 1_8, 2_8/  ! {Error} integer constant '99999999999999999999' is out of range for integer(8)
      |                                 ^^^^^^^^^^^^^^^^^^^^^^ 
 
 semantic error: `dimension` attribute requires an array specification
@@ -2681,6 +2681,180 @@ semantic error: private `assignment(=)` cannot be imported from module `cc1_priv
      |
 6975 |     use cc1_priv_assign_explicit_m, only: t, assignment(=)  ! {Error} private `assignment(=)` cannot be imported from module `cc1_priv_assign_explicit_m`
      |                                              ^^^^^^^^^^^^^ 
+
+semantic error: 'cc1_asn_missing' in a private statement is not declared in module 'cc1_access_stmt_no_use_m'
+    --> tests/errors/continue_compilation_1.f90:7078:16
+     |
+7078 |     private :: cc1_asn_missing  ! {Error} 'cc1_asn_missing' in a private statement is not declared in module 'cc1_access_stmt_no_use_m'
+     |                ^^^^^^^^^^^^^^^ 'cc1_asn_missing' is undeclared
+
+semantic error: 'ieee_value' in a public statement is not declared in module 'cc1_access_stmt_no_use_m'
+    --> tests/errors/continue_compilation_1.f90:7079:15
+     |
+7079 |     public :: ieee_value  ! {Error} 'ieee_value' in a public statement is not declared in module 'cc1_access_stmt_no_use_m'
+     |               ^^^^^^^^^^ 'ieee_value' is undeclared
+
+semantic error: 'newunit' in a private statement is not declared in module 'cc1_access_stmt_no_use_m'
+    --> tests/errors/continue_compilation_1.f90:7080:16
+     |
+7080 |     private :: newunit  ! {Error} 'newunit' in a private statement is not declared in module 'cc1_access_stmt_no_use_m'
+     |                ^^^^^^^ 'newunit' is undeclared
+
+semantic error: Pointer array 'cc1_ats_p' must have a deferred shape
+    --> tests/errors/continue_compilation_1.f90:7184:16
+     |
+7184 |     pointer :: cc1_ats_p(4)  ! {Error} Pointer array 'cc1_ats_p' must have a deferred shape
+     |                ^^^^^^^^^^^^ 
+
+semantic error: Duplicate DIMENSION attribute specified
+    --> tests/errors/continue_compilation_1.f90:7185:15
+     |
+7185 |     target :: cc1_ats_t(3)  ! {Error} Duplicate DIMENSION attribute specified
+     |               ^^^^^^^^^^^^ 
+
+semantic error: Pointer array 'cc1_ats_r' must have a deferred shape
+    --> tests/errors/continue_compilation_1.f90:7186:16
+     |
+7186 |     pointer :: cc1_ats_r(..)  ! {Error} Pointer array 'cc1_ats_r' must have a deferred shape
+     |                ^^^^^^^^^^^^^ 
+
+semantic error: Duplicate DIMENSION attribute specified
+    --> tests/errors/continue_compilation_1.f90:7187:15
+     |
+7187 |     target :: cc1_ats_d(..)  ! {Error} Duplicate DIMENSION attribute specified
+     |               ^^^^^^^^^^^^^ 
+
+semantic error: Assumed-rank variable 'cc1_ats_l' must be a dummy argument.
+    --> tests/errors/continue_compilation_1.f90:7188:15
+     |
+7188 |     target :: cc1_ats_l(..)  ! {Error} Assumed-rank variable 'cc1_ats_l' must be a dummy argument.
+     |               ^^^^^^^^^^^^^ 
+
+semantic error: inconsistent EQUIVALENCE: 'b' is already associated at another position
+    --> tests/errors/continue_compilation_1.f90:7253:32
+     |
+7253 |     equivalence (a, b), (a(4), b)  ! {Error} inconsistent EQUIVALENCE: 'b' is already associated at another position
+     |                                ^ conflicts with an earlier association
+
+semantic error: inconsistent EQUIVALENCE: 'a' is already associated at another position
+    --> tests/errors/continue_compilation_1.f90:7259:21
+     |
+7259 |     equivalence (c, a(3))  ! {Error} inconsistent EQUIVALENCE: 'a' is already associated at another position
+     |                     ^^^^ conflicts with an earlier association
+
+semantic error: inconsistent EQUIVALENCE: 'a' is already associated at another position
+    --> tests/errors/continue_compilation_1.f90:7264:24
+     |
+7264 |     equivalence (a(1), a(2))  ! {Error} inconsistent EQUIVALENCE: 'a' is already associated at another position
+     |                        ^^^^ conflicts with an earlier association
+
+semantic error: Array index 5 is out of bounds (1 to 4) in dimension 1
+    --> tests/errors/continue_compilation_1.f90:7269:18
+     |
+7269 |     equivalence (a(5), b)  ! {Error} Array index 5 is out of bounds (1 to 4) in dimension 1
+     |                  ^^^^ 
+
+semantic error: named constant 'a' cannot be an equivalence object
+    --> tests/errors/continue_compilation_1.f90:7275:18
+     |
+7275 |     equivalence (a, b)  ! {Error} named constant 'a' cannot be an equivalence object
+     |                  ^ not allowed in EQUIVALENCE
+
+semantic error: Expected initialization expression for kind
+    --> tests/errors/continue_compilation_1.f90:7520:18
+     |
+7520 | character(len=5, kind=*) function cc1_star_kind_1()  ! {Error} Expected initialization expression for kind
+     |                  ^^^^^^ 
+
+semantic error: Expected initialization expression for kind
+    --> tests/errors/continue_compilation_1.f90:7524:14
+     |
+7524 | character(5, *) function cc1_star_kind_2()  ! {Error} Expected initialization expression for kind
+     |              ^ 
+
+semantic error: Expected initialization expression for kind
+    --> tests/errors/continue_compilation_1.f90:7528:11
+     |
+7528 | character(kind=:, len=5) function cc1_colon_kind()  ! {Error} Expected initialization expression for kind
+     |           ^^^^^^ 
+
+semantic error: EQUIVALENCE of an element of the structure array 'y' is not supported yet
+    --> tests/errors/continue_compilation_1.f90:7613:5
+     |
+7613 |     equivalence (x(1), y(2))  ! {Error} EQUIVALENCE of an element of the structure array 'y' is not supported yet
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^ unsupported EQUIVALENCE
+
+semantic error: automatic array 'a' cannot be an equivalence object
+    --> tests/errors/continue_compilation_1.f90:7619:18
+     |
+7619 |     equivalence (a(1), b)  ! {Error} automatic array 'a' cannot be an equivalence object
+     |                  ^^^^ not allowed in EQUIVALENCE
+
+semantic error: dummy argument 'n' cannot be in a common block
+    --> tests/errors/continue_compilation_1.f90:7653:23
+     |
+7653 |     common /cc1_dims/ n
+     |                       ^ 
+
+semantic error: dummy argument 'n' cannot be in a common block
+    --> tests/errors/continue_compilation_1.f90:7662:29
+     |
+7662 |     common /cc1_dims_entry/ n
+     |                             ^ 
+
+semantic error: Different `character` lengths 1 and 2 in array constructor
+    --> tests/errors/continue_compilation_1.f90:7713:46
+     |
+7713 |     character(3), parameter :: lengths(3) = [(repeat("a", i), i=1, 3)]  ! {Error} Different `character` lengths 1 and 2 in array constructor
+     |                                              ^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Substring end index exceeds the string length
+    --> tests/errors/continue_compilation_1.f90:7729:18
+     |
+7729 |     equivalence (s(5:9), a)  ! {Error} Substring end index exceeds the string length
+     |                  ^^^^^^ 
+
+semantic error: the substring (0:3) is outside of the string, which has length 8
+    --> tests/errors/continue_compilation_1.f90:7734:18
+     |
+7734 |     equivalence (s(2)(0:3), a)  ! {Error} the substring (0:3) is outside of the string, which has length 8
+     |                  ^^^^^^^^^ not allowed in EQUIVALENCE
+
+semantic error: a substring of length zero cannot be an equivalence object
+    --> tests/errors/continue_compilation_1.f90:7739:21
+     |
+7739 |     equivalence (a, s(4:3))  ! {Error} a substring of length zero cannot be an equivalence object
+     |                     ^^^^^^ not allowed in EQUIVALENCE
+
+warning: Assuming implicit save attribute for variable declaration [--warnings=implicit-save]
+    --> tests/errors/continue_compilation_1.f90:7744:16
+     |
+7744 |     integer :: n = 3
+     |                ^^^^^ help: add explicit save attribute or parameter attribute or initialize in a separate statement
+
+semantic error: the bounds of a substring in EQUIVALENCE must be constant
+    --> tests/errors/continue_compilation_1.f90:7745:18
+     |
+7745 |     equivalence (s(n:4), a)  ! {Error} the bounds of a substring in EQUIVALENCE must be constant
+     |                  ^^^^^^ not a constant substring
+
+semantic error: inconsistent EQUIVALENCE: 's' is already associated at another position
+    --> tests/errors/continue_compilation_1.f90:7750:26
+     |
+7750 |     equivalence (s(1:3), s(2:4))  ! {Error} inconsistent EQUIVALENCE: 's' is already associated at another position
+     |                          ^^^^^^ conflicts with an earlier association
+
+semantic error: Substring end index exceeds the string length
+    --> tests/errors/continue_compilation_1.f90:7757:18
+     |
+7757 |     equivalence (s(2:9), a)  ! {Error} Substring end index exceeds the string length
+     |                  ^^^^^^ 
+
+semantic error: the bounds of a substring in EQUIVALENCE must be constant
+    --> tests/errors/continue_compilation_1.f90:7758:18
+     |
+7758 |     equivalence (s(:n), b)  ! {Error} the bounds of a substring in EQUIVALENCE must be constant
+     |                  ^^^^^ not a constant substring
 
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
@@ -3631,24 +3805,6 @@ semantic error: DO loop label 'q1' already defined
     |
 550 |        end do q1
     | ...^^^^^^^^^^ 
-
-semantic error: Assigned format (using integer variable as format specifier) is not supported. Use character variables instead.
-   --> tests/errors/continue_compilation_1.f90:555:5
-    |
-555 |     WRITE (6, fmt_i1)
-    |     ^^^^^^^^^^^^^^^^^ 
-
-semantic error: Assigned format (using integer variable as format specifier) is not supported. Use character variables instead.
-   --> tests/errors/continue_compilation_1.f90:560:5
-    |
-560 |     print fmt_i2, "test"
-    |     ^^^^^^^^^^^^^^^^^^^^ 
-
-semantic error: Assigned format (using integer variable as format specifier) is not supported. Use character variables instead.
-   --> tests/errors/continue_compilation_1.f90:565:5
-    |
-565 |     read (5, fmt_i3)
-    |     ^^^^^^^^^^^^^^^^ 
 
 semantic error: Type mismatch in argument `p`: expected a procedure but got `integer`
    --> tests/errors/continue_compilation_1.f90:568:21
@@ -5691,16 +5847,16 @@ semantic error: a bound in a pointer bounds specification or remapping list must
 semantic error: output of an implied-do loop with run-time bounds or step and values of different types, including derived types, is not supported yet
     --> tests/errors/continue_compilation_1.f90:3693:25
      |
-3693 |     print '(*(i0,1x))', (x, y(1), i=1,n)  ! {Error} run-time bounds or step is not supported yet
+3693 |     print '(*(i0,1x))', (c, y(1), i=1,n)  ! {Error} run-time bounds or step is not supported yet
      |                         ^^^^^^^^^^^^^^^^ 
      |
-3693 |     print '(*(i0,1x))', (x, y(1), i=1,n)  ! {Error} run-time bounds or step is not supported yet
+3693 |     print '(*(i0,1x))', (c, y(1), i=1,n)  ! {Error} run-time bounds or step is not supported yet
      |                                       ~ not a constant expression
 
 semantic error: output of an implied-do loop with more than 256 iterations, bounds that are not all literals and values of different types, including derived types, is not supported yet
     --> tests/errors/continue_compilation_1.f90:3695:25
      |
-3695 |     print '(*(i0,1x))', (x, y(1), i=1,m)  ! {Error} more than 256 iterations, bounds that are not all literals ... is not supported yet
+3695 |     print '(*(i0,1x))', (c, y(1), i=1,m)  ! {Error} more than 256 iterations, bounds that are not all literals ... is not supported yet
      |                         ^^^^^^^^^^^^^^^^ 
 
 semantic error: unformatted output of an implied-do loop with values of different types, including derived types, is not supported yet
@@ -5712,7 +5868,7 @@ semantic error: unformatted output of an implied-do loop with values of differen
 semantic error: output of an implied-do loop with more than 1000 values of different derived types is not supported yet
     --> tests/errors/continue_compilation_1.f90:3702:25
      |
-3702 |     print '(*(i0,1x))', (x, y(1), i=1,501)  ! {Error} more than 1000 values ... is not supported yet
+3702 |     print '(*(i0,1x))', (c, y(1), i=1,501)  ! {Error} more than 1000 values ... is not supported yet
      |                         ^^^^^^^^^^^^^^^^^^ 
 
 semantic error: defined output of the elements of a polymorphic array is not supported yet
@@ -8611,6 +8767,599 @@ semantic error: Call to impure intrinsic subroutine is not allowed inside a PURE
 7050 |     call getlog(cc1_gl_c)  ! {Error} Call to impure intrinsic subroutine is not allowed inside a PURE procedure
      |     ^^^^^^^^^^^^^^^^^^^^^ 
 
+semantic error: `shape` array in reshape intrinsic should be of constant size
+    --> tests/errors/continue_compilation_1.f90:7070:32
+     |
+7070 |     print *, reshape(cc1_rs_v, [integer(8) :: (cc1_rs_s(cc1_rs_i), cc1_rs_i=1,cc1_rs_n), cc1_rs_k(1:1)])  ! {Error} `shape` array in reshape intrinsic should be of constant size
+     |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not a constant size array
+
+semantic error: Operator `+` undefined for the types in the expression `integer(4) + cc1_opr_t[:, :]`
+    --> tests/errors/continue_compilation_1.f90:7116:13
+     |
+7116 |         n = 4 + a  ! {Error} Operator `+` undefined for the types in the expression `integer(4) + cc1_opr_t[:, :]`
+     |             ^^^^^ 
+
+semantic error: Operands of comparison operator '==' are not comparable: integer == cc1_opr_t[:, :]
+    --> tests/errors/continue_compilation_1.f90:7117:13
+     |
+7117 |         n = 4 == a  ! {Error} Operands of comparison operator '==' are not comparable: integer == cc1_opr_t[:, :]
+     |             ^^^^^^ 
+
+semantic error: Left operand must be LOGICAL or LOGICAL array
+    --> tests/errors/continue_compilation_1.f90:7118:13
+     |
+7118 |         n = 4 .and. a  ! {Error} Left operand must be LOGICAL or LOGICAL array
+     |             ^ 
+
+semantic error: Operator `-` undefined for the types in the expression `cc1_opr_t - integer(4)[:, :]`
+    --> tests/errors/continue_compilation_1.f90:7119:13
+     |
+7119 |         n = s - k  ! {Error} Operator `-` undefined for the types in the expression `cc1_opr_t - integer(4)[:, :]`
+     |             ^^^^^ 
+
+semantic error: Operator `-` undefined for the types in the expression `cc1_opr_t - integer(4)`
+    --> tests/errors/continue_compilation_1.f90:7120:13
+     |
+7120 |         n = s - 5  ! {Error} Operator `-` undefined for the types in the expression `cc1_opr_t - integer(4)`
+     |             ^^^^^ 
+
+semantic error: Type mismatch in assignment, the types must be compatible
+    --> tests/errors/continue_compilation_1.f90:7144:5
+     |
+7144 |     s = a // s  ! {Error} an array cannot be assigned to a scalar
+     |     ^   ^^^^^^ type mismatch (`cc1_str` and `cc1_str[:]`)
+
+semantic error: Type mismatch in assignment, the types must be compatible
+    --> tests/errors/continue_compilation_1.f90:7145:5
+     |
+7145 |     s = s // a  ! {Error} an array cannot be assigned to a scalar
+     |     ^   ^^^^^^ type mismatch (`cc1_str` and `cc1_str[:]`)
+
+semantic error: `recl` is not permitted with access='stream'
+    --> tests/errors/continue_compilation_1.f90:7151:5
+     |
+7151 |     open(newunit=cc1_or_u, file='cc1.dat', access='stream', recl=80)  ! {Error} `recl` is not permitted with access='stream'
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: `stat` specifier of `sync all` must not appear more than once
+    --> tests/errors/continue_compilation_1.f90:7160:27
+     |
+7160 |         sync all (stat=s, stat=t)  ! {Error} `stat` specifier of `sync all` must not appear more than once
+     |                           ^^^^^^ 
+
+semantic error: `errmsg` specifier of `sync memory` must not appear more than once
+    --> tests/errors/continue_compilation_1.f90:7164:33
+     |
+7164 |         sync memory (errmsg=m1, errmsg=m2)  ! {Error} `errmsg` specifier of `sync memory` must not appear more than once
+     |                                 ^^^^^^^^^ 
+
+semantic error: `stat` specifier of `sync images` must not appear more than once
+    --> tests/errors/continue_compilation_1.f90:7169:44
+     |
+7169 |         sync images (*, stat=s, errmsg=m1, stat=t)  ! {Error} `stat` specifier of `sync images` must not appear more than once
+     |                                            ^^^^^^ 
+
+semantic error: `new_index` specifier of `form team` must not appear more than once
+    --> tests/errors/continue_compilation_1.f90:7173:40
+     |
+7173 |         form team (1, tm, new_index=1, new_index=2)  ! {Error} `new_index` specifier of `form team` must not appear more than once
+     |                                        ^^^^^^^^^^^ 
+
+semantic error: `new_index` is not a valid specifier of `sync all`
+    --> tests/errors/continue_compilation_1.f90:7176:19
+     |
+7176 |         sync all (new_index=1)  ! {Error} `new_index` is not a valid specifier of `sync all`
+     |                   ^^^^^^^^^^^ 
+
+semantic error: no ASSIGN statement assigns the label of a FORMAT statement to `g`
+    --> tests/errors/continue_compilation_1.f90:7196:5
+     |
+7196 |     print g  ! {Error} no ASSIGN statement assigns the label of a FORMAT statement to `g`
+     |     ^^^^^^^ used as a format here
+
+semantic error: no ASSIGN statement assigns the label of a FORMAT statement to `f`
+    --> tests/errors/continue_compilation_1.f90:7197:5
+     |
+7197 |     write(*, f) 1  ! {Error} no ASSIGN statement assigns the label of a FORMAT statement to `f`
+     |     ^^^^^^^^^^^^^ used as a format here
+
+semantic error: the name 'cc1_gpn' is ambiguous: more than one specific procedure of the generic interface 'cc1_gpn' has this name
+    --> tests/errors/continue_compilation_1.f90:7245:24
+     |
+7245 |     call cc1_gpn_apply(cc1_gpn)  ! {Error} the name 'cc1_gpn' is ambiguous: more than one specific procedure of the generic interface 'cc1_gpn' has this name
+     |                        ^^^^^^^ 
+
+semantic error: Symbol 'cc1_gpn_other' must be a variable or a procedure
+    --> tests/errors/continue_compilation_1.f90:7246:24
+     |
+7246 |     call cc1_gpn_apply(cc1_gpn_other)  ! {Error} Symbol 'cc1_gpn_other' must be a variable or a procedure
+     |                        ^^^^^^^^^^^^^ cannot use a 'generic interface' as a variable
+     |
+   1 | ! If you need a function, put it into the module below and remove the same
+     |  ~ 'cc1_gpn_other' declared as a 'generic interface' here
+
+semantic error: Symbol 'cc1_gpn_third' must be a variable or a procedure
+    --> tests/errors/continue_compilation_1.f90:7247:24
+     |
+7247 |     call cc1_gpn_apply(cc1_gpn_third)  ! {Error} Symbol 'cc1_gpn_third' must be a variable or a procedure
+     |                        ^^^^^^^^^^^^^ cannot use a 'generic interface' as a variable
+     |
+   1 | ! If you need a function, put it into the module below and remove the same
+     |  ~ 'cc1_gpn_third' declared as a 'generic interface' here
+
+semantic error: dtime requires one rank-1 real(4) output array of size at least 2
+    --> tests/errors/continue_compilation_1.f90:7287:9
+     |
+7287 |     r = dtime(d)  ! {Error} dtime requires one rank-1 real(4) output array of size at least 2
+     |         ^^^^^^^^ 
+
+semantic error: dtime requires one rank-1 real(4) output array of size at least 2
+    --> tests/errors/continue_compilation_1.f90:7288:9
+     |
+7288 |     r = dtime(short)  ! {Error} dtime requires one rank-1 real(4) output array of size at least 2
+     |         ^^^^^^^^^^^^ 
+
+semantic error: dtime requires one rank-1 real(4) output array of size at least 2
+    --> tests/errors/continue_compilation_1.f90:7289:9
+     |
+7289 |     r = dtime(c)  ! {Error} dtime requires one rank-1 real(4) output array of size at least 2
+     |         ^^^^^^^^ 
+
+semantic error: dtime values argument must be a rank-1 real(4) output array of size at least 2
+    --> tests/errors/continue_compilation_1.f90:7290:5
+     |
+7290 |     call dtime(d, r)  ! {Error} dtime values argument must be a rank-1 real(4) output array of size at least 2
+     |     ^^^^^^^^^^^^^^^^ 
+
+semantic error: dtime time argument must be a scalar real(4) output variable
+    --> tests/errors/continue_compilation_1.f90:7291:5
+     |
+7291 |     call dtime(t, n)  ! {Error} dtime time argument must be a scalar real(4) output variable
+     |     ^^^^^^^^^^^^^^^^ 
+
+semantic error: Incorrect number of arguments passed to the 'dtime' intrinsic. It accepts exactly 2 arguments.
+    --> tests/errors/continue_compilation_1.f90:7292:5
+     |
+7292 |     call dtime(t)  ! {Error} Incorrect number of arguments passed to the 'dtime' intrinsic
+     |     ^^^^^^^^^^^^^ 
+
+semantic error: Argument type not supported yet
+    --> tests/errors/continue_compilation_1.f90:7298:1 - 7308:14
+     |
+7298 |    subroutine cc1_entry_class(n)  ! {Error} Argument type not supported yet
+     |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+...
+     |
+7308 |    end subroutine
+     | ...^^^^^^^^^^^^^^ 
+
+semantic error: Argument type not supported yet
+    --> tests/errors/continue_compilation_1.f90:7321:5 - 7328:18
+     |
+7321 |        subroutine cc1_entry_final(n)  ! {Error} Argument type not supported yet
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+...
+     |
+7328 |        end subroutine
+     | ...^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Argument type not supported yet
+    --> tests/errors/continue_compilation_1.f90:7337:5 - 7344:18
+     |
+7337 |        subroutine cc1_entry_final_component(n)  ! {Error} Argument type not supported yet
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+...
+     |
+7344 |        end subroutine
+     | ...^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Argument type not supported yet
+    --> tests/errors/continue_compilation_1.f90:7348:1 - 7359:14
+     |
+7348 |    subroutine cc1_entry_bounds(k)  ! {Error} Argument type not supported yet
+     |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+...
+     |
+7359 |    end subroutine
+     | ...^^^^^^^^^^^^^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:7374:13
+     |
+7374 |             a = 1  ! {Error} an associate name with a nondefinable selector cannot appear in a variable definition context
+     |             ^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:7375:13
+     |
+7375 |             q%i = 2  ! {Error} an associate name with a nondefinable selector cannot appear in a variable definition context
+     |             ^^^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:7379:21
+     |
+7379 |             read *, a  ! {Error} an associate name with a nondefinable selector cannot appear in a variable definition context
+     |                     ^ 
+
+semantic error: an associate name with a nondefinable selector cannot appear in a variable definition context
+    --> tests/errors/continue_compilation_1.f90:7380:13
+     |
+7380 |             q%a = 3  ! {Error} an associate name with a nondefinable selector cannot appear in a variable definition context
+     |             ^^^ 
+
+semantic error: No matching procedure found for defined operator `.scalararg.` with operand type real(4)[:] allocatable
+    --> tests/errors/continue_compilation_1.f90:7444:13
+     |
+7444 |         n = .scalararg. a  ! {Error} no matching procedure: rank 1 operand, scalar dummy
+     |             ^^^^^^^^^^^^^ 
+
+semantic error: No matching procedure found for defined operator `.scalararg.` with operand type real(4)[:, :] pointer
+    --> tests/errors/continue_compilation_1.f90:7445:13
+     |
+7445 |         n = .scalararg. p  ! {Error} no matching procedure: rank 2 operand, scalar dummy
+     |             ^^^^^^^^^^^^^ 
+
+semantic error: No matching procedure found for defined operator `.scalararg.` with operand type real(4)
+    --> tests/errors/continue_compilation_1.f90:7446:13
+     |
+7446 |         n = .scalararg. g  ! {Error} no matching procedure: assumed-rank operand, scalar dummy
+     |             ^^^^^^^^^^^^^ 
+
+semantic error: No matching procedure found for defined operator `.scalararg.` with operand types real(4) and real(4)
+    --> tests/errors/continue_compilation_1.f90:7447:13
+     |
+7447 |         n = a(1) .scalararg. g  ! {Error} no matching procedure: assumed-rank operand, scalar dummy
+     |             ^^^^^^^^^^^^^^^^^^ 
+
+semantic error: No matching procedure found for defined operator `.anyarg.` with operand type real(4)[:] allocatable
+    --> tests/errors/continue_compilation_1.f90:7448:13
+     |
+7448 |         n = .anyarg. a  ! {Error} no matching procedure: rank 1 operand, scalar class(*) dummy
+     |             ^^^^^^^^^^ 
+
+semantic error: No matching procedure found for defined operator `.anyarg.` with operand type real(4)
+    --> tests/errors/continue_compilation_1.f90:7449:13
+     |
+7449 |         n = .anyarg. g  ! {Error} no matching procedure: assumed-rank operand, scalar class(*) dummy
+     |             ^^^^^^^^^^ 
+
+semantic error: No matching procedure found for defined operator `.anyarg.` with operand types real(4) and real(4)[:, :] pointer
+    --> tests/errors/continue_compilation_1.f90:7450:13
+     |
+7450 |         n = a(1) .anyarg. p  ! {Error} no matching procedure: rank 2 operand, rank 1 class(*) dummy
+     |             ^^^^^^^^^^^^^^^ 
+
+semantic error: No matching procedure found for defined operator `.anyarg.` with operand types real(4) and real(4)
+    --> tests/errors/continue_compilation_1.f90:7451:13
+     |
+7451 |         n = a(1) .anyarg. g  ! {Error} no matching procedure: assumed-rank operand, rank 1 class(*) dummy
+     |             ^^^^^^^^^^^^^^^ 
+
+semantic error: No matching procedure found for defined operator `.bound.` with operand types cc1_left_t[:] and cc1_right_t
+    --> tests/errors/continue_compilation_1.f90:7452:13
+     |
+7452 |         n = l .bound. r  ! {Error} no matching procedure: rank 1 operand, scalar dummy
+     |             ^^^^^^^^^^^ 
+
+semantic error: the variable `x` of an assign or assigned go to statement must be a scalar integer(4)
+    --> tests/errors/continue_compilation_1.f90:7460:5
+     |
+7460 | 5   go to x, (20)  ! {Error} the variable `x` of an assign or assigned go to statement must be a scalar integer(4)
+     |     ^^^^^^^^^^^^^ 
+
+semantic error: the variable `x` of an assign or assigned go to statement must be a scalar integer(4)
+    --> tests/errors/continue_compilation_1.f90:7461:5
+     |
+7461 | 10  assign 20 to x  ! {Error} the variable `x` of an assign or assigned go to statement must be a scalar integer(4)
+     |     ^^^^^^^^^^^^^^ 
+
+semantic error: the variable `n8` of an assign or assigned go to statement must be a scalar integer(4)
+    --> tests/errors/continue_compilation_1.f90:7472:5
+     |
+7472 |     assign 10 to n8  ! {Error} the variable `n8` of an assign or assigned go to statement must be a scalar integer(4)
+     |     ^^^^^^^^^^^^^^^ 
+
+semantic error: the variable `n2` of an assign or assigned go to statement must be a scalar integer(4)
+    --> tests/errors/continue_compilation_1.f90:7473:5
+     |
+7473 |     assign 10 to n2  ! {Error} the variable `n2` of an assign or assigned go to statement must be a scalar integer(4)
+     |     ^^^^^^^^^^^^^^^ 
+
+semantic error: the variable `n` of an assign or assigned go to statement must be a scalar integer(4)
+    --> tests/errors/continue_compilation_1.f90:7474:5
+     |
+7474 |     assign 10 to n  ! {Error} the variable `n` of an assign or assigned go to statement must be a scalar integer(4)
+     |     ^^^^^^^^^^^^^^ 
+
+semantic error: the variable `y` of an assign or assigned go to statement must be a scalar integer(4)
+    --> tests/errors/continue_compilation_1.f90:7475:5
+     |
+7475 |     assign 10 to y  ! {Error} the variable `y` of an assign or assigned go to statement must be a scalar integer(4)
+     |     ^^^^^^^^^^^^^^ 
+
+semantic error: argument 1 of `bessel_jn` with three arguments must be an integer scalar
+    --> tests/errors/continue_compilation_1.f90:7502:26
+     |
+7502 |     cc1_bo_r = bessel_jn(1.0, 2, cc1_bo_x)  ! {Error} argument 1 of `bessel_jn` with three arguments must be an integer scalar
+     |                          ^^^ 
+
+semantic error: argument 2 of `bessel_jn` with three arguments must be an integer scalar
+    --> tests/errors/continue_compilation_1.f90:7503:29
+     |
+7503 |     cc1_bo_r = bessel_jn(1, cc1_bo_n, cc1_bo_x)  ! {Error} argument 2 of `bessel_jn` with three arguments must be an integer scalar
+     |                             ^^^^^^^^ 
+
+semantic error: argument 3 of `bessel_yn` with three arguments must be a real scalar
+    --> tests/errors/continue_compilation_1.f90:7504:32
+     |
+7504 |     cc1_bo_r = bessel_yn(1, 2, 3)  ! {Error} argument 3 of `bessel_yn` with three arguments must be a real scalar
+     |                                ^ 
+
+semantic error: argument 3 of `bessel_yn` with three arguments must be a real scalar
+    --> tests/errors/continue_compilation_1.f90:7505:32
+     |
+7505 |     cc1_bo_r = bessel_yn(1, 2, cc1_bo_v)  ! {Error} argument 3 of `bessel_yn` with three arguments must be a real scalar
+     |                                ^^^^^^^^ 
+
+semantic error: argument 1 of `bessel_jn` with three arguments must not be negative
+    --> tests/errors/continue_compilation_1.f90:7506:26
+     |
+7506 |     cc1_bo_r = bessel_jn(-1, 0, cc1_bo_x)  ! {Error} argument 1 of `bessel_jn` with three arguments must not be negative
+     |                          ^^ 
+
+semantic error: argument 1 of `bessel_jn` with three arguments must not be greater than 2147483647
+    --> tests/errors/continue_compilation_1.f90:7507:26
+     |
+7507 |     cc1_bo_r = bessel_jn(2147483648_8, 2147483649_8, cc1_bo_x)  ! {Error} argument 1 of `bessel_jn` with three arguments must not be greater than 2147483647
+     |                          ^^^^^^^^^^^^ 
+
+semantic error: argument 2 of `bessel_yn` with three arguments must not be greater than 2147483647
+    --> tests/errors/continue_compilation_1.f90:7508:29
+     |
+7508 |     cc1_bo_r = bessel_yn(1, 4294967298_8, cc1_bo_x)  ! {Error} argument 2 of `bessel_yn` with three arguments must not be greater than 2147483647
+     |                             ^^^^^^^^^^^^ 
+
+semantic error: the step of a data implied do loop must not be zero
+    --> tests/errors/continue_compilation_1.f90:7514:30
+     |
+7514 |     data (cc1_dl_a(i), i=1,3,0) /1, 2, 3/  ! {Error} the step of a data implied do loop must not be zero
+     |                              ^ 
+
+semantic error: DATA statement element count mismatch: 3 elements on left-hand side, 2 values on right-hand side
+    --> tests/errors/continue_compilation_1.f90:7515:5
+     |
+7515 |     data ((cc1_dl_b(i*(i-1)/2+j), j=1,i), i=1,2) /1, 2/  ! {Error} DATA statement element count mismatch: 3 elements on left-hand side, 2 values on right-hand side
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: DATA statement element count mismatch: 3 elements on left-hand side, 2 values on right-hand side
+    --> tests/errors/continue_compilation_1.f90:7516:5
+     |
+7516 |     data (cc1_dl_c(i), i=3,1,-1) /1, 2/  ! {Error} DATA statement element count mismatch: 3 elements on left-hand side, 2 values on right-hand side
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: a subscript in a data implied do loop must be a scalar integer constant expression
+    --> tests/errors/continue_compilation_1.f90:7517:20
+     |
+7517 |     data (cc1_dl_d(i+n), i=1,2) /1, 2/  ! {Error} a subscript in a data implied do loop must be a scalar integer constant expression
+     |                    ^^^ 
+
+semantic error: The expression with derived types contains two or more arrays.
+    --> tests/errors/continue_compilation_1.f90:7548:18
+     |
+7548 |         print *, t%twig(2:3)%leaf(1:2)%w  ! {Error} The expression with derived types contains two or more arrays.
+     |                  ^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: The expression with derived types contains two or more arrays.
+    --> tests/errors/continue_compilation_1.f90:7549:18
+     |
+7549 |         print *, t%twig(2:3)%leaf(1)%v(1:2)  ! {Error} The expression with derived types contains two or more arrays.
+     |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: The expression with derived types contains two or more arrays.
+    --> tests/errors/continue_compilation_1.f90:7550:18
+     |
+7550 |         print *, t%twig(2:3)%bud(1)%w  ! {Error} The expression with derived types contains two or more arrays.
+     |                  ^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: `unit` must be present in a wait statement
+    --> tests/errors/continue_compilation_1.f90:7560:5
+     |
+7560 |     wait(iostat=cc1_wt_i)  ! {Error} `unit` must be present in a wait statement
+     |     ^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: only the unit can be given without a keyword in a wait statement
+    --> tests/errors/continue_compilation_1.f90:7561:5
+     |
+7561 |     wait(10, 20)  ! {Error} only the unit can be given without a keyword in a wait statement
+     |     ^^^^^^^^^^^^ 
+
+semantic error: duplicate argument `unit` in a wait statement
+    --> tests/errors/continue_compilation_1.f90:7562:5
+     |
+7562 |     wait(10, unit=20)  ! {Error} duplicate argument `unit` in a wait statement
+     |     ^^^^^^^^^^^^^^^^^ 
+
+semantic error: duplicate argument `iostat` in a wait statement
+    --> tests/errors/continue_compilation_1.f90:7563:5
+     |
+7563 |     wait(10, iostat=cc1_wt_i, iostat=cc1_wt_j)  ! {Error} duplicate argument `iostat` in a wait statement
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: invalid argument `status` in a wait statement
+    --> tests/errors/continue_compilation_1.f90:7564:5
+     |
+7564 |     wait(10, status='keep')  ! {Error} invalid argument `status` in a wait statement
+     |     ^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: `unit` in a wait statement must be a scalar integer
+    --> tests/errors/continue_compilation_1.f90:7565:10
+     |
+7565 |     wait(cc1_wt_r)  ! {Error} `unit` in a wait statement must be a scalar integer
+     |          ^^^^^^^^ 
+
+semantic error: `id` in a wait statement must be a scalar integer
+    --> tests/errors/continue_compilation_1.f90:7566:17
+     |
+7566 |     wait(10, id=cc1_wt_a)  ! {Error} `id` in a wait statement must be a scalar integer
+     |                 ^^^^^^^^ 
+
+semantic error: `iostat` in a wait statement must be a scalar integer
+    --> tests/errors/continue_compilation_1.f90:7567:21
+     |
+7567 |     wait(10, iostat=cc1_wt_r)  ! {Error} `iostat` in a wait statement must be a scalar integer
+     |                     ^^^^^^^^ 
+
+semantic error: `iomsg` in a wait statement must be a scalar character
+    --> tests/errors/continue_compilation_1.f90:7568:20
+     |
+7568 |     wait(10, iomsg=cc1_wt_i)  ! {Error} `iomsg` in a wait statement must be a scalar character
+     |                    ^^^^^^^^ 
+
+semantic error: non-variable expression for `iostat`
+    --> tests/errors/continue_compilation_1.f90:7569:21
+     |
+7569 |     wait(10, iostat=cc1_wt_p)  ! {Error} non-variable expression for `iostat`
+     |                     ^^^^^^^^ 
+
+semantic error: err= label 77 is not defined
+    --> tests/errors/continue_compilation_1.f90:7570:18
+     |
+7570 |     wait(10, err=77)  ! {Error} err= label 77 is not defined
+     |                  ^^ 
+
+semantic error: WAIT statement is not allowed inside a PURE procedure
+    --> tests/errors/continue_compilation_1.f90:7577:5
+     |
+7577 |     wait(cc1_wtp_u)  ! {Error} WAIT statement is not allowed inside a PURE procedure
+     |     ^^^^^^^^^^^^^^^ 
+
+semantic error: Cannot assign to an intent(in) variable `cc1_wti_i`
+    --> tests/errors/continue_compilation_1.f90:7582:21
+     |
+7582 |     wait(10, iostat=cc1_wti_i)  ! {Error} Cannot assign to an intent(in) variable `cc1_wti_i`
+     |                     ^^^^^^^^^ 
+
+semantic error: 'w' is not an array; a statement function definition must precede the executable statements
+    --> tests/errors/continue_compilation_1.f90:7592:5
+     |
+7592 |     w(n) = 3.0  ! {Error} 'w' is not an array; a statement function definition must precede the executable statements
+     |     ^^^^ 
+
+semantic error: 'w' is not an array; a statement function definition must precede the executable statements
+    --> tests/errors/continue_compilation_1.f90:7594:9
+     |
+7594 |         w(n) = 4.0  ! {Error} 'w' is not an array; a statement function definition must precede the executable statements
+     |         ^^^^ 
+
+semantic error: 'w' is not an array; a statement function definition must precede the executable statements
+    --> tests/errors/continue_compilation_1.f90:7604:5
+     |
+7604 |     w(n) = 3.0  ! {Error} 'w' is not an array; a statement function definition must precede the executable statements
+     |     ^^^^ 
+
+semantic error: integer constant '9223372036854775808' is out of range for integer(8)
+    --> tests/errors/continue_compilation_1.f90:7625:9
+     |
+7625 |     k = 9223372036854775808_8  ! {Error} integer constant '9223372036854775808' is out of range for integer(8)
+     |         ^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: integer constant '9223372036854775809' is out of range for integer(8)
+    --> tests/errors/continue_compilation_1.f90:7626:10
+     |
+7626 |     k = -9223372036854775809_8  ! {Error} integer constant '9223372036854775809' is out of range for integer(8)
+     |          ^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: integer constant '9223372036854775808' is out of range for integer(8)
+    --> tests/errors/continue_compilation_1.f90:7627:13
+     |
+7627 |     k = 5 - 9223372036854775808_8  ! {Error} integer constant '9223372036854775808' is out of range for integer(8)
+     |             ^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Type mismatch in argument `k`: expected `integer(4)[:]` but got `cc1_smm_t`
+    --> tests/errors/continue_compilation_1.f90:7644:35
+     |
+7644 |     call cc1_storage_mismatch_int(x)  ! {Error} Type mismatch in argument `k`: expected `integer(4)[:]` but got `cc1_smm_t`
+     |                                   ^ 
+
+semantic error: Symbol 'cc1_block_data' must be a variable or a procedure
+    --> tests/errors/continue_compilation_1.f90:7672:5
+     |
+7672 |     cc1_block_data = 1  ! {Error} Symbol 'cc1_block_data' must be a variable or a procedure
+     |     ^^^^^^^^^^^^^^ cannot use a 'BlockData' as a variable
+     |
+7675 |    block data cc1_block_data
+     |    ~~~~~~~~~~~~~~~~~~~~~~~~~...
+...
+     |
+7683 |    ! array component of an item cannot be written.
+     | ...~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 'cc1_block_data' declared as a 'BlockData' here
+
+semantic error: output of an implied-do loop with run-time bounds or step and values of different types, including derived types, is not supported yet
+    --> tests/errors/continue_compilation_1.f90:7692:14
+     |
+7692 |     print *, (k, x(i), i=1,n)  ! {Error} run-time bounds or step is not supported yet
+     |              ^^^^^^^^^^^^^^^^ 
+     |
+7692 |     print *, (k, x(i), i=1,n)  ! {Error} run-time bounds or step is not supported yet
+     |                            ~ not a constant expression
+
+semantic error: output of an implied-do loop with run-time bounds or step and values of different types, including derived types, is not supported yet
+    --> tests/errors/continue_compilation_1.f90:7693:14
+     |
+7693 |     print *, (i, x, i=1,n)  ! {Error} run-time bounds or step is not supported yet
+     |              ^^^^^^^^^^^^^ 
+     |
+7693 |     print *, (i, x, i=1,n)  ! {Error} run-time bounds or step is not supported yet
+     |                         ~ not a constant expression
+
+semantic error: The end expression of the implied do loop must be a scalar integer, not real(4)
+    --> tests/errors/continue_compilation_1.f90:7703:24
+     |
+7703 |     data (b(i), i = 1, 4.2) / 4*0 /  ! {Error} The end expression of the implied do loop must be a scalar integer, not real(4)
+     |                        ^^^ 
+
+semantic error: The end expression of the implied do loop must be a scalar integer, not logical(4)
+    --> tests/errors/continue_compilation_1.f90:7704:28
+     |
+7704 |     print *, (a(i), i = 1, l)  ! {Error} The end expression of the implied do loop must be a scalar integer, not logical(4)
+     |                            ^ 
+
+semantic error: The start expression of the implied do loop must be a scalar integer, not integer(4)[:]
+    --> tests/errors/continue_compilation_1.f90:7705:25
+     |
+7705 |     print *, (a(i), i = n, 4)  ! {Error} The start expression of the implied do loop must be a scalar integer, not integer(4)[:]
+     |                         ^ 
+
+semantic error: The increment expression of the implied do loop must be a scalar integer, not string
+    --> tests/errors/continue_compilation_1.f90:7706:31
+     |
+7706 |     print *, (a(i), i = 1, 4, "a")  ! {Error} The increment expression of the implied do loop must be a scalar integer, not string
+     |                               ^^^ 
+
+semantic error: The end expression of the implied do loop must be a scalar integer, not real(4)
+    --> tests/errors/continue_compilation_1.f90:7707:21
+     |
+7707 |     a = [(i, i = 1, r)]  ! {Error} The end expression of the implied do loop must be a scalar integer, not real(4)
+     |                     ^ 
+
+semantic error: argument `size` of random_seed must be of type default integer(4), found integer(8)
+    --> tests/errors/continue_compilation_1.f90:7720:27
+     |
+7720 |     call random_seed(size=cc1_rs_n)  ! {Error} argument `size` of random_seed must be of type default integer(4), found integer(8)
+     |                           ^^^^^^^^ 
+
+semantic error: argument `put` of random_seed must be of type default integer(4), found integer(8)
+    --> tests/errors/continue_compilation_1.f90:7721:26
+     |
+7721 |     call random_seed(put=cc1_rs_v)  ! {Error} argument `put` of random_seed must be of type default integer(4), found integer(8)
+     |                          ^^^^^^^^ 
+
+semantic error: argument `get` of random_seed must be of type default integer(4), found integer(8)
+    --> tests/errors/continue_compilation_1.f90:7722:26
+     |
+7722 |     call random_seed(get=cc1_rs_v)  ! {Error} argument `get` of random_seed must be of type default integer(4), found integer(8)
+     |                          ^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
@@ -8649,3 +9398,29 @@ semantic error: branch to label 30 enters a CHANGE TEAM construct from outside i
      |
 6315 |        end team
      | ...~~~~~~~~~~~~ label 30 is inside this CHANGE TEAM construct
+
+semantic error: branch to label 10 enters a BLOCK construct from outside it
+    --> tests/errors/continue_compilation_1.f90:7481:5
+     |
+7481 |     go to 10  ! {Error} branch to label 10 enters a BLOCK construct from outside it
+     |     ^^^^^^^^ 
+     |
+7485 |        rank default
+     |        ~~~~~~~~~~~~...
+...
+     |
+7486 |    10      print *, "default"
+     | ...~~~~~~~~~~~~~~~~~~~~~~~~~~~ label 10 is inside this BLOCK construct
+
+semantic error: branch to label 10 enters a BLOCK construct from outside it
+    --> tests/errors/continue_compilation_1.f90:7492:5
+     |
+7492 |     go to 10  ! {Error} branch to label 10 enters a BLOCK construct from outside it
+     |     ^^^^^^^^ 
+     |
+7494 |        type is (integer)
+     |        ~~~~~~~~~~~~~~~~~...
+...
+     |
+7495 |    10      print *, "integer"
+     | ...~~~~~~~~~~~~~~~~~~~~~~~~~~~ label 10 is inside this BLOCK construct

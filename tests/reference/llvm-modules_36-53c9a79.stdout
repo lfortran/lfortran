@@ -12,10 +12,10 @@ target datalayout = "..."
 @string_const = private global %string_descriptor { i8* getelementptr inbounds ([0 x i8], [0 x i8]* @string_const_data, i32 0, i32 0), i64 0 }
 @_Name_fpm_build_settings = private unnamed_addr constant [19 x i8] c"fpm_build_settings\00", align 1
 @_Type_Info_modules_36_fpm_main_01.fpm_build_settings = linkonce_odr constant { i8*, i8*, i8*, i8* } { i8* getelementptr inbounds ([19 x i8], [19 x i8]* @_Name_fpm_build_settings, i32 0, i32 0), i8* inttoptr (i64 4 to i8*), i8* null, i8* null }, align 8
-@_VTable_modules_36_fpm_main_01.fpm_build_settings = linkonce_odr unnamed_addr constant { [7 x i8*] } { [7 x i8*] [i8* bitcast (void (i8*, i8*, i1, i1, i1)* @_value_copy_modules_36_fpm_main_01_fpm_build_settings to i8*), i8* bitcast ({ i8*, i8*, i8*, i8* }* @_Type_Info_modules_36_fpm_main_01.fpm_build_settings to i8*), i8* bitcast (void (i8*, i8*, i1)* @_copy_modules_36_fpm_main_01_fpm_build_settings to i8*), i8* bitcast (void (i8**)* @_allocate_struct_modules_36_fpm_main_01_fpm_build_settings to i8*), i8* bitcast (void (i8*)* @finalize_StructType__fpm_build_settings_3_of_modules_36_fpm_main_01_for_UPoly to i8*), i8* bitcast (void (i8*)* @release_StructType__fpm_build_settings_3_of_modules_36_fpm_main_01_for_UPoly to i8*), i8* bitcast (void (%modules_36_fpm_main_01.fpm_build_settings.3_class*)* @__libasr_intent_out_reset_fpm_build_settings to i8*)] }, align 8
+@_VTable_modules_36_fpm_main_01.fpm_build_settings = linkonce_odr unnamed_addr constant { [7 x i8*] } { [7 x i8*] [i8* bitcast (void (i8*, i8*, i1, i1, i1)* @_value_copy_modules_36_fpm_main_01.fpm_build_settings to i8*), i8* bitcast ({ i8*, i8*, i8*, i8* }* @_Type_Info_modules_36_fpm_main_01.fpm_build_settings to i8*), i8* bitcast (void (i8*, i8*, i1)* @_copy_modules_36_fpm_main_01.fpm_build_settings to i8*), i8* bitcast (void (i8**)* @_allocate_struct_modules_36_fpm_main_01.fpm_build_settings to i8*), i8* bitcast (void (i8*)* @finalize_StructType__fpm_build_settings_3_of_modules_36_fpm_main_01_for_UPoly to i8*), i8* bitcast (void (i8*)* @release_StructType__fpm_build_settings_3_of_modules_36_fpm_main_01_for_UPoly to i8*), i8* bitcast (void (%modules_36_fpm_main_01.fpm_build_settings.3_class*)* @__libasr_intent_out_reset_fpm_build_settings to i8*)] }, align 8
 @_Name_fpm_run_settings = private unnamed_addr constant [17 x i8] c"fpm_run_settings\00", align 1
 @_Type_Info_modules_36_fpm_main_01.fpm_run_settings = linkonce_odr constant { i8*, i8*, i8*, i8* } { i8* getelementptr inbounds ([17 x i8], [17 x i8]* @_Name_fpm_run_settings, i32 0, i32 0), i8* inttoptr (i64 64 to i8*), i8* bitcast ({ i8*, i8*, i8*, i8* }* @_Type_Info_modules_36_fpm_main_01.fpm_build_settings to i8*), i8* null }, align 8
-@_VTable_modules_36_fpm_main_01.fpm_run_settings = linkonce_odr unnamed_addr constant { [7 x i8*] } { [7 x i8*] [i8* bitcast (void (i8*, i8*, i1, i1, i1)* @_value_copy_modules_36_fpm_main_01_fpm_run_settings to i8*), i8* bitcast ({ i8*, i8*, i8*, i8* }* @_Type_Info_modules_36_fpm_main_01.fpm_run_settings to i8*), i8* bitcast (void (i8*, i8*, i1)* @_copy_modules_36_fpm_main_01_fpm_run_settings to i8*), i8* bitcast (void (i8**)* @_allocate_struct_modules_36_fpm_main_01_fpm_run_settings to i8*), i8* bitcast (void (i8*)* @finalize_StructType__fpm_run_settings_4_of_modules_36_fpm_main_01_for_UPoly to i8*), i8* bitcast (void (i8*)* @release_StructType__fpm_run_settings_4_of_modules_36_fpm_main_01_for_UPoly to i8*), i8* bitcast (void (%modules_36_fpm_main_01.fpm_run_settings.4_class*)* @__libasr_intent_out_reset_fpm_run_settings to i8*)] }, align 8
+@_VTable_modules_36_fpm_main_01.fpm_run_settings = linkonce_odr unnamed_addr constant { [7 x i8*] } { [7 x i8*] [i8* bitcast (void (i8*, i8*, i1, i1, i1)* @_value_copy_modules_36_fpm_main_01.fpm_run_settings to i8*), i8* bitcast ({ i8*, i8*, i8*, i8* }* @_Type_Info_modules_36_fpm_main_01.fpm_run_settings to i8*), i8* bitcast (void (i8*, i8*, i1)* @_copy_modules_36_fpm_main_01.fpm_run_settings to i8*), i8* bitcast (void (i8**)* @_allocate_struct_modules_36_fpm_main_01.fpm_run_settings to i8*), i8* bitcast (void (i8*)* @finalize_StructType__fpm_run_settings_4_of_modules_36_fpm_main_01_for_UPoly to i8*), i8* bitcast (void (i8*)* @release_StructType__fpm_run_settings_4_of_modules_36_fpm_main_01_for_UPoly to i8*), i8* bitcast (void (%modules_36_fpm_main_01.fpm_run_settings.4_class*)* @__libasr_intent_out_reset_fpm_run_settings to i8*)] }, align 8
 
 define internal void @__libasr_intent_out_reset_fpm_build_settings(%modules_36_fpm_main_01.fpm_build_settings.3_class* %self) {
 .entry:
@@ -226,7 +226,7 @@ declare i8* @_lfortran_malloc_alloc(i8*, i64)
 
 declare i8* @_lfortran_get_default_allocator()
 
-define internal void @_copy_modules_36_fpm_main_01_fpm_build_settings(i8* %0, i8* %1, i1 %2) {
+define linkonce_odr hidden void @_copy_modules_36_fpm_main_01.fpm_build_settings(i8* %0, i8* %1, i1 %2) {
 entry:
   %3 = bitcast i8* %0 to %modules_36_fpm_main_01.fpm_build_settings.3*
   %4 = bitcast i8* %1 to %modules_36_fpm_main_01.fpm_build_settings.3*
@@ -246,7 +246,7 @@ ifcont:                                           ; preds = %else, %then
   ret void
 }
 
-define internal void @_value_copy_modules_36_fpm_main_01_fpm_build_settings(i8* %0, i8* %1, i1 %2, i1 %3, i1 %4) {
+define linkonce_odr hidden void @_value_copy_modules_36_fpm_main_01.fpm_build_settings(i8* %0, i8* %1, i1 %2, i1 %3, i1 %4) {
 entry:
   %5 = bitcast i8* %0 to %modules_36_fpm_main_01.fpm_build_settings.3*
   %6 = bitcast i8* %1 to %modules_36_fpm_main_01.fpm_build_settings.3*
@@ -287,7 +287,7 @@ ifcont6:                                          ; preds = %else5, %ifcont4
   ret void
 }
 
-define internal void @_allocate_struct_modules_36_fpm_main_01_fpm_build_settings(i8** %0) {
+define linkonce_odr hidden void @_allocate_struct_modules_36_fpm_main_01.fpm_build_settings(i8** %0) {
 entry:
   %1 = call i8* @_lfortran_get_default_allocator()
   %2 = call i8* @_lfortran_malloc_alloc(i8* %1, i64 16)
@@ -323,7 +323,7 @@ entry:
 ; Function Attrs: argmemonly nounwind willreturn writeonly
 declare void @llvm.memset.p0i8.i32(i8* nocapture writeonly, i8, i32, i1 immarg) #1
 
-define internal void @_copy_modules_36_fpm_main_01_fpm_run_settings(i8* %0, i8* %1, i1 %2) {
+define linkonce_odr hidden void @_copy_modules_36_fpm_main_01.fpm_run_settings(i8* %0, i8* %1, i1 %2) {
 entry:
   %3 = call i8* @_lfortran_get_default_allocator()
   %4 = bitcast i8* %0 to %modules_36_fpm_main_01.fpm_run_settings.4*
@@ -425,7 +425,7 @@ ifcont15:                                         ; preds = %else14, %then13
   ret void
 }
 
-define internal void @_value_copy_modules_36_fpm_main_01_fpm_run_settings(i8* %0, i8* %1, i1 %2, i1 %3, i1 %4) {
+define linkonce_odr hidden void @_value_copy_modules_36_fpm_main_01.fpm_run_settings(i8* %0, i8* %1, i1 %2, i1 %3, i1 %4) {
 entry:
   %5 = call i8* @_lfortran_get_default_allocator()
   %6 = bitcast i8* %0 to %modules_36_fpm_main_01.fpm_run_settings.4*
@@ -677,7 +677,7 @@ ifcont42:                                         ; preds = %else41, %ifcont40
   ret void
 }
 
-define internal void @_allocate_struct_modules_36_fpm_main_01_fpm_run_settings(i8** %0) {
+define linkonce_odr hidden void @_allocate_struct_modules_36_fpm_main_01.fpm_run_settings(i8** %0) {
 entry:
   %1 = call i8* @_lfortran_get_default_allocator()
   %2 = call i8* @_lfortran_malloc_alloc(i8* %1, i64 16)

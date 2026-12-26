@@ -276,65 +276,54 @@
                                                         ()
                                                     )
                                                     (IntegerConstant 1 (Integer 4) Decimal)
-                                                    (String 1 (IfExp
-                                                        (IntegerCompare
+                                                    (String 1 (Cast
+                                                        (IntrinsicElementalFunction
+                                                            Max
+                                                            [(IntegerConstant 0 (Integer 8) Decimal)
                                                             (IntegerBinOp
                                                                 (IntegerBinOp
-                                                                    (IntegerBinOp
-                                                                        (IntrinsicElementalFunction
-                                                                            StringLenTrim
-                                                                            [(Var 4 num)]
-                                                                            0
+                                                                    (Cast
+                                                                        (IntegerBinOp
+                                                                            (IntrinsicElementalFunction
+                                                                                StringLenTrim
+                                                                                [(Var 4 num)]
+                                                                                0
+                                                                                (Integer 4)
+                                                                                ()
+                                                                            )
+                                                                            Add
+                                                                            (IntegerConstant 1 (Integer 4) Decimal)
                                                                             (Integer 4)
                                                                             ()
                                                                         )
-                                                                        Add
-                                                                        (IntegerConstant 1 (Integer 4) Decimal)
-                                                                        (Integer 4)
+                                                                        IntegerToInteger
+                                                                        (Integer 8)
+                                                                        ()
                                                                         ()
                                                                     )
                                                                     Sub
-                                                                    (IntegerConstant 1 (Integer 4) Decimal)
-                                                                    (Integer 4)
+                                                                    (Cast
+                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                        IntegerToInteger
+                                                                        (Integer 8)
+                                                                        (IntegerConstant 1 (Integer 8) Decimal)
+                                                                        ()
+                                                                    )
+                                                                    (Integer 8)
                                                                     ()
                                                                 )
                                                                 Add
-                                                                (IntegerConstant 1 (Integer 4) Decimal)
-                                                                (Integer 4)
+                                                                (IntegerConstant 1 (Integer 8) Decimal)
+                                                                (Integer 8)
                                                                 ()
-                                                            )
-                                                            Gt
-                                                            (IntegerConstant 0 (Integer 4) Decimal)
-                                                            (Logical 4)
+                                                            )]
+                                                            0
+                                                            (Integer 8)
                                                             ()
                                                         )
-                                                        (IntegerBinOp
-                                                            (IntegerBinOp
-                                                                (IntegerBinOp
-                                                                    (IntrinsicElementalFunction
-                                                                        StringLenTrim
-                                                                        [(Var 4 num)]
-                                                                        0
-                                                                        (Integer 4)
-                                                                        ()
-                                                                    )
-                                                                    Add
-                                                                    (IntegerConstant 1 (Integer 4) Decimal)
-                                                                    (Integer 4)
-                                                                    ()
-                                                                )
-                                                                Sub
-                                                                (IntegerConstant 1 (Integer 4) Decimal)
-                                                                (Integer 4)
-                                                                ()
-                                                            )
-                                                            Add
-                                                            (IntegerConstant 1 (Integer 4) Decimal)
-                                                            (Integer 4)
-                                                            ()
-                                                        )
-                                                        (IntegerConstant 0 (Integer 4) Decimal)
+                                                        IntegerToInteger
                                                         (Integer 4)
+                                                        ()
                                                         ()
                                                     ) ExpressionLength DescriptorString)
                                                     ()
@@ -381,41 +370,42 @@
                                                     (IntegerConstant 1 (Integer 4) Decimal)
                                                     (Var 4 line_break)
                                                     (IntegerConstant 1 (Integer 4) Decimal)
-                                                    (String 1 (IfExp
-                                                        (IntegerCompare
+                                                    (String 1 (Cast
+                                                        (IntrinsicElementalFunction
+                                                            Max
+                                                            [(IntegerConstant 0 (Integer 8) Decimal)
                                                             (IntegerBinOp
                                                                 (IntegerBinOp
-                                                                    (Var 4 line_break)
+                                                                    (Cast
+                                                                        (Var 4 line_break)
+                                                                        IntegerToInteger
+                                                                        (Integer 8)
+                                                                        ()
+                                                                        ()
+                                                                    )
                                                                     Sub
-                                                                    (IntegerConstant 1 (Integer 4) Decimal)
-                                                                    (Integer 4)
+                                                                    (Cast
+                                                                        (IntegerConstant 1 (Integer 4) Decimal)
+                                                                        IntegerToInteger
+                                                                        (Integer 8)
+                                                                        (IntegerConstant 1 (Integer 8) Decimal)
+                                                                        ()
+                                                                    )
+                                                                    (Integer 8)
                                                                     ()
                                                                 )
                                                                 Add
-                                                                (IntegerConstant 1 (Integer 4) Decimal)
-                                                                (Integer 4)
+                                                                (IntegerConstant 1 (Integer 8) Decimal)
+                                                                (Integer 8)
                                                                 ()
-                                                            )
-                                                            Gt
-                                                            (IntegerConstant 0 (Integer 4) Decimal)
-                                                            (Logical 4)
+                                                            )]
+                                                            0
+                                                            (Integer 8)
                                                             ()
                                                         )
-                                                        (IntegerBinOp
-                                                            (IntegerBinOp
-                                                                (Var 4 line_break)
-                                                                Sub
-                                                                (IntegerConstant 1 (Integer 4) Decimal)
-                                                                (Integer 4)
-                                                                ()
-                                                            )
-                                                            Add
-                                                            (IntegerConstant 1 (Integer 4) Decimal)
-                                                            (Integer 4)
-                                                            ()
-                                                        )
-                                                        (IntegerConstant 0 (Integer 4) Decimal)
+                                                        IntegerToInteger
                                                         (Integer 4)
+                                                        ()
                                                         ()
                                                     ) ExpressionLength DescriptorString)
                                                     ()

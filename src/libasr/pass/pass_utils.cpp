@@ -320,15 +320,7 @@ namespace LCompilers {
             return array_ref;
         }
 
-        // `base` is the array somewhere inside the component chain `expr`, and
-        // `replacement` is the element of it that has just been indexed out.
-        // Rebuild every `%` level above `base` on top of `replacement`, so a
-        // chain of any depth survives: `v%nest%ii` with `v` an array becomes
-        // `v(i)%nest%ii`, not `v(i)%ii`. A level that inherited its shape from
-        // `base` drops it, since one element of `base` is a scalar; a level
-        // whose component is declared an array keeps its own dimensions, which
-        // one element of `base` still holds whole.
-        static ASR::expr_t* rebuild_struct_member_chain(Allocator& al,
+        ASR::expr_t* rebuild_struct_member_chain(Allocator& al,
             ASR::expr_t* expr, ASR::expr_t* base, ASR::expr_t* replacement) {
             if( expr == base ) {
                 return replacement;
@@ -352,6 +344,11 @@ namespace LCompilers {
                 if( ASR::is_a<ASR::Array_t>(*new_type) ) {
                     new_type = ASR::down_cast<ASR::Array_t>(new_type)->m_type;
                 }
+            } else if( ASR::is_a<ASR::Array_t>(*ASRUtils::symbol_type(member->m_m)) ) {
+                // In `v(k)%u(2)%n` the type of `v(k)%u` has the shape of the
+                // vector subscript `k`; one element has that of `u`.
+                new_type = ASRUtils::duplicate_type(al,
+                    ASRUtils::symbol_type(member->m_m));
             }
             return ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al,
                 member->base.base.loc, new_v, member->m_m, new_type,
@@ -1508,7 +1505,7 @@ namespace LCompilers {
                 bool through_components, bool non_pointer,
                 bool through_array_elements = false) {
             if (through_components) {
-                x = ASRUtils::get_past_array_physical_cast(x);
+                x = get_past_type_guard(ASRUtils::get_past_array_physical_cast(x));
             }
             switch (x->type) {
                 case ASR::exprType::Var: {
@@ -1625,9 +1622,24 @@ namespace LCompilers {
 
         // A non-empty rank one constant, which can be named as a named
         // constant (parameter); backends keep that as static data.
-        bool is_nameable_array_constant(ASR::ArrayConstant_t* x) {
-            return ASRUtils::extract_n_dims_from_ttype(x->m_type) == 1 &&
-                ASRUtils::get_fixed_size_of_array(x->m_type) > 0;
+        bool is_nameable_array_constant(ASR::ArrayConstant_t* x, bool allow_multidim) {
+            ASR::dimension_t* orig_dims = nullptr;
+            size_t n_dims = ASRUtils::extract_dimensions_from_ttype(x->m_type, orig_dims);
+            if (n_dims == 0 || (!allow_multidim && n_dims != 1)) {
+                return false;
+            }
+            if (ASRUtils::get_fixed_size_of_array(x->m_type) <= 0) {
+                return false;
+            }
+            for (size_t i = 0; i < n_dims; i++) {
+                int64_t len = -1;
+                if (!orig_dims[i].m_length ||
+                        !ASRUtils::extract_value(ASRUtils::expr_value(orig_dims[i].m_length), len) ||
+                        len <= 0) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         ASR::expr_t* create_named_array_constant(Allocator& al,
@@ -1639,14 +1651,22 @@ namespace LCompilers {
             // allocatable target); a named constant is a fixed size array
             // with lower bound 1, like one declared in the source.
             ASR::ttype_t* index_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+            ASR::dimension_t* orig_dims = nullptr;
+            size_t n_dims = ASRUtils::extract_dimensions_from_ttype(x->m_type, orig_dims);
             Vec<ASR::dimension_t> dims;
-            dims.reserve(al, 1);
-            ASR::dimension_t dim;
-            dim.loc = loc;
-            dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, index_type));
-            dim.m_length = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc,
-                ASRUtils::get_fixed_size_of_array(x->m_type), index_type));
-            dims.push_back(al, dim);
+            dims.reserve(al, n_dims);
+            for (size_t i = 0; i < n_dims; i++) {
+                int64_t len = 0;
+                bool ok = orig_dims[i].m_length &&
+                    ASRUtils::extract_value(ASRUtils::expr_value(orig_dims[i].m_length), len);
+                LCOMPILERS_ASSERT(ok && len > 0);
+                (void)ok;
+                ASR::dimension_t dim;
+                dim.loc = loc;
+                dim.m_start = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, index_type));
+                dim.m_length = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, len, index_type));
+                dims.push_back(al, dim);
+            }
             ASR::ttype_t* type = ASRUtils::duplicate_type(al,
                 ASRUtils::type_get_past_allocatable(x->m_type), &dims,
                 ASR::array_physical_typeType::FixedSizeArray, true);

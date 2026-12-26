@@ -113,6 +113,7 @@ integer(4), pointer :: x
 integer(4), save :: x__coarray_ptr = 7
 call __lfortran_global_init_coarrays_26()
 call __module_4_prif_prif_init()
+call __module_4_prif_prif_this_image_no_coarray(this_image=__lfortran_caf_initial_image_index)
 call __module_4_prif_prif_sync_all()
 module_x = lcompilers_prif_this_image()
 module_x2 = lcompilers_prif_this_image() + 1

@@ -114,10 +114,6 @@ public:
             ASR::is_a<ASR::CPtr_t>(*element_type);
         if (pointer_backed_constant) {
             kind = 1;
-        } else if(ASRUtils::is_character(*x.m_type)){
-            ASR::String_t* str = ASR::down_cast<ASR::String_t>(
-                element_type);
-            if(!ASRUtils::extract_value(str->m_len, kind)){LCOMPILERS_ASSERT(false)}
         } else {
             // The byte size of one element
             kind = static_cast<int>(

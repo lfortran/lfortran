@@ -1,0 +1,5 @@
+semantic error: `until_count` specifier of `event wait` must not appear more than once
+ --> tests/errors/coarray_event_04.f90:7:43
+  |
+7 |     event wait(ev, stat=s, until_count=1, until_count=2)
+  |                                           ^^^^^^^^^^^^^ 

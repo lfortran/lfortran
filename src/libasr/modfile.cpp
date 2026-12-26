@@ -350,6 +350,12 @@ std::string resolve_root_module_name(const ASR::Module_t &m, SymbolTable &tu_sym
     return root;
 }
 
+// The symbol of the storage: a binding label, or the name with an underscore
+std::string common_block_link_name(const ASR::CommonBlock_t &x) {
+    return x.m_link_name != nullptr && x.m_link_name[0] != '\0'
+        ? std::string(x.m_link_name) : to_lower(x.m_name);
+}
+
 class ManifestRefCollector : public ASR::BaseWalkVisitor<ManifestRefCollector> {
 public:
     SymbolTable &tu_symtab;
@@ -419,7 +425,7 @@ public:
     }
 
     void visit_CommonBlock(const ASR::CommonBlock_t &x) {
-        needed_globals.insert("common:" + to_lower(x.m_name));
+        needed_globals.insert("common:" + common_block_link_name(x));
         ASR::BaseWalkVisitor<ManifestRefCollector>::visit_CommonBlock(x);
     }
 };
@@ -434,6 +440,16 @@ ASRObjectManifest build_asr_object_manifest(const ASR::TranslationUnit_t &tu) {
     std::set<std::string> needed_globals;
 
     ManifestRefCollector refs(*tu.m_symtab);
+
+    auto define_binding_label = [&](const char *bindc_name, const char *name) {
+        bool has_name = bindc_name != nullptr && bindc_name[0] != '\0';
+        std::string label = has_name ? std::string(bindc_name)
+            : to_lower(ASRUtils::strip_genericprocedure_suffix(name));
+        defined_globals.insert(label);
+        defined_globals.insert("symbol:" + label);
+        // `--mangle=bindc` can change the symbol of a label without NAME=
+        if (!has_name) defined_globals.insert("default_label:" + label);
+    };
 
     auto record_dep_name = [&](const std::string &dep) {
         ASR::symbol_t *dsym = tu.m_symtab->get_symbol(dep);
@@ -484,17 +500,13 @@ ASRObjectManifest build_asr_object_manifest(const ASR::TranslationUnit_t &tu) {
                     ASR::FunctionType_t *mft = ASRUtils::get_FunctionType(mf);
                     if (mft->m_abi == ASR::abiType::BindC
                             && mft->m_deftype == ASR::deftypeType::Implementation) {
-                        std::string cname = (mft->m_bindc_name && mft->m_bindc_name[0] != '\0')
-                            ? std::string(mft->m_bindc_name) : to_lower(mf->m_name);
-                        defined_globals.insert(cname);
+                        define_binding_label(mft->m_bindc_name, mf->m_name);
                     }
                 } else if (ASR::is_a<ASR::Variable_t>(*mkv.second)) {
                     ASR::Variable_t *mv = ASR::down_cast<ASR::Variable_t>(mkv.second);
                     if (mv->m_abi == ASR::abiType::BindC
                             && mv->m_storage == ASR::storage_typeType::Default) {
-                        std::string cname = (mv->m_bindc_name && mv->m_bindc_name[0] != '\0')
-                            ? std::string(mv->m_bindc_name) : to_lower(mv->m_name);
-                        defined_globals.insert(cname);
+                        define_binding_label(mv->m_bindc_name, mv->m_name);
                     }
                 }
             }
@@ -510,11 +522,12 @@ ASRObjectManifest build_asr_object_manifest(const ASR::TranslationUnit_t &tu) {
             ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(kv.second);
             ASR::FunctionType_t *ft = ASRUtils::get_FunctionType(f);
             if (ft->m_deftype == ASR::deftypeType::Implementation) {
-                defined_globals.insert(to_lower(f->m_name));
-                if (ft->m_abi == ASR::abiType::BindC
-                        && ft->m_bindc_name != nullptr
-                        && ft->m_bindc_name[0] != '\0') {
-                    defined_globals.insert(std::string(ft->m_bindc_name));
+                if (ft->m_abi == ASR::abiType::BindC) {
+                    // The symbol is the binding label. It does not define an
+                    // external procedure of the same Fortran name.
+                    define_binding_label(ft->m_bindc_name, f->m_name);
+                } else {
+                    defined_globals.insert(to_lower(f->m_name));
                 }
             } else {
                 needed_globals.insert(to_lower(f->m_name));
@@ -532,7 +545,11 @@ ASRObjectManifest build_asr_object_manifest(const ASR::TranslationUnit_t &tu) {
             for (const auto &bkv : bd->m_symtab->get_scope()) {
                 if (ASR::is_a<ASR::CommonBlock_t>(*bkv.second)) {
                     ASR::CommonBlock_t *cb = ASR::down_cast<ASR::CommonBlock_t>(bkv.second);
-                    defined_globals.insert("common:" + to_lower(cb->m_name));
+                    if (cb->m_role != ASR::common_block_roleType::Initialized) continue;
+                    defined_globals.insert("common:" + common_block_link_name(*cb));
+                    if (cb->m_link_name != nullptr && cb->m_link_name[0] != '\0') {
+                        defined_globals.insert("symbol:" + std::string(cb->m_link_name));
+                    }
                 }
             }
             refs.visit_BlockData(*bd);
@@ -544,7 +561,10 @@ ASRObjectManifest build_asr_object_manifest(const ASR::TranslationUnit_t &tu) {
     needed_modules.insert(refs.needed_modules.begin(), refs.needed_modules.end());
     needed_intrinsic_modules.insert(
         refs.needed_intrinsic_modules.begin(), refs.needed_intrinsic_modules.end());
-    needed_globals.insert(refs.needed_globals.begin(), refs.needed_globals.end());
+    for (const std::string &name : refs.needed_globals) {
+        // An interface body with the name of its generic has an internal suffix
+        needed_globals.insert(ASRUtils::strip_genericprocedure_suffix(name));
+    }
 
     for (const std::string &dm : defined_modules) {
         needed_modules.erase(dm);
@@ -967,6 +987,40 @@ Result<ASRObjectManifest, ErrorMessage> read_asr_object_manifest(
         return ErrorMessage(error_message);
     }
     return manifest;
+}
+
+Result<std::vector<ASRObjectUnit>, ErrorMessage> read_asr_object_units(
+        const std::string &section) {
+    if (section.empty()) {
+        return ErrorMessage("Monolithic ASR object payload is empty");
+    }
+    BinaryReader b(section);
+    std::vector<ASRObjectUnit> units;
+    try {
+        while (b.position() < section.size()) {
+            // A linker can align the merged sections with zero bytes (GNU ld
+            // for COFF). A payload starts with the length of its type string.
+            if (section[b.position()] == '\0') {
+                b.read_int8();
+                continue;
+            }
+            const size_t begin = b.position();
+            ASRObjectUnit unit;
+            std::string error_message;
+            if (!read_asr_object_header_and_manifest(b, unit.manifest, error_message)) {
+                return ErrorMessage(error_message);
+            }
+            b.read_string(); // the serialized ASR
+            unit.payload = section.substr(begin, b.position() - begin);
+            units.push_back(std::move(unit));
+        }
+    } catch (const LCompilersException &e) {
+        return ErrorMessage("Monolithic ASR object is damaged: " + e.msg());
+    }
+    if (units.empty()) {
+        return ErrorMessage("Monolithic ASR object format not recognized");
+    }
+    return units;
 }
 
 Result<ASR::TranslationUnit_t*, ErrorMessage> load_asr_object_payload(

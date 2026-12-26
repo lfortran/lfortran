@@ -1,0 +1,13 @@
+{
+    "basename": "asr-procedure_external_01-44ede10",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/procedure_external_01.f90",
+    "infile_hash": "aa6f356a7b53cc48413e7eadb20bc06eaf829b47e7340d869c413ecc",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-procedure_external_01-44ede10.stderr",
+    "stderr_hash": "fe09cbd5fb9d86f8cb85c0a9d2ad7c35d525b0c8d3057aa9f7698a4c",
+    "returncode": 1
+}

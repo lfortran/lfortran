@@ -19,6 +19,7 @@ type(__module_4_prif_prif_team_type) :: team1
 type(__module_4_prif_prif_team_type) :: team2
 integer(4) :: team_num
 call __module_4_prif_prif_init()
+call __module_4_prif_prif_this_image_no_coarray(this_image=__lfortran_caf_initial_image_index)
 call __module_4_prif_prif_sync_all()
 team_num = Mod(lcompilers_prif_this_image() - 1, 2) + 1
 call __module_4_prif_prif_form_team(int(1, kind=8), team1)

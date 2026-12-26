@@ -1,0 +1,5 @@
+semantic error: event variable of `event post` must be a scalar of type `event_type` from `iso_fortran_env`, found integer
+ --> tests/errors/coarray_event_01.f90:5:16
+  |
+5 |     event post(ev)
+  |                ^^ 

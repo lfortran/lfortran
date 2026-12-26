@@ -9,7 +9,7 @@ target datalayout = "..."
 @__module_13_class_circle2_pi = global float 0x400921FB60000000
 @_Name_circle = private unnamed_addr constant [7 x i8] c"circle\00", align 1
 @_Type_Info_class_circle2.circle = linkonce_odr constant { i8*, i8*, i8*, i8* } { i8* getelementptr inbounds ([7 x i8], [7 x i8]* @_Name_circle, i32 0, i32 0), i8* inttoptr (i64 4 to i8*), i8* null, i8* null }, align 8
-@_VTable_class_circle2.circle = linkonce_odr unnamed_addr constant { [9 x i8*] } { [9 x i8*] [i8* bitcast (void (i8*, i8*, i1, i1, i1)* @_value_copy_class_circle2_circle to i8*), i8* bitcast ({ i8*, i8*, i8*, i8* }* @_Type_Info_class_circle2.circle to i8*), i8* bitcast (void (i8*, i8*, i1)* @_copy_class_circle2_circle to i8*), i8* bitcast (void (i8**)* @_allocate_struct_class_circle2_circle to i8*), i8* bitcast (void (i8*)* @finalize_StructType__circle_3_of_class_circle2_for_UPoly to i8*), i8* bitcast (void (i8*)* @release_StructType__circle_3_of_class_circle2_for_UPoly to i8*), i8* bitcast (void (%class_circle2.circle.3_class*)* @__libasr_intent_out_reset_circle to i8*), i8* bitcast (float (%class_circle2.circle.3_class*)* @__module_13_class_circle2_circle_area to i8*), i8* bitcast (void (%class_circle2.circle.3_class*)* @__module_13_class_circle2_circle_print to i8*)] }, align 8
+@_VTable_class_circle2.circle = linkonce_odr unnamed_addr constant { [9 x i8*] } { [9 x i8*] [i8* bitcast (void (i8*, i8*, i1, i1, i1)* @_value_copy_class_circle2.circle to i8*), i8* bitcast ({ i8*, i8*, i8*, i8* }* @_Type_Info_class_circle2.circle to i8*), i8* bitcast (void (i8*, i8*, i1)* @_copy_class_circle2.circle to i8*), i8* bitcast (void (i8**)* @_allocate_struct_class_circle2.circle to i8*), i8* bitcast (void (i8*)* @finalize_StructType__circle_3_of_class_circle2_for_UPoly to i8*), i8* bitcast (void (i8*)* @release_StructType__circle_3_of_class_circle2_for_UPoly to i8*), i8* bitcast (void (%class_circle2.circle.3_class*)* @__libasr_intent_out_reset_circle to i8*), i8* bitcast (float (%class_circle2.circle.3_class*)* @__module_13_class_circle2_circle_area to i8*), i8* bitcast (void (%class_circle2.circle.3_class*)* @__module_13_class_circle2_circle_print to i8*)] }, align 8
 @0 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
 @serialization_info = private unnamed_addr constant [31 x i8] c"S-DESC-K1-12,R4,S-DESC-K1-8,R4\00", align 1
 @string_const_data = private constant [12 x i8] c"Circle: r = "
@@ -120,7 +120,7 @@ FINALIZE_SYMTABLE_main:                           ; preds = %return
   ret void
 }
 
-define internal void @_copy_class_circle2_circle(i8* %0, i8* %1, i1 %2) {
+define linkonce_odr hidden void @_copy_class_circle2.circle(i8* %0, i8* %1, i1 %2) {
 entry:
   %3 = bitcast i8* %0 to %class_circle2.circle.3*
   %4 = bitcast i8* %1 to %class_circle2.circle.3*
@@ -140,7 +140,7 @@ ifcont:                                           ; preds = %else, %then
   ret void
 }
 
-define internal void @_value_copy_class_circle2_circle(i8* %0, i8* %1, i1 %2, i1 %3, i1 %4) {
+define linkonce_odr hidden void @_value_copy_class_circle2.circle(i8* %0, i8* %1, i1 %2, i1 %3, i1 %4) {
 entry:
   %5 = bitcast i8* %0 to %class_circle2.circle.3*
   %6 = bitcast i8* %1 to %class_circle2.circle.3*
@@ -180,7 +180,7 @@ ifcont6:                                          ; preds = %else5, %ifcont4
   ret void
 }
 
-define internal void @_allocate_struct_class_circle2_circle(i8** %0) {
+define linkonce_odr hidden void @_allocate_struct_class_circle2.circle(i8** %0) {
 entry:
   %1 = call i8* @_lfortran_get_default_allocator()
   %2 = call i8* @_lfortran_malloc_alloc(i8* %1, i64 16)

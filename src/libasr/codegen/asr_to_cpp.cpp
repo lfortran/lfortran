@@ -10,6 +10,7 @@
 #include <libasr/string_utils.h>
 #include <libasr/pass/replace_init_expr.h>
 #include <libasr/pass/global_init.h>
+#include <libasr/pass/replace_for_all.h>
 #include <libasr/pass/unused_functions.h>
 #include <libasr/pass/nested_vars.h>
 #include <libasr/pass/intrinsic_array_function_registry.h>
@@ -19,7 +20,7 @@ namespace LCompilers {
 
 std::string format_type(const std::string &dims, const std::string &type,
         const std::string &name, bool use_ref, bool dummy, bool use_kokko=true,
-        std::string kokko_ref="&", bool use_name=false, size_t size=0)
+        std::string kokko_ref="&", bool use_name=false, const std::string &size="")
 {
     std::string fmt;
     if (dims.size() == 0) {
@@ -40,8 +41,8 @@ std::string format_type(const std::string &dims, const std::string &type,
                 fmt = "Kokkos::View<" + type + dims + ">" + kokko_ref + " " + name;
                 if( use_name ) {
                    fmt += "(\"" + name + "\"";
-                   if( size > 0 ) {
-                    fmt += ", " + std::to_string(size);
+                   if( !size.empty() ) {
+                    fmt += ", " + size;
                    }
                    fmt += ")";
                 }
@@ -178,6 +179,20 @@ public:
         return make_ptr ? name + "*" : name;
     }
 
+    // The number of elements to allocate for a local array. `size` is their
+    // number if it is constant and 0 otherwise.
+    std::string array_size(ASR::dimension_t* m_dims, size_t n_dims, size_t size) {
+        if (size > 0) return std::to_string(size);
+        std::string result;
+        for (size_t i = 0; i < n_dims; i++) {
+            if (!m_dims[i].m_length) return "";
+            this->visit_expr(*m_dims[i].m_length);
+            if (i > 0) result += "*";
+            result += "std::max<int64_t>(" + src + ", 0)";
+        }
+        return result;
+    }
+
     void generate_array_decl(std::string& sub, std::string v_m_name,
                              std::string& type_name, std::string& dims,
                              std::string& encoded_type_name,
@@ -194,7 +209,8 @@ public:
             std::string variable_name = std::string(v_m_name) + "_value";
             if( !is_pointer ) {
                 sub = format_type("*", type_name_copy, std::string(v_m_name) + "_data",
-                                  use_ref, dummy, true, "", true, size) + ";\n" + indent;
+                                  use_ref, dummy, true, "", true,
+                                  array_size(m_dims, n_dims, size)) + ";\n" + indent;
             } else {
                 sub = indent;
             }
@@ -435,10 +451,9 @@ public:
             if (cpp_numeric_element_type(v_m_type, type_name, encoded_type_name)) {
                 handle_array(v.m_type, type_name, false)
             } else if (ASRUtils::is_logical(*v.m_type)) {
-                size_t size;
-                extract_dimensions(v.m_type)
-                dims = convert_dims(n_dims, m_dims, size);
-                sub = format_type(dims, "bool", v.m_name, use_ref, dummy);
+                type_name = "bool";
+                encoded_type_name = "b8";
+                handle_array(v.m_type, type_name, false)
             } else if (ASRUtils::is_character(*v.m_type)) {
                 // std::string is a byte string, so it can only carry kind 1.
                 int64_t char_kind = ASRUtils::extract_kind_from_ttype_t(v.m_type);
@@ -847,7 +862,7 @@ static inline std::string::size_type _lfortran_cpp_str_len(int64_t n)
         }
         ASR::ttype_t *element = ASRUtils::type_get_past_array(t);
         return ASRUtils::is_integer(*element) || ASRUtils::is_real(*element)
-            || ASRUtils::is_complex(*element);
+            || ASRUtils::is_complex(*element) || ASRUtils::is_logical(*element);
     }
 
     // Unwrap non-SIMD ArrayPhysicalCast nodes, which are no-ops in the
@@ -2058,7 +2073,10 @@ static inline std::string::size_type _lfortran_cpp_str_len(int64_t n)
 
     void visit_StringLen(const ASR::StringLen_t &x) {
         this->visit_expr(*x.m_arg);
-        if (ASR::is_a<ASR::StringConstant_t>(*x.m_arg)) {
+        if (ASRUtils::is_array(ASRUtils::expr_type(x.m_arg))) {
+            // All elements have the same length
+            src += "->data->operator[](0)";
+        } else if (ASR::is_a<ASR::StringConstant_t>(*x.m_arg)) {
             src = "std::string(" + src + ")";
         } else if (last_expr_precedence > 2) {
             src = "(" + src + ")";
@@ -2271,6 +2289,8 @@ Result<std::string> asr_to_cpp(Allocator &al, ASR::TranslationUnit_t &asr,
     pass_replace_init_expr(al, asr, co.po);
     pass_global_init(al, asr, co.po);
     pass_global_init_wire(al, asr, co.po);
+    co.po.forall_automatic_arrays = true;
+    pass_replace_for_all(al, asr, co.po);
     pass_unused_functions(al, asr, co.po);
     // Internal procedures reach the variables of their host through a
     // frame, which the visitor lowers.

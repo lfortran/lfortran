@@ -3612,6 +3612,34 @@ public:
         s = r;
     }
 
+    void visit_Wait(const Wait_t &x) {
+        std::string r=indent;
+        r += print_label(x);
+        r += syn(gr::Keyword);
+        r += "wait";
+        r += syn();
+        r += "(";
+        for (size_t i=0; i<x.n_args; i++) {
+            this->visit_expr(*x.m_args[i]);
+            r += s;
+            if (i < x.n_args-1 || x.n_kwargs > 0) r += ", ";
+        }
+        for (size_t i=0; i<x.n_kwargs; i++) {
+            r += x.m_kwargs[i].m_arg;
+            r += "=";
+            this->visit_expr(*x.m_kwargs[i].m_value);
+            r += s;
+            if (i < x.n_kwargs-1) r += ", ";
+        }
+        r += ")";
+        if(x.m_trivia){
+            r += print_trivia_after(*x.m_trivia);
+        } else {
+            r.append("\n");
+        }
+        s = r;
+    }
+
     void visit_Endfile(const Endfile_t &x) {
         std::string r=indent;
         r += print_label(x);
@@ -4195,6 +4223,14 @@ public:
         last_expr_precedence = 13;
     }
 
+
+    void visit_Hollerith(const Hollerith_t &x) {
+        std::string text(x.m_s);
+        s = syn(gr::String);
+        s += std::to_string(text.size()) + "h" + text;
+        s += syn();
+        last_expr_precedence = 13;
+    }
 
     void visit_Complex(const Complex_t &x){
         std::string r;

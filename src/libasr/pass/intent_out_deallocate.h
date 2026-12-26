@@ -45,6 +45,13 @@ namespace LCompilers {
     void finalize_entity(Allocator &al, ASR::expr_t *entity,
                          SymbolTable *scope, Vec<ASR::stmt_t*> &out);
 
+    // Append to `out` the statements that apply the default initialization
+    // of its type to `entity`, a nonpolymorphic scalar or array of derived
+    // type, as for an intent(out) dummy argument on entry to a procedure.
+    // Nothing is appended when the type has no default initialization.
+    void default_initialize_entity(Allocator &al, ASR::expr_t *entity,
+                                   SymbolTable *scope, Vec<ASR::stmt_t*> &out);
+
 } // namespace LCompilers
 
 #endif // LIBASR_PASS_INTENT_OUT_DEALLOCATE_H

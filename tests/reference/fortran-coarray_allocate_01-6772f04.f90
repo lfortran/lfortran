@@ -27,6 +27,7 @@ integer(4) :: s
 integer(4) :: stat
 integer(4), pointer :: x
 call __module_4_prif_prif_init()
+call __module_4_prif_prif_this_image_no_coarray(this_image=__lfortran_caf_initial_image_index)
 call __module_4_prif_prif_sync_all()
 if (associated(a)) then
     stat = 1

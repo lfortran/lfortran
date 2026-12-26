@@ -189,29 +189,18 @@
                                                     (Var 7 y)]
                                                     [(Assignment
                                                         (Var 7 z)
-                                                        (OverloadedBinOp
-                                                            (Var 7 x)
-                                                            Add
-                                                            (Var 7 y)
+                                                        (FunctionCall
+                                                            5 f
+                                                            5 ~add
+                                                            [((Var 7 x))
+                                                            ((Var 7 y))]
                                                             (TypeParameter
                                                                 t
                                                                 NonExtensible
                                                                 .false.
                                                             )
                                                             ()
-                                                            (FunctionCall
-                                                                5 f
-                                                                5 ~add
-                                                                [((Var 7 x))
-                                                                ((Var 7 y))]
-                                                                (TypeParameter
-                                                                    t
-                                                                    NonExtensible
-                                                                    .false.
-                                                                )
-                                                                ()
-                                                                ()
-                                                            )
+                                                            ()
                                                         )
                                                         ()
                                                         .false.
@@ -391,75 +380,30 @@
                                                     (Var 8 z)]
                                                     [(Assignment
                                                         (Var 8 s)
-                                                        (OverloadedBinOp
-                                                            (OverloadedBinOp
-                                                                (Var 8 x)
-                                                                Add
-                                                                (Var 8 y)
+                                                        (FunctionCall
+                                                            5 f
+                                                            5 ~add
+                                                            [((FunctionCall
+                                                                5 f
+                                                                5 ~add
+                                                                [((Var 8 x))
+                                                                ((Var 8 y))]
                                                                 (TypeParameter
                                                                     t
                                                                     NonExtensible
                                                                     .false.
                                                                 )
                                                                 ()
-                                                                (FunctionCall
-                                                                    5 f
-                                                                    5 ~add
-                                                                    [((Var 8 x))
-                                                                    ((Var 8 y))]
-                                                                    (TypeParameter
-                                                                        t
-                                                                        NonExtensible
-                                                                        .false.
-                                                                    )
-                                                                    ()
-                                                                    ()
-                                                                )
-                                                            )
-                                                            Add
-                                                            (Var 8 z)
+                                                                ()
+                                                            ))
+                                                            ((Var 8 z))]
                                                             (TypeParameter
                                                                 t
                                                                 NonExtensible
                                                                 .false.
                                                             )
                                                             ()
-                                                            (FunctionCall
-                                                                5 f
-                                                                5 ~add
-                                                                [((OverloadedBinOp
-                                                                    (Var 8 x)
-                                                                    Add
-                                                                    (Var 8 y)
-                                                                    (TypeParameter
-                                                                        t
-                                                                        NonExtensible
-                                                                        .false.
-                                                                    )
-                                                                    ()
-                                                                    (FunctionCall
-                                                                        5 f
-                                                                        5 ~add
-                                                                        [((Var 8 x))
-                                                                        ((Var 8 y))]
-                                                                        (TypeParameter
-                                                                            t
-                                                                            NonExtensible
-                                                                            .false.
-                                                                        )
-                                                                        ()
-                                                                        ()
-                                                                    )
-                                                                ))
-                                                                ((Var 8 z))]
-                                                                (TypeParameter
-                                                                    t
-                                                                    NonExtensible
-                                                                    .false.
-                                                                )
-                                                                ()
-                                                                ()
-                                                            )
+                                                            ()
                                                         )
                                                         ()
                                                         .false.
@@ -1067,21 +1011,14 @@
                                                     (Var 11 y)]
                                                     [(Assignment
                                                         (Var 11 z)
-                                                        (OverloadedBinOp
-                                                            (Var 11 x)
-                                                            Add
-                                                            (Var 11 y)
+                                                        (FunctionCall
+                                                            2 func_arg_int
+                                                            ()
+                                                            [((Var 11 x))
+                                                            ((Var 11 y))]
                                                             (Integer 4)
                                                             ()
-                                                            (FunctionCall
-                                                                2 func_arg_int
-                                                                ()
-                                                                [((Var 11 x))
-                                                                ((Var 11 y))]
-                                                                (Integer 4)
-                                                                ()
-                                                                ()
-                                                            )
+                                                            ()
                                                         )
                                                         ()
                                                         .false.
@@ -1229,51 +1166,22 @@
                                                     (Var 12 z)]
                                                     [(Assignment
                                                         (Var 12 s)
-                                                        (OverloadedBinOp
-                                                            (OverloadedBinOp
-                                                                (Var 12 x)
-                                                                Add
-                                                                (Var 12 y)
-                                                                (Integer 4)
-                                                                ()
-                                                                (FunctionCall
-                                                                    2 func_arg_int
-                                                                    ()
-                                                                    [((Var 12 x))
-                                                                    ((Var 12 y))]
-                                                                    (Integer 4)
-                                                                    ()
-                                                                    ()
-                                                                )
-                                                            )
-                                                            Add
-                                                            (Var 12 z)
-                                                            (Integer 4)
+                                                        (FunctionCall
+                                                            2 func_arg_int
                                                             ()
-                                                            (FunctionCall
+                                                            [((FunctionCall
                                                                 2 func_arg_int
                                                                 ()
-                                                                [((OverloadedBinOp
-                                                                    (Var 12 x)
-                                                                    Add
-                                                                    (Var 12 y)
-                                                                    (Integer 4)
-                                                                    ()
-                                                                    (FunctionCall
-                                                                        2 func_arg_int
-                                                                        ()
-                                                                        [((Var 12 x))
-                                                                        ((Var 12 y))]
-                                                                        (Integer 4)
-                                                                        ()
-                                                                        ()
-                                                                    )
-                                                                ))
-                                                                ((Var 12 z))]
+                                                                [((Var 12 x))
+                                                                ((Var 12 y))]
                                                                 (Integer 4)
                                                                 ()
                                                                 ()
-                                                            )
+                                                            ))
+                                                            ((Var 12 z))]
+                                                            (Integer 4)
+                                                            ()
+                                                            ()
                                                         )
                                                         ()
                                                         .false.

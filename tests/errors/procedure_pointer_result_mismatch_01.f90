@@ -144,3 +144,83 @@ subroutine proc_ptr_init_external_mismatch()
     procedure(int_fn), pointer :: p1 => untyped_ext  ! {Error} not a function
     procedure(int_fn), pointer :: p2 => real_ext  ! {Error} result is real(4), not integer(4)
 end subroutine
+
+! A procedure pointer passed to a procedure pointer dummy with an implicit
+! interface and a declared type has to be a function with the same result.
+subroutine pointer_actual()
+    implicit none
+    procedure(int_function), pointer :: f
+    procedure(a_subroutine), pointer :: s
+    procedure(), pointer :: u
+    procedure(len5_function), pointer :: c5
+    procedure(len_n_function), pointer :: cn
+    procedure(array_function), pointer :: a
+    procedure(pointer_function), pointer :: p
+    procedure(allocatable_function), pointer :: al
+    procedure(character(3)), pointer :: c3
+    procedure(real), pointer :: r
+    call takes_real(f)  ! {Error} the result of the actual argument is integer(4), not real(4)
+    call takes_integer(s)  ! {Error} the actual argument is a subroutine
+    call takes_len3(c5)  ! {Error} the result has another character length
+    call takes_len3(cn)  ! {Error} the character length of the result is not constant
+    call takes_real(a)  ! {Error} the result is an array
+    call takes_real(p)  ! {Error} the result is a pointer
+    call takes_real(al)  ! {Error} the result is allocatable
+    call takes_len5_function(c3)  ! {Error} the result of the dummy has another character length
+    call takes_array_function(r)  ! {Error} the result of the dummy is an array
+    call takes_integer(f)
+    call takes_unknown(f)
+    call takes_unknown(s)
+    call takes_unknown(a)
+    call takes_integer(u)
+contains
+    subroutine takes_real(p)
+        procedure(real), pointer, intent(in) :: p
+    end subroutine
+    subroutine takes_integer(p)
+        procedure(integer), pointer, intent(in) :: p
+    end subroutine
+    subroutine takes_len3(p)
+        procedure(character(3)), pointer, intent(in) :: p
+    end subroutine
+    subroutine takes_unknown(p)
+        procedure(), pointer, intent(in) :: p
+    end subroutine
+    subroutine takes_len5_function(p)
+        procedure(len5_function), pointer, intent(in) :: p
+    end subroutine
+    subroutine takes_array_function(p)
+        procedure(array_function), pointer, intent(in) :: p
+    end subroutine
+    integer function int_function(n)
+        integer, intent(in) :: n
+        int_function = n
+    end function
+    subroutine a_subroutine(n)
+        integer, intent(in) :: n
+    end subroutine
+    character(5) function len5_function(n)
+        integer, intent(in) :: n
+        len5_function = 'abc'
+    end function
+    function len_n_function(n) result(r)
+        integer, intent(in) :: n
+        character(n) :: r
+        r = 'abc'
+    end function
+    function array_function(n) result(r)
+        integer, intent(in) :: n
+        real :: r(2)
+        r = n
+    end function
+    function pointer_function(n) result(r)
+        integer, intent(in) :: n
+        real, pointer :: r
+        nullify(r)
+    end function
+    function allocatable_function(n) result(r)
+        integer, intent(in) :: n
+        real, allocatable :: r
+        r = n
+    end function
+end subroutine

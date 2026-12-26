@@ -3,6 +3,7 @@
 
 import argparse
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -557,6 +558,85 @@ def test_monolithic_native_c_archive_calls_fortran(lfortran, workdir):
         failures += sep_mod_failures
         if not sep_mod_failures:
             failures += expect_ok([exe_sep_mod], cwd, "run separately-compiled module archive app")
+    return failures
+
+
+def test_monolithic_merged_object(lfortran, workdir):
+    """`ld -r` puts the ASR of several objects into one section; use all of them."""
+    if os.name == "nt":
+        return []
+    ld = shutil.which("ld")
+    ar = shutil.which("ar")
+    if not ld or not ar:
+        return []
+    sources = {
+        "merged_one.f90": (
+            "module merged_one_mod\n"
+            "    implicit none\n"
+            "    integer, parameter :: base = 10\n"
+            "end module\n"
+            "integer function merged_one()\n"
+            "    use merged_one_mod, only: base\n"
+            "    merged_one = base + 1\n"
+            "end function\n"
+        ),
+        "merged_two.f90": (
+            "integer function merged_two()\n"
+            "    merged_two = 2\n"
+            "end function\n"
+        ),
+        "merged_three.f90": (
+            "integer function merged_three()\n"
+            "    merged_three = 3\n"
+            "end function\n"
+        ),
+        "merged_main.f90": (
+            "program merged_main\n"
+            "    implicit none\n"
+            "    interface\n"
+            "        integer function merged_one()\n"
+            "        end function\n"
+            "        integer function merged_two()\n"
+            "        end function\n"
+            "        integer function merged_three()\n"
+            "        end function\n"
+            "    end interface\n"
+            "    if (merged_one() /= 11) error stop 1\n"
+            "    if (merged_two() /= 2) error stop 2\n"
+            "    if (merged_three() /= 3) error stop 3\n"
+            "end program\n"
+        ),
+    }
+    failures = []
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        for name, text in sources.items():
+            with open(os.path.join(cwd, name), "w") as f:
+                f.write(text)
+        failures += expect_ok(
+            [lfortran, "--no-color", "-c", *sources], cwd, "compile the merged objects"
+        )
+        failures += expect_ok(
+            [ld, "-r", "merged_one.o", "merged_two.o", "merged_three.o",
+             "-o", "merged.o"],
+            cwd, "merge the objects",
+        )
+        failures += expect_ok(
+            [ar, "rc", "libmerged.a", "merged.o"], cwd, "archive the merged object"
+        )
+        if failures:
+            return failures
+        for label, inputs in (
+            ("object", ["merged.o"]),
+            ("archive", ["-L.", "-lmerged"]),
+        ):
+            exe = os.path.join(cwd, "merged_" + label)
+            link_failures = expect_ok(
+                [lfortran, "--no-color", "merged_main.o", *inputs, "-o", exe],
+                cwd, f"link a merged {label}",
+            )
+            failures += link_failures
+            if not link_failures:
+                failures += expect_ok([exe], cwd, f"run a merged {label}")
     return failures
 
 
@@ -2327,6 +2407,563 @@ def test_dump_passes_with_mixed_fortran_and_c_link(lfortran, workdir):
     return failures
 
 
+def test_monolithic_static_lib_linker_resolution(lfortran, workdir):
+    if os.name == "nt":
+        return []
+    ar = shutil.which("ar")
+    if not ar:
+        return []
+    cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
+    failures = []
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        def write(rel, content):
+            path = os.path.join(cwd, rel)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as f:
+                f.write(content)
+            return path
+
+        # 1. Direct .o overrides archive external procedure (e.g., XERBLA)
+        #    and co-resident needed symbol still triggers duplicate error.
+        write(
+            "t1_driver.f90",
+            "program t1\n"
+            "    implicit none\n"
+            "    interface\n"
+            "        subroutine t1_handler(x)\n"
+            "            integer, intent(out) :: x\n"
+            "        end subroutine\n"
+            "    end interface\n"
+            "    integer :: x\n"
+            "    call t1_handler(x)\n"
+            "    if (x /= 99) error stop 1\n"
+            "end program\n",
+        )
+        write(
+            "t1_override.f90",
+            "subroutine t1_handler(x)\n"
+            "    implicit none\n"
+            "    integer, intent(out) :: x\n"
+            "    x = 99\n"
+            "end subroutine\n",
+        )
+        write(
+            "t1_lib_handler.f90",
+            "subroutine t1_handler(x)\n"
+            "    implicit none\n"
+            "    integer, intent(out) :: x\n"
+            "    x = 1\n"
+            "end subroutine\n"
+            "subroutine t1_extra(y)\n"
+            "    implicit none\n"
+            "    integer, intent(out) :: y\n"
+            "    y = 2\n"
+            "end subroutine\n",
+        )
+        write(
+            "t1_both_driver.f90",
+            "program t1_both\n"
+            "    implicit none\n"
+            "    interface\n"
+            "        subroutine t1_handler(x)\n"
+            "            integer, intent(out) :: x\n"
+            "        end subroutine\n"
+            "        subroutine t1_extra(y)\n"
+            "            integer, intent(out) :: y\n"
+            "        end subroutine\n"
+            "    end interface\n"
+            "    integer :: x, y\n"
+            "    call t1_handler(x)\n"
+            "    call t1_extra(y)\n"
+            "    print *, x, y\n"
+            "end program\n",
+        )
+        for src in ("t1_driver.f90", "t1_override.f90", "t1_lib_handler.f90", "t1_both_driver.f90"):
+            failures += expect_ok([lfortran, "--no-color", "-c", src], cwd, f"compile {src}")
+        failures += expect_ok([ar, "rcs", "libt1.a", "t1_lib_handler.o"], cwd, "ar libt1.a")
+        exe1 = os.path.join(cwd, "t1.out")
+        failures += expect_ok(
+            [lfortran, "--no-color", "t1_driver.o", "t1_override.o", "libt1.a", "-o", exe1],
+            cwd,
+            "link object override of archive procedure",
+        )
+        if os.path.isfile(exe1):
+            failures += expect_ok([exe1], cwd, "run object override of archive procedure")
+        p_dup = run_cmd(
+            [lfortran, "--no-color", "t1_both_driver.o", "t1_override.o", "libt1.a", "-o", os.path.join(cwd, "t1_dup.out")],
+            cwd,
+        )
+        if p_dup.returncode == 0 or "duplicate global procedure 't1_handler'" not in p_dup.stdout:
+            failures.append(f"expected duplicate global procedure for co-resident archive symbol:\n{p_dup.stdout}")
+
+        # 2. First static library wins for external procedure, even when a later
+        #    library's member calls the contested procedure.
+        write(
+            "t2_main.f90",
+            "program t2\n"
+            "    implicit none\n"
+            "    interface\n"
+            "        subroutine t2_caller(v)\n"
+            "            integer, intent(out) :: v\n"
+            "        end subroutine\n"
+            "    end interface\n"
+            "    integer :: v\n"
+            "    call t2_caller(v)\n"
+            "    print '(i0)', v\n"
+            "end program\n",
+        )
+        write(
+            "t2_first.f90",
+            "subroutine t2_target(v)\n"
+            "    implicit none\n"
+            "    integer, intent(out) :: v\n"
+            "    v = 10\n"
+            "end subroutine\n",
+        )
+        write(
+            "t2_caller.f90",
+            "subroutine t2_caller(v)\n"
+            "    implicit none\n"
+            "    interface\n"
+            "        subroutine t2_target(v)\n"
+            "            integer, intent(out) :: v\n"
+            "        end subroutine\n"
+            "    end interface\n"
+            "    integer, intent(out) :: v\n"
+            "    call t2_target(v)\n"
+            "end subroutine\n",
+        )
+        write(
+            "t2_second.f90",
+            "subroutine t2_target(v)\n"
+            "    implicit none\n"
+            "    integer, intent(out) :: v\n"
+            "    v = 20\n"
+            "end subroutine\n",
+        )
+        for src in ("t2_main.f90", "t2_first.f90", "t2_caller.f90", "t2_second.f90"):
+            failures += expect_ok([lfortran, "--no-color", "-c", src], cwd, f"compile {src}")
+        failures += expect_ok([ar, "rcs", "libt2_a.a", "t2_first.o"], cwd, "ar libt2_a.a")
+        failures += expect_ok([ar, "rcs", "libt2_b.a", "t2_caller.o", "t2_second.o"], cwd, "ar libt2_b.a")
+        exe2a = os.path.join(cwd, "t2a.out")
+        failures += expect_ok(
+            [lfortran, "--no-color", "t2_main.o", "libt2_a.a", "libt2_b.a", "-o", exe2a],
+            cwd,
+            "link first archive wins (a then b)",
+        )
+        if os.path.isfile(exe2a):
+            r = run_cmd([exe2a], cwd)
+            if r.returncode != 0 or r.stdout.strip() != "10":
+                failures.append(f"expected 10 from libt2_a first, got rc={r.returncode} out={r.stdout!r}")
+        exe2b = os.path.join(cwd, "t2b.out")
+        failures += expect_ok(
+            [lfortran, "--no-color", "t2_main.o", "libt2_b.a", "libt2_a.a", "-o", exe2b],
+            cwd,
+            "link first archive wins (b then a)",
+        )
+        if os.path.isfile(exe2b):
+            r = run_cmd([exe2b], cwd)
+            if r.returncode != 0 or r.stdout.strip() != "20":
+                failures.append(f"expected 20 from libt2_b first, got rc={r.returncode} out={r.stdout!r}")
+
+        # 3. Repeated static library (-la -lb -la and libx.a libx.a) with modules
+        #    and procedures, while a repeated direct .o still fails.
+        write(
+            "t3_mod.f90",
+            "module t3_mod\n"
+            "    implicit none\n"
+            "contains\n"
+            "    integer function t3_f()\n"
+            "        t3_f = 7\n"
+            "    end function\n"
+            "end module\n",
+        )
+        write(
+            "t3_sub.f90",
+            "subroutine t3_sub(x)\n"
+            "    use t3_mod, only: t3_f\n"
+            "    implicit none\n"
+            "    integer, intent(out) :: x\n"
+            "    x = t3_f() * 6\n"
+            "end subroutine\n",
+        )
+        write(
+            "t3_main.f90",
+            "program t3\n"
+            "    use t3_mod, only: t3_f\n"
+            "    implicit none\n"
+            "    interface\n"
+            "        subroutine t3_sub(x)\n"
+            "            integer, intent(out) :: x\n"
+            "        end subroutine\n"
+            "    end interface\n"
+            "    integer :: x\n"
+            "    call t3_sub(x)\n"
+            "    if (x /= 42 .or. t3_f() /= 7) error stop 1\n"
+            "end program\n",
+        )
+        for src in ("t3_mod.f90", "t3_sub.f90", "t3_main.f90"):
+            failures += expect_ok([lfortran, "--no-color", "-c", src], cwd, f"compile {src}")
+        failures += expect_ok([ar, "rcs", "libt3_mod.a", "t3_mod.o"], cwd, "ar libt3_mod.a")
+        failures += expect_ok([ar, "rcs", "libt3_sub.a", "t3_sub.o"], cwd, "ar libt3_sub.a")
+        exe3 = os.path.join(cwd, "t3.out")
+        failures += expect_ok(
+            [
+                lfortran, "--no-color", "t3_main.o",
+                "-L.", "-lt3_mod", "-lt3_sub", "-lt3_mod",
+                "-o", exe3,
+            ],
+            cwd,
+            "link repeated static library -la -lb -la",
+        )
+        if os.path.isfile(exe3):
+            failures += expect_ok([exe3], cwd, "run repeated static library")
+        p_dup_o = run_cmd(
+            [lfortran, "--no-color", "t3_main.o", "t3_mod.o", "t3_mod.o", "t3_sub.o", "-o", os.path.join(cwd, "t3_dup.out")],
+            cwd,
+        )
+        if p_dup_o.returncode == 0:
+            failures.append("expected repeated direct .o file to fail")
+
+        # 4. Two different static libraries each containing their own compilation
+        #    of the same module.
+        write(
+            "t4_a/t4_m.f90",
+            "module t4_m\n"
+            "    implicit none\n"
+            "contains\n"
+            "    integer function t4_val()\n"
+            "        t4_val = 111\n"
+            "    end function\n"
+            "end module\n",
+        )
+        write(
+            "t4_b/t4_m.f90",
+            "module t4_m\n"
+            "    implicit none\n"
+            "contains\n"
+            "    integer function t4_val()\n"
+            "        t4_val = 222\n"
+            "    end function\n"
+            "end module\n",
+        )
+        write(
+            "t4_main.f90",
+            "program t4\n"
+            "    use t4_m, only: t4_val\n"
+            "    implicit none\n"
+            "    print '(i0)', t4_val()\n"
+            "end program\n",
+        )
+        failures += expect_ok([lfortran, "--no-color", "-c", "t4_m.f90"], os.path.join(cwd, "t4_a"), "compile t4_a/t4_m.f90")
+        failures += expect_ok([lfortran, "--no-color", "-c", "t4_m.f90"], os.path.join(cwd, "t4_b"), "compile t4_b/t4_m.f90")
+        failures += expect_ok([ar, "rcs", os.path.join(cwd, "libt4_a.a"), "t4_m.o"], os.path.join(cwd, "t4_a"), "ar libt4_a.a")
+        failures += expect_ok([ar, "rcs", os.path.join(cwd, "libt4_b.a"), "t4_m.o"], os.path.join(cwd, "t4_b"), "ar libt4_b.a")
+        failures += expect_ok([lfortran, "--no-color", "-I", "t4_a", "-c", "t4_main.f90"], cwd, "compile t4_main.f90")
+        exe4 = os.path.join(cwd, "t4.out")
+        failures += expect_ok(
+            [lfortran, "--no-color", "t4_main.o", "libt4_a.a", "libt4_b.a", "-o", exe4],
+            cwd,
+            "link module in two archives",
+        )
+        if os.path.isfile(exe4):
+            r = run_cmd([exe4], cwd)
+            if r.returncode != 0 or r.stdout.strip() != "111":
+                failures.append(f"expected 111 from libt4_a first, got rc={r.returncode} out={r.stdout!r}")
+
+        # 5. Duplicate BLOCK DATA initializing the same COMMON block:
+        #    direct .o overrides archive, and first archive wins.
+        write(
+            "t5_main.f90",
+            "program t5\n"
+            "    implicit none\n"
+            "    integer :: trees\n"
+            "    common /t5_grove/ trees\n"
+            "    print '(i0)', trees\n"
+            "end program\n",
+        )
+        write(
+            "t5_bd1.f90",
+            "block data t5_bd1\n"
+            "    implicit none\n"
+            "    integer :: trees\n"
+            "    common /t5_grove/ trees\n"
+            "    data trees /12/\n"
+            "end block data\n",
+        )
+        write(
+            "t5_bd2.f90",
+            "block data t5_bd2\n"
+            "    implicit none\n"
+            "    integer :: trees\n"
+            "    common /t5_grove/ trees\n"
+            "    data trees /7/\n"
+            "end block data\n",
+        )
+        for src in ("t5_main.f90", "t5_bd1.f90", "t5_bd2.f90"):
+            failures += expect_ok([lfortran, "--no-color", "-c", src], cwd, f"compile {src}")
+        failures += expect_ok([ar, "rcs", "libt5_1.a", "t5_bd1.o"], cwd, "ar libt5_1.a")
+        failures += expect_ok([ar, "rcs", "libt5_2.a", "t5_bd2.o"], cwd, "ar libt5_2.a")
+        exe5a = os.path.join(cwd, "t5a.out")
+        failures += expect_ok(
+            [lfortran, "--no-color", "t5_main.o", "t5_bd1.o", "libt5_2.a", "-o", exe5a],
+            cwd,
+            "link object BLOCK DATA override of archive",
+        )
+        if os.path.isfile(exe5a):
+            r = run_cmd([exe5a], cwd)
+            if r.returncode != 0 or r.stdout.strip() != "12":
+                failures.append(f"expected 12 from object BLOCK DATA, got rc={r.returncode} out={r.stdout!r}")
+        exe5b = os.path.join(cwd, "t5b.out")
+        failures += expect_ok(
+            [lfortran, "--no-color", "t5_main.o", "libt5_1.a", "libt5_2.a", "-o", exe5b],
+            cwd,
+            "link first archive BLOCK DATA wins",
+        )
+        if os.path.isfile(exe5b):
+            r = run_cmd([exe5b], cwd)
+            if r.returncode != 0 or r.stdout.strip() != "12":
+                failures.append(f"expected 12 from first archive BLOCK DATA, got rc={r.returncode} out={r.stdout!r}")
+
+        # 6. Native C object overrides archive procedure (strong vs weak),
+        #    and native C tentative common symbol pulls Fortran BLOCK DATA.
+        if cc:
+            write(
+                "t6_override.c",
+                "void t1_handler(int *x) { *x = 99; }\n",
+            )
+            write(
+                "t6_weak.c",
+                "__attribute__((weak)) void t1_handler(int *x) { *x = 55; }\n",
+            )
+            write(
+                "t6_main_weak.f90",
+                "program t6_weak\n"
+                "    implicit none\n"
+                "    interface\n"
+                "        subroutine t1_handler(x)\n"
+                "            integer, intent(out) :: x\n"
+                "        end subroutine\n"
+                "    end interface\n"
+                "    integer :: x\n"
+                "    call t1_handler(x)\n"
+                "    if (x /= 1) error stop 1\n"
+                "end program\n",
+            )
+            failures += expect_ok([cc, "-c", "t6_override.c", "-o", "t6_override.o"], cwd, "cc t6_override.c")
+            failures += expect_ok([cc, "-c", "t6_weak.c", "-o", "t6_weak.o"], cwd, "cc t6_weak.c")
+            failures += expect_ok([lfortran, "--no-color", "-c", "t6_main_weak.f90"], cwd, "compile t6_main_weak.f90")
+            exe6a = os.path.join(cwd, "t6a.out")
+            failures += expect_ok(
+                [lfortran, "--no-color", "t1_driver.o", "t6_override.o", "libt1.a", "-o", exe6a],
+                cwd,
+                "link strong native C .o override of archive",
+            )
+            if os.path.isfile(exe6a):
+                failures += expect_ok([exe6a], cwd, "run strong native C .o override")
+            exe6b = os.path.join(cwd, "t6b.out")
+            failures += expect_ok(
+                [lfortran, "--no-color", "t6_main_weak.o", "t6_weak.o", "libt1.a", "-o", exe6b],
+                cwd,
+                "link weak native C .o does not override archive",
+            )
+            if os.path.isfile(exe6b):
+                failures += expect_ok([exe6b], cwd, "run weak native C .o archive fallback")
+
+            # Native C object referencing tentative common symbol pulls Fortran BLOCK DATA
+            write(
+                "t6_common_user.c",
+                "struct { int trees; } t5_grove_;\n"
+                "int get_grove_trees(void) { return t5_grove_.trees; }\n",
+            )
+            write(
+                "t6_common_main.f90",
+                "program t6_common\n"
+                "    use iso_c_binding, only: c_int\n"
+                "    implicit none\n"
+                "    interface\n"
+                "        integer(c_int) function get_grove_trees() bind(c, name='get_grove_trees')\n"
+                "            import :: c_int\n"
+                "        end function\n"
+                "    end interface\n"
+                "    if (get_grove_trees() /= 12) error stop 1\n"
+                "end program\n",
+            )
+            failures += expect_ok(
+                [cc, "-fcommon", "-c", "t6_common_user.c", "-o", "t6_common_user.o"],
+                cwd,
+                "cc -fcommon t6_common_user.c",
+            )
+            failures += expect_ok([lfortran, "--no-color", "-c", "t6_common_main.f90"], cwd, "compile t6_common_main.f90")
+            exe6c = os.path.join(cwd, "t6c.out")
+            failures += expect_ok(
+                [lfortran, "--no-color", "t6_common_main.o", "t6_common_user.o", "libt5_1.a", "-o", exe6c],
+                cwd,
+                "link native common symbol pulls Fortran BLOCK DATA",
+            )
+            if os.path.isfile(exe6c):
+                failures += expect_ok([exe6c], cwd, "run native common symbol BLOCK DATA")
+
+    return failures
+
+
+def test_monolithic_native_object_symbol_names(lfortran, workdir):
+    """A native object replaces an archive member only if it defines its symbol."""
+    if os.name == "nt":
+        return []
+    ar = shutil.which("ar")
+    cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
+    if not ar or not cc:
+        return []
+    compile_implicit = [lfortran, "--no-color", "--implicit-interface", "-c"]
+    failures = []
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        def write(name, content):
+            with open(os.path.join(cwd, name), "w") as f:
+                f.write(content)
+
+        def expect_output(cmd, label, expected):
+            exe = os.path.join(cwd, label + ".out")
+            result = expect_ok([lfortran, "--no-color", *cmd, "-o", exe], cwd, f"link {label}")
+            if not result:
+                r = run_cmd([exe], cwd)
+                if r.returncode != 0 or r.stdout.split() != expected:
+                    result.append(
+                        f"{label}: expected {expected}, got rc={r.returncode} out={r.stdout!r}"
+                    )
+            return result
+
+        write(
+            "scale_lib.f90",
+            "integer function scale_it(n)\n"
+            "    implicit none\n"
+            "    integer, intent(in) :: n\n"
+            "    scale_it = 10*n\n"
+            "end function\n",
+        )
+        write(
+            "scale_main.f90",
+            "program scale_main\n"
+            "    implicit none\n"
+            "    integer, external :: scale_it\n"
+            "    print '(i0)', scale_it(4)\n"
+            "end program\n",
+        )
+
+        # 1. With underscores the C function `scale_it` is another symbol than
+        #    the external function `scale_it_` of the archive.
+        mangle = "--mangle=underscore-ext"
+        write(
+            "scale_c.c",
+            "int scale_it(int n) { return n; }\n"
+            "void twice_(int *n) { *n = 2*scale_it(*n); }\n",
+        )
+        write(
+            "scale_both.f90",
+            "program scale_both\n"
+            "    implicit none\n"
+            "    external :: twice\n"
+            "    integer, external :: scale_it\n"
+            "    integer :: n\n"
+            "    n = 3\n"
+            "    call twice(n)\n"
+            "    print '(i0,1x,i0)', n, scale_it(4)\n"
+            "end program\n",
+        )
+        failures += expect_ok([cc, "-c", "scale_c.c"], cwd, "cc scale_c.c")
+        for src in ("scale_both.f90", "scale_lib.f90"):
+            failures += expect_ok([*compile_implicit, mangle, src], cwd, f"compile {src}")
+        failures += expect_ok([ar, "rcs", "libscale_u.a", "scale_lib.o"], cwd, "ar libscale_u.a")
+        failures += expect_output(
+            [mangle, "scale_both.o", "scale_c.o", "libscale_u.a"], "c_name_mangled", ["6", "40"]
+        )
+
+        #    The same if the underscore comes from `all,fortran`, or from `all`
+        #    in the object files and `underscore` on the link command.
+        for label, compile_flag, link_flag in (
+            ("c_name_all_fortran", "--mangle=all,fortran", "--mangle=all,fortran"),
+            ("c_name_split_options", "--mangle=all", "--mangle=underscore"),
+        ):
+            for src in ("scale_both.f90", "scale_lib.f90"):
+                failures += expect_ok([*compile_implicit, compile_flag, src], cwd, f"compile {src}")
+            failures += expect_ok([ar, "rcs", f"lib{label}.a", "scale_lib.o"], cwd, f"ar lib{label}.a")
+            failures += expect_output(
+                [link_flag, "scale_both.o", "scale_c.o", f"lib{label}.a"], label, ["6", "40"]
+            )
+
+        # 2. Without underscores the C function `scale_it_` is another symbol
+        #    than the external function `scale_it` of the archive.
+        write("scale_u.c", "int scale_it_(int *n) { return *n; }\n")
+        failures += expect_ok([cc, "-c", "scale_u.c"], cwd, "cc scale_u.c")
+        for src in ("scale_main.f90", "scale_lib.f90"):
+            failures += expect_ok([*compile_implicit, src], cwd, f"compile {src}")
+        failures += expect_ok([ar, "rcs", "libscale.a", "scale_lib.o"], cwd, "ar libscale.a")
+        failures += expect_output(
+            ["scale_main.o", "scale_u.o", "libscale.a"], "c_name_default", ["40"]
+        )
+
+        # 3. The symbol of a BIND(C) procedure is its binding label, so it does
+        #    not replace the external procedure with its Fortran name.
+        write(
+            "scale_bindc.f90",
+            "integer(c_int) function scale_it(n) bind(c, name=\"scale_label\")\n"
+            "    use iso_c_binding, only: c_int\n"
+            "    implicit none\n"
+            "    integer(c_int), intent(in) :: n\n"
+            "    scale_it = n\n"
+            "end function\n",
+        )
+        failures += expect_ok([lfortran, "--no-color", "-c", "scale_bindc.f90"], cwd, "compile scale_bindc.f90")
+        failures += expect_output(
+            ["scale_main.o", "scale_bindc.o", "libscale.a"], "bindc_label", ["40"]
+        )
+
+        # 4. A native object with an initialized common block replaces the
+        #    BLOCK DATA member of the archive.
+        write(
+            "tank_main.f90",
+            "program tank_main\n"
+            "    implicit none\n"
+            "    integer :: level\n"
+            "    common /tank/ level\n"
+            "    print '(i0)', level\n"
+            "end program\n",
+        )
+        for name, value in (("tank_native", 5), ("tank_lib", 9)):
+            write(
+                f"{name}.f90",
+                f"block data {name}\n"
+                "    implicit none\n"
+                "    integer :: level\n"
+                "    common /tank/ level\n"
+                f"    data level /{value}/\n"
+                "end block data\n",
+            )
+        failures += expect_ok(
+            [lfortran, "--no-color", "--separate-compilation", "-c", "tank_native.f90"],
+            cwd,
+            "compile tank_native.f90 to a native object",
+        )
+        for src in ("tank_main.f90", "tank_lib.f90"):
+            failures += expect_ok([lfortran, "--no-color", "-c", src], cwd, f"compile {src}")
+        failures += expect_ok([ar, "rcs", "libtank.a", "tank_lib.o"], cwd, "ar libtank.a")
+        failures += expect_output(
+            ["tank_main.o", "tank_native.o", "libtank.a"], "native_block_data", ["5"]
+        )
+
+        # 5. The macOS linker ignores an object for another CPU type, so it
+        #    replaces nothing.
+        if sys.platform == "darwin":
+            other = "x86_64" if platform.machine() == "arm64" else "arm64"
+            write("scale_other.c", "int scale_it(int *n) { return *n; }\n")
+            failures += expect_ok([cc, "-arch", other, "-c", "scale_other.c"], cwd, "cc scale_other.c")
+            failures += expect_output(
+                ["scale_main.o", "scale_other.o", "libscale.a"], "other_cpu_type", ["40"]
+            )
+
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--lfortran", required=True)
@@ -2360,6 +2997,7 @@ def main():
     failures += test_monolithic_native_c_archive_calls_fortran(
         args.lfortran, args.workdir
     )
+    failures += test_monolithic_merged_object(args.lfortran, args.workdir)
     failures += test_monolithic_retained_pdt_module_location_reporting(
         args.lfortran, args.workdir
     )
@@ -2390,6 +3028,12 @@ def main():
     failures += test_multi_file_show_asr_and_backends(args.lfortran, args.workdir)
     failures += test_multi_file_show_pre_asr_and_diagnostics(args.lfortran, args.workdir)
     failures += test_dump_passes_with_mixed_fortran_and_c_link(
+        args.lfortran, args.workdir
+    )
+    failures += test_monolithic_static_lib_linker_resolution(
+        args.lfortran, args.workdir
+    )
+    failures += test_monolithic_native_object_symbol_names(
         args.lfortran, args.workdir
     )
 

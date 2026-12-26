@@ -17,6 +17,7 @@ integer(4) :: tn_current
 integer(4) :: tn_initial
 integer(4) :: tn_team
 call __module_4_prif_prif_init()
+call __module_4_prif_prif_this_image_no_coarray(this_image=__lfortran_caf_initial_image_index)
 call __module_4_prif_prif_sync_all()
 tn_initial = int(lcompilers_prif_team_number(), kind=4)
 call __module_4_prif_prif_form_team(int(Mod(lcompilers_prif_this_image() - 1, 2) + 1, kind=8), team)

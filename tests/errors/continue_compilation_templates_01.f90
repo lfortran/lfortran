@@ -2923,3 +2923,18 @@ module continue_compilation_templates_01_deferred_kind
         end function
     end template
 end module
+
+! template_save_null_pointer_1
+! C1610: a null() initializer implies the SAVE attribute, also for a pointer to
+! a deferred type.
+module template_save_null_pointer_1_m
+    implicit none
+    template save_null_pointer_tmpl {t}
+        deferred type :: t
+    contains
+        logical function f()
+            type(t), pointer :: p => null()  ! {Error} variable 'p' in a template or templated procedure cannot have the save attribute
+            f = associated(p)
+        end function
+    end template
+end module

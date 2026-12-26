@@ -1,0 +1,13 @@
+{
+    "basename": "asr-implicit_call_03-5c477ff",
+    "cmd": "lfortran --show-asr --implicit-argument-casting --no-color {infile} -o {outfile}",
+    "infile": "tests/errors/implicit_call_03.f90",
+    "infile_hash": "18849669b0e1b08f751c0d1f39dda0f3b797aae707833322c9831a37",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-implicit_call_03-5c477ff.stderr",
+    "stderr_hash": "d4e12eaf110f582bde9219d35adb27e1a867836ca1e1af246dcded97",
+    "returncode": 2
+}

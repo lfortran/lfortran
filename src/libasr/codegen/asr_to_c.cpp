@@ -217,7 +217,7 @@ public:
                 }
                 sub = type_name + " " + force_declare_name + dims;
             } else {
-                std::string encoded_type_name = ASRUtils::get_type_code(v_m_type);
+                std::string encoded_type_name = CUtils::get_c_array_type_code(v_m_type);
                 if( !force_declare ) {
                     force_declare_name = std::string(v.m_name);
                 }
@@ -280,7 +280,7 @@ public:
             encoded_type_name = "x" + der_type_name;
         } else if (ASRUtils::is_array(t) || !ASRUtils::is_pointer(t)) {
             elem_type = CUtils::get_c_type_from_ttype_t(elem);
-            encoded_type_name = ASRUtils::get_type_code(elem);
+            encoded_type_name = CUtils::get_c_array_type_code(elem);
         } else {
             // A pointer to a scalar of intrinsic type is its address.
             return CUtils::get_c_type_from_ttype_t(
@@ -460,7 +460,7 @@ public:
                 if( is_array ) {
                     bool is_fixed_size = true;
                     std::string dims = convert_dims_c(n_dims, m_dims, v_m_type, is_fixed_size, true);
-                    std::string encoded_type_name = ASRUtils::get_type_code(t2);
+                    std::string encoded_type_name = CUtils::get_c_array_type_code(t2);
                     bool is_simd_array = (ASR::is_a<ASR::Array_t>(*v_m_type) &&
                         ASR::down_cast<ASR::Array_t>(v_m_type)->m_physical_type
                             == ASR::array_physical_typeType::SIMDArray);
@@ -506,7 +506,24 @@ public:
                                         v.m_name, use_ref, dummy);
                 }
             } else if(ASR::is_a<ASR::CPtr_t>(*t2)) {
-                sub = format_type_c("", "void**", v.m_name, false, false);
+                if( is_array ) {
+                    bool is_fixed_size = true;
+                    std::string dims = convert_dims_c(n_dims, m_dims, v_m_type, is_fixed_size, true);
+                    std::string type_name = "void*";
+                    std::string encoded_type_name = CUtils::get_c_array_type_code(t2);
+                    generate_array_decl(sub, std::string(v.m_name), type_name, dims,
+                                        encoded_type_name, m_dims, n_dims,
+                                        use_ref, dummy,
+                                        v.m_intent != ASRUtils::intent_in &&
+                                        v.m_intent != ASRUtils::intent_inout &&
+                                        v.m_intent != ASRUtils::intent_out &&
+                                        v.m_intent != ASRUtils::intent_unspecified &&
+                                        !is_struct_member,
+                                        is_fixed_size, true, ASR::abiType::Source, false,
+                                        is_struct_member);
+                } else {
+                    sub = format_type_c("", "void**", v.m_name, false, false);
+                }
             } else {
                 diag.codegen_error_label("Type '"
                     + ASRUtils::type_to_str_python_symbol(t2, v.m_type_declaration)
@@ -698,7 +715,8 @@ public:
                 sub = format_type_c("", dict_type_c, name,
                                     false, false);
             } else if (ASR::is_a<ASR::CPtr_t>(*v_m_type)) {
-                sub = format_type_c("", "void*", v.m_name, false, false);
+                convert_variable_decl_util(v, is_array, declare_as_constant, use_ref, dummy,
+                    force_declare, force_declare_name, n_dims, m_dims, v_m_type, dims, sub);
             } else if (ASR::is_a<ASR::EnumType_t>(*v_m_type)) {
                 ASR::EnumType_t* enum_ = ASR::down_cast<ASR::EnumType_t>(v_m_type);
                 ASR::Enum_t* enum_type = ASR::down_cast<ASR::Enum_t>(enum_->m_enum_type);
@@ -793,7 +811,7 @@ public:
             ASR::dimension_t* dims, size_t rank) {
         ASR::ttype_t* elem = ASRUtils::type_get_past_array(v.m_type);
         std::string element_type = CUtils::get_c_type_from_ttype_t(elem);
-        std::string encoded_type = ASRUtils::get_type_code(elem);
+        std::string encoded_type = CUtils::get_c_array_type_code(elem);
         if (ASR::is_a<ASR::StructType_t>(*elem)) {
             ASR::symbol_t* derived = ASRUtils::symbol_get_past_external(
                 v.m_type_declaration);
@@ -903,7 +921,9 @@ public:
             ASR::dimension_t* dims = nullptr;
             size_t rank = ASRUtils::extract_dimensions_from_ttype(
                 v->m_type, dims);
-            if (v->m_storage == ASR::storage_typeType::Save &&
+            if ((v->m_storage == ASR::storage_typeType::Default ||
+                    v->m_storage == ASR::storage_typeType::Save ||
+                    v->m_storage == ASR::storage_typeType::Parameter) &&
                     rank > 0 && !ASRUtils::is_allocatable(v->m_type) &&
                     !ASRUtils::is_pointer(v->m_type) &&
                     ASRUtils::is_fixed_size_array(dims, rank)) {
@@ -1878,13 +1898,13 @@ R"(    // Initialise Numpy
 
         ASR::ttype_t* array_type_asr = ASRUtils::expr_type(x.m_array);
         std::string array_type_name = CUtils::get_c_type_from_ttype_t(array_type_asr);
-        std::string array_encoded_type_name = ASRUtils::get_type_code(array_type_asr, true, false, false);
+        std::string array_encoded_type_name = CUtils::get_c_array_type_code(array_type_asr);
         std::string array_type = c_ds_api->get_array_type(array_type_name, array_encoded_type_name, array_types_decls, true);
         std::string return_type = c_ds_api->get_array_type(array_type_name, array_encoded_type_name, array_types_decls, false);
 
         ASR::ttype_t* shape_type_asr = ASRUtils::expr_type(x.m_shape);
         std::string shape_type_name = CUtils::get_c_type_from_ttype_t(shape_type_asr);
-        std::string shape_encoded_type_name = ASRUtils::get_type_code(shape_type_asr, true, false, false);
+        std::string shape_encoded_type_name = CUtils::get_c_array_type_code(shape_type_asr);
         std::string shape_type = c_ds_api->get_array_type(shape_type_name, shape_encoded_type_name, array_types_decls, true);
 
         std::string array_reshape_func = c_utils_functions->get_array_reshape(array_type, shape_type,
@@ -1922,20 +1942,27 @@ R"(    // Initialise Numpy
     void visit_ArrayConstant(const ASR::ArrayConstant_t& x) {
         // TODO: Support and test for multi-dimensional array constants
         headers.insert("stdarg.h");
+        Allocator al(1024);
         std::string array_const = "";
-        for( size_t i = 0; i < (size_t) ASRUtils::get_fixed_size_of_array(x.m_type); i++ ) {
-            array_const += ASRUtils::fetch_ArrayConstant_value(x, i) + ", ";
+        size_t n = (size_t) ASRUtils::get_fixed_size_of_array(x.m_type);
+        ASR::ttype_t* elem_type = ASRUtils::type_get_past_array(x.m_type);
+        for( size_t i = 0; i < n; i++ ) {
+            if (i > 0) array_const += ", ";
+            visit_expr(*ASRUtils::fetch_ArrayConstant_value(al, x, i));
+            if (ASR::is_a<ASR::CPtr_t>(*elem_type)) {
+                array_const += "(void*)(" + src + ")";
+            } else {
+                array_const += src;
+            }
         }
-        array_const.pop_back();
-        array_const.pop_back();
 
         ASR::ttype_t* array_type_asr = x.m_type;
         std::string array_type_name = CUtils::get_c_type_from_ttype_t(array_type_asr);
-        std::string array_encoded_type_name = ASRUtils::get_type_code(array_type_asr, true, false);
-        std::string return_type = c_ds_api->get_array_type(array_type_name, array_encoded_type_name,array_types_decls, false);
+        std::string array_encoded_type_name = CUtils::get_c_array_type_code(array_type_asr);
+        std::string return_type = c_ds_api->get_array_type(array_type_name, array_encoded_type_name, array_types_decls, false);
 
         src = c_utils_functions->get_array_constant(return_type, array_type_name, array_encoded_type_name) +
-                "(" + std::to_string(ASRUtils::get_fixed_size_of_array(x.m_type)) + ", " + array_const + ")";
+                "(" + std::to_string(n) + (n > 0 ? ", " + array_const : "") + ")";
     }
 
     void visit_ArrayItem(const ASR::ArrayItem_t &x) {
@@ -1992,8 +2019,12 @@ R"(    // Initialise Numpy
                 if (ASRUtils::is_simd_array(x.m_v)) {
                     index += src;
                 } else {
-                    std::string current_index = "";
-                    current_index += src;
+                    std::string current_index = "(" + src;
+                    if (m_dims[i].m_start) {
+                        this->visit_expr(*m_dims[i].m_start);
+                        current_index += " - (" + src + ")";
+                    }
+                    current_index += ")";
                     for( size_t j = 0; j < i; j++ ) {
                         int64_t dim_size = 0;
                         ASRUtils::extract_value(m_dims[j].m_length, dim_size);
@@ -2197,6 +2228,34 @@ R"(    // Initialise Numpy
         
         return mapping;
     }
+    // The element length of the character array `x` of type `type`, whose C
+    // expression is `arg`, for a length that is not in the type.
+    std::string string_array_len(ASR::expr_t* x, ASR::ttype_t* type,
+            const std::string& arg) {
+        ASR::dimension_t* dims = nullptr;
+        size_t n_dims = ASRUtils::extract_dimensions_from_ttype(type, dims);
+        if (ASRUtils::extract_physical_type(type) ==
+                ASR::array_physical_typeType::UnboundedPointerArray) {
+            // An assumed-size array is a pointer to its elements, and its
+            // size is not known
+            return "_lfortran_str_array_len(" + arg + ", 1)";
+        }
+        if (ASRUtils::is_fixed_size_array(dims, n_dims) &&
+                ASR::is_a<ASR::StructInstanceMember_t>(*x)) {
+            // Such a component holds its elements without a descriptor
+            return "_lfortran_str_array_len(" + arg + ", " + std::to_string(
+                ASRUtils::get_fixed_size_of_array(type)) + ")";
+        }
+        std::string len = "_lfortran_str_array_len(" + arg + "->data, "
+            + c_utils_functions->get_array_size() + "(" + arg + "->dims, "
+            + std::to_string(n_dims) + "))";
+        if (ASRUtils::is_allocatable(type) || ASRUtils::is_pointer(type)) {
+            // The descriptor can be NULL before the first allocation
+            len = "(" + arg + " == NULL ? 0 : " + len + ")";
+        }
+        return len;
+    }
+
     void visit_StringLen(const ASR::StringLen_t &x) {
         headers.insert("inttypes.h");
         std::string ret_type = CUtils::get_c_type_from_ttype_t(x.m_type);
@@ -2245,6 +2304,12 @@ R"(    // Initialise Numpy
         }
         this->visit_expr(*x.m_arg);
         std::string arg = std::move(src);
+        ASR::ttype_t* type = ASRUtils::expr_type(x.m_arg);
+        if (ASRUtils::is_array(type)) {
+            src = "((" + ret_type + ")" + string_array_len(x.m_arg, type, arg) + ")";
+            last_expr_precedence = 2;
+            return;
+        }
         src = "((" + ret_type + ")strlen(" + arg + "))";
         last_expr_precedence = 2;
     }

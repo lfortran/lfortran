@@ -388,8 +388,26 @@ semantic error: the associate name `y` is neither allocatable nor a pointer, so 
 183 |             deallocate(y)
     |                        ^ 
 
-semantic error: a coindexed reference to a section of an associate name of a coarray section is not supported yet; only a single element is
+semantic error: a coindexed reference to this associate name of a coarray is not supported yet
    --> tests/errors/continue_compilation_coarrays.f90:190:22
     |
-190 |             print *, n(1:2)[1]
+190 |             print *, r(1)[1]
+    |                      ^^^^^^^ `r` is associated with a section of a coarray component or of another associate name
+
+semantic error: Variable 'r' is not a coarray; coindex notation [..] requires a codimension attribute
+   --> tests/errors/continue_compilation_coarrays.f90:197:22
+    |
+197 |             print *, r(1)[1]
+    |                      ^^^^^^^ 
+
+semantic error: a coindexed reference to a section of an associate name of a coarray section is not supported yet; only a single element is
+   --> tests/errors/continue_compilation_coarrays.f90:204:22
+    |
+204 |             print *, r(1:2)[1]
+    |                      ^^^^^^^^^ 
+
+semantic error: a coindexed reference to a section of an associate name of a coarray section is not supported yet; only a single element is
+   --> tests/errors/continue_compilation_coarrays.f90:211:22
+    |
+211 |             print *, n(1:2)[1]
     |                      ^^^^^^^^^ 

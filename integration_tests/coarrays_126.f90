@@ -49,6 +49,9 @@ program coarrays_126
     associate (n => d)
         if (n%c[1] /= 7) error stop 13
     end associate
+    associate (r => s(:))
+        if (r(2)[1] /= 2) error stop 14
+    end associate
     sync all
     print *, "ok"
 end program

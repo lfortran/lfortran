@@ -1013,6 +1013,17 @@ bool is_iso_c_funptr_type_symbol(SymbolTable* scope, ASR::symbol_t *sym)
 
 bool is_iso_fortran_env_team_type_symbol(SymbolTable* scope, ASR::symbol_t *sym)
 {
+    return is_iso_fortran_env_type_symbol(scope, sym, "team_type");
+}
+
+bool is_iso_fortran_env_event_type_symbol(SymbolTable* scope, ASR::symbol_t *sym)
+{
+    return is_iso_fortran_env_type_symbol(scope, sym, "event_type");
+}
+
+bool is_iso_fortran_env_type_symbol(SymbolTable* scope, ASR::symbol_t *sym,
+        const std::string &type_name)
+{
     if (sym == nullptr) {
         return false;
     }
@@ -1030,10 +1041,10 @@ bool is_iso_fortran_env_team_type_symbol(SymbolTable* scope, ASR::symbol_t *sym)
         }
     }
     if (iso_fortran_env == nullptr) {
-        // iso_fortran_env is not loaded, so team_type cannot be in use
+        // iso_fortran_env is not loaded, so its types cannot be in use
         return false;
     }
-    ASR::symbol_t *expected = iso_fortran_env->m_symtab->resolve_symbol("team_type");
+    ASR::symbol_t *expected = iso_fortran_env->m_symtab->resolve_symbol(type_name);
     LCOMPILERS_ASSERT(expected != nullptr);
     return ASRUtils::symbol_get_past_external(sym)
         == ASRUtils::symbol_get_past_external(expected);
@@ -3249,6 +3260,24 @@ ASR::asr_t* getStructInstanceMember_t(Allocator& al, const Location& loc,
     }
 }
 
+ASR::symbol_t* type_bound_generic(ASR::expr_t* operand, const std::string &name) {
+    if (!ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(
+            ASRUtils::expr_type(operand)))) {
+        return nullptr;
+    }
+    ASR::symbol_t* struct_sym = ASRUtils::symbol_get_past_external(
+        ASRUtils::get_struct_sym_from_struct_expr(operand));
+    while (struct_sym != nullptr && ASR::is_a<ASR::Struct_t>(*struct_sym)) {
+        ASR::Struct_t* struct_t = ASR::down_cast<ASR::Struct_t>(struct_sym);
+        ASR::symbol_t* generic = struct_t->m_symtab->get_symbol(name);
+        if (generic != nullptr) {
+            return generic;
+        }
+        struct_sym = ASRUtils::symbol_get_past_external(struct_t->m_parent);
+    }
+    return nullptr;
+}
+
 ASR::symbol_t* host_generic(ASR::symbol_t* generic, const std::string &name,
         bool is_function) {
     SymbolTable* scope = ASRUtils::symbol_parent_symtab(generic);
@@ -3296,13 +3325,21 @@ ASR::symbol_t* host_generic(ASR::symbol_t* generic, const std::string &name,
     return host_sym;
 }
 
+bool operand_rank_matches_dummy(ASR::ttype_t* operand_type,
+        ASR::ttype_t* dummy_type, bool is_elemental) {
+    return is_elemental || ASRUtils::is_assumed_rank_array(dummy_type) ||
+        (!ASRUtils::is_assumed_rank_array(operand_type) &&
+         ASRUtils::extract_n_dims_from_ttype(operand_type) ==
+            ASRUtils::extract_n_dims_from_ttype(dummy_type));
+}
+
 // Whether an operand of a defined binary operator can be passed to the
 // matching dummy argument of one specific function of that operator.
 static bool operand_matches_dummy(ASR::expr_t* operand, ASR::expr_t* dummy,
         bool is_elemental) {
     ASR::ttype_t* operand_type = ASRUtils::expr_type(operand);
     ASR::ttype_t* dummy_type = ASRUtils::expr_type(dummy);
-    // A class(*) dummy takes an operand of any type and rank.
+    // A class(*) dummy takes an operand of any type.
     bool any_type = ASRUtils::is_unlimited_polymorphic_type(dummy_type);
 
     // An allocatable or pointer dummy needs the same attribute on the operand.
@@ -3313,9 +3350,7 @@ static bool operand_matches_dummy(ASR::expr_t* operand, ASR::expr_t* dummy,
     operand_type = ASRUtils::type_get_past_allocatable_pointer(operand_type);
     dummy_type = ASRUtils::type_get_past_allocatable_pointer(dummy_type);
 
-    // Arrays match arrays and scalars match scalars, unless the function is elemental.
-    if (!any_type && !is_elemental &&
-        ASR::is_a<ASR::Array_t>(*operand_type) != ASR::is_a<ASR::Array_t>(*dummy_type)) {
+    if (!operand_rank_matches_dummy(operand_type, dummy_type, is_elemental)) {
         return false;
     }
     operand_type = ASRUtils::type_get_past_array(operand_type);
@@ -3484,25 +3519,12 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
                                     intrinsic_op_name);
                             }
                             matched_func_name = ASRUtils::symbol_name(a_name);
-                            ASR::ttype_t *return_type = nullptr;
-                            // The passed object of a type-bound operator is not
-                            // in a_args, so the shape comes from both operands.
-                            Vec<ASR::call_arg_t> operands;
-                            operands.reserve(al, 2);
-                            operands.push_back(al, ASR::call_arg_t{ left->base.loc, left });
-                            operands.push_back(al, ASR::call_arg_t{ right->base.loc, right });
-                            ASR::expr_t* first_array_arg =
-                                ASRUtils::find_first_array_arg_if_elemental(func, operands);
-                            if( first_array_arg != nullptr ) {
-                                ASR::dimension_t* array_dims;
-                                size_t array_n_dims = ASRUtils::extract_dimensions_from_ttype(
-                                ASRUtils::expr_type(first_array_arg), array_dims);
-                                Vec<ASR::dimension_t> new_dims;
-                                new_dims.from_pointer_n_copy(al, array_dims, array_n_dims);
-                                return_type = ASRUtils::duplicate_type(al,
-                                                ASRUtils::get_FunctionType(func)->m_return_var_type,
-                                                &new_dims);
-                            } else {
+                            ASR::ttype_t *return_type =
+                                ASRUtils::elemental_operation_type(al, func,
+                                    ASRUtils::get_FunctionType(func)->m_return_var_type,
+                                    left, right);
+                            bool is_elemental_array = return_type != nullptr;
+                            if( !is_elemental_array ) {
                                 return_type = ASRUtils::expr_type(func->m_return_var);
                             }
                             if (ASRUtils::symbol_parent_symtab(a_name)->get_counter() != curr_scope->get_counter()) {
@@ -3517,7 +3539,7 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
                                 ASR::FunctionType_t* ftype = ASRUtils::get_FunctionType(func);
                                 // An elemental reference with an array argument
                                 // has the shape of the argument, set above.
-                                if (ftype->m_return_var_type && first_array_arg == nullptr) {
+                                if (ftype->m_return_var_type && !is_elemental_array) {
                                     // The bounds of the copy are set below.
                                     return_type = ASRUtils::duplicate_type_mutable(al, ftype->m_return_var_type);
                                     ASR::dimension_t* ret_dims = nullptr;
@@ -4820,25 +4842,10 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
                                     intrinsic_op_name);
                             }
                             matched_func_name = ASRUtils::symbol_name(a_name);
-                            ASR::ttype_t *return_type = nullptr;
-                            // The passed object of a type-bound operator is not
-                            // in a_args, so the shape comes from both operands.
-                            Vec<ASR::call_arg_t> operands;
-                            operands.reserve(al, 2);
-                            operands.push_back(al, ASR::call_arg_t{ left->base.loc, left });
-                            operands.push_back(al, ASR::call_arg_t{ right->base.loc, right });
-                            ASR::expr_t* first_array_arg =
-                                ASRUtils::find_first_array_arg_if_elemental(func, operands);
-                            if( first_array_arg != nullptr ) {
-                                ASR::dimension_t* array_dims;
-                                size_t array_n_dims = ASRUtils::extract_dimensions_from_ttype(
-                                ASRUtils::expr_type(first_array_arg), array_dims);
-                                Vec<ASR::dimension_t> new_dims;
-                                new_dims.from_pointer_n_copy(al, array_dims, array_n_dims);
-                                return_type = ASRUtils::duplicate_type(al,
-                                                ASRUtils::get_FunctionType(func)->m_return_var_type,
-                                                &new_dims);
-                            }
+                            ASR::ttype_t *return_type =
+                                ASRUtils::elemental_operation_type(al, func,
+                                    ASRUtils::get_FunctionType(func)->m_return_var_type,
+                                    left, right);
                             if (ASRUtils::symbol_parent_symtab(a_name)->get_counter() != curr_scope->get_counter()) {
                                 ADD_ASR_DEPENDENCIES_WITH_NAME(curr_scope, a_name, current_function_dependencies, s2c(al, matched_func_name));
                             }
@@ -4937,28 +4944,36 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
                             SetChar& current_module_dependencies,
                             const std::function<void(const std::string&, const Location&)> err,
                             ASR::symbol_t* generic) {
-    ASR::ttype_t* left_type = ASRUtils::expr_type(left);
-    ASR::Struct_t* left_struct = nullptr;
-    if (ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(left_type))) {
-        left_struct = ASR::down_cast<ASR::Struct_t>(ASRUtils::symbol_get_past_external(ASRUtils::symbol_get_past_external(ASRUtils::get_struct_sym_from_struct_expr(left))));
-    }
     bool found = false;
-    if (is_op_overloaded(op, intrinsic_op_name, curr_scope, left_struct)) {
+    ASR::symbol_t* left_sym = type_bound_generic(left, intrinsic_op_name);
+    ASR::symbol_t* right_sym = type_bound_generic(right, intrinsic_op_name);
+    if (left_sym != nullptr || right_sym != nullptr
+            || is_op_overloaded(op, intrinsic_op_name, curr_scope, nullptr)) {
         ASR::symbol_t* sym = generic != nullptr ? generic
             : curr_scope->resolve_symbol(intrinsic_op_name);
-        ASR::symbol_t* orig_sym = ASRUtils::symbol_get_past_external(sym);
-        if (left_struct != nullptr && orig_sym == nullptr) {
-            orig_sym = left_struct->m_symtab->resolve_symbol(intrinsic_op_name);
+        // F2023 10.1.6.1: the operation can be defined by the interface
+        // operator and by the type-bound operators of both operands.
+        // Each item is a specific procedure and whether its generic is type-bound.
+        std::vector<std::pair<ASR::symbol_t*, bool>> specifics;
+        ASR::symbol_t* interface_sym = ASRUtils::symbol_get_past_external(sym);
+        for (ASR::symbol_t* operator_sym : {interface_sym, left_sym,
+                right_sym == left_sym ? nullptr : right_sym}) {
+            if (operator_sym == nullptr) continue;
+            ASR::CustomOperator_t* gen_proc = ASR::down_cast<ASR::CustomOperator_t>(operator_sym);
+            for (size_t i = 0; i < gen_proc->n_procs; i++) {
+                specifics.push_back({gen_proc->m_procs[i],
+                    is_type_bound_generic(operator_sym)});
+            }
         }
-        ASR::CustomOperator_t* gen_proc = ASR::down_cast<ASR::CustomOperator_t>(orig_sym);
-        for (size_t i = 0; i < gen_proc->n_procs && !found; i++) {
+        for (size_t i = 0; i < specifics.size() && !found; i++) {
+            auto [specific, is_type_bound] = specifics[i];
             ASR::symbol_t* proc;
             ASR::StructMethodDeclaration_t* cp = type_bound_specific_binding(
-                gen_proc->m_procs[i], nullptr);
+                specific, nullptr);
             if (cp != nullptr) {
                 proc = ASRUtils::symbol_get_past_external(cp->m_proc);
             } else {
-                proc = ASRUtils::symbol_get_past_external(gen_proc->m_procs[i]);
+                proc = ASRUtils::symbol_get_past_external(specific);
             }
             switch (proc->type) {
                 case ASR::symbolType::Function: {
@@ -4974,8 +4989,8 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
                             a_args.push_back(al, ASR::call_arg_t{ left->base.loc, left });
                             a_args.push_back(al, ASR::call_arg_t{ right->base.loc, right });
                             ASR::symbol_t* a_name = nullptr;
-                            if (sym != nullptr && !is_type_bound_generic(sym) && cp == nullptr) {
-                                a_name = gen_proc->m_procs[i];
+                            if (!is_type_bound && cp == nullptr) {
+                                a_name = specific;
                             } else {
                                 a_name = import_type_bound_specific(al, curr_scope, proc,
                                     intrinsic_op_name);
@@ -5044,7 +5059,7 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
                                 }
                             }
                             asr = ASRUtils::make_FunctionCall_t_util(
-                                al, loc, a_name, sym, a_args.p, 2, return_type, nullptr, nullptr);
+                                al, loc, a_name, is_type_bound ? nullptr : sym, a_args.p, 2, return_type, nullptr, nullptr);
                         }
                     }
                     break;
@@ -6613,7 +6628,8 @@ ASR::expr_t* get_ImpliedDoLoop_size(Allocator& al, ASR::ImpliedDoLoop_t* implied
         implied_doloop_size = Max::create_extent(al, implied_doloop_size);
     }
     // The number of elements of one iteration: `const_elements` scalars and
-    // the elements of the nested loops and constructors,
+    // elements of arrays of constant size, and the elements of the other
+    // arrays and of the nested loops and constructors,
     // `implied_doloop_size_` (nullptr if there are none). False if the size
     // of one of these can only be computed with statements and
     // `iteration_stmts` is nullptr.
@@ -6633,8 +6649,21 @@ ASR::expr_t* get_ImpliedDoLoop_size(Allocator& al, ASR::ImpliedDoLoop_t* implied
                     ASR::down_cast<ASR::ArrayConstructor_t>(implied_doloop->m_values[i]),
                     iteration_stmts, clamp_sizes);
             } else {
-                const_elements += 1;
-                continue;
+                ASR::ttype_t* value_type = type_get_past_allocatable(
+                    type_get_past_pointer(expr_type(implied_doloop->m_values[i])));
+                if( !is_array(value_type) ) {
+                    const_elements += 1;
+                    continue;
+                }
+                if( is_fixed_size_array(value_type) ) {
+                    const_elements += get_fixed_size_of_array(value_type);
+                    continue;
+                }
+                // Passes replace expressions in place, so the size does not
+                // share any with the value.
+                ExprStmtDuplicator duplicator(al);
+                value_size = duplicator.duplicate_expr(
+                    get_size(implied_doloop->m_values[i], al));
             }
             if( value_size == nullptr ) {
                 return false;
@@ -7276,6 +7305,12 @@ ASR::asr_t* make_ArraySize_t_util(
                 a_v = inner;
                 continue;
             }
+        } else if( ASR::is_a<ASR::StringSection_t>(*a_v) ) {
+            ASR::expr_t* inner = ASR::down_cast<ASR::StringSection_t>(a_v)->m_arg;
+            if (ASRUtils::is_array(ASRUtils::expr_type(inner))) {
+                a_v = inner;
+                continue;
+            }
         }
         break;
     }
@@ -7886,6 +7921,11 @@ ASR::expr_t* get_expr_size_expr(ASR::expr_t* x, bool inside_binop /* = false*/) 
         if (ASRUtils::is_array(ASRUtils::expr_type(arg))) {
             return get_expr_size_expr(arg);
         }
+    } else if (ASR::is_a<ASR::StringSection_t>(*x)) {
+        ASR::expr_t* arg = ASR::down_cast<ASR::StringSection_t>(x)->m_arg;
+        if (ASRUtils::is_array(ASRUtils::expr_type(arg))) {
+            return get_expr_size_expr(arg);
+        }
     } else if (ASR::is_a<ASR::LogicalNot_t>(*x)) {
         ASR::expr_t* arg = ASR::down_cast<ASR::LogicalNot_t>(x)->m_arg;
         if (ASRUtils::is_array(ASRUtils::expr_type(arg))) {
@@ -7904,10 +7944,8 @@ ASR::expr_t* get_expr_size_expr(ASR::expr_t* x, bool inside_binop /* = false*/) 
         ASR::FunctionCall_t* func_call = ASR::down_cast<ASR::FunctionCall_t>(x);
         if (ASRUtils::is_elemental(func_call->m_name)) {
             // If any argument is an array other arguments must be the same shape
-            for (size_t i = 0; i < func_call->n_args; i++) {
-                if (ASRUtils::is_array(ASRUtils::expr_type(func_call->m_args[i].m_value))) {
-                    return get_expr_size_expr(func_call->m_args[i].m_value);
-                }
+            if (ASR::expr_t* shape_arg = elemental_call_shape_arg(*func_call)) {
+                return get_expr_size_expr(shape_arg);
             }
             // m_dt is also an argument
             if (func_call->m_dt && ASRUtils::is_array(ASRUtils::expr_type(func_call->m_dt))) {
@@ -8588,93 +8626,18 @@ ImpliedDoExpansion expand_implied_do_loop(Allocator &al,
     return append_implied_do_loop_values(al, idl, result, iterations, values);
 }
 
-static bool implied_do_reuses_var(ASR::ImpliedDoLoop_t* idl,
-        const std::vector<ASR::symbol_t*> &enclosing) {
-    if (ASR::is_a<ASR::Var_t>(*idl->m_var)) {
-        ASR::symbol_t* v = ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v;
-        if (std::find(enclosing.begin(), enclosing.end(), v) != enclosing.end()) {
-            return true;
-        }
-    }
-    for (size_t i = 0; i < idl->n_values; i++) {
-        if (ASR::is_a<ASR::ImpliedDoLoop_t>(*idl->m_values[i]) &&
-                implied_do_reuses_var(
-                    ASR::down_cast<ASR::ImpliedDoLoop_t>(idl->m_values[i]),
-                    enclosing)) {
-            return true;
-        }
-    }
-    return false;
-}
-
-bool flatten_tuple_io_items(Allocator &al, ASR::ImpliedDoLoop_t* idl,
-        Vec<ASR::expr_t*> &items,
-        const std::vector<ASR::symbol_t*> &enclosing) {
-    std::vector<ASR::symbol_t*> outer_vars = enclosing;
-    if (ASR::is_a<ASR::Var_t>(*idl->m_var)) {
-        outer_vars.push_back(ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v);
-    }
+bool can_store_io_items(ASR::ImpliedDoLoop_t* idl) {
     for (size_t i = 0; i < idl->n_values; i++) {
         ASR::expr_t* value = idl->m_values[i];
         if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value)) {
-            ASR::ImpliedDoLoop_t* nested = ASR::down_cast<ASR::ImpliedDoLoop_t>(value);
-            if (implied_do_reuses_var(nested, outer_vars)) {
+            if (!can_store_io_items(ASR::down_cast<ASR::ImpliedDoLoop_t>(value))) {
                 return false;
             }
-            Vec<ASR::expr_t*> expanded;
-            expanded.reserve(al, 8);
-            if (expand_implied_do_loop(al, nested, expanded).blocker !=
-                    ImpliedDoExpansionBlocker::None) {
-                return false;
-            }
-            for (size_t j = 0; j < expanded.size(); j++) {
-                items.push_back(al, expanded[j]);
-            }
-        } else {
-            items.push_back(al, value);
-        }
-    }
-    if (items.size() == 0) {
-        return false;
-    }
-    for (size_t i = 0; i < items.size(); i++) {
-        ASR::expr_t* value = items[i];
-        if (ASR::is_a<ASR::ImpliedDoLoop_t>(*value) ||
-                ASRUtils::is_array(ASRUtils::expr_type(value))) {
-            return false;
-        }
-        ASR::ttype_t* type = ASRUtils::type_get_past_allocatable_pointer(
-            ASRUtils::expr_type(value));
-        if (ASR::is_a<ASR::String_t>(*type) ||
-                ASR::is_a<ASR::Integer_t>(*type) ||
-                ASR::is_a<ASR::Real_t>(*type) ||
-                ASR::is_a<ASR::Complex_t>(*type) ||
-                ASR::is_a<ASR::Logical_t>(*type)) {
-            continue;
-        } else if (ASR::is_a<ASR::StructType_t>(*type) &&
-                !ASRUtils::is_class_type(type)) {
-            if (ASRUtils::get_struct_sym_from_struct_expr(value) == nullptr) {
-                return false;
-            }
-        } else {
+        } else if (is_class_type(extract_type(expr_type(value)))) {
             return false;
         }
     }
     return true;
-}
-
-bool can_wrap_tuple_io_items(Allocator &al, ASR::ImpliedDoLoop_t* idl,
-        std::vector<ASR::symbol_t*> enclosing) {
-    if (idl->n_values == 1 && ASR::is_a<ASR::ImpliedDoLoop_t>(*idl->m_values[0])) {
-        if (ASR::is_a<ASR::Var_t>(*idl->m_var)) {
-            enclosing.push_back(ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v);
-        }
-        return can_wrap_tuple_io_items(al,
-            ASR::down_cast<ASR::ImpliedDoLoop_t>(idl->m_values[0]), enclosing);
-    }
-    Vec<ASR::expr_t*> items;
-    items.reserve(al, idl->n_values);
-    return flatten_tuple_io_items(al, idl, items, enclosing);
 }
 
 //Initialize pointer to zero so that it can be initialized in first call to get_instance
@@ -10150,8 +10113,16 @@ bool is_modifiable_actual_argument_expr(ASR::expr_t* a_value) {
             ASR::ArrayItem_t* a_item = ASR::down_cast<ASR::ArrayItem_t>(a_value);
             return is_modifiable_actual_argument_expr(a_item->m_v);
         }
+        case ASR::exprType::StringSection: {
+            // The substrings of the elements of an array section are passed
+            // as a copy, which is not copied back.
+            ASR::StringSection_t* substring = ASR::down_cast<ASR::StringSection_t>(a_value);
+            bool is_array_section = ASRUtils::is_array(substring->m_type) &&
+                (ASR::is_a<ASR::ArraySection_t>(*substring->m_arg) ||
+                 ASR::is_a<ASR::ArrayItem_t>(*substring->m_arg));
+            return !is_array_section && !is_named_constant_designator(a_value);
+        }
         case ASR::exprType::StringItem:
-        case ASR::exprType::StringSection:
         case ASR::exprType::ArraySection:
         case ASR::exprType::StructInstanceMember: {
             return !is_named_constant_designator(a_value);
@@ -14867,16 +14838,9 @@ void set_ArrayConstant_value(ASR::ArrayConstant_t* x, ASR::expr_t* value, int64_
             ASR::String_t* char_type = ASR::down_cast<ASR::String_t>(type);
             int len = 0;
             ASRUtils::extract_value(char_type->m_len, len);
-            ASR::StringConstant_t* value_str = ASR::down_cast<ASR::StringConstant_t>(value);
-            char* data = value_str->m_s;
-            int src_len = len;
-            ASR::String_t* src_type = ASR::down_cast<ASR::String_t>(
-                extract_type(expr_type((ASR::expr_t*)value)));
-            extract_value(src_type->m_len, src_len);
-            int copy_len = std::min(len, src_len);
-            for (int j = 0; j < len; j++) {
-                *(((char*)x->m_data) + i*len + j) = (j < copy_len) ? data[j] : ' ';
-            }
+            std::string storage = string_constant_storage(
+                ASR::down_cast<ASR::StringConstant_t>(value), len, kind);
+            std::memcpy((char*)x->m_data + i*storage.size(), storage.data(), storage.size());
             break;
         }
         default:
@@ -14948,6 +14912,10 @@ std::string fetch_ArrayConstant_value(void *data, ASR::ttype_t* type, int64_t i)
             ASR::String_t* char_type = ASR::down_cast<ASR::String_t>(type);
             int len = 0;
             ASRUtils::extract_value(char_type->m_len, len);
+            if (kind > 1) {
+                return '\"' + unicode_bytes_to_utf8(
+                    (uint8_t*)data + i*len*kind, len, kind) + '\"';
+            }
             char* data_char = (char*)data + i*len;
             // take first len characters
             char* new_char = new char[len + 1];
@@ -15064,7 +15032,9 @@ ASR::expr_t* fetch_ArrayConstant_value_helper(Allocator &al, const Location& loc
             int len {};
             ASRUtils::extract_value(char_type->m_len, len);
             char* data_char = (char*)data;
-            std::string str = std::string(data_char + i*len, len);
+            std::string str = kind > 1
+                ? unicode_bytes_to_utf8((uint8_t*)data + i*len*kind, len, kind)
+                : std::string(data_char + i*len, len);
             value = EXPR(ASR::make_StringConstant_t(al, loc,
                                 s2c(al, str), type));
             return value;
@@ -15197,6 +15167,31 @@ ASR::expr_t* fold_ArrayItem_value(Allocator &al, ASR::expr_t* array,
     return nullptr;
 }
 
+void resize_character_storage(std::string &storage, int64_t len, int kind) {
+    size_t size = len * kind;
+    size_t given = storage.size();
+    storage.resize(size, '\0');
+    for (size_t i = given; i < size; i += kind) {
+        storage[i] = ' ';
+    }
+}
+
+std::string string_constant_storage(const ASR::StringConstant_t* s,
+        int64_t len, int kind) {
+    std::string storage;
+    if (kind > 1) {
+        // The value is stored in UTF-8
+        std::vector<uint8_t> bytes = utf8_to_unicode_bytes(s->m_s, kind);
+        storage.assign(bytes.begin(), bytes.end());
+    } else {
+        int64_t s_len = len;
+        extract_value(get_string_type(s->m_type)->m_len, s_len);
+        storage.assign(s->m_s, std::min(len, s_len));
+    }
+    resize_character_storage(storage, len, kind);
+    return storage;
+}
+
 void* set_ArrayConstant_data(ASR::expr_t** a_args, size_t n_args, ASR::ttype_t* a_type) {
     int kind = ASRUtils::extract_kind_from_ttype_t(a_type);
     switch (a_type->type) {
@@ -15258,21 +15253,14 @@ void* set_ArrayConstant_data(ASR::expr_t** a_args, size_t n_args, ASR::ttype_t* 
             int len = -1;
             ASRUtils::extract_value(
                 ASR::down_cast<ASR::String_t>(a_type)->m_len, len);
-            char* data = new char[len*n_args + 1];
+            char* data = new char[len*kind*n_args + 1];
             for (size_t i = 0; i < n_args; i++) {
-                ASR::StringConstant_t* sc = ASR::down_cast<ASR::StringConstant_t>(
-                    ASRUtils::expr_value(a_args[i]));
-                char* value = sc->m_s;
-                int src_len = len;
-                ASR::String_t* src_type = ASR::down_cast<ASR::String_t>(
-                    extract_type(expr_type((ASR::expr_t*)sc)));
-                extract_value(src_type->m_len, src_len);
-                int copy_len = std::min(len, src_len);
-                for (int j = 0; j < len; j++) {
-                    data[i*len + j] = (j < copy_len) ? value[j] : ' ';
-                }
+                std::string storage = string_constant_storage(
+                    ASR::down_cast<ASR::StringConstant_t>(
+                        ASRUtils::expr_value(a_args[i])), len, kind);
+                std::memcpy(data + i*storage.size(), storage.data(), storage.size());
             }
-            data[len*n_args] = '\0';
+            data[len*kind*n_args] = '\0';
             return (void*) data;
         }
         case ASR::ttypeType::StructType: {
@@ -15299,7 +15287,7 @@ int64_t get_ArrayConstant_data_size(size_t n_args, ASR::ttype_t* a_type) {
     if (ASRUtils::is_character(*a_type)) {
         int len = 0;
         if(!ASRUtils::extract_value(ASR::down_cast<ASR::String_t>(a_type)->m_len, len)){LCOMPILERS_ASSERT(false);}
-        return n_args * len;
+        return n_args * len * ASRUtils::extract_kind_from_ttype_t(a_type);
     }
     if (ASR::is_a<ASR::StructType_t>(*a_type)) {
         return n_args * sizeof(ASR::expr_t*);
@@ -15322,23 +15310,61 @@ int64_t get_ArrayConstant_data_size(size_t n_args, ASR::ttype_t* a_type) {
     return n_args * element_size;
 }
 
+ASR::expr_t* convert_string_constant_kind(Allocator& al, const Location& loc,
+        ASR::StringConstant_t* s, int kind) {
+    ASR::String_t* s_type = get_string_type(s->m_type);
+    int64_t len = 0;
+    if (!s_type->m_len || !extract_value(s_type->m_len, len) || len < 0) {
+        return nullptr;
+    }
+    std::string text;
+    if (s_type->m_kind == 1 && kind == 4) {
+        for (int64_t i = 0; i < len; i++) {
+            utf8_encode_constant_character(text,
+                static_cast<unsigned char>(s->m_s[i]));
+        }
+    } else if (s_type->m_kind == 4 && kind == 1) {
+        std::vector<uint32_t> code_points = utf8_decode(std::string(s->m_s));
+        if (static_cast<int64_t>(code_points.size()) != len) {
+            return nullptr;
+        }
+        for (uint32_t code_point : code_points) {
+            text += static_cast<char>(static_cast<uint8_t>(code_point & 0xFFu));
+        }
+    } else {
+        return nullptr;
+    }
+    ASR::ttype_t* type = TYPE(ASR::make_String_t(al, s_type->base.base.loc, kind,
+        s_type->m_len, ASR::string_length_kindType::ExpressionLength,
+        ASR::string_physical_typeType::DescriptorString));
+    return EXPR(ASR::make_StringConstant_t(al, loc, s2c(al, text), type));
+}
+
 ASR::expr_t* adjust_character_length(ASR::expr_t* value, int64_t lhs_len, int64_t rhs_len, const Location& loc, Allocator& al) {
     value = ASRUtils::expr_value(value);
     ASR::StringConstant_t* string_constant = ASR::down_cast<ASR::StringConstant_t>(value);
+    int kind = checked_integer_cast<int>(get_string_type(string_constant->m_type)->m_kind);
     char* original_str = string_constant->m_s;
     size_t new_length = static_cast<size_t>(lhs_len);
-    char* adjusted_str = al.allocate<char>(new_length + 1);
+    char* adjusted_str = nullptr;
 
-    if (lhs_len < rhs_len) { // trim
-        std::memcpy(adjusted_str, original_str, new_length);
-    } else { // pad
-        std::memcpy(adjusted_str, original_str, rhs_len);
-        std::memset(adjusted_str + rhs_len, ' ', new_length - rhs_len);
+    if (kind > 1) {
+        std::string storage = string_constant_storage(string_constant, lhs_len, kind);
+        adjusted_str = s2c(al, unicode_bytes_to_utf8(
+            (const uint8_t*)storage.data(), new_length, kind));
+    } else {
+        adjusted_str = al.allocate<char>(new_length + 1);
+        if (lhs_len < rhs_len) { // trim
+            std::memcpy(adjusted_str, original_str, new_length);
+        } else { // pad
+            std::memcpy(adjusted_str, original_str, rhs_len);
+            std::memset(adjusted_str + rhs_len, ' ', new_length - rhs_len);
+        }
+        adjusted_str[new_length] = '\0'; // null-terminate the string
     }
-    adjusted_str[new_length] = '\0'; // null-terminate the string
 
     ASR::ttype_t* value_type = ASRUtils::TYPE(ASR::make_String_t(
-        al, loc, 1,
+        al, loc, kind,
         ASRUtils::EXPR(ASR::make_IntegerConstant_t(
             al, loc, new_length, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)))),
             ASR::string_length_kindType::ExpressionLength,
@@ -15646,6 +15672,25 @@ ASR::asr_t* make_print_t_util(Allocator& al, const Location& loc,
     }
 }
 
+ASR::expr_t* get_sequence_dummy_string_length(ASR::ttype_t* arg_type,
+        ASR::ttype_t* dummy_type, ASR::array_physical_typeType cast_physical_type) {
+    if ((cast_physical_type != ASR::array_physical_typeType::PointerArray &&
+         cast_physical_type != ASR::array_physical_typeType::FixedSizeArray) ||
+        !is_character(*arg_type) || !is_character(*dummy_type) ||
+        !is_array(arg_type) || !is_array(dummy_type) ||
+        extract_physical_type(arg_type) ==
+            ASR::array_physical_typeType::StringArraySinglePointer) {
+        return nullptr;
+    }
+    ASR::String_t* arg_str = get_string_type(arg_type);
+    ASR::String_t* dummy_str = get_string_type(dummy_type);
+    if (arg_str->m_kind != 1 || dummy_str->m_kind != 1 ||
+        dummy_str->m_len_kind != ASR::string_length_kindType::ExpressionLength) {
+        return nullptr;
+    }
+    return dummy_str->m_len;
+}
+
 void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
     ASR::call_arg_t* a_args, size_t n_args, ASR::expr_t* a_dt, ASR::stmt_t** cast_stmt,
     bool implicit_argument_casting, SymbolTable* current_scope, std::optional<std::reference_wrapper<SetChar>> current_function_dependencies) {
@@ -15673,9 +15718,19 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
             ASR::ttype_t* orig_arg_type, ASR::ttype_t* physical_cast_type,
             Vec<ASR::dimension_t>* dimensions,
             ASR::array_physical_typeType cast_physical_type,
-            bool is_orig_assumed_rank, ASR::ttype_t* raw_param_type) -> ASR::ttype_t* {
+            bool is_orig_assumed_rank, ASR::ttype_t* raw_param_type,
+            ASR::expr_t* string_length) -> ASR::ttype_t* {
         ASR::ttype_t* cast_target_type = ASRUtils::duplicate_type(al,
             physical_cast_type, dimensions, cast_physical_type, true);
+        if (string_length != nullptr) {
+            // The target has the dummy's declared extents, so it has the
+            // dummy's declared character length as well.
+            cast_target_type = ASRUtils::with_changed<ASR::String_t>(al,
+                cast_target_type, [&](ASR::String_t &str) {
+                    str.m_len = string_length;
+                    str.m_len_kind = ASR::string_length_kindType::ExpressionLength;
+                });
+        }
         // A `StringArraySinglePointer` actual is one flat buffer of C
         // characters, while a dummy with string descriptor elements
         // takes a string descriptor over its characters. The cast
@@ -16274,6 +16329,7 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                 Vec<ASR::dimension_t> dimension_;
                 dimension_.from_pointer_n_copy(al, orig_arg_array_t->m_dims, orig_arg_array_t->n_dims);
                 ASR::ttype_t* physical_cast_type = ASRUtils::type_get_past_allocatable(ASRUtils::expr_type(arg));
+                ASR::expr_t* string_length = nullptr;
                 // An assumed-rank dummy receives a descriptor of the actual
                 // argument's rank. The dummy's own type is shared by every
                 // call, so the target physical type is kept separately.
@@ -16303,6 +16359,21 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                     dimensions = nullptr;
                 } else if (ASRUtils::is_fixed_size_array(orig_arg_array_t->m_dims, orig_arg_array_t->n_dims)) {
                     dimensions = &dimension_;
+                    string_length = ASRUtils::get_sequence_dummy_string_length(
+                        arg_type, orig_arg_type, cast_physical_type);
+                    if (string_length != nullptr &&
+                            !ASRUtils::is_value_constant(string_length)) {
+                        string_length = nullptr;
+                        if (current_scope) {
+                            // The length depends on the other arguments, like
+                            // the extents below.
+                            deferred_cast_dims.push_back({
+                                i, arg, arg_array_t, orig_arg_type, orig_arg_array_t,
+                                physical_cast_type, cast_physical_type,
+                                is_orig_assumed_rank
+                            });
+                        }
+                    }
                 } else if (orig_arg_array_t->m_physical_type == ASR::array_physical_typeType::AssumedRankArray) {
                     // Use the actual argument's dimensions for the descriptor.
                     // Assumed-rank descriptors are passed by pointer, so the
@@ -16357,7 +16428,7 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                 ASR::ttype_t* cast_target_type = build_cast_target_type(
                     arg, arg_array_t, orig_arg_type, physical_cast_type,
                     dimensions, cast_physical_type, is_orig_assumed_rank,
-                    func_type->m_arg_types[i]);
+                    func_type->m_arg_types[i], string_length);
                 physical_cast_arg.m_value = ASRUtils::EXPR(
                                                 ASRUtils::make_ArrayPhysicalCast_t_util(
                                                     al,
@@ -16428,6 +16499,12 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                     param_deps.visit_expr(*entry.orig_arg_array_t->m_dims[d].m_length);
                 }
             }
+            ASR::expr_t* string_length = ASRUtils::get_sequence_dummy_string_length(
+                ASRUtils::expr_type(entry.arg), entry.orig_arg_type,
+                entry.cast_physical_type);
+            if (string_length != nullptr) {
+                param_deps.visit_expr(*string_length);
+            }
             for (size_t dep_arg : param_deps.params) {
                 auto it = deferred_index_by_arg.find(dep_arg);
                 if (it != deferred_index_by_arg.end() && resolve_state[it->second] == 0) {
@@ -16474,6 +16551,13 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                     break;
                 }
             }
+            if (valid_symbols && string_length != nullptr) {
+                ASR::expr_t* replaced_length = r.replace_FunctionParam_with_arg(string_length);
+                string_length = (replaced_length == string_length)
+                    ? caller_dup.duplicate_expr(replaced_length) : replaced_length;
+                valid_symbols = c.check_and_update_symbols(string_length) &&
+                                !ASRUtils::has_unbounded_pointer_array_item(string_length);
+            }
             if (valid_symbols) {
                 if (current_function_dependencies.has_value()) {
                     for (size_t j = 0; j < temp_function_dependencies.n; j++) {
@@ -16485,7 +16569,7 @@ void Call_t_body(Allocator& al, ASR::symbol_t* a_name,
                     entry.arg, entry.arg_array_t, entry.orig_arg_type,
                     entry.physical_cast_type, &dimension_,
                     entry.cast_physical_type, entry.is_orig_assumed_rank,
-                    func_type->m_arg_types[entry.arg_idx]);
+                    func_type->m_arg_types[entry.arg_idx], string_length);
                 a_args[entry.arg_idx].m_value = ASRUtils::EXPR(
                     ASRUtils::make_ArrayPhysicalCast_t_util(
                         al, entry.arg->base.loc, entry.arg,
@@ -16629,8 +16713,17 @@ ASR::asr_t* make_FunctionCall_t_util(
         #define i32j(j) ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, a_loc, j, \
             ASRUtils::TYPE(ASR::make_Integer_t(al, a_loc, 4))))
         ASR::expr_t* i32one = i32j(1);
+        // An argument of an optional dummy can be absent, and has no shape then
+        ASR::Function_t* function = ASRUtils::get_function(a_name);
+        ASR::expr_t* shape_arg = nullptr;
+        if (function != nullptr) {
+            Vec<ASR::call_arg_t> args;
+            args.from_pointer_n(a_args, n_args);
+            shape_arg = find_first_array_arg_if_elemental(function, args);
+        }
         for( size_t i = 0; i < n_args; i++ ) {
-            if (a_args[i].m_value == nullptr) {
+            if (a_args[i].m_value == nullptr ||
+                    (shape_arg != nullptr && a_args[i].m_value != shape_arg)) {
                 continue;
             }
 
@@ -16686,6 +16779,43 @@ ASR::asr_t* make_SubroutineCall_t_util(
     return ASR::make_SubroutineCall_t(al, a_loc, a_name, a_original_name, a_args, n_args, a_dt, a_strict_bounds_checking);
 }
 
+ASR::expr_t* ASRBuilder::SubstringLen(ASR::expr_t* start, ASR::expr_t* end) {
+    LCOMPILERS_ASSERT(start && end)
+    ASR::ttype_t* type = type_get_past_allocatable_pointer(expr_type(start));
+    int64_t start_const = 0, end_const = 0;
+    bool is_start_const = extract_value(expr_value(start), start_const);
+    if (is_start_const && extract_value(expr_value(end), end_const)) {
+        return i_t(std::max<int64_t>(0, end_const - start_const + 1), type);
+    }
+    // A single character `(i:i)` and the whole string `(1:)` or `(:)` need no
+    // check.
+    bool is_single = ASR::is_a<ASR::Var_t>(*start) && ASR::is_a<ASR::Var_t>(*end) &&
+        ASR::down_cast<ASR::Var_t>(start)->m_v == ASR::down_cast<ASR::Var_t>(end)->m_v;
+    bool is_whole = ASR::is_a<ASR::StringLen_t>(*end) && is_start_const && start_const == 1;
+    if (is_single || is_whole) {
+        return Add(Sub(end, start), i_t(1, type));
+    }
+    // The difference of two bounds far out of range can overflow their kind.
+    // `create_extent` holds the length only once, so that a function call in a
+    // bound is not repeated and nested substrings do not grow exponentially.
+    ASR::expr_t* len = Add(Sub(i2i_t(end, int64), i2i_t(start, int64)), i_t(1, int64));
+    return i2i_t(Max::create_extent(al, len), type);
+}
+
+// Whether dummy argument `i` of `f` is optional, also after
+// transform_optional_argument_functions, which adds a presence flag after it
+static bool is_optional_dummy(const ASR::Function_t* f, size_t i) {
+    ASR::Variable_t* dummy = i < f->n_args
+        ? expr_to_variable_or_null(f->m_args[i]) : nullptr;
+    if (dummy == nullptr) {
+        return false;
+    }
+    ASR::Variable_t* next = i + 1 < f->n_args
+        ? expr_to_variable_or_null(f->m_args[i + 1]) : nullptr;
+    return dummy->m_presence == ASR::presenceType::Optional || (next &&
+        std::string(next->m_name).rfind("__libasr_is_present_", 0) == 0);
+}
+
 ASR::expr_t* find_first_array_arg_if_elemental(
     const ASR::Function_t* f,
     const Vec<ASR::call_arg_t>& args
@@ -16697,12 +16827,44 @@ ASR::expr_t* find_first_array_arg_if_elemental(
     }
     for (size_t i=0; i < args.size(); i++) {
         if (args[i].m_value && is_array(ASRUtils::expr_type(args[i].m_value))) {
-            // return the very first *array* argument
-            first_array_argument = args[i].m_value;
-            break;
+            if (is_optional_dummy(f, i)) {
+                if (first_array_argument == nullptr) {
+                    first_array_argument = args[i].m_value;
+                }
+                continue;
+            }
+            return args[i].m_value;
         }
     }
     return first_array_argument;
+}
+
+ASR::expr_t* elemental_call_shape_arg(const ASR::FunctionCall_t& call) {
+    ASR::Function_t* function = get_function(call.m_name);
+    if (function == nullptr) {
+        return nullptr;
+    }
+    Vec<ASR::call_arg_t> args;
+    args.from_pointer_n(call.m_args, call.n_args);
+    return find_first_array_arg_if_elemental(function, args);
+}
+
+ASR::ttype_t* elemental_operation_type(Allocator& al, const ASR::Function_t* f,
+        ASR::ttype_t* type, ASR::expr_t* left, ASR::expr_t* right) {
+    Vec<ASR::call_arg_t> operands;
+    operands.reserve(al, 2);
+    operands.push_back(al, ASR::call_arg_t{ left->base.loc, left });
+    operands.push_back(al, ASR::call_arg_t{ right->base.loc, right });
+    ASR::expr_t* first_array_arg = find_first_array_arg_if_elemental(f, operands);
+    if (first_array_arg == nullptr) {
+        return nullptr;
+    }
+    ASR::dimension_t* array_dims = nullptr;
+    size_t array_n_dims = extract_dimensions_from_ttype(
+        expr_type(first_array_arg), array_dims);
+    Vec<ASR::dimension_t> new_dims;
+    new_dims.from_pointer_n_copy(al, array_dims, array_n_dims);
+    return duplicate_type(al, type, &new_dims);
 }
 
 ASR::asr_t* make_StringFormat_t_util(Allocator &al, const Location &a_loc,
@@ -18199,10 +18361,12 @@ ASR::symbol_t* SymbolDuplicator::duplicate_AssociateBlock(ASR::AssociateBlock_t*
 }
 
 bool SymbolDuplicator::reduplicate_body_in_scope(SymbolTable *new_symtab,
+        SymbolTable *orig_symtab,
         ASR::stmt_t **orig_body, size_t orig_n_body,
         Vec<ASR::stmt_t*> &new_body) {
     new_body.reserve(al, orig_n_body);
     ASRUtils::ExprStmtWithScopeDuplicator body_dup(al, new_symtab);
+    body_dup.original_scope = orig_symtab;
     body_dup.use_resolve_symbol = true;
     body_dup.allow_procedure_calls = true;
     body_dup.allow_reshape = true;
@@ -18306,6 +18470,7 @@ void SymbolDuplicator::fixup_nested_block_bodies(SymbolTable *new_scope,
                 orig_ab->m_symtab);
             Vec<ASR::stmt_t*> ab_body;
             if (reduplicate_body_in_scope(new_ab->m_symtab,
+                    orig_ab->m_symtab,
                     orig_ab->m_body, orig_ab->n_body, ab_body)) {
                 new_ab->m_body = ab_body.p;
                 new_ab->n_body = ab_body.n;
@@ -18320,6 +18485,7 @@ void SymbolDuplicator::fixup_nested_block_bodies(SymbolTable *new_scope,
                 orig_block->m_symtab);
             Vec<ASR::stmt_t*> block_body;
             if (reduplicate_body_in_scope(new_block->m_symtab,
+                    orig_block->m_symtab,
                     orig_block->m_body, orig_block->n_body,
                     block_body)) {
                 new_block->m_body = block_body.p;
@@ -18453,6 +18619,21 @@ ASR::symbol_t* SymbolDuplicator::duplicate_Struct(ASR::Struct_t* struct_type_t,
     SymbolTable* destination_symtab) {
     SymbolTable* struct_type_symtab = al.make_new<SymbolTable>(destination_symtab);
     duplicate_SymbolTable(struct_type_t->m_symtab, struct_type_symtab);
+    // The scope of a type has no procedures. The copy of an interface that
+    // import_type_declaration made for a procedure pointer component belongs
+    // to the scope that declares the type.
+    std::vector<std::pair<std::string, ASR::Function_t*>> interfaces;
+    for (auto &item : struct_type_symtab->get_scope()) {
+        if (ASR::is_a<ASR::Function_t>(*item.second)) {
+            interfaces.push_back({item.first,
+                ASR::down_cast<ASR::Function_t>(item.second)});
+        }
+    }
+    for (auto &item : interfaces) {
+        struct_type_symtab->erase_symbol(item.first);
+        item.second->m_symtab->parent = destination_symtab;
+        destination_symtab->add_symbol(item.first, &item.second->base);
+    }
     // Component duplication may import type declarations under fresh
     // `ExternalSymbol` names (e.g. `1_<type>`), so rebuild `m_dependencies`
     // from the duplicated members rather than copying stale names.

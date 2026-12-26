@@ -41,7 +41,7 @@ void automatic_array(int32_t n);
 namespace {
 void automatic_array(int32_t n)
 {
-    Kokkos::View<int32_t*> a_data("a_data");
+    Kokkos::View<int32_t*> a_data("a_data", std::max<int64_t>(n, 0));
     i32__1 a_value(&a_data);
     i32__1* a = &a_value;
     a->dims[0].lower_bound = 1;

@@ -1,14 +1,14 @@
 #include <stdint.h>
 
 __device__ inline void fill_device_t_gpu_18(float* a, int n) {
-    int k;
     int k__dc;
+    int k__dc1;
     #pragma unroll 16
     for (k__dc = 1; k__dc <= n; k__dc++) {
         a[((int)(k__dc) - (1))] = ((float)k__dc);
     }
-    for (k = n; k >= 1; k -= 2) {
-        a[((int)(k) - (1))] = (-(a[((int)(k) - (1))]));
+    for (k__dc1 = n; k__dc1 >= 1; k__dc1 -= 2) {
+        a[((int)(k__dc1) - (1))] = (-(a[((int)(k__dc1) - (1))]));
     }
 }
 

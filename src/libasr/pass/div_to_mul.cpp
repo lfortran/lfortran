@@ -29,6 +29,10 @@ to:
     real, parameter :: divisor = 2.0
     print *, x * 0.5
 
+The reciprocal is rounded, so `x * (1/c)` can differ from `x / c`. The pass
+therefore does nothing when fast-math is off. LLVM still replaces a division
+by a constant with an exact reciprocal, such as a power of two.
+
 */
 class DivToMulVisitor : public PassUtils::PassVisitor<DivToMulVisitor>
 {
@@ -76,6 +80,7 @@ public:
 
 void pass_replace_div_to_mul(Allocator &al, ASR::TranslationUnit_t &unit,
                              const LCompilers::PassOptions& pass_options) {
+    if (pass_options.no_fast_math) return;
     std::string rl_path = pass_options.runtime_library_dir;
     DivToMulVisitor v(al, rl_path);
     v.visit_TranslationUnit(unit);

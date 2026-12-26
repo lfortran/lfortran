@@ -1,0 +1,6 @@
+; ModuleID = 'LFortran'
+source_filename = "LFortran"
+target datalayout = "..."
+
+@__module_26_module_array_constant_02_m_a = global [4 x i32] [i32 11, i32 12, i32 13, i32 14]
+@__module_26_module_array_constant_02_m_r = global [3 x float] [float 1.500000e+00, float -2.500000e+00, float -2.500000e+00]

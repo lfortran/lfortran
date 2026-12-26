@@ -260,7 +260,7 @@ extern "C" __global__ void __launch_bounds__(256) __lfortran_gpu_kernel_2_13gpu_
         __flat_idx = (__flat_idx / __tiles);
     }
     k__dc = (__flat_idx + 3);
-    c[((int)(i__dc2) - (((-(3))))) + (60 * ((int)(j__dc2) - (0))) + ((60 * 30) * ((int)(k__dc) - (2)))] = ((i__dc2 + (100 * j__dc2)) + (10000 * k__dc));
+    c[((int)(i__dc2) - (-3)) + (60 * ((int)(j__dc2) - (0))) + ((60 * 30) * ((int)(k__dc) - (2)))] = ((i__dc2 + (100 * j__dc2)) + (10000 * k__dc));
 }
 
 struct __ScalarArgs___lfortran_gpu_kernel_3_13gpu_metal_485 {

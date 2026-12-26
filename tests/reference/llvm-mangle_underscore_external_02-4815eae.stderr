@@ -1,0 +1,17 @@
+ASR pass error: the namelist group 'f_' has the same name as the external procedure 'f' with --mangle=underscore-ext
+  --> tests/mangle_underscore_external_02.f90:31:10
+   |
+31 | namelist /f_/ i
+   |          ^^^^ its name is used in namelist input and output, so it cannot be renamed
+
+ASR pass error: the namelist object 'f_' has the same name as the external procedure 'f' with --mangle=underscore-ext
+  --> tests/mangle_underscore_external_02.f90:16:12
+   |
+16 | integer :: f_, i
+   |            ^^ its name is used in namelist input and output, so it cannot be renamed
+
+ASR pass error: the namelist object 'f_' has the same name as the external procedure 'f' with --mangle=underscore-ext
+  --> tests/mangle_underscore_external_02.f90:37:46
+   |
+37 | use mangle_underscore_external_02_mod, only: f_
+   |                                              ^^ its name is used in namelist input and output, so it cannot be renamed

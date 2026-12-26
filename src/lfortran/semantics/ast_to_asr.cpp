@@ -39,6 +39,7 @@ Result<ASR::asr_t*> symbol_table_visitor(Allocator &al, AST::TranslationUnit_t &
         std::map<std::string, std::vector<int>> &entry_function_arguments_mapping,
         std::map<uint32_t, std::vector<ASR::stmt_t*>> &data_structure,
         std::set<ASR::symbol_t*> &getter_functions,
+        std::map<ASR::Variable_t*, EquivalenceAlias> &equivalence_aliases,
         LCompilers::LocationManager &lm,
         const std::map<std::string, ASR::ttype_t*> *interactive_implicit_types);
 
@@ -57,6 +58,7 @@ Result<ASR::TranslationUnit_t*> body_visitor(Allocator &al,
         std::map<std::string, std::vector<int>> &entry_function_arguments_mapping,
         std::map<uint32_t, std::vector<ASR::stmt_t*>> &data_structure,
         std::set<ASR::symbol_t*> &getter_functions,
+        std::map<ASR::Variable_t*, EquivalenceAlias> &equivalence_aliases,
         LCompilers::LocationManager &lm);
 
 void load_rtlib() {
@@ -549,6 +551,7 @@ Result<ASR::TranslationUnit_t*> ast_to_asr(Allocator &al,
     std::map<std::string, std::vector<int>> entry_function_arguments_mapping;
     std::map<uint32_t, std::vector<ASR::stmt_t*>> data_structure;
     std::set<ASR::symbol_t*> getter_functions;
+    std::map<ASR::Variable_t*, EquivalenceAlias> equivalence_aliases;
     ASR::asr_t *unit;
     // selected_real_kind folds constants here and instantiates the runtime
     // call later; both must see this compilation's long double kind.
@@ -557,7 +560,7 @@ Result<ASR::TranslationUnit_t*> ast_to_asr(Allocator &al,
         compiler_options, implicit_mapping,
         external_procedures_mapping, procedure_references, explicit_intrinsic_procedures_mapping, instantiate_types,
         instantiate_symbols, entry_functions, entry_function_arguments_mapping, data_structure,
-        getter_functions, lm,
+        getter_functions, equivalence_aliases, lm,
         interactive_implicit_types);
     // `--warnings-as-errors` can turn the warnings into errors
     diagnostics.apply_warning_controls(compiler_options.warning_controls);
@@ -602,7 +605,7 @@ Result<ASR::TranslationUnit_t*> ast_to_asr(Allocator &al,
             implicit_mapping,
             external_procedures_mapping, procedure_references, explicit_intrinsic_procedures_mapping, instantiate_types,
             instantiate_symbols, entry_functions, entry_function_arguments_mapping,
-            data_structure, getter_functions, lm
+            data_structure, getter_functions, equivalence_aliases, lm
         );
         diagnostics.apply_warning_controls(compiler_options.warning_controls);
         if (res.ok) {

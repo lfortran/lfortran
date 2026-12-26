@@ -1,0 +1,5 @@
+syntax error: `*` is not allowed as an argument of this statement
+ --> tests/errors/io_statement_star_01.f90:3:5
+  |
+3 |     rewind(*)
+  |     ^^^^^^^^^ 

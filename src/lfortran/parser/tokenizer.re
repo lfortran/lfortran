@@ -315,6 +315,16 @@ int Tokenizer::lex_omp_directive(Allocator &al, YYSTYPE &yylval,
     return directive_token;
 }
 
+std::string hollerith_text(const std::string &token)
+{
+    std::string text;
+    for (size_t i = token.find('\'') + 1; i + 1 < token.size(); i++) {
+        text += token[i];
+        if (token[i] == '\'') i++;
+    }
+    return text;
+}
+
 int Tokenizer::lex_compiler_directive(Allocator &al, YYSTYPE &yylval,
         Location &loc)
 {
@@ -556,6 +566,17 @@ int Tokenizer::lex(Allocator &al, YYSTYPE &yylval, Location &loc, diag::Diagnost
             'backspace' { KW(BACKSPACE) }
             'bind' { KW(BIND) }
             'block' { KW(BLOCK) }
+            'blockdata' / (whitespace char | whitespace? [\n!;\x00]) {
+                // `blockdata` is not reserved: it is the statement only as
+                // the first word of a statement, followed by a name or by the
+                // end of the statement. Otherwise it is a name.
+                if (last_token == yytokentype::TK_NEWLINE
+                        || last_token == yytokentype::TK_SEMICOLON) {
+                    KW(BLOCKDATA)
+                }
+                token(yylval.string);
+                RET(TK_NAME)
+            }
             'byte' { KW(BYTE) }
             'call' { KW(CALL) }
             'case' { KW(CASE) }
@@ -965,6 +986,23 @@ int Tokenizer::lex(Allocator &al, YYSTYPE &yylval, Location &loc, diag::Diagnost
             [zZ] '"' [0-9a-fA-F]+ '"' { token(yylval.string); RET(TK_BOZ_CONSTANT) }
             [zZ] "'" [0-9a-fA-F]+ "'" { token(yylval.string); RET(TK_BOZ_CONSTANT) }
 
+            // The fixed-form prescanner writes a Hollerith constant this way
+            digit+ [hH] "'" ("''"|[^'\x00])* "'" {
+                token(yylval.string);
+                std::string t = token();
+                if (hollerith_text(t).size() != std::strtoull(t.c_str(), nullptr, 10)) {
+                    token_loc(loc);
+                    diagnostics.add(diag::Diagnostic(
+                        "the text of a Hollerith constant does not have the "
+                        "number of characters given before the H",
+                        diag::Level::Error, diag::Stage::Tokenizer, {
+                        diag::Label("", {loc})}
+                    ));
+                    throw parser_local::TokenizerAbort();
+                }
+                RET(TK_HOLLERITH)
+            }
+
             "&" ws_comment+ whitespace? "&"? {
                 line_num++; cur_line=cur; continue;
             }
@@ -1115,7 +1153,7 @@ void lex_format(unsigned char *&cur, Location &loc,
                 | 'E' whitespace? 'S' whitespace? int whitespace? dot_int whitespace? E_int?
                 | 'E' whitespace? 'X' whitespace? int whitespace? dot_int whitespace? E_int?
                 | 'G' whitespace? int whitespace? (dot_int whitespace? E_int?)?
-                | 'L' whitespace? int
+                | 'L' whitespace? (int)?
                 | 'A' whitespace? (int)?
                 | 'D' whitespace? int whitespace? dot_int
                 | 'P' whitespace? 'E' whitespace? int whitespace? dot_int whitespace? E_int?

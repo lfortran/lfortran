@@ -122,12 +122,16 @@ stmt
     | Where(expr test, stmt* body, stmt* orelse)
     | WhileLoop(identifier? name, expr test, stmt* body, stmt* orelse)
     | Nullify(expr* vars)
-    | Flush(int label, expr unit, expr? err, expr? iomsg, expr? iostat)
+    | Flush(int label, expr unit, expr? err, expr? iomsg, expr? iostat, bool ignore_unconnected)
     | SyncAll(expr? stat, expr? errmsg)
     | SyncImages(expr? image_set, expr? stat, expr? errmsg)
     | SyncMemory(expr? stat, expr? errmsg)
     | SyncTeam(expr team, expr? stat, expr? errmsg)
     | FormTeam(expr team_number, expr team, expr? new_index, expr? stat, expr? errmsg)
+    -- EVENT POST and EVENT WAIT. The event variable is a scalar of type
+    -- event_type from iso_fortran_env; it is coindexed only in EventPost.
+    | EventPost(expr event_var, expr? stat, expr? errmsg)
+    | EventWait(expr event_var, expr? until_count, expr? stat, expr? errmsg)
     -- A CHANGE TEAM construct. Each of its coarray associations names an
     -- associate name and the coarray it is associated with while the
     -- construct runs. The associate names are construct entities: they are

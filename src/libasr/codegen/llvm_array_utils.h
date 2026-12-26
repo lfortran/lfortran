@@ -374,7 +374,10 @@ namespace LCompilers {
                                      llvm::Value* order = nullptr,
                                      ASR::expr_t* order_expr = nullptr,
                                      llvm::Value* result = nullptr,
-                                     ASR::ttype_t* asr_result_type = nullptr) = 0;
+                                     ASR::ttype_t* asr_result_type = nullptr,
+                                     llvm::Type* pad_type = nullptr,
+                                     llvm::Value* pad = nullptr,
+                                     ASR::expr_t* pad_expr = nullptr) = 0;
 
                 virtual
                 void copy_array(llvm::Type* src_ty, llvm::Value* src, llvm::Type* dest_ty, llvm::Value* dest,
@@ -702,7 +705,10 @@ namespace LCompilers {
                                      llvm::Value* order = nullptr,
                                      ASR::expr_t* order_expr = nullptr,
                                      llvm::Value* result = nullptr,
-                                     ASR::ttype_t* asr_result_type = nullptr);
+                                     ASR::ttype_t* asr_result_type = nullptr,
+                                     llvm::Type* pad_type = nullptr,
+                                     llvm::Value* pad = nullptr,
+                                     ASR::expr_t* pad_expr = nullptr);
 
                 virtual
                 void copy_array(llvm::Type* src_ty, llvm::Value* src, llvm::Type* dest_ty, llvm::Value* dest,

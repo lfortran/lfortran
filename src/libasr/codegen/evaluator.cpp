@@ -11,6 +11,7 @@
 
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/ADT/STLExtras.h>
+#include <llvm/Analysis/ScalarEvolution.h>
 #include <llvm/Analysis/Passes.h>
 #include <llvm/Analysis/TargetTransformInfo.h>
 #include <llvm/Analysis/TargetLibraryInfo.h>
@@ -24,6 +25,7 @@
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/IRBuilder.h>
+#include <llvm/IR/InstIterator.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/Intrinsics.h>
 #include <llvm/IR/LegacyPassManager.h>
@@ -112,6 +114,7 @@
 #include <libasr/codegen/KaleidoscopeJIT.h>
 #include <libasr/codegen/evaluator.h>
 #include <libasr/codegen/asr_to_llvm.h>
+#include <libasr/codegen/llvm_execution_scopes.h>
 #include <libasr/codegen/llvm_reductions.h>
 #include <libasr/codegen/llvm_rsqrt.h>
 #include <libasr/codegen/asr_to_cpp.h>
@@ -1750,6 +1753,88 @@ static void add_glibc_libmvec(llvm::TargetLibraryInfoImpl &tlii,
 }
 #endif
 
+#if LLVM_VERSION_MAJOR >= 17
+struct NarrowComparisonsPass : public llvm::PassInfoMixin<NarrowComparisonsPass> {
+    llvm::PreservedAnalyses run(llvm::Function &f, llvm::FunctionAnalysisManager &am) {
+        return narrow_widened_comparisons(f, am.getResult<llvm::LoopAnalysis>(f),
+            am.getResult<llvm::ScalarEvolutionAnalysis>(f))
+            ? llvm::PreservedAnalyses::none() : llvm::PreservedAnalyses::all();
+    }
+};
+#endif
+
+#if LLVM_VERSION_MAJOR >= 17
+struct ShortVectorLoadsPass : public llvm::PassInfoMixin<ShortVectorLoadsPass> {
+    llvm::PreservedAnalyses run(llvm::Function &f, llvm::FunctionAnalysisManager &am) {
+        return protect_short_vector_loads(f, am.getResult<llvm::LoopAnalysis>(f))
+            ? llvm::PreservedAnalyses::none() : llvm::PreservedAnalyses::all();
+    }
+};
+#endif
+
+#if LLVM_VERSION_MAJOR >= 21
+struct ExtremumIntrinsicsPass : public llvm::PassInfoMixin<ExtremumIntrinsicsPass> {
+    llvm::PreservedAnalyses run(llvm::Function &f, llvm::FunctionAnalysisManager &am) {
+        return use_extremum_intrinsics(am.getResult<llvm::LoopAnalysis>(f))
+            ? llvm::PreservedAnalyses::none() : llvm::PreservedAnalyses::all();
+    }
+};
+#endif
+
+#if LLVM_VERSION_MAJOR < 17
+// Before LLVM 17, the loop vectorizer takes `select(c, a op b, phi)` with a
+// fast `op` for a conditional sum or product even if `a op b` does not use the
+// phi. A loop that keeps the last value, such as `if (c) x = a - b`, then
+// returns the sum of the partial results. The vectorizer requires all
+// fast-math flags for this pattern, so it is enough to drop one of them.
+struct ConditionalLastValuePass : public llvm::FunctionPass {
+    static char ID;
+    ConditionalLastValuePass() : llvm::FunctionPass(ID) {}
+
+    void getAnalysisUsage(llvm::AnalysisUsage &usage) const override {
+        // Losing the alias analysis would cost the vectorizer other loops
+        usage.setPreservesAll();
+    }
+
+    bool runOnFunction(llvm::Function &f) override {
+        bool changed = false;
+        for (llvm::Instruction &inst : llvm::instructions(f)) {
+            llvm::SelectInst *select = llvm::dyn_cast<llvm::SelectInst>(&inst);
+            if (!select) continue;
+            llvm::Value *previous = select->getFalseValue();
+            llvm::Value *value = select->getTrueValue();
+            if (!llvm::isa<llvm::PHINode>(previous)) std::swap(previous, value);
+            llvm::BinaryOperator *op = llvm::dyn_cast<llvm::BinaryOperator>(value);
+            if (!llvm::isa<llvm::PHINode>(previous) || !op
+                    || !llvm::isa<llvm::FPMathOperator>(op) || !op->isFast()
+                    || op->getOperand(0) == previous
+                    || op->getOperand(1) == previous) {
+                continue;
+            }
+            op->setHasAllowReassoc(false);
+            changed = true;
+        }
+        return changed;
+    }
+};
+
+char ConditionalLastValuePass::ID = 0;
+
+// Adds this pass in front of the loop vectorizer. LLVM 16 has no extension
+// points in its PassManagerBuilder any more, so this does not use them.
+struct ConditionalLastValuePassAdder : public llvm::legacy::PassManagerBase {
+    llvm::legacy::PassManagerBase &pm;
+    ConditionalLastValuePassAdder(llvm::legacy::PassManagerBase &pm_) : pm(pm_) {}
+
+    void add(llvm::Pass *pass) override {
+        if (pass->getPassName() == "Loop Vectorization") {
+            pm.add(new ConditionalLastValuePass());
+        }
+        pm.add(pass);
+    }
+};
+#endif
+
 void LLVMEvaluator::opt(llvm::Module &m) {
     configure_module(m);
     // Direct callers of opt() on a default evaluator (O0) request full O3
@@ -1859,6 +1944,20 @@ void LLVMEvaluator::opt(llvm::Module &m) {
             break;
         case OptLevel::O0: llvm_opt_level = llvm::OptimizationLevel::O3; break;
     }
+    PB.registerVectorizerStartEPCallback([](llvm::FunctionPassManager &FPM,
+            llvm::OptimizationLevel) {
+        FPM.addPass(NarrowComparisonsPass());
+#if LLVM_VERSION_MAJOR >= 21
+        FPM.addPass(ExtremumIntrinsicsPass());
+#endif
+    });
+    if (TM->getTargetTriple().isX86()) {
+        PB.registerVectorizerStartEPCallback([](llvm::FunctionPassManager &FPM,
+                llvm::OptimizationLevel) {
+            FPM.addPass(ShortVectorLoadsPass());
+        });
+    }
+    register_execution_scope_passes(PB);
     llvm::ModulePassManager MPM = PB.buildPerModuleDefaultPipeline(llvm_opt_level);
     if (level == OptLevel::O3) {
         // Late simplifications expose invariant conditions guarding descriptor loads.
@@ -1916,7 +2015,8 @@ void LLVMEvaluator::opt(llvm::Module &m) {
     builder.LoopVectorize = loopVectorize;
     builder.SLPVectorize = slpVectorize;
     builder.populateFunctionPassManager(fpm);
-    builder.populateModulePassManager(mpm);
+    ConditionalLastValuePassAdder adder(mpm);
+    builder.populateModulePassManager(adder);
     fpm.doInitialization();
     for (llvm::Function &func : m) {
         fpm.run(func);
@@ -2021,6 +2121,10 @@ void LLVMEvaluator::opt(llvm::Module &m) {
     // refinement. So the expansion runs after every IR optimization.
     for (llvm::Function &f : m) {
         expand_reciprocal_sqrt(f, TM->getTargetTriple());
+        split_descriptor_loads(f);
+        unprotect_short_vector_loads(f);
+        separate_accumulated_products(f, *TM);
+        expand_extremum_intrinsics(f);
     }
 }
 

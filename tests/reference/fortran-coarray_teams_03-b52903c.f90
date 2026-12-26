@@ -18,6 +18,7 @@ integer(4) :: old_image
 type(__module_4_prif_prif_team_type) :: team
 integer(4) :: team_num
 call __module_4_prif_prif_init()
+call __module_4_prif_prif_this_image_no_coarray(this_image=__lfortran_caf_initial_image_index)
 call __module_4_prif_prif_sync_all()
 expected_image = [1, 2, 1, 2]
 old_image = lcompilers_prif_this_image()

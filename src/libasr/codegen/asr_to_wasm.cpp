@@ -4452,13 +4452,15 @@ Result<Vec<uint8_t>> asr_to_wasm_bytes_stream(ASR::TranslationUnit_t &asr,
 
     co.po.always_run = true;
     std::vector<std::string> passes = {"init_expr", "global_init",
-                "global_init_wire", "pass_array_by_data", "array_op",
+                "global_init_wire", "forall", "pass_array_by_data", "array_op",
                 "implied_do_loops", "print_arr", "select_case",
                 "nested_vars", "unused_functions", "intrinsic_function"};
     LCompilers::PassManager pass_manager;
     double cummulative_time_take_by_passes = 0.0;
     pass_manager.apply_passes(al, &asr, passes, co.po, diagnostics, cummulative_time_take_by_passes);
-
+    if (diagnostics.has_error()) {
+        return Error();
+    }
 
 #ifdef SHOW_ASR
     std::cout << LCompilers::pickle(asr, false /* use colors */, true /* indent */,

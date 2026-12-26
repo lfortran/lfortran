@@ -1,0 +1,5 @@
+semantic error: `event post` is only supported with --coarray=true
+ --> tests/errors/coarray_event_03.f90:6:5
+  |
+6 |     event post(ev)
+  |     ^^^^^^^^^^^^^^ 

@@ -1,0 +1,13 @@
+{
+    "basename": "asr-intrinsic_stmt_variable_01-1e5eaf0",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/intrinsic_stmt_variable_01.f90",
+    "infile_hash": "415fab22846b856904ed3d8119676b8d8e92df10472206435eb955b3",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-intrinsic_stmt_variable_01-1e5eaf0.stderr",
+    "stderr_hash": "249ca723725a1ef5567b82568e921985b5078b439efcc1a43502ee21",
+    "returncode": 1
+}

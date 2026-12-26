@@ -24,6 +24,7 @@ type(point) :: pt
 character(len=2, kind=1), save :: str = "hi"
 integer(4) :: val
 call __module_4_prif_prif_init()
+call __module_4_prif_prif_this_image_no_coarray(this_image=__lfortran_caf_initial_image_index)
 call __module_4_prif_prif_sync_all()
 me = lcompilers_prif_this_image()
 n_images = lcompilers_prif_num_images()
