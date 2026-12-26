@@ -6968,6 +6968,8 @@ RUN(NAME common_65 LABELS gfortran llvm EXTRAFILES common_65_mod.f90 common_65c.
 RUN(NAME common_array_section_01 LABELS gfortran llvm)
 RUN(NAME common_string_pointer_01 LABELS gfortran llvm)
 RUN(NAME common_data_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface --implicit-typing GFORTRAN_ARGS -std=legacy) # DATA for common blocks is not applied again in each call
+RUN(NAME data_pointer_01 LABELS gfortran llvm)
+RUN(NAME data_pointer_02 LABELS llvm) # not gfortran: GFortran 16.2 rejects these pointers in DATA (#22148)
 RUN(NAME data_common_01 LABELS gfortran llvm)
 RUN(NAME data_common_02 LABELS gfortran llvm EXTRAFILES data_common_02_count.f90 data_common_02_block_data.f90)
 RUN(NAME common_substring_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)

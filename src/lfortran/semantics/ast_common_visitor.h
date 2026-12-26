@@ -7409,6 +7409,31 @@ public:
         }
     }
 
+    // The pointer that a DATA object names as a whole, or nullptr. A variable
+    // that EQUIVALENCE lowers to a pointer is not one.
+    ASR::Variable_t* data_pointer_variable(ASR::expr_t* object) {
+        if (!ASR::is_a<ASR::Var_t>(*object)) return nullptr;
+        ASR::Variable_t* v = ASRUtils::expr_to_variable_or_null(object);
+        return v && ASRUtils::is_pointer(v->m_type)
+            && equivalence_aliases.count(v) == 0 ? v : nullptr;
+    }
+
+    // Gives a local pointer of a procedure or BLOCK its initial association
+    // `value`, null() or a target, as `=> value` in its declaration does: it
+    // is made once, not at each call. Returns false for any other object.
+    bool set_data_local_pointer_value(ASR::expr_t* object, ASR::expr_t* value) {
+        ASR::Variable_t* v = data_pointer_variable(object);
+        if (!v || v->m_common_block != nullptr
+                || v->m_intent != ASR::intentType::Local
+                || !is_data_saved_local_owner(ASRUtils::get_asr_owner(&v->base))
+                || !(ASR::is_a<ASR::PointerNullConstant_t>(*value)
+                    || ASRUtils::is_pointer_association_initializer(value))) {
+            return false;
+        }
+        set_data_initial_value(v, value);
+        return data_object_has_initial_value(object);
+    }
+
     void handle_array_data_stmt(const AST::DataStmt_t &x, const DataValueList& values, ASR::ttype_t* obj_type, ASR::expr_t* object, size_t &curr_value) {
         ASR::ttype_t* array_ttype = ASRUtils::type_get_past_allocatable(
             ASRUtils::type_get_past_pointer(obj_type));
@@ -9566,7 +9591,8 @@ public:
                 ? ASRUtils::expr_to_variable_or_null(ASR::down_cast<ASR::ArrayItem_t>(object)->m_v)
                 : ASRUtils::expr_to_variable_or_null(object);
             push_data_runtime_stmts(target_var, {assign_stmt}, x.base.base.loc);
-        } else if (!is_common_null_pointer(object, expression_value)) {
+        } else if (!is_common_null_pointer(object, expression_value)
+                && !set_data_local_pointer_value(object, expression_value)) {
             ASR::stmt_t* assoc_stmt = ASRUtils::STMT(ASRUtils::make_Associate_t_util(al, x.base.base.loc, object, expression_value)); 
             current_body->push_back(al, assoc_stmt);
         }
