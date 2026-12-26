@@ -31449,38 +31449,55 @@ public:
         return ASR::make_PointerToCPtr_t(al, x.base.base.loc, v_Var, type, nullptr);
     }
 
-    ASR::asr_t* create_CSizeOf(const AST::FuncCallOrArray_t& x) {
-        Vec<ASR::expr_t*> args;
-        std::vector<std::string> kwarg_names = {"X"};
-        handle_intrinsic_node_args(x, args, kwarg_names, 1, 1, std::string("c_sizeof"));
-        ASR::expr_t *arg = args[0];
+    // The size of `arg` in bytes. The number of elements of an array whose shape
+    // is not known at compile time is computed at run time.
+    ASR::asr_t* make_size_in_bytes(const Location &loc, ASR::expr_t *arg,
+            const std::string &intrinsic_name) {
         ASR::ttype_t *arg_type = ASRUtils::expr_type(arg);
+        if (ASRUtils::is_assumed_size_array(arg_type)) {
+            diag.add(diag::Diagnostic(
+                "argument of `" + intrinsic_name + "` must not be an assumed-size array",
+                diag::Level::Error, diag::Stage::Semantic, {
+                    diag::Label("", {arg->base.loc})}));
+            throw SemanticAbort();
+        }
         ASR::ttype_t *size_type = ASRUtils::TYPE(
-            ASR::make_Integer_t(al, x.base.base.loc, 8));
+            ASR::make_Integer_t(al, loc, 8));
+        // The size of a derived type is computed from its declaration: the
+        // type alone has no inherited components, and does not say how its
+        // character components are stored.
+        int64_t element_size = ASRUtils::get_expr_element_byte_size(arg);
         if (ASRUtils::is_array(arg_type) &&
                 !ASRUtils::is_fixed_size_array(arg_type)) {
             ASR::ttype_t *element_type = ASRUtils::extract_type(arg_type);
             ASR::expr_t *element_value = nullptr;
-            int64_t element_size = ASRUtils::get_type_byte_size(element_type);
             if (element_size > 0) {
                 element_value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                    al, x.base.base.loc, element_size, size_type));
+                    al, loc, element_size, size_type));
             }
             ASR::expr_t *element_bytes = ASRUtils::EXPR(ASR::make_SizeOfType_t(
-                al, x.base.base.loc, element_type, size_type, element_value));
+                al, loc, element_type, size_type, element_value));
             ASR::expr_t *array_size = ASRUtils::EXPR(ASRUtils::make_ArraySize_t_util(
-                al, x.base.base.loc, arg, nullptr, size_type, nullptr, false));
-            return ASR::make_IntegerBinOp_t(al, x.base.base.loc,
+                al, loc, arg, nullptr, size_type, nullptr, false));
+            return ASR::make_IntegerBinOp_t(al, loc,
                 array_size, ASR::binopType::Mul, element_bytes, size_type, nullptr);
         }
         ASR::expr_t *value = nullptr;
-        int64_t type_size = ASRUtils::get_type_byte_size(arg_type);
-        if (type_size > 0) {
+        if (element_size > 0) {
+            int64_t n_elements = ASRUtils::is_array(arg_type)
+                ? ASRUtils::get_fixed_size_of_array(arg_type) : 1;
             value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                al, x.base.base.loc, type_size, size_type));
+                al, loc, n_elements * element_size, size_type));
         }
-        return ASR::make_SizeOfType_t(al, x.base.base.loc, arg_type,
+        return ASR::make_SizeOfType_t(al, loc, arg_type,
             size_type, value);
+    }
+
+    ASR::asr_t* create_CSizeOf(const AST::FuncCallOrArray_t& x) {
+        Vec<ASR::expr_t*> args;
+        std::vector<std::string> kwarg_names = {"X"};
+        handle_intrinsic_node_args(x, args, kwarg_names, 1, 1, std::string("c_sizeof"));
+        return make_size_in_bytes(x.base.base.loc, args[0], "c_sizeof");
     }
 
     ASR::asr_t* create_IeeeSelectedRealKind(const AST::FuncCallOrArray_t& x) {
@@ -31588,18 +31605,7 @@ public:
         Vec<ASR::expr_t*> args;
         std::vector<std::string> kwarg_names = {"X"};
         handle_intrinsic_node_args(x, args, kwarg_names, 1, 1, std::string("sizeof"));
-        ASR::expr_t *arg = args[0];
-        ASR::ttype_t *arg_type = ASRUtils::expr_type(arg);
-        ASR::ttype_t *size_type = ASRUtils::TYPE(
-            ASR::make_Integer_t(al, x.base.base.loc, 8));
-        ASR::expr_t *value = nullptr;
-        int64_t type_size = ASRUtils::get_type_byte_size(arg_type);
-        if (type_size > 0) {
-            value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                al, x.base.base.loc, type_size, size_type));
-        }
-        return ASR::make_SizeOfType_t(al, x.base.base.loc, arg_type,
-            size_type, value);
+        return make_size_in_bytes(x.base.base.loc, args[0], "sizeof");
     }
 
     static bool is_loc_addressable(ASR::expr_t* expr) {
