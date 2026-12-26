@@ -108,6 +108,46 @@ namespace {
         return ASR::down_cast<ASR::If_t>(fn->m_body[0]);
     }
 
+    // An initializer in `scope` that holds only its run-once guard `guard_name`.
+    ASR::Function_t* make_init_function(Allocator &al, const Location &loc,
+            SymbolTable *scope, const std::string &name,
+            const std::string &guard_name, bool in_module,
+            bool defined_elsewhere) {
+        ASRUtils::ASRBuilder b(al, loc);
+        std::string fn_name = scope->get_unique_name(name, false);
+        SymbolTable *fn_symtab = al.make_new<SymbolTable>(scope);
+
+        Vec<ASR::stmt_t*> body; body.reserve(al, 1);
+        if (!defined_elsewhere) {
+            // The guard of a module is one of its variables. Two libraries can
+            // contain the same module, and the system can then use one copy of
+            // its variables for both. The guard has to belong to the same copy
+            // as the variables whose initialization it records. Any other guard
+            // is a saved local of the initializer.
+            ASR::expr_t *guard = make_run_once_guard(al,
+                in_module ? scope : fn_symtab, loc,
+                in_module ? scope->get_unique_name(guard_name, false)
+                    : guard_name);
+            body.push_back(al, b.If(b.Not(guard),
+                {mark_run_stmt(al, guard, loc)}, {}));
+        }
+
+        // A module procedure, when a module owns it: that is what gives the
+        // declaration of one defined in another object file the same link name
+        // as the definition there.
+        ASR::asr_t *fn = ASRUtils::make_Function_t_util(al, loc, fn_symtab,
+            s2c(al, fn_name), nullptr, 0, nullptr, 0,
+            body.p, body.n, nullptr,
+            defined_elsewhere ? ASR::abiType::ExternalUndefined : ASR::abiType::Source,
+            ASR::accessType::Public,
+            defined_elsewhere ? ASR::deftypeType::Interface
+                              : ASR::deftypeType::Implementation, nullptr,
+            false, false, in_module, false, false, nullptr, 0,
+            false, false, false, nullptr);
+        scope->add_symbol(fn_name, ASR::down_cast<ASR::symbol_t>(fn));
+        return ASR::down_cast<ASR::Function_t>(ASR::down_cast<ASR::symbol_t>(fn));
+    }
+
 } // anonymous namespace
 
 ASR::Function_t* get_or_create_global_init(Allocator &al,
@@ -121,45 +161,23 @@ ASR::Function_t* get_or_create_global_init(Allocator &al,
         return ASR::down_cast<ASR::Function_t>(sym);
     }
 
-    const Location &loc = unit.base.base.loc;
-    ASRUtils::ASRBuilder b(al, loc);
-    std::string fn_name = scope->get_unique_name(
-        global_init_prefix + owner_name(unit, owner), false);
-    SymbolTable *fn_symtab = al.make_new<SymbolTable>(scope);
-
-    // A module procedure, when a module owns it: that is what gives the
-    // declaration of one defined in another object file the same link name as
-    // the definition there.
     bool in_module = owner != (ASR::asr_t*)&unit
         && ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(owner));
+    std::string name = owner_name(unit, owner);
+    ASR::Function_t *fn = make_init_function(al, unit.base.base.loc, scope,
+        global_init_prefix + name,
+        global_init_guard_name + (in_module ? "_" + name : ""), in_module,
+        defined_elsewhere);
+    *global_init = fn->m_name;
+    return fn;
+}
 
-    Vec<ASR::stmt_t*> body; body.reserve(al, 1);
-    if (!defined_elsewhere) {
-        // The guard of a module is one of its variables. Two libraries can
-        // contain the same module, and the system can then use one copy of its
-        // variables for both. The guard has to belong to the same copy as the
-        // variables whose initialization it records. Any other guard is a saved
-        // local of the initializer.
-        ASR::expr_t *guard = make_run_once_guard(al,
-            in_module ? scope : fn_symtab, loc,
-            in_module ? scope->get_unique_name(global_init_guard_name + "_"
-                    + owner_name(unit, owner), false)
-                : global_init_guard_name);
-        body.push_back(al, b.If(b.Not(guard),
-            {mark_run_stmt(al, guard, loc)}, {}));
-    }
-    ASR::asr_t *fn = ASRUtils::make_Function_t_util(al, loc, fn_symtab,
-        s2c(al, fn_name), nullptr, 0, nullptr, 0,
-        body.p, body.n, nullptr,
-        defined_elsewhere ? ASR::abiType::ExternalUndefined : ASR::abiType::Source,
-        ASR::accessType::Public,
-        defined_elsewhere ? ASR::deftypeType::Interface
-                          : ASR::deftypeType::Implementation, nullptr,
-        false, false, in_module, false, false, nullptr, 0,
-        false, false, false, nullptr);
-    scope->add_symbol(fn_name, ASR::down_cast<ASR::symbol_t>(fn));
-    *global_init = s2c(al, fn_name);
-    return ASR::down_cast<ASR::Function_t>(ASR::down_cast<ASR::symbol_t>(fn));
+ASR::Function_t* create_procedure_coarrays_init(Allocator &al,
+        ASR::TranslationUnit_t &unit, ASR::Module_t *m) {
+    std::string name = m->m_name;
+    return make_init_function(al, unit.base.base.loc, m->m_symtab,
+        "__lfortran_coarray_init_" + name,
+        "__lfortran_coarray_init_done_" + name, true, false);
 }
 
 ASR::stmt_t* register_init_stmt(Allocator &al, const Location &loc,

@@ -63,6 +63,12 @@ namespace LCompilers {
             ASR::TranslationUnit_t &unit, ASR::asr_t *owner,
             bool defined_elsewhere = false);
 
+        // Create an initializer of `m` besides the one that `m` names, for the
+        // saved coarrays of its procedures. Another translation unit does not
+        // see these, so it cannot know that they need the coarray runtime.
+        ASR::Function_t* create_procedure_coarrays_init(Allocator &al,
+            ASR::TranslationUnit_t &unit, ASR::Module_t *m);
+
         // The statement that registers the initializer `init`: the main
         // program runs the registered ones.
         ASR::stmt_t* register_init_stmt(Allocator &al, const Location &loc,

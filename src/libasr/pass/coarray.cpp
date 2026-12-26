@@ -78,6 +78,9 @@ class PRIFInterface {
         Allocator &al;
         ASR::TranslationUnit_t &unit;
         bool separate_compilation;
+        // Whether the coarrays of module procedures get an initializer of
+        // their own, which the target's startup registers
+        bool register_procedure_coarrays;
 
         ASR::symbol_t* get_or_create_dummy_struct(const Location &loc, std::string &struct_name) {
             SymbolTable *global_scope = unit.m_symtab;
@@ -843,9 +846,11 @@ class PRIFInterface {
         bool logical_short_circuit = false;
 
         PRIFInterface(Allocator &al_, ASR::TranslationUnit_t &unit_,
-                bool separate_compilation_)
+                const PassOptions &options)
             : al(al_), unit(unit_),
-              separate_compilation(separate_compilation_) {
+              separate_compilation(options.separate_compilation),
+              register_procedure_coarrays(options.startup_initializers
+                && ASRUtils::initializes_modules_at_startup(unit_, options)) {
                 saved_coarrays.reserve(al, 0);
             }
 
@@ -3441,6 +3446,36 @@ class PRIFInterface {
             }
         }
 
+        // Make the initializer `fn` start the coarray runtime and allocate the
+        // saved coarrays `indices`.
+        void fill_saved_coarray_init(ASR::Function_t *fn,
+                const std::vector<size_t> &indices, const Location &loc) {
+            Vec<ASR::stmt_t*> body;
+            body.reserve(al, indices.size() * 3 + 1);
+            // prif_init is idempotent and this initializer can be the
+            // first thing in the program that needs the runtime.
+            emit_prif_init_call(loc, body);
+            emit_saved_coarray_inits(indices, fn->m_symtab, loc, body);
+            // Ahead of whatever the initializer already holds: an
+            // initialization can read a coarray, as `integer, pointer ::
+            // ptr => co_var` does, so the storage has to exist first.
+            std::vector<ASR::stmt_t*> stmts;
+            for (size_t j = 0; j < body.n; j++) stmts.push_back(body[j]);
+            ASRUtils::global_init_prepend_stmts(al, fn, stmts);
+        }
+
+        // Whether `sc` belongs to a procedure of a module, and is allocated by
+        // an initializer of its own. In the module's initializer, it would make
+        // the initialization of ordinary variables need the coarray runtime,
+        // which other translation units cannot see.
+        bool has_own_initializer(const SavedCoarray &sc) {
+            if (!register_procedure_coarrays
+                    || sc.owner == (ASR::asr_t*)&unit) return false;
+            ASR::symbol_t *owner = ASR::down_cast<ASR::symbol_t>(sc.owner);
+            return ASR::is_a<ASR::Module_t>(*owner)
+                && sc.decl_scope != ASRUtils::symbol_symtab(owner);
+        }
+
         // Put every saved coarray's allocation into the startup initializer of
         // the program unit that declares it. Those initializers are called
         // from ASR — a module's from the program that uses it — so nothing
@@ -3449,16 +3484,36 @@ class PRIFInterface {
             if (saved_coarrays.n == 0) return;
             std::vector<ASR::asr_t*> owners;
             std::map<ASR::asr_t*, std::vector<size_t>> by_owner;
+            std::vector<ASR::Function_t*> registered;
+            std::map<ASR::asr_t*, std::vector<size_t>> of_procedures;
             for (size_t i = 0; i < saved_coarrays.n; i++) {
                 ASR::asr_t *owner = saved_coarrays.p[i].owner;
+                if (has_own_initializer(saved_coarrays.p[i])) {
+                    if (!coarrays_defined_elsewhere(owner)) {
+                        of_procedures[owner].push_back(i);
+                    }
+                    continue;
+                }
                 if (by_owner.find(owner) == by_owner.end()) owners.push_back(owner);
                 by_owner[owner].push_back(i);
             }
+            for (size_t i = 0; i < saved_coarrays.n; i++) {
+                ASR::asr_t *owner = saved_coarrays.p[i].owner;
+                // In the order of the declarations, once for each module
+                if (!of_procedures.count(owner)
+                        || of_procedures[owner][0] != i) continue;
+                ASR::Function_t *fn = ASRUtils::create_procedure_coarrays_init(
+                    al, unit, ASR::down_cast<ASR::Module_t>(
+                        ASR::down_cast<ASR::symbol_t>(owner)));
+                fill_saved_coarray_init(fn, of_procedures[owner], loc);
+                registered.push_back(fn);
+            }
+            ASR::asr_t *tu = (ASR::asr_t*)&unit;
+            if (by_owner.count(tu) || !registered.empty()) {
+                generate_tu_init_function(loc, by_owner[tu], registered);
+            }
             for (ASR::asr_t *owner : owners) {
-                if (owner == (ASR::asr_t*)&unit) {
-                    generate_tu_init_function(loc, by_owner[owner]);
-                    continue;
-                }
+                if (owner == tu) continue;
                 if (coarrays_defined_elsewhere(owner)) {
                     // Name the initializer the defining object file emits, so
                     // the call the global-init pass adds to the program
@@ -3468,18 +3523,7 @@ class PRIFInterface {
                 }
                 ASR::Function_t *fn = ASRUtils::get_or_create_global_init(
                     al, unit, owner);
-                Vec<ASR::stmt_t*> body;
-                body.reserve(al, by_owner[owner].size() * 3 + 1);
-                // prif_init is idempotent and this initializer can be the
-                // first thing in the program that needs the runtime.
-                emit_prif_init_call(loc, body);
-                emit_saved_coarray_inits(by_owner[owner], fn->m_symtab, loc, body);
-                // Ahead of whatever the initializer already holds: an
-                // initialization can read a coarray, as `integer, pointer ::
-                // ptr => co_var` does, so the storage has to exist first.
-                std::vector<ASR::stmt_t*> stmts;
-                for (size_t j = 0; j < body.n; j++) stmts.push_back(body[j]);
-                ASRUtils::global_init_prepend_stmts(al, fn, stmts);
+                fill_saved_coarray_init(fn, by_owner[owner], loc);
             }
             std::set<std::string> modules;
             for (ASR::asr_t *owner : owners) {
@@ -3541,8 +3585,10 @@ class PRIFInterface {
         // A saved coarray of an external procedure belongs to no program unit,
         // so nothing in Fortran can call its initializer: the translation unit
         // names it and each backend runs it the way that target starts up.
+        // It also registers the initializers `registered`.
         void generate_tu_init_function(const Location &loc,
-                const std::vector<size_t> &indices) {
+                const std::vector<size_t> &indices,
+                const std::vector<ASR::Function_t*> &registered) {
             SymbolTable *global_scope = unit.m_symtab;
             std::string fn_name = get_tu_init_function_name(indices);
 
@@ -3552,17 +3598,24 @@ class PRIFInterface {
             SymbolTable *fn_symtab = al.make_new<SymbolTable>(global_scope);
 
             Vec<ASR::stmt_t*> body;
-            body.reserve(al, indices.size() * 3 + 1);
-
-            // prif_init() must run first since the target starts this before
-            // main(), before the program body's own prif_init call.
-            emit_prif_init_call(loc, body);
-
-            emit_saved_coarray_inits(indices, fn_symtab, loc, body);
-
+            body.reserve(al, indices.size() * 3 + 1 + registered.size());
             Vec<char*> deps; deps.reserve(al, 2);
-            deps.push_back(al, s2c(al, get_mangled_name("prif", "prif_init")));
-            deps.push_back(al, s2c(al, get_mangled_name("prif", "prif_allocate_coarray")));
+
+            if (!indices.empty()) {
+                // prif_init() must run first since the target starts this before
+                // main(), before the program body's own prif_init call.
+                emit_prif_init_call(loc, body);
+
+                emit_saved_coarray_inits(indices, fn_symtab, loc, body);
+
+                deps.push_back(al, s2c(al, get_mangled_name("prif", "prif_init")));
+                deps.push_back(al, s2c(al, get_mangled_name("prif", "prif_allocate_coarray")));
+            }
+            for (ASR::Function_t *fn : registered) {
+                body.push_back(al, ASRUtils::register_init_stmt(al, loc,
+                    get_symbol_in_scope(ASRUtils::symbol_parent_symtab(&fn->base),
+                        fn_symtab, &fn->base, loc)));
+            }
 
             ASR::asr_t *fn = ASRUtils::make_Function_t_util(
                 al, loc, fn_symtab, s2c(al, fn_name), deps.p, deps.n,
@@ -7032,7 +7085,7 @@ void pass_replace_coarray(Allocator &al, ASR::TranslationUnit_t &unit,
     if (po.coarray != true) {
         return;
     }
-    PRIFInterface prif(al, unit, po.separate_compilation);
+    PRIFInterface prif(al, unit, po);
     prif.logical_short_circuit = po.logical_short_circuit;
     // The `lcompilers_prif_*` helpers are defined in every translation unit
     // that needs them, so they must not be exported.
