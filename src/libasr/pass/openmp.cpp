@@ -12,6 +12,7 @@
 #include <libasr/pass/function_result_scope.h>
 #include <libasr/pass/intrinsic_function_registry.h>
 #include <libasr/pass/nested_vars.h>
+#include <libasr/pass/parallel_reduction.h>
 #include <libasr/pass/intrinsic_function_registry.h>
 
 #include <algorithm>
@@ -4736,47 +4737,8 @@ class ParallelRegionVisitor :
                 ASR::stmt_t* init_elem = reduction_identity_assignment(op, elem, loc);
                 return wrap_array_reduction_loops(target, indices, init_elem, loc);
             }
-            switch (op) {
-                case ASR::reduction_opType::ReduceAdd:
-                case ASR::reduction_opType::ReduceSub:
-                    return b.Assignment(target, b.constant_t(0.0, red_type));
-                case ASR::reduction_opType::ReduceMul:
-                    return b.Assignment(target, b.constant_t(1.0, red_type));
-                case ASR::reduction_opType::ReduceMAX:
-                    if (ASRUtils::is_integer(*red_type)) {
-                        int kind = ASRUtils::extract_kind_from_ttype_t(red_type);
-                        int64_t val = (kind == 8) ? std::numeric_limits<int64_t>::min()
-                            : static_cast<int64_t>(INT_MIN);
-                        return b.Assignment(target, b.i_t(val, red_type));
-                    } else if (ASRUtils::is_real(*red_type)) {
-                        int kind = ASRUtils::extract_kind_from_ttype_t(red_type);
-                        double val = (kind == 4) ? -static_cast<double>(std::numeric_limits<float>::max())
-                            : -std::numeric_limits<double>::max();
-                        return b.Assignment(target, b.f_t(val, red_type));
-                    }
-                    throw LCompilersException("Unsupported type for MAX reduction");
-                case ASR::reduction_opType::ReduceMIN:
-                    if (ASRUtils::is_integer(*red_type)) {
-                        int kind = ASRUtils::extract_kind_from_ttype_t(red_type);
-                        int64_t val = (kind == 8) ? std::numeric_limits<int64_t>::max()
-                            : static_cast<int64_t>(INT_MAX);
-                        return b.Assignment(target, b.i_t(val, red_type));
-                    } else if (ASRUtils::is_real(*red_type)) {
-                        int kind = ASRUtils::extract_kind_from_ttype_t(red_type);
-                        double val = (kind == 4) ? static_cast<double>(std::numeric_limits<float>::max())
-                            : std::numeric_limits<double>::max();
-                        return b.Assignment(target, b.f_t(val, red_type));
-                    }
-                    throw LCompilersException("Unsupported type for MIN reduction");
-                case ASR::reduction_opType::ReduceAND:
-                case ASR::reduction_opType::ReduceEQV:
-                    return b.Assignment(target, b.bool_t(true, red_type));
-                case ASR::reduction_opType::ReduceOR:
-                case ASR::reduction_opType::ReduceNEQV:
-                    return b.Assignment(target, b.bool_t(false, red_type));
-                default:
-                    throw LCompilersException("Unsupported reduction operation");
-            }
+            return b.Assignment(target,
+                parallel_reduction_identity(al, loc, op, red_type));
         }
 
         // Combine a thread's partial result `value` into `target`
@@ -4797,32 +4759,8 @@ class ParallelRegionVisitor :
                 ASR::stmt_t* combine_elem = reduction_combine(op, target_elem, value_elem, loc);
                 return wrap_array_reduction_loops(value, indices, combine_elem, loc);
             }
-            switch (op) {
-                case ASR::reduction_opType::ReduceAdd:
-                    return b.Assignment(target, b.Add(target, value));
-                case ASR::reduction_opType::ReduceSub:
-                    return b.Assignment(target, b.Sub(target, value));
-                case ASR::reduction_opType::ReduceMul:
-                    return b.Assignment(target, b.Mul(target, value));
-                case ASR::reduction_opType::ReduceMAX:
-                    return b.If(b.Lt(target, value), {b.Assignment(target, value)}, {});
-                case ASR::reduction_opType::ReduceMIN:
-                    return b.If(b.Gt(target, value), {b.Assignment(target, value)}, {});
-                case ASR::reduction_opType::ReduceAND:
-                    return b.Assignment(target, b.And(target, value));
-                case ASR::reduction_opType::ReduceOR:
-                    return b.Assignment(target, b.Or(target, value));
-                case ASR::reduction_opType::ReduceEQV:
-                    return b.Assignment(target, ASRUtils::EXPR(ASR::make_LogicalBinOp_t(al,
-                        loc, target, ASR::logicalbinopType::Eqv, value,
-                        ASRUtils::expr_type(target), nullptr)));
-                case ASR::reduction_opType::ReduceNEQV:
-                    return b.Assignment(target, ASRUtils::EXPR(ASR::make_LogicalBinOp_t(al,
-                        loc, target, ASR::logicalbinopType::NEqv, value,
-                        ASRUtils::expr_type(target), nullptr)));
-                default:
-                    throw LCompilersException("Unsupported reduction operation");
-            }
+            return parallel_reduction_combine(al, loc, op, target, value,
+                ASRUtils::expr_type(target));
         }
 
         void init_reduction_vars(Vec<ASR::OMPReduction_t*> reduction_clauses, const LCompilers::Location &loc) {

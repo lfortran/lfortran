@@ -775,7 +775,7 @@ void GpuOffloadVisitor::build_kernel_launch(const ASR::OMPRegion_t &region,
 
         Vec<ASR::stmt_t*> fold_body;
         fold_body.reserve(al, 1);
-        fold_body.push_back(al, gpu_reduction_combine(al, loc, r.op,
+        fold_body.push_back(al, parallel_reduction_combine(al, loc, r.op,
             scalar_var, slot, r.scalar_type));
 
         ASR::do_loop_head_t head;
