@@ -13502,9 +13502,10 @@ public:
                 }
                 ptr = llvm_utils->handle_global_nonallocatable_stringArray(
                     al, ASR::down_cast<ASR::Array_t>(v->m_type), arr_init, v->m_name);
-            } else if( !compiler_options.po.stack_arrays && array_size ) { // malloc for PointerArray
+            } else if( array_size && (!compiler_options.po.stack_arrays || is_array_of_strings) ) { // malloc for PointerArray
                 if(is_array_of_strings){
-                    ptr = create_and_setup_string_for_array(v->m_type, array_size, compiler_options.po.stack_arrays, v->m_name);
+                    // LLVMFinalize frees the characters, also with --stack-arrays
+                    ptr = create_and_setup_string_for_array(v->m_type, array_size, false, v->m_name);
                 } else {
                     llvm::DataLayout data_layout(module->getDataLayout());
                     uint64_t size = data_layout.getTypeAllocSize(type);
