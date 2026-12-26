@@ -11864,6 +11864,183 @@ int64_t get_type_byte_size(ASR::ttype_t* type) {
     return size;
 }
 
+bool decode_data_designator(ASR::expr_t* e, std::vector<ASR::symbol_t*>& parts,
+        std::vector<ASR::expr_t*>& indices) {
+    auto add_index = [&](ASR::expr_t* index) {
+        if (index) indices.push_back(index);
+    };
+    auto add_indices = [&](ASR::array_index_t* args, size_t n_args) {
+        for (size_t i = 0; i < n_args; i++) {
+            add_index(args[i].m_left);
+            add_index(args[i].m_right);
+            add_index(args[i].m_step);
+        }
+    };
+    while (true) {
+        switch (e->type) {
+            case ASR::exprType::Var: {
+                parts.push_back(symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(e)->m_v));
+                return true;
+            }
+            case ASR::exprType::ArrayPhysicalCast: {
+                e = ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg;
+                break;
+            }
+            case ASR::exprType::ArrayItem: {
+                ASR::ArrayItem_t* a = ASR::down_cast<ASR::ArrayItem_t>(e);
+                add_indices(a->m_args, a->n_args);
+                e = a->m_v;
+                break;
+            }
+            case ASR::exprType::ArraySection: {
+                ASR::ArraySection_t* a = ASR::down_cast<ASR::ArraySection_t>(e);
+                add_indices(a->m_args, a->n_args);
+                e = a->m_v;
+                break;
+            }
+            case ASR::exprType::StructInstanceMember: {
+                ASR::StructInstanceMember_t* m =
+                    ASR::down_cast<ASR::StructInstanceMember_t>(e);
+                parts.push_back(symbol_get_past_external(m->m_m));
+                e = m->m_v;
+                break;
+            }
+            case ASR::exprType::StringItem: {
+                ASR::StringItem_t* s = ASR::down_cast<ASR::StringItem_t>(e);
+                add_index(s->m_idx);
+                e = s->m_arg;
+                break;
+            }
+            case ASR::exprType::StringSection: {
+                ASR::StringSection_t* s = ASR::down_cast<ASR::StringSection_t>(e);
+                add_index(s->m_start);
+                add_index(s->m_end);
+                add_index(s->m_step);
+                e = s->m_arg;
+                break;
+            }
+            default: {
+                return false;
+            }
+        }
+    }
+}
+
+namespace {
+
+// Whether the variables (or components) `a` and `b` may share storage: they
+// are the same, either is a pointer (which includes an ASSOCIATE name and
+// EQUIVALENCE outside common blocks), both have TARGET, or they are in one
+// common block, but not both members of the same view of it, whose members are
+// laid out one after another.
+bool may_share_storage(ASR::symbol_t* a, ASR::symbol_t* b) {
+    if (a == b) return true;
+    if (!ASR::is_a<ASR::Variable_t>(*a) || !ASR::is_a<ASR::Variable_t>(*b)) return false;
+    ASR::Variable_t* u = ASR::down_cast<ASR::Variable_t>(a);
+    ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(b);
+    if (ASR::is_a<ASR::Pointer_t>(*u->m_type) || ASR::is_a<ASR::Pointer_t>(*v->m_type) ||
+            (u->m_target_attr && v->m_target_attr)) {
+        return true;
+    }
+    ASR::CommonBlock_t* uc = get_common_block(u);
+    ASR::CommonBlock_t* vc = get_common_block(v);
+    auto is_member = [&](ASR::CommonBlock_t* c, ASR::symbol_t* s) {
+        return std::find(c->m_members, c->m_members + c->n_members, s) !=
+            c->m_members + c->n_members;
+    };
+    return uc && vc && std::string(uc->m_link_name) == vc->m_link_name &&
+        (uc != vc || !is_member(uc, a) || !is_member(vc, b));
+}
+
+// Collects the variables and components whose values expressions use, and
+// whether they call a procedure that is not intrinsic, which may use any
+// variable.
+class UsedValues : public ASR::BaseWalkVisitor<UsedValues> {
+public:
+    std::vector<ASR::symbol_t*> symbols;
+    bool calls_procedure = false;
+
+    UsedValues() { visit_compile_time_value = false; }
+
+    void visit_Var(const ASR::Var_t& x) {
+        symbols.push_back(symbol_get_past_external(x.m_v));
+    }
+
+    void visit_StructInstanceMember(const ASR::StructInstanceMember_t& x) {
+        symbols.push_back(symbol_get_past_external(x.m_m));
+        visit_expr(*x.m_v);
+    }
+
+    void visit_FunctionCall(const ASR::FunctionCall_t& x) {
+        ASR::symbol_t* fn = symbol_get_past_external(x.m_name);
+        calls_procedure = calls_procedure || !ASR::is_a<ASR::Function_t>(*fn) ||
+            !is_intrinsic_function2(ASR::down_cast<ASR::Function_t>(fn));
+        ASR::BaseWalkVisitor<UsedValues>::visit_FunctionCall(x);
+    }
+
+    // The bounds of an array are not its value, which a READ defines, but
+    // the subscripts that designate the array are used.
+    void visit_inquiry(ASR::expr_t* array, ASR::expr_t* dim) {
+        std::vector<ASR::symbol_t*> parts;
+        std::vector<ASR::expr_t*> indices;
+        if (decode_data_designator(array, parts, indices)) {
+            for (ASR::expr_t* index : indices) visit_expr(*index);
+        } else {
+            visit_expr(*array);
+        }
+        if (dim) visit_expr(*dim);
+    }
+    void visit_ArrayBound(const ASR::ArrayBound_t& x) { visit_inquiry(x.m_v, x.m_dim); }
+    void visit_ArraySize(const ASR::ArraySize_t& x) { visit_inquiry(x.m_v, x.m_dim); }
+};
+
+// Collects the variables and components that the input items `values` define,
+// and the values used by their loops, subscripts and substring bounds.
+// Returns false if an item is not a data designator.
+bool collect_input_items(ASR::expr_t** values, size_t n_values,
+        std::vector<ASR::symbol_t*>& defined, UsedValues& used) {
+    for (size_t i = 0; i < n_values; i++) {
+        std::vector<ASR::expr_t*> uses;
+        if (ASR::is_a<ASR::ImpliedDoLoop_t>(*values[i])) {
+            ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(values[i]);
+            uses = {idl->m_var, idl->m_start, idl->m_end};
+            if (idl->m_increment) uses.push_back(idl->m_increment);
+            if (!collect_input_items(idl->m_values, idl->n_values, defined, used)) {
+                return false;
+            }
+        } else if (!decode_data_designator(values[i], defined, uses)) {
+            return false;
+        }
+        for (ASR::expr_t* e : uses) used.visit_expr(*e);
+    }
+    return true;
+}
+
+} // anonymous namespace
+
+bool input_items_may_locate(ASR::expr_t** values, size_t n_values,
+        ASR::expr_t** items, size_t n_items) {
+    if (n_values == 0) return false;
+    std::vector<ASR::symbol_t*> defined, items_defined;
+    UsedValues used, values_used;
+    if (!collect_input_items(values, n_values, defined, values_used) ||
+            !collect_input_items(items, n_items, items_defined, used)) {
+        return true;
+    }
+    if (used.calls_procedure) return true;
+    for (ASR::symbol_t* d : defined) {
+        for (ASR::symbol_t* u : used.symbols) {
+            if (may_share_storage(d, u)) return true;
+        }
+    }
+    return false;
+}
+
+bool input_items_depend_on_each_other(ASR::expr_t** values, size_t n_values) {
+    return input_items_may_locate(values, n_values, values, n_values);
+}
+
 size_t rectangular_loop_nest_depth(
         const std::vector<ASR::DoLoop_t*> &loops) {
     for (size_t level = 0; level < loops.size(); level++) {

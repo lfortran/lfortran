@@ -6409,9 +6409,23 @@ RUN(NAME read_unformatted_record_04 LABELS gfortran llvm) # a missing trailing r
 RUN(NAME read_implied_do_stride_1 LABELS gfortran llvm) # implied-do READ with a runtime non-unit or negative increment (#17309)
 RUN(NAME read_implied_do_substring_01 LABELS gfortran llvm) # substring items in unformatted and list-directed READ
 RUN(NAME read_implied_do_kind_1 LABELS gfortran llvm) # implied-do READ whose loop variable kind differs from its bounds
+RUN(NAME read_implied_do_last_value_01 LABELS gfortran llvm) # the variable of several implied-do loops of a READ keeps the value from the last one (#21561)
+RUN(NAME read_implied_do_large_01 LABELS gfortran llvm) # implied-do READ with constant bounds and many values compiles in reasonable time
 RUN(NAME read_inline_function_01 LABELS gfortran llvm) # with --fast, a function in the input list of a READ is not called before it
 RUN(NAME read_implied_do_auto_01 LABELS gfortran llvm) # implied-do READ into automatic arrays (#21229)
 RUN(NAME read_formatted_array_loop_01 LABELS gfortran llvm) # a formatted READ into an array in a loop does not use more stack on every iteration (#21414)
+RUN(NAME read_formatted_dependent_01 LABELS gfortran llvm) # formatted READ with loop bounds read by the same statement
+RUN(NAME read_formatted_dependent_02 LABELS gfortran llvm) # ... with subscripts, substring bounds and nested loops
+RUN(NAME read_formatted_dependent_03 LABELS gfortran llvm) # ... with IOSTAT=, END=, ERR=, SIZE= and ADVANCE='NO'
+RUN(NAME read_formatted_type_mismatch_01 LABELS gfortran llvm) # an edit descriptor that cannot read the type of the item
+RUN(NAME read_formatted_dependent_04 LABELS gfortran llvm) # ... with array sections located by earlier items
+RUN(NAME read_formatted_dependent_05 LABELS gfortran llvm) # a section after the implied-do loop whose variable it uses
+RUN(NAME read_formatted_dependent_06 LABELS gfortran llvm) # ... with operands that are evaluated before the statement
+RUN(NAME read_formatted_dependent_07 LABELS gfortran llvm) # ... with control edits after the last item, commas, bad fields, PAD= and SIZE=
+RUN(NAME read_legacy_array_section_01 LABELS gfortran llvm EXTRA_ARGS --legacy-array-sections) # sections of dummy arrays with the last dimension 1
+RUN(NAME read_section_bounds_01 LABELS gfortran llvm) # unformatted and list-directed READ of a section whose bounds use an earlier item
+RUN(NAME read_section_bounds_02 LABELS gfortran llvm) # ... of a type with a defined input procedure that is not accessible
+RUN(NAME openmp_read_formatted_01 LABELS gfortran llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME read_unconnected_unit_01 LABELS gfortran llvm)
 RUN(NAME write_direct_record_01 LABELS gfortran llvm) # REC= and record length of an unformatted direct access WRITE
 RUN(NAME write_direct_newline_01 LABELS gfortran llvm) # a newline character in the data of a formatted direct access WRITE
