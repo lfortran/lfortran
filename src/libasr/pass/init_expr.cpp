@@ -405,7 +405,9 @@ class InitExprVisitor : public ASR::CallReplacerOnExpressionsVisitor<InitExprVis
                     ASRUtils::expr_value(x.m_symbolic_value));
             if (is_unfolded_reshape && !is_flat_array_constructor(
                     ASR::down_cast<ASR::ArrayReshape_t>(symbolic_value)->m_array)) {
-                if (asr_owner && ASR::is_a<ASR::Program_t>(*asr_owner) &&
+                ImpliedDoLoopFinder loops;
+                loops.visit_expr(*symbolic_value);
+                if (loops.found && asr_owner && ASR::is_a<ASR::Program_t>(*asr_owner) &&
                         !is_static_global && !x.m_common_block &&
                         symbolic_value == x.m_symbolic_value) {
                     // Left as it is, the variable would silently be zero
