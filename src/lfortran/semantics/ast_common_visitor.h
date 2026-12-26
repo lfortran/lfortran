@@ -421,7 +421,13 @@ class ImpliedDoLoopValuesVisitor : public ASR::BaseWalkVisitor<ImpliedDoLoopValu
                 throw ImpliedDoLoopNotEvaluated();
             }
         }
-        if (x.m_step != nullptr || (start <= end && (start < 1
+        // The substring of an array element has the step 1
+        int64_t step = 1;
+        if (x.m_step != nullptr && !ASRUtils::extract_int64_from_constant(
+                &evaluate_constant_of<ASR::IntegerConstant_t>(*x.m_step)->base, step)) {
+            throw ImpliedDoLoopNotEvaluated();
+        }
+        if (step != 1 || (start <= end && (start < 1
                 || end > static_cast<int64_t>(characters.size())))) {
             throw ImpliedDoLoopNotEvaluated();
         }
