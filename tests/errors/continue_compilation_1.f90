@@ -7757,3 +7757,16 @@ subroutine cc1_equivalence_substring_common()
     equivalence (s(2:9), a)  ! {Error} Substring end index exceeds the string length
     equivalence (s(:n), b)  ! {Error} the bounds of a substring in EQUIVALENCE must be constant
 end subroutine
+
+subroutine cc1_associate_component_of_element(w)
+    type :: cc1_acoe_item
+        character(6) :: c
+    end type cc1_acoe_item
+    type :: cc1_acoe_box
+        type(cc1_acoe_item) :: a(3)
+    end type cc1_acoe_box
+    type(cc1_acoe_box) :: w(:)
+    associate (q => w%a(2)%c)  ! {Error} a character component of an element of an array component of an array is not supported yet as a selector in ASSOCIATE
+        q(1) = "x"
+    end associate
+end subroutine cc1_associate_component_of_element

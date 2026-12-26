@@ -6722,6 +6722,192 @@ public:
         }
     }
 
+    // An associate name for a character component of an array of derived type,
+    // such as `associate (q => a%c)`. The strings of the elements are stored
+    // apart from each other, so that an array descriptor cannot describe them.
+    // The pointer `base` is associated with the array `a` instead, and
+    // references to the associate name become references to the component:
+    // `q` is `base%c` and `q(i)` is `base(i)%c`.
+    struct ComponentAssociateName {
+        ASR::expr_t* base; // Var of the pointer
+        ASR::expr_t* selector; // the components, from the outermost inwards
+    };
+
+    // The associate names of the enclosing ASSOCIATE constructs
+    std::map<ASR::symbol_t*, ComponentAssociateName> component_associate_names;
+
+    // The array of derived type whose elements the character component
+    // `selector` is taken from, or nullptr if it is not such a component or
+    // if a descriptor cannot describe the array either
+    static ASR::expr_t* array_of_character_component(ASR::expr_t* selector) {
+        if (!ASRUtils::is_character(*ASRUtils::expr_type(selector))) {
+            return nullptr;
+        }
+        ASR::expr_t* base = selector;
+        while (ASR::is_a<ASR::StructInstanceMember_t>(*base) &&
+                ASRUtils::is_array(ASRUtils::expr_type(
+                    ASR::down_cast<ASR::StructInstanceMember_t>(base)->m_v))) {
+            base = ASR::down_cast<ASR::StructInstanceMember_t>(base)->m_v;
+        }
+        if (base == selector) {
+            return nullptr;
+        }
+        if (ASR::is_a<ASR::ArraySection_t>(*base)) {
+            ASR::ArraySection_t* section = ASR::down_cast<ASR::ArraySection_t>(base);
+            ASR::expr_t* array = section->m_v;
+            bool component_of_array = ASR::is_a<ASR::StructInstanceMember_t>(*array) &&
+                ASRUtils::is_array(ASRUtils::expr_type(
+                    ASR::down_cast<ASR::StructInstanceMember_t>(array)->m_v));
+            return ASRUtils::is_array_indexed_with_array_indices(section) ||
+                component_of_array ? nullptr : base;
+        }
+        return ASR::is_a<ASR::Var_t>(*base) ||
+            ASR::is_a<ASR::StructInstanceMember_t>(*base) ? base : nullptr;
+    }
+
+    // Replaces references to the associate names in `names`
+    class ComponentAssociateNameReplacer :
+            public ASR::BaseExprReplacer<ComponentAssociateNameReplacer> {
+        using Base = ASR::BaseExprReplacer<ComponentAssociateNameReplacer>;
+
+        Allocator& al;
+        const std::map<ASR::symbol_t*, ComponentAssociateName>& names;
+
+        const ComponentAssociateName* find(ASR::expr_t* x) const {
+            if (!ASR::is_a<ASR::Var_t>(*x)) {
+                return nullptr;
+            }
+            auto it = names.find(ASR::down_cast<ASR::Var_t>(x)->m_v);
+            return it == names.end() ? nullptr : &it->second;
+        }
+
+        // The type of the elements `elements` of an array with elements of
+        // the type of `component`
+        ASR::ttype_t* type_of_elements(ASR::expr_t* component,
+                ASR::ttype_t* elements) {
+            ASR::ttype_t* type = ASRUtils::extract_type(
+                ASRUtils::expr_type(component));
+            elements = ASRUtils::type_get_past_allocatable_pointer(elements);
+            if (!ASRUtils::is_array(elements)) {
+                return type;
+            }
+            ASR::Array_t* array = ASR::down_cast<ASR::Array_t>(elements);
+            return ASRUtils::TYPE(ASR::make_Array_t(al, elements->base.loc, type,
+                array->m_dims, array->n_dims, array->m_physical_type,
+                array->m_memory_space));
+        }
+
+        // The components `selector` of `base`, whose shape is that of `type`
+        ASR::expr_t* component(ASR::expr_t* selector, ASR::expr_t* base,
+                ASR::ttype_t* type) {
+            ASR::StructInstanceMember_t* member =
+                ASR::down_cast<ASR::StructInstanceMember_t>(selector);
+            if (ASR::is_a<ASR::StructInstanceMember_t>(*member->m_v) &&
+                    ASRUtils::is_array(ASRUtils::expr_type(
+                        ASR::down_cast<ASR::StructInstanceMember_t>(member->m_v)->m_v))) {
+                base = component(member->m_v, base, type);
+            }
+            return ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al,
+                base->base.loc, base, member->m_m,
+                type_of_elements(selector, type), nullptr));
+        }
+
+    public:
+        ComponentAssociateNameReplacer(Allocator& al,
+            const std::map<ASR::symbol_t*, ComponentAssociateName>& names)
+            : al{al}, names{names} {}
+
+        void replace_Var(ASR::Var_t* x) {
+            if (const ComponentAssociateName* name = find(&x->base)) {
+                *current_expr = component(name->selector, name->base,
+                    ASRUtils::expr_type(name->base));
+            }
+        }
+
+        void replace_ArrayItem(ASR::ArrayItem_t* x) {
+            const ComponentAssociateName* name = find(x->m_v);
+            if (name) {
+                x->m_v = name->base;
+            }
+            Base::replace_ArrayItem(x);
+            if (name) {
+                ASR::ttype_t* type = x->m_type;
+                x->m_type = type_of_elements(name->base, type);
+                *current_expr = component(name->selector, &x->base, type);
+            }
+        }
+
+        void replace_ArraySection(ASR::ArraySection_t* x) {
+            const ComponentAssociateName* name = find(x->m_v);
+            if (name) {
+                x->m_v = name->base;
+            }
+            Base::replace_ArraySection(x);
+            if (name) {
+                ASR::ttype_t* type = x->m_type;
+                x->m_type = type_of_elements(name->base, type);
+                *current_expr = component(name->selector, &x->base, type);
+            }
+        }
+
+        void replace_ArraySize(ASR::ArraySize_t* x) {
+            if (const ComponentAssociateName* name = find(x->m_v)) {
+                x->m_v = name->base;
+            }
+            Base::replace_ArraySize(x);
+        }
+
+        void replace_ArrayBound(ASR::ArrayBound_t* x) {
+            if (const ComponentAssociateName* name = find(x->m_v)) {
+                x->m_v = name->base;
+            }
+            Base::replace_ArrayBound(x);
+        }
+    };
+
+    // Replaces references to the associate names in statements, and in the
+    // BLOCK and ASSOCIATE constructs nested in them
+    class ComponentAssociateNameVisitor :
+            public ASR::CallReplacerOnExpressionsVisitor<ComponentAssociateNameVisitor> {
+        using Base = ASR::CallReplacerOnExpressionsVisitor<ComponentAssociateNameVisitor>;
+
+        Allocator& al;
+        ComponentAssociateNameReplacer replacer;
+
+    public:
+        ComponentAssociateNameVisitor(Allocator& al,
+                const std::map<ASR::symbol_t*, ComponentAssociateName>& names)
+                : al{al}, replacer{al, names} {
+            visit_expr_after_replacement = false;
+        }
+
+        void call_replacer() {
+            if (*current_expr) {
+                replacer.current_expr = current_expr;
+                replacer.replace_expr(*current_expr);
+            }
+        }
+
+        void visit_BlockCall(const ASR::BlockCall_t& x) {
+            visit_symbol(*x.m_m);
+        }
+
+        void visit_AssociateBlockCall(const ASR::AssociateBlockCall_t& x) {
+            visit_symbol(*x.m_m);
+        }
+
+        void visit_Variable(const ASR::Variable_t& x) {
+            Base::visit_Variable(x);
+            ASR::Variable_t& variable = const_cast<ASR::Variable_t&>(x);
+            SetChar dependencies;
+            dependencies.reserve(al, 1);
+            ASRUtils::collect_variable_dependencies(al, dependencies,
+                x.m_type, x.m_symbolic_value, x.m_value, x.m_name);
+            variable.m_dependencies = dependencies.p;
+            variable.n_dependencies = dependencies.size();
+        }
+    };
+
     void visit_AssociateBlock(const AST::AssociateBlock_t& x) {
         SymbolTable* new_scope = al.make_new<SymbolTable>(current_scope);
         std::string name = current_scope->get_unique_name("associate_block");
@@ -6729,6 +6915,7 @@ public:
                                         new_scope, s2c(al, name), nullptr, 0);
         Vec<ASR::stmt_t*> body;
         body.reserve(al, x.n_body);
+        std::map<ASR::symbol_t*, ComponentAssociateName> component_names;
         // Copies the values of associate names back to their selectors
         Vec<ASR::stmt_t*> copy_back_stmts;
         copy_back_stmts.reserve(al, 0);
@@ -6742,6 +6929,13 @@ public:
                 throw SemanticAbort();
             }
             this->visit_expr(*x.m_syms[i].m_initializer);
+            if (!component_associate_names.empty()) {
+                ASR::expr_t* selector = ASRUtils::EXPR(tmp);
+                ComponentAssociateNameReplacer replacer(al, component_associate_names);
+                replacer.current_expr = &selector;
+                replacer.replace_expr(selector);
+                tmp = &selector->base;
+            }
             ASR::expr_t* tmp_expr = ASRUtils::EXPR(tmp);
             ASR::ttype_t* tmp_type = ASRUtils::expr_type(tmp_expr);
             // A function reference whose result is not a data pointer is an
@@ -6751,6 +6945,8 @@ public:
                 !ASRUtils::is_pointer(tmp_type);
             bool create_associate_stmt = false;
             bool copy_back = false;
+            // Set if the selector is a character component of this array
+            ASR::expr_t* component_array = nullptr;
             bool selector_is_constant = ASRUtils::is_value_constant(tmp_expr) ||
                 selector_has_constant_or_non_definable_base(tmp_expr);
 
@@ -6774,7 +6970,25 @@ public:
                 } else if (ASR::is_a<ASR::StructInstanceMember_t>(*tmp_expr)) {
                     ASR::StructInstanceMember_t* sim = ASR::down_cast<ASR::StructInstanceMember_t>(tmp_expr);
                     if (!selector_is_constant && !ASRUtils::is_value_constant(sim->m_value)) {
-                        create_associate_stmt = true;
+                        component_array = array_of_character_component(tmp_expr);
+                        if (component_array == nullptr &&
+                                ASRUtils::is_character(*sim->m_type) &&
+                                ASRUtils::is_array(ASRUtils::expr_type(sim->m_v))) {
+                            if (ASRUtils::get_vector_subscripted_struct_base(tmp_expr) == nullptr) {
+                                diag.add(Diagnostic(
+                                    "a character component of an element of an array component of "
+                                    "an array is not supported yet as a selector in ASSOCIATE",
+                                    Level::Error, Stage::Semantic, {
+                                        Label("", {tmp_expr->base.loc})
+                                    }));
+                                throw SemanticAbort();
+                            }
+                            // The associate name holds a copy of the strings
+                            // that a vector subscript selects. It cannot be
+                            // defined, so nothing is copied back.
+                            copy_back = true;
+                        }
+                        create_associate_stmt = !copy_back;
                         tmp_type = sim->m_type;
                     }
                 } else if (ASR::is_a<ASR::StringSection_t>(*tmp_expr)) {
@@ -6986,7 +7200,57 @@ public:
                 readonly_associate_variables.insert(associate_sym);
             }
             ASR::expr_t* target_var = ASRUtils::EXPR(ASR::make_Var_t(al, v->loc, ASR::down_cast<ASR::symbol_t>(v)));
-            if( create_associate_stmt ) {
+            if( component_array ) {
+                const Location& loc = component_array->base.loc;
+                ASR::ttype_t* base_type = ASRUtils::TYPE(ASR::make_Pointer_t(al, loc,
+                    ASRUtils::type_get_past_allocatable_pointer(
+                        ASRUtils::duplicate_type_with_empty_dims(al,
+                            ASRUtils::expr_type(component_array)))));
+                std::string base_name = new_scope->get_unique_name(
+                    "__libasr_associate_" + name);
+                ASR::symbol_t* base = ASR::down_cast<ASR::symbol_t>(
+                    ASRUtils::make_Variable_t_util(al, loc, new_scope, s2c(al, base_name),
+                        nullptr, 0, ASR::intentType::Local, nullptr, nullptr,
+                        ASR::storage_typeType::Default, base_type,
+                        ASRUtils::import_struct_sym_as_external(al, component_array, current_scope),
+                        ASR::abiType::Source, ASR::accessType::Private,
+                        ASR::presenceType::Required, false, selector_has_target,
+                        ASRUtils::is_simply_contiguous(component_array)));
+                new_scope->add_symbol(base_name, base);
+                // It is definable where the associate name is, for the
+                // selectors of nested constructs
+                for (std::set<ASR::symbol_t*>* names : {&expression_associate_variables,
+                        &readonly_associate_variables}) {
+                    if (names->count(associate_sym)) {
+                        names->insert(base);
+                    }
+                }
+                ASR::expr_t* base_var = ASRUtils::EXPR(ASR::make_Var_t(al, loc, base));
+                if (!ASR::is_a<ASR::ArraySection_t>(*component_array)) {
+                    // The lower bounds of the associate name are 1. A pointer
+                    // to the whole array would have those of the array.
+                    ASRUtils::ASRBuilder b(al, loc);
+                    ASR::ttype_t* array_type = ASRUtils::expr_type(component_array);
+                    size_t n_dims = ASRUtils::extract_n_dims_from_ttype(array_type);
+                    Vec<ASR::array_index_t> bounds;
+                    bounds.reserve(al, n_dims);
+                    for (size_t d = 1; d <= n_dims; d++) {
+                        ASR::array_index_t index;
+                        index.loc = loc;
+                        index.m_left = b.ArrayLBound(component_array, d);
+                        index.m_right = b.ArrayUBound(component_array, d);
+                        index.m_step = b.i32(1);
+                        bounds.push_back(al, index);
+                    }
+                    component_array = ASRUtils::EXPR(ASR::make_ArraySection_t(al, loc,
+                        component_array, bounds.p, bounds.n,
+                        ASRUtils::type_get_past_pointer(base_type), nullptr));
+                }
+                body.push_back(al, ASRUtils::STMT(ASRUtils::make_Associate_t_util(
+                    al, loc, base_var, component_array)));
+                component_names[associate_sym] = {base_var, tmp_expr};
+                component_associate_names[associate_sym] = {base_var, tmp_expr};
+            } else if( create_associate_stmt ) {
                 ASR::stmt_t* associate_stmt = ASRUtils::STMT(ASRUtils::make_Associate_t_util(al, tmp_expr->base.loc, target_var, tmp_expr));
                 body.push_back(al, associate_stmt);
             } else {
@@ -7054,6 +7318,16 @@ public:
             non_definable_associate_variables.erase(item.second);
             expression_associate_variables.erase(item.second);
             readonly_associate_variables.erase(item.second);
+        }
+        if (!component_names.empty()) {
+            ComponentAssociateNameVisitor visitor(al, component_names);
+            for (size_t i = 0; i < body.size(); i++) {
+                visitor.visit_stmt(*body[i]);
+            }
+        }
+        for (auto &item : component_names) {
+            component_associate_names.erase(item.first);
+            new_scope->erase_symbol(ASRUtils::symbol_name(item.first));
         }
         ASR::AssociateBlock_t* associate_block_t = ASR::down_cast<ASR::AssociateBlock_t>(
             ASR::down_cast<ASR::symbol_t>(associate_block));

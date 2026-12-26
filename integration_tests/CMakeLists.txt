@@ -6430,6 +6430,7 @@ RUN(NAME read_unformatted_record_02 LABELS gfortran llvm) # WRITE, ENDFILE and B
 RUN(NAME read_unformatted_record_03 FAIL LABELS gfortran llvm) # END= does not handle a record that is too short
 RUN(NAME read_unformatted_record_04 LABELS gfortran llvm) # a missing trailing record marker is not the end of the file
 RUN(NAME read_implied_do_stride_1 LABELS gfortran llvm) # implied-do READ with a runtime non-unit or negative increment (#17309)
+RUN(NAME internal_file_component_01 LABELS gfortran llvm) # character component of an array of derived type as an internal file and as a format (#21762)
 RUN(NAME read_implied_do_substring_01 LABELS gfortran llvm) # substring items in unformatted and list-directed READ
 RUN(NAME read_implied_do_kind_1 LABELS gfortran llvm) # implied-do READ whose loop variable kind differs from its bounds
 RUN(NAME read_inline_function_01 LABELS gfortran llvm) # with --fast, a function in the input list of a READ is not called before it
@@ -10185,6 +10186,8 @@ RUN(NAME associate_72 LABELS gfortran llvm)
 RUN(NAME associate_char_len_01 LABELS gfortran llvm) # associate name of an assumed-length character array
 # GFortran 16.2 rejects valid F2018 ASSOCIATE(a => ptr_func()) in associated(p, a)
 RUN(NAME associate_73 LABELS llvm)
+RUN(NAME associate_character_component_01 LABELS gfortran llvm) # selector is a character component of an array of derived type
+RUN(NAME associate_character_component_02 LABELS llvm) # section of such an associate name as a selector, and polymorphic arrays; wrong in GFortran
 RUN(NAME associate_74 LABELS llvm) # array assignments that read the target through the selector (#21524); wrong in GFortran
 RUN(NAME associate_75 LABELS gfortran llvm) # selectors that are components with a vector subscript are not changed by the construct
 RUN(NAME associate_76 LABELS gfortran llvm) # element of the selector of the target read by the value
