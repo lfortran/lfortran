@@ -180,11 +180,16 @@
                     (SubroutineCall
                         4 f@f_int
                         4 f_int
-                        [((Var 4 i))
-                        ((Var 4 j))
-                        ((Var 4 k))
-                        ((Var 4 l))
-                        (())]
+                        [((Var 4 i)
+                        .true.)
+                        ((Var 4 j)
+                        .true.)
+                        ((Var 4 k)
+                        .true.)
+                        ((Var 4 l)
+                        .true.)
+                        (()
+                        .false.)]
                         ()
                         .false.
                     )

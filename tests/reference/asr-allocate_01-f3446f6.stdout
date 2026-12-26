@@ -1967,9 +1967,12 @@
                     (SubroutineCall
                         2 sum
                         ()
-                        [((Var 2 a))
-                        ((Var 2 b))
-                        ((Var 2 c))]
+                        [((Var 2 a)
+                        .true.)
+                        ((Var 2 b)
+                        .true.)
+                        ((Var 2 c)
+                        .true.)]
                         ()
                         .false.
                     )
@@ -2338,7 +2341,8 @@
                         (FunctionCall
                             2 reduce_sum
                             ()
-                            [((Var 2 c))]
+                            [((Var 2 c)
+                            .true.)]
                             (Complex 4)
                             ()
                             ()

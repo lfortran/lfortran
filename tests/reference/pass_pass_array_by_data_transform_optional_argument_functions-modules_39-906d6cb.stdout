@@ -162,32 +162,41 @@
                                             [((StringConstant
                                                 "build"
                                                 (String 1 (IntegerConstant 5 (Integer 4) Decimal) ExpressionLength DescriptorString)
-                                            ))
+                                            )
+                                            .false.)
                                             ((StringConstant
                                                 ".gitignore"
                                                 (String 1 (IntegerConstant 10 (Integer 4) Decimal) ExpressionLength DescriptorString)
-                                            ))
-                                            ((Var 7 __libasr_created_variable_))
+                                            )
+                                            .false.)
+                                            ((Var 7 __libasr_created_variable_)
+                                            .true.)
                                             ((LogicalConstant
                                                 .false.
                                                 (Logical 4)
-                                            ))
-                                            ((Var 7 __libasr_created_variable_1))
+                                            )
+                                            .false.)
+                                            ((Var 7 __libasr_created_variable_1)
+                                            .true.)
                                             ((LogicalConstant
                                                 .false.
                                                 (Logical 4)
-                                            ))
-                                            ((Var 7 __libasr_created_variable_2))
+                                            )
+                                            .false.)
+                                            ((Var 7 __libasr_created_variable_2)
+                                            .true.)
                                             ((LogicalConstant
                                                 .false.
                                                 (Logical 4)
-                                            ))]
+                                            )
+                                            .false.)]
                                             (Allocatable
                                                 (String 1 () DeferredLength DescriptorString)
                                             )
                                             ()
                                             ()
-                                        ))
+                                        )
+                                        .false.)
                                         ((ArrayConstant
                                             1
                                             ["*"]
@@ -199,8 +208,10 @@
                                                 Global
                                             )
                                             ColMajor
-                                        ))
-                                        ((IntegerConstant 1 (Integer 4) Decimal))]
+                                        )
+                                        .false.)
+                                        ((IntegerConstant 1 (Integer 4) Decimal)
+                                        .false.)]
                                         ()
                                         .false.
                                     )]

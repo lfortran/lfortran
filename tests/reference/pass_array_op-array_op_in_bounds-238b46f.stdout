@@ -628,7 +628,8 @@
                                 ColMajor
                                 ()
                                 .true.
-                            ))
+                            )
+                            .true.)
                             ((ArrayItem
                                 (Var 2 z)
                                 [(()
@@ -638,7 +639,8 @@
                                 ColMajor
                                 ()
                                 .false.
-                            ))]
+                            )
+                            .true.)]
                             ()
                             .false.
                         )

@@ -446,6 +446,9 @@ private:
             arg.m_value = value;
             args.push_back(al, arg);
         }
+        if (call.callee) {
+            ASRUtils::set_by_reference(args.p, args.n, &call.callee->base);
+        }
         *call.args = args.p;
         *call.n_args = args.n;
     }
@@ -514,6 +517,7 @@ private:
             args.push_back(al, launch.m_args[i]);
         }
         for (size_t i = 0; i < actuals.n; i++) args.push_back(al, actuals[i]);
+        ASRUtils::set_launch_by_reference(args.p, args.n);
         launch.m_args = args.p;
         launch.n_args = args.n;
     }

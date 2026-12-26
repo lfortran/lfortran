@@ -148,8 +148,10 @@
                             (FunctionCall
                                 6 greater_than_inverse@~gt
                                 6 ~gt
-                                [((Var 6 t))
-                                ((Var 6 t))]
+                                [((Var 6 t)
+                                .false.)
+                                ((Var 6 t)
+                                .false.)]
                                 (Logical 4)
                                 ()
                                 ()
@@ -173,8 +175,10 @@
                             (FunctionCall
                                 6 greater_than_inverse@~gt
                                 6 ~gt
-                                [((Var 6 t))
-                                ((Var 6 f))]
+                                [((Var 6 t)
+                                .false.)
+                                ((Var 6 f)
+                                .false.)]
                                 (Logical 4)
                                 ()
                                 ()
@@ -198,8 +202,10 @@
                             (FunctionCall
                                 6 greater_than_inverse@~gt
                                 6 ~gt
-                                [((Var 6 f))
-                                ((Var 6 t))]
+                                [((Var 6 f)
+                                .false.)
+                                ((Var 6 t)
+                                .false.)]
                                 (Logical 4)
                                 ()
                                 ()
@@ -223,8 +229,10 @@
                             (FunctionCall
                                 6 greater_than_inverse@~gt
                                 6 ~gt
-                                [((Var 6 f))
-                                ((Var 6 f))]
+                                [((Var 6 f)
+                                .false.)
+                                ((Var 6 f)
+                                .false.)]
                                 (Logical 4)
                                 ()
                                 ()
@@ -248,8 +256,10 @@
                             (FunctionCall
                                 6 less_than_inverse@~lt
                                 6 ~lt
-                                [((Var 6 t))
-                                ((Var 6 t))]
+                                [((Var 6 t)
+                                .false.)
+                                ((Var 6 t)
+                                .false.)]
                                 (Logical 4)
                                 ()
                                 ()
@@ -273,8 +283,10 @@
                             (FunctionCall
                                 6 less_than_inverse@~lt
                                 6 ~lt
-                                [((Var 6 t))
-                                ((Var 6 f))]
+                                [((Var 6 t)
+                                .false.)
+                                ((Var 6 f)
+                                .false.)]
                                 (Logical 4)
                                 ()
                                 ()
@@ -298,8 +310,10 @@
                             (FunctionCall
                                 6 less_than_inverse@~lt
                                 6 ~lt
-                                [((Var 6 f))
-                                ((Var 6 t))]
+                                [((Var 6 f)
+                                .false.)
+                                ((Var 6 t)
+                                .false.)]
                                 (Logical 4)
                                 ()
                                 ()
@@ -323,8 +337,10 @@
                             (FunctionCall
                                 6 less_than_inverse@~lt
                                 6 ~lt
-                                [((Var 6 f))
-                                ((Var 6 f))]
+                                [((Var 6 f)
+                                .false.)
+                                ((Var 6 f)
+                                .false.)]
                                 (Logical 4)
                                 ()
                                 ()
@@ -778,8 +794,10 @@
                                         (FunctionCall
                                             2 less_than_inverse
                                             2 ~lt
-                                            [((Var 5 log1))
-                                            ((Var 5 log2))]
+                                            [((Var 5 log1)
+                                            .true.)
+                                            ((Var 5 log2)
+                                            .true.)]
                                             (Logical 4)
                                             ()
                                             ()

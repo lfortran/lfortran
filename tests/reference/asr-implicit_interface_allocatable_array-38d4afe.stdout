@@ -484,7 +484,8 @@
                     (SubroutineCall
                         2 sub1~fpcast_ptr
                         2 sub1
-                        [((IntegerConstant 1 (Integer 4) Decimal))
+                        [((IntegerConstant 1 (Integer 4) Decimal)
+                        .false.)
                         ((ArrayPhysicalCast
                             (Var 2 r_g)
                             DescriptorArray
@@ -497,7 +498,8 @@
                                 Global
                             )
                             ()
-                        ))]
+                        )
+                        .true.)]
                         ()
                         .false.
                     )
@@ -535,7 +537,8 @@
                     (SubroutineCall
                         2 sub2~fpcast_ptr
                         2 sub2
-                        [((IntegerConstant 1 (Integer 4) Decimal))
+                        [((IntegerConstant 1 (Integer 4) Decimal)
+                        .false.)
                         ((ArrayPhysicalCast
                             (Var 2 r_t)
                             DescriptorArray
@@ -548,7 +551,8 @@
                                 Global
                             )
                             ()
-                        ))]
+                        )
+                        .true.)]
                         ()
                         .false.
                     )]

@@ -55,11 +55,13 @@ is not required to be.
         :value (Var
           :v (SymbolRef 8 "p")
         )
+        :by_reference true
       )
       (call_arg
         :value (Var
           :v (SymbolRef 8 "q")
         )
+        :by_reference true
       )
     ]
     :type (Logical

@@ -897,8 +897,9 @@ public:
             args.push_back(al, arg);
             arg.loc = overloaded->m_args[1].loc;
             arg.m_value = dup.duplicate_expr(stored_value);
+            arg.m_by_reference = overloaded->m_args[1].m_by_reference;
             args.push_back(al, arg);
-            call = ASRUtils::STMT(ASR::make_SubroutineCall_t(al, overloaded->base.base.loc,
+            call = ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, overloaded->base.base.loc,
                 overloaded->m_name, overloaded->m_original_name, args.p, args.size(),
                 overloaded->m_dt, overloaded->m_strict_bounds_checking));
         }

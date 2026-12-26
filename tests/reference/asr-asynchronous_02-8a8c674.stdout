@@ -827,7 +827,8 @@
                                 Global
                             )
                             ()
-                        ))
+                        )
+                        .true.)
                         ((ArrayPhysicalCast
                             (Var 3 l2)
                             FixedSizeArray
@@ -840,7 +841,8 @@
                                 Global
                             )
                             ()
-                        ))
+                        )
+                        .true.)
                         ((ArrayPhysicalCast
                             (Var 3 l3)
                             FixedSizeArray
@@ -853,7 +855,8 @@
                                 Global
                             )
                             ()
-                        ))]
+                        )
+                        .true.)]
                         ()
                         .false.
                     )
@@ -1088,7 +1091,8 @@
                                 Global
                             )
                             ()
-                        ))
+                        )
+                        .true.)
                         ((ArrayPhysicalCast
                             (Var 3 m2)
                             FixedSizeArray
@@ -1101,7 +1105,8 @@
                                 Global
                             )
                             ()
-                        ))
+                        )
+                        .true.)
                         ((ArrayPhysicalCast
                             (Var 3 m3)
                             FixedSizeArray
@@ -1114,7 +1119,8 @@
                                 Global
                             )
                             ()
-                        ))]
+                        )
+                        .true.)]
                         ()
                         .false.
                     )

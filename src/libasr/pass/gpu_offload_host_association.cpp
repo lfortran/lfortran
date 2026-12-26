@@ -123,6 +123,7 @@ public:
             ASR::call_arg_t arg;
             arg.loc = loc;
             arg.m_value = ASRUtils::EXPR(ASR::make_Var_t(al, loc, actual));
+            arg.m_by_reference = ASRUtils::is_variable_designator(arg.m_value);
             extended_args.push_back(al, arg);
         }
         args = extended_args.p;

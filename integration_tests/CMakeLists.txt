@@ -781,6 +781,7 @@ RUN(NAME value_attribute_05 LABELS gfortran llvm EXTRAFILES value_attribute_05c.
 RUN(NAME value_attribute_06 LABELS gfortran llvm)
 RUN(NAME value_attribute_07 LABELS llvm)
 RUN(NAME value_attribute_08 LABELS llvm)
+RUN(NAME value_attribute_09 LABELS gfortran llvm)
 RUN(NAME volatile_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm)
 RUN(NAME volatile_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm)
 RUN(NAME volatile_03 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm)
@@ -3573,6 +3574,7 @@ RUN(NAME implicit_interface_129 LABELS gfortran llvm EXTRAFILES implicit_interfa
 RUN(NAME implicit_interface_130 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # external dummy and re-declared procedure matching use-associated external subroutine
 RUN(NAME implicit_interface_131 LABELS gfortran llvm EXTRA_ARGS --implicit-interface --implicit-typing
     EXTRAFILES implicit_interface_131b.f90) # external function in a statement function or ASSOCIATE construct
+RUN(NAME implicit_interface_132 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 RUN(NAME implicit_interface_sizeof_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # sizeof and other non-struct expressions in implicit-interface calls (#19478)
 RUN(NAME implicit_none_external_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 

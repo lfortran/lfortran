@@ -263,8 +263,10 @@
                                                     (SubroutineCall
                                                         9 1_intvector_resize
                                                         ()
-                                                        [((Var 9 this))
-                                                        ((Var 9 new_size))]
+                                                        [((Var 9 this)
+                                                        .true.)
+                                                        ((Var 9 new_size)
+                                                        .true.)]
                                                         (Var 9 this)
                                                         .false.
                                                     )
@@ -866,8 +868,10 @@
                                     [(SubroutineCall
                                         7 1_intvector_push_back
                                         ()
-                                        [((Var 7 v))
-                                        ((IntegerConstant 10 (Integer 4) Decimal))]
+                                        [((Var 7 v)
+                                        .true.)
+                                        ((IntegerConstant 10 (Integer 4) Decimal)
+                                        .false.)]
                                         (Var 7 v)
                                         .false.
                                     )
@@ -1100,8 +1104,10 @@
                                                     (SubroutineCall
                                                         5 1_vector_resize
                                                         ()
-                                                        [((Var 5 this))
-                                                        ((Var 5 new_size))]
+                                                        [((Var 5 this)
+                                                        .true.)
+                                                        ((Var 5 new_size)
+                                                        .true.)]
                                                         (Var 5 this)
                                                         .false.
                                                     )

@@ -192,8 +192,10 @@
                                                         (FunctionCall
                                                             5 f
                                                             ()
-                                                            [((Var 7 x))
-                                                            ((Var 7 y))]
+                                                            [((Var 7 x)
+                                                            .true.)
+                                                            ((Var 7 y)
+                                                            .true.)]
                                                             (TypeParameter
                                                                 t
                                                                 NonExtensible
@@ -347,8 +349,10 @@
                                                         (FunctionCall
                                                             5 add_generic
                                                             ()
-                                                            [((Var 8 x))
-                                                            ((Var 8 y))]
+                                                            [((Var 8 x)
+                                                            .true.)
+                                                            ((Var 8 y)
+                                                            .true.)]
                                                             (TypeParameter
                                                                 t
                                                                 NonExtensible
@@ -959,8 +963,10 @@
                                                         (FunctionCall
                                                             2 func_arg_real
                                                             ()
-                                                            [((Var 13 x))
-                                                            ((Var 13 y))]
+                                                            [((Var 13 x)
+                                                            .true.)
+                                                            ((Var 13 y)
+                                                            .true.)]
                                                             (Real 4)
                                                             ()
                                                             ()
@@ -1112,8 +1118,10 @@
                                                         (FunctionCall
                                                             10 __asr_add_generic
                                                             ()
-                                                            [((Var 11 x))
-                                                            ((Var 11 y))]
+                                                            [((Var 11 x)
+                                                            .true.)
+                                                            ((Var 11 y)
+                                                            .true.)]
                                                             (Real 4)
                                                             ()
                                                             ()
@@ -1261,8 +1269,10 @@
                                             (FunctionCall
                                                 10 add_real
                                                 ()
-                                                [((Var 10 x))
-                                                ((Var 10 y))]
+                                                [((Var 10 x)
+                                                .true.)
+                                                ((Var 10 y)
+                                                .true.)]
                                                 (Real 4)
                                                 ()
                                                 ()
@@ -1285,8 +1295,10 @@
                                                     (FunctionCall
                                                         10 add_real
                                                         ()
-                                                        [((Var 10 x))
-                                                        ((Var 10 y))]
+                                                        [((Var 10 x)
+                                                        .true.)
+                                                        ((Var 10 y)
+                                                        .true.)]
                                                         (Real 4)
                                                         ()
                                                         ()

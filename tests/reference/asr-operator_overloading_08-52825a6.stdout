@@ -108,8 +108,10 @@
                             [(FunctionCall
                                 5 custom_div@~div
                                 5 ~div
-                                [((Var 5 a))
-                                ((IntegerConstant 0 (Integer 4) Decimal))]
+                                [((Var 5 a)
+                                .true.)
+                                ((IntegerConstant 0 (Integer 4) Decimal)
+                                .false.)]
                                 (StructType
                                     [(Integer 4)]
                                     []

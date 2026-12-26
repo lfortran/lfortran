@@ -1550,6 +1550,7 @@ public:
         }
         add_class_to_struct_casts(x_m_args, x);
 
+        ASRUtils::set_by_reference(x_m_args.p, x_m_args.size(), x.m_name);
         T& xx = const_cast<T&>(x);
         xx.m_args = x_m_args.p;
         xx.n_args = x_m_args.size();

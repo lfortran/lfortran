@@ -2046,9 +2046,12 @@
                                                 .false.
                                             )
                                             ()
-                                        ))
-                                        ((Var 5 package))
-                                        ((Var 5 error))]
+                                        )
+                                        .true.)
+                                        ((Var 5 package)
+                                        .true.)
+                                        ((Var 5 error)
+                                        .true.)]
                                         (StructInstanceMember
                                             (Var 5 model)
                                             4 1_fpm_model_t_deps

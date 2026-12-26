@@ -325,7 +325,8 @@
                                     (SubroutineCall
                                         2 f
                                         ()
-                                        [((Var 4 x))]
+                                        [((Var 4 x)
+                                        .true.)]
                                         ()
                                         .false.
                                     )
@@ -516,7 +517,8 @@
                                     (SubroutineCall
                                         2 f
                                         ()
-                                        [((Var 5 c))]
+                                        [((Var 5 c)
+                                        .true.)]
                                         ()
                                         .false.
                                     )
@@ -728,7 +730,8 @@
                     (SubroutineCall
                         2 h
                         ()
-                        [((Var 2 c))]
+                        [((Var 2 c)
+                        .true.)]
                         ()
                         .false.
                     )
@@ -737,7 +740,8 @@
                         (FunctionCall
                             2 g
                             ()
-                            [((Var 2 c))]
+                            [((Var 2 c)
+                            .true.)]
                             (Integer 4)
                             ()
                             ()

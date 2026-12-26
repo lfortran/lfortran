@@ -580,12 +580,12 @@ ASR::Function_t *make_twin(Allocator &al, SymbolTable *parent_scope,
     Vec<ASR::stmt_t*> body;
     body.reserve(al, 1);
     if (result_copy == nullptr) {
-        body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+        body.push_back(al, ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, loc,
             twin, nullptr, call_args.p, call_args.n, nullptr, false)));
     } else {
         ASR::expr_t *lhs = ASRUtils::EXPR(ASR::make_Var_t(al, loc,
             &result_copy->base));
-        ASR::expr_t *rhs = ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc,
+        ASR::expr_t *rhs = ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_from_args(al, loc,
             twin, nullptr, call_args.p, call_args.n,
             ASRUtils::expr_type(lhs), nullptr, nullptr));
         body.push_back(al, ASRUtils::STMT(ASR::make_Assignment_t(al, loc,

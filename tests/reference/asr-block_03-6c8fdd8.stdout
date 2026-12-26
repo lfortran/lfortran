@@ -114,7 +114,8 @@
                                     (SubroutineCall
                                         1 square
                                         ()
-                                        [((Var 4 b))]
+                                        [((Var 4 b)
+                                        .true.)]
                                         ()
                                         .false.
                                     )]

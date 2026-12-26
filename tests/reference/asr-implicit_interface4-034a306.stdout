@@ -472,9 +472,12 @@
                     (SubroutineCall
                         2 f~fpcast_ptr
                         2 f
-                        [((Var 2 n))
-                        ((Var 2 i))
-                        ((Var 2 j))]
+                        [((Var 2 n)
+                        .true.)
+                        ((Var 2 i)
+                        .true.)
+                        ((Var 2 j)
+                        .true.)]
                         ()
                         .false.
                     )
@@ -519,7 +522,8 @@
                     (SubroutineCall
                         2 driver2~fpcast_ptr
                         2 driver2
-                        [((Var 2 f))]
+                        [((Var 2 f)
+                        .false.)]
                         ()
                         .false.
                     )]

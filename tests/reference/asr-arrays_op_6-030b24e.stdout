@@ -962,7 +962,8 @@
                                     Global
                                 )
                                 ()
-                            ))
+                            )
+                            .true.)
                             ((ArrayPhysicalCast
                                 (Var 2 b)
                                 FixedSizeArray
@@ -979,7 +980,8 @@
                                     Global
                                 )
                                 ()
-                            ))
+                            )
+                            .true.)
                             ((ArrayPhysicalCast
                                 (Var 2 c)
                                 FixedSizeArray
@@ -996,7 +998,8 @@
                                     Global
                                 )
                                 ()
-                            ))]
+                            )
+                            .true.)]
                             (Array
                                 (Real 4)
                                 [((IntegerConstant 1 (Integer 4) Decimal)
@@ -1036,7 +1039,8 @@
                                 Global
                             )
                             ()
-                        ))]
+                        )
+                        .true.)]
                         ()
                         .false.
                     )]

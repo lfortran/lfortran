@@ -499,7 +499,8 @@
                                             (IntegerConstant 2 (Integer 4) Decimal)
                                             (Integer 4)
                                             ()
-                                        ))
+                                        )
+                                        .false.)
                                         ((ArrayItem
                                             (Var 4 w)
                                             [(()
@@ -509,7 +510,8 @@
                                             ColMajor
                                             ()
                                             .false.
-                                        ))]
+                                        )
+                                        .true.)]
                                         ()
                                         .false.
                                     )
@@ -635,7 +637,8 @@
                     [(SubroutineCall
                         3 idzp_svd
                         ()
-                        [((IntegerConstant 5 (Integer 4) Decimal))
+                        [((IntegerConstant 5 (Integer 4) Decimal)
+                        .false.)
                         ((ArrayPhysicalCast
                             (Var 3 w)
                             FixedSizeArray
@@ -648,7 +651,8 @@
                                 Global
                             )
                             ()
-                        ))]
+                        )
+                        .true.)]
                         ()
                         .false.
                     )]

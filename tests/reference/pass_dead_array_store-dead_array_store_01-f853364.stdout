@@ -297,7 +297,8 @@
                     (SubroutineCall
                         5 learn
                         ()
-                        [((Var 5 workspace))
+                        [((Var 5 workspace)
+                        .true.)
                         ((ArrayPhysicalCast
                             (Var 5 r)
                             FixedSizeArray
@@ -314,8 +315,10 @@
                                 Global
                             )
                             ()
-                        ))
-                        ((IntegerConstant 3 (Integer 4) Decimal))]
+                        )
+                        .true.)
+                        ((IntegerConstant 3 (Integer 4) Decimal)
+                        .false.)]
                         ()
                         .false.
                     )

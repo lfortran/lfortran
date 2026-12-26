@@ -1280,7 +1280,8 @@
                         (FunctionCall
                             2 f_real
                             ()
-                            [((Var 2 p))]
+                            [((Var 2 p)
+                            .true.)]
                             (Real 4)
                             ()
                             ()

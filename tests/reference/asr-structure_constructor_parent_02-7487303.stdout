@@ -242,8 +242,10 @@
                         (Var 8 d)
                         (StructConstructor
                             8 der_t
-                            [((IntegerConstant 8 (Integer 4) Decimal))
-                            ((IntegerConstant 9 (Integer 4) Decimal))]
+                            [((IntegerConstant 8 (Integer 4) Decimal)
+                            .false.)
+                            ((IntegerConstant 9 (Integer 4) Decimal)
+                            .false.)]
                             (StructType
                                 [(Integer 4)]
                                 []
@@ -286,9 +288,12 @@
                         (Var 8 d2)
                         (StructConstructor
                             8 der2_t
-                            [((IntegerConstant 8 (Integer 4) Decimal))
-                            ((IntegerConstant 9 (Integer 4) Decimal))
-                            ((IntegerConstant 10 (Integer 4) Decimal))]
+                            [((IntegerConstant 8 (Integer 4) Decimal)
+                            .false.)
+                            ((IntegerConstant 9 (Integer 4) Decimal)
+                            .false.)
+                            ((IntegerConstant 10 (Integer 4) Decimal)
+                            .false.)]
                             (StructType
                                 [(Integer 4)]
                                 []
@@ -337,9 +342,12 @@
                         (Var 8 d3)
                         (StructConstructor
                             8 der3_t
-                            [((IntegerConstant 8 (Integer 4) Decimal))
-                            ((IntegerConstant 9 (Integer 4) Decimal))
-                            ((IntegerConstant 10 (Integer 4) Decimal))]
+                            [((IntegerConstant 8 (Integer 4) Decimal)
+                            .false.)
+                            ((IntegerConstant 9 (Integer 4) Decimal)
+                            .false.)
+                            ((IntegerConstant 10 (Integer 4) Decimal)
+                            .false.)]
                             (StructType
                                 [(Integer 4)]
                                 []

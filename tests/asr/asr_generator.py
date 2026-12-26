@@ -340,10 +340,20 @@ def function_symbol(name, parameter_name, kind):
     )
 
 
+def call_arg(value):
+    """An actual argument: a variable is passed by reference."""
+    if value is None:
+        return "(call_arg :value nil :by_reference false)"
+    by_reference = value.startswith(
+        ("(Var ", "(ArrayItem ", "(StructInstanceMember "))
+    return (f"(call_arg :value {value} "
+            f":by_reference {'true' if by_reference else 'false'})")
+
+
 def function_call(name, argument, kind):
     return (
         f"(FunctionCall :name {symbol_ref(PROGRAM_SYMTAB, name)} "
-        f":original_name nil :args [(call_arg :value {argument})] "
+        f":original_name nil :args [{call_arg(argument)}] "
         f":type {integer_type(kind)} :value nil :dt nil)"
     )
 
@@ -354,9 +364,7 @@ def subroutine_call(name, argument):
 
 def call_args(values):
     return " ".join(
-        "(call_arg :value nil)" if value is None
-        else f"(call_arg :value {value})"
-        for value in values)
+        call_arg(value) for value in values)
 
 
 def call_stmt(name, arguments):
@@ -1087,7 +1095,7 @@ def invalid_reference_module_not_used(_rng):
         {"x": integer_variable(OO_PROGRAM_SYMTAB, "x", 4)},
         [f"(SubroutineCall :name {symbol_ref(MODULE_SYMTAB, 'helper')} "
          f":original_name nil "
-         f":args [(call_arg :value {var(OO_PROGRAM_SYMTAB, 'x')})] "
+         f":args [{call_arg(var(OO_PROGRAM_SYMTAB, 'x'))}] "
          f":dt nil :strict_bounds_checking false)"],
     ), "schema-invalid call to an unimported module procedure"
 
@@ -1393,7 +1401,7 @@ def invalid_call_function_as_subroutine(_rng):
         [f"(SubroutineCall "
          f":name {symbol_ref(OO_PROGRAM_SYMTAB, 'helper')} "
          f":original_name nil "
-         f":args [(call_arg :value {var(OO_PROGRAM_SYMTAB, 'x')})] "
+         f":args [{call_arg(var(OO_PROGRAM_SYMTAB, 'x'))}] "
          f":dt nil :strict_bounds_checking false)"],
     ), "schema-invalid call statement naming a function"
 
@@ -1412,7 +1420,7 @@ def invalid_call_result_type(_rng):
             f"(FunctionCall "
             f":name {symbol_ref(OO_PROGRAM_SYMTAB, 'helper')} "
             f":original_name nil "
-            f":args [(call_arg :value {var(OO_PROGRAM_SYMTAB, 'y')})] "
+            f":args [{call_arg(var(OO_PROGRAM_SYMTAB, 'y'))}] "
             f":type {real_type(8)} :value nil :dt nil)")],
     ), "schema-invalid function call result type mismatch"
 
@@ -1439,7 +1447,7 @@ def procedure_argument_unit(formal_signature, actual_returns):
     body = [
         f"(SubroutineCall :name {symbol_ref(OO_PROGRAM_SYMTAB, 'taker')} "
         f":original_name nil "
-        f":args [(call_arg :value {var(OO_PROGRAM_SYMTAB, 'impl')})] "
+        f":args [(call_arg :value {var(OO_PROGRAM_SYMTAB, 'impl')} :by_reference false)] "
         f":dt nil :strict_bounds_checking false)"
     ]
     return global_unit({

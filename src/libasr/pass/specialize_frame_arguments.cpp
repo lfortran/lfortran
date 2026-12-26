@@ -972,6 +972,7 @@ public:
         actual.loc = call.loc;
         actual.m_value = ASRUtils::EXPR(ASR::make_Var_t(al, call.loc, frame));
         args.push_back(al, actual);
+        ASRUtils::set_by_reference(args.p, args.size(), *call.name);
         *call.args = args.p;
         *call.n_args = args.size();
     }
@@ -1057,6 +1058,7 @@ public:
         }
         *call.name = copy_name(*call.name, copy);
         *call.original_name = nullptr;
+        ASRUtils::set_by_reference(args.p, args.size(), *call.name);
         *call.args = args.p;
         *call.n_args = args.size();
     }

@@ -342,7 +342,8 @@
                                                     ColMajor
                                                     ()
                                                     .false.
-                                                ))
+                                                )
+                                                .true.)
                                                 ((ArrayItem
                                                     (Var 12 vec)
                                                     [(()
@@ -358,7 +359,8 @@
                                                     ColMajor
                                                     ()
                                                     .false.
-                                                ))]
+                                                )
+                                                .true.)]
                                                 (Logical 4)
                                                 ()
                                                 ()
@@ -788,7 +790,8 @@
                                                     ColMajor
                                                     ()
                                                     .false.
-                                                ))
+                                                )
+                                                .true.)
                                                 ((ArrayItem
                                                     (Var 10 vec)
                                                     [(()
@@ -804,7 +807,8 @@
                                                     ColMajor
                                                     ()
                                                     .false.
-                                                ))]
+                                                )
+                                                .true.)]
                                                 (Logical 4)
                                                 ()
                                                 ()
@@ -1201,7 +1205,8 @@
                                         Global
                                     )
                                     ()
-                                ))]
+                                )
+                                .false.)]
                                 (Allocatable
                                     (Array
                                         (Integer 4)
@@ -1252,7 +1257,8 @@
                                         Global
                                     )
                                     ()
-                                ))]
+                                )
+                                .false.)]
                                 (Allocatable
                                     (Array
                                         (Integer 4)
@@ -1633,7 +1639,8 @@
                                                                     ColMajor
                                                                     ()
                                                                     .false.
-                                                                ))
+                                                                )
+                                                                .true.)
                                                                 ((ArrayItem
                                                                     (Var 7 vec)
                                                                     [(()
@@ -1653,7 +1660,8 @@
                                                                     ColMajor
                                                                     ()
                                                                     .false.
-                                                                ))]
+                                                                )
+                                                                .true.)]
                                                                 (Logical 4)
                                                                 ()
                                                                 ()

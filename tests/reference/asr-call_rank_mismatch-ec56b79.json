@@ -2,7 +2,7 @@
     "basename": "asr-call_rank_mismatch-ec56b79",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/call_rank_mismatch.asr",
-    "infile_hash": "d3e7e635ee8eb651d64b0c22f6a036939bcebd8417e71371c8f5b282",
+    "infile_hash": "bdf37dee8bcb2061b09e287fab36b7da7742faf2835799923b00c59b",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,

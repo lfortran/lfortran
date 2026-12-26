@@ -137,7 +137,8 @@
                             [(FunctionCall
                                 4 f1
                                 ()
-                                [((Var 4 __libasr_created_variable_pointer_))
+                                [((Var 4 __libasr_created_variable_pointer_)
+                                .true.)
                                 ((LogicalBinOp
                                     (IntrinsicImpureFunction
                                         Allocated
@@ -153,7 +154,8 @@
                                     )
                                     (Logical 4)
                                     ()
-                                ))]
+                                )
+                                .false.)]
                                 (Allocatable
                                     (Integer 4)
                                 )

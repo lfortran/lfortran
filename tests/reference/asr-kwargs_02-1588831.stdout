@@ -148,10 +148,14 @@
                                     [(SubroutineCall
                                         4 1_logger_type_log_io_error
                                         ()
-                                        [((Var 4 self))
-                                        ((IntegerConstant 1 (Integer 4) Decimal))
-                                        ((Var 4 filename))
-                                        ((Var 4 unit))]
+                                        [((Var 4 self)
+                                        .true.)
+                                        ((IntegerConstant 1 (Integer 4) Decimal)
+                                        .false.)
+                                        ((Var 4 filename)
+                                        .true.)
+                                        ((Var 4 unit)
+                                        .true.)]
                                         (Var 4 self)
                                         .false.
                                     )]

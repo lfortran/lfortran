@@ -441,6 +441,10 @@ public :
 
             /* Replace the argument in the functionCall with `temp_var` */
             f_call_->m_args[x->m_param_number].m_value = temp_var;
+            ASRUtils::update_by_reference(f_call_->m_args[x->m_param_number],
+                fnCall_argument);
+            ASRUtils::set_by_reference(f_call_->m_args, f_call_->n_args,
+                f_call_->m_name);
         } else {
             /* Do Nothing -- Replace Current FuncParam With Argument */
             *current_expr = fnCall_argument;
@@ -681,13 +685,17 @@ private :
 
 
     
-    void traverse_functionCall_args(ASR::call_arg_t* call_args, size_t call_args_n){
-        for(size_t i = 0; i < call_args_n; i++){
+    void traverse_functionCall_args(ASR::FunctionCall_t* call){
+        for(size_t i = 0; i < call->n_args; i++){
+            ASR::expr_t* old_base = ASRUtils::get_designator_base(
+                call->m_args[i].m_value);
             ASR::expr_t** current_expr_copy = current_expr;
-            current_expr = &call_args[i].m_value;
-            replace_expr(call_args[i].m_value);
+            current_expr = &call->m_args[i].m_value;
+            replace_expr(call->m_args[i].m_value);
             current_expr = current_expr_copy;
+            ASRUtils::update_by_reference(call->m_args[i], old_base);
         }
+        ASRUtils::set_by_reference(call->m_args, call->n_args, call->m_name);
     }
 
     /// Check if return slot must be allocated before passed to functionCall.
@@ -785,7 +793,7 @@ public :
         for (size_t i = 0; i < x->n_args; i++) {
             original_args.push_back(x->m_args[i].m_value);
         }
-        traverse_functionCall_args(x->m_args, x->n_args);
+        traverse_functionCall_args(x);
         ASR::expr_t* dt = x->m_dt;
         for (size_t i = 0; i < x->n_args; i++) {
             x->m_dt = passed_object_dispatch(x->m_dt, original_args[i],
@@ -1629,13 +1637,20 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
             // We skip the generic expression visitor on this statement, so
             // ensure nested calls inside the function call arguments are still replaced.
             std::vector<ASR::expr_t*> original_args;
+            std::vector<bool> by_reference = ASRUtils::get_by_reference(
+                fc->m_args, fc->n_args);
             for (size_t i = 0; i < fc->n_args; i++) {
                 original_args.push_back(fc->m_args[i].m_value);
+                ASR::expr_t* old_base = ASRUtils::get_designator_base(
+                    fc->m_args[i].m_value);
                 ASR::expr_t** current_expr_copy = current_expr;
                 current_expr = &fc->m_args[i].m_value;
                 call_replacer();
                 current_expr = current_expr_copy;
+                ASRUtils::update_by_reference(fc->m_args[i], old_base);
             }
+            ASRUtils::limit_by_reference(fc->m_args, fc->n_args, fc->m_name,
+                by_reference);
             ASR::expr_t* dt = fc->m_dt;
             for (size_t i = 0; i < fc->n_args; i++) {
                 fc->m_dt = passed_object_dispatch(fc->m_dt, original_args[i],
@@ -1985,11 +2000,14 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
         void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
             ASR::SubroutineCall_t& xx = const_cast<ASR::SubroutineCall_t&>(x);
             std::vector<ASR::expr_t*> original_args;
+            std::vector<bool> by_reference = ASRUtils::get_by_reference(
+                xx.m_args, xx.n_args);
             original_args.reserve(xx.n_args);
             for (size_t i = 0; i < xx.n_args; i++) {
                 original_args.push_back(xx.m_args[i].m_value);
                 this->visit_call_arg(xx.m_args[i]);
             }
+            ASRUtils::limit_by_reference(xx.m_args, xx.n_args, xx.m_name, by_reference);
             ASR::expr_t* dt = xx.m_dt;
             for (size_t i = 0; i < xx.n_args; i++) {
                 xx.m_dt = passed_object_dispatch(xx.m_dt, original_args[i],

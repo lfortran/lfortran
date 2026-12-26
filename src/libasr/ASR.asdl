@@ -435,7 +435,13 @@ common_association = (symbol variable, expr designator, expr anchor)
 alloc_arg = (expr a, dimension* dims, codimension* codims, expr? len_expr, symbol? sym_subclass, ttype? type)
 attribute = Attribute(identifier name, attribute_arg *args)
 attribute_arg = (identifier arg)
-call_arg = (expr? value)
+-- An actual argument. `by_reference`: the dummy argument is the variable that
+-- `value` designates, so a change to one is a change to the other, even if the
+-- compiler implements that by copying in and out. Otherwise the dummy argument
+-- has its own copy of the value of `value`, even if that designates a variable,
+-- as in `call f((x))`. doc/src/asr/asr_nodes/helper_nodes/call_arg.md lists all
+-- the cases.
+call_arg = (expr? value, bool by_reference)
 -- The defined output procedure `procedure` formats the items of declared type
 -- `type_declaration` (class(T) if `polymorphic`) of a StringFormat; the
 -- runtime formatter calls it through `callback`.

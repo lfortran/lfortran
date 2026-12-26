@@ -225,7 +225,8 @@
                                                 (FunctionCall
                                                     3 f
                                                     ()
-                                                    [((Var 3 a))]
+                                                    [((Var 3 a)
+                                                    .true.)]
                                                     (Real 4)
                                                     ()
                                                     ()
@@ -237,7 +238,8 @@
                                             (FunctionCall
                                                 3 f
                                                 ()
-                                                [((Var 3 b))]
+                                                [((Var 3 b)
+                                                .true.)]
                                                 (Real 4)
                                                 ()
                                                 ()
@@ -447,9 +449,12 @@
                                             [(FunctionCall
                                                 2 cb
                                                 ()
-                                                [((Var 5 f))
-                                                ((Var 5 c))
-                                                ((Var 5 d))]
+                                                [((Var 5 f)
+                                                .false.)
+                                                ((Var 5 c)
+                                                .true.)
+                                                ((Var 5 d)
+                                                .true.)]
                                                 (Real 4)
                                                 ()
                                                 ()
@@ -513,11 +518,13 @@
                         [((RealConstant
                             1.500000
                             (Real 4)
-                        ))
+                        )
+                        .false.)
                         ((RealConstant
                             2.000000
                             (Real 4)
-                        ))]
+                        )
+                        .false.)]
                         ()
                         .false.
                     )]

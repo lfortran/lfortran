@@ -711,11 +711,13 @@
                                 (FunctionCall
                                     2 alnorm~fpcast_ptr
                                     2 alnorm
-                                    [((Var 2 x))
+                                    [((Var 2 x)
+                                    .true.)
                                     ((LogicalConstant
                                         .true.
                                         (Logical 4)
-                                    ))]
+                                    )
+                                    .false.)]
                                     (Real 4)
                                     ()
                                     ()
@@ -763,9 +765,12 @@
                     (SubroutineCall
                         2 dgetrf~fpcast_ptr
                         2 dgetrf
-                        [((Var 2 x))
-                        ((Var 2 y))
-                        ((Var 2 u))]
+                        [((Var 2 x)
+                        .true.)
+                        ((Var 2 y)
+                        .true.)
+                        ((Var 2 u)
+                        .true.)]
                         ()
                         .false.
                     )

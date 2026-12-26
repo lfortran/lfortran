@@ -179,28 +179,38 @@
                     [(SubroutineCall
                         6 1_shape_initialize
                         ()
-                        [((Var 6 shp))
-                        ((IntegerConstant 1 (Integer 4) Decimal))
+                        [((Var 6 shp)
+                        .true.)
+                        ((IntegerConstant 1 (Integer 4) Decimal)
+                        .false.)
                         ((LogicalConstant
                             .true.
                             (Logical 4)
-                        ))
-                        ((IntegerConstant 10 (Integer 4) Decimal))
-                        ((IntegerConstant 20 (Integer 4) Decimal))]
+                        )
+                        .false.)
+                        ((IntegerConstant 10 (Integer 4) Decimal)
+                        .false.)
+                        ((IntegerConstant 20 (Integer 4) Decimal)
+                        .false.)]
                         (Var 6 shp)
                         .false.
                     )
                     (SubroutineCall
                         6 1_shape_initialize
                         ()
-                        [((Var 6 rect))
-                        ((IntegerConstant 2 (Integer 4) Decimal))
+                        [((Var 6 rect)
+                        .true.)
+                        ((IntegerConstant 2 (Integer 4) Decimal)
+                        .false.)
                         ((LogicalConstant
                             .false.
                             (Logical 4)
-                        ))
-                        ((IntegerConstant 100 (Integer 4) Decimal))
-                        ((IntegerConstant 200 (Integer 4) Decimal))]
+                        )
+                        .false.)
+                        ((IntegerConstant 100 (Integer 4) Decimal)
+                        .false.)
+                        ((IntegerConstant 200 (Integer 4) Decimal)
+                        .false.)]
                         (Var 6 rect)
                         .false.
                     )

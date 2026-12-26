@@ -275,8 +275,10 @@
                             [((StringConstant
                                 "tests/preprocessor12.f90"
                                 (String 1 (IntegerConstant 24 (Integer 4) Decimal) ExpressionLength DescriptorString)
-                            ))
-                            ((IntegerConstant 7 (Integer 4) Decimal))]
+                            )
+                            .false.)
+                            ((IntegerConstant 7 (Integer 4) Decimal)
+                            .false.)]
                             ()
                             .false.
                         )]
@@ -307,8 +309,10 @@
                             [((StringConstant
                                 "tests/preprocessor12.f90"
                                 (String 1 (IntegerConstant 24 (Integer 4) Decimal) ExpressionLength DescriptorString)
-                            ))
-                            ((IntegerConstant 8 (Integer 4) Decimal))]
+                            )
+                            .false.)
+                            ((IntegerConstant 8 (Integer 4) Decimal)
+                            .false.)]
                             ()
                             .false.
                         )]
@@ -351,8 +355,10 @@
                             [((StringConstant
                                 "tests/preprocessor12.f90"
                                 (String 1 (IntegerConstant 24 (Integer 4) Decimal) ExpressionLength DescriptorString)
-                            ))
-                            ((IntegerConstant 9 (Integer 4) Decimal))]
+                            )
+                            .false.)
+                            ((IntegerConstant 9 (Integer 4) Decimal)
+                            .false.)]
                             ()
                             .false.
                         )]
@@ -364,8 +370,10 @@
                             (FunctionCall
                                 2 fn
                                 ()
-                                [((IntegerConstant 3 (Integer 4) Decimal))
-                                ((IntegerConstant 5 (Integer 4) Decimal))]
+                                [((IntegerConstant 3 (Integer 4) Decimal)
+                                .false.)
+                                ((IntegerConstant 5 (Integer 4) Decimal)
+                                .false.)]
                                 (Logical 4)
                                 ()
                                 ()
@@ -379,8 +387,10 @@
                             [((StringConstant
                                 "tests/preprocessor12.f90"
                                 (String 1 (IntegerConstant 24 (Integer 4) Decimal) ExpressionLength DescriptorString)
-                            ))
-                            ((IntegerConstant 11 (Integer 4) Decimal))]
+                            )
+                            .false.)
+                            ((IntegerConstant 11 (Integer 4) Decimal)
+                            .false.)]
                             ()
                             .false.
                         )]
@@ -411,8 +421,10 @@
                             [((StringConstant
                                 "tests/preprocessor12.f90"
                                 (String 1 (IntegerConstant 24 (Integer 4) Decimal) ExpressionLength DescriptorString)
-                            ))
-                            ((IntegerConstant 13 (Integer 4) Decimal))]
+                            )
+                            .false.)
+                            ((IntegerConstant 13 (Integer 4) Decimal)
+                            .false.)]
                             ()
                             .false.
                         )]

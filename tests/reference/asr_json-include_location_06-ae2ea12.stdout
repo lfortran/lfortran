@@ -80,7 +80,8 @@
                                                         "last_line": 4,
                                                         "last_column": 8
                                                     }
-                                                }
+                                                },
+                                                "by_reference": false
                                             },
                                             "loc": {
                                                 "first": 89,

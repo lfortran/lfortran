@@ -234,6 +234,7 @@ normal allocation unless another safe enclosing guard proves it unnecessary.
       :value (Var
         :v (SymbolRef 2 "a")
       )
+      :by_reference true
     )
   ]
   :component_fit nil

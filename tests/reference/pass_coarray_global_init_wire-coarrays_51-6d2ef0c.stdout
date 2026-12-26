@@ -1522,24 +1522,30 @@
                     (SubroutineCall
                         1 __module_4_prif_prif_init
                         ()
-                        [(())]
+                        [(()
+                        .false.)]
                         ()
                         .false.
                     )
                     (SubroutineCall
                         1 __module_4_prif_prif_this_image_no_coarray
                         ()
-                        [(())
-                        ((Var 1 __lfortran_caf_initial_image_index))]
+                        [(()
+                        .false.)
+                        ((Var 1 __lfortran_caf_initial_image_index)
+                        .true.)]
                         ()
                         .false.
                     )
                     (SubroutineCall
                         1 __module_4_prif_prif_sync_all
                         ()
-                        [(())
-                        (())
-                        (())]
+                        [(()
+                        .false.)
+                        (()
+                        .false.)
+                        (()
+                        .false.)]
                         ()
                         .false.
                     )
@@ -1574,9 +1580,12 @@
                             [((LogicalConstant
                                 .false.
                                 (Logical 1)
-                            ))
-                            ((IntegerConstant 1 (Integer 4) Decimal))
-                            (())]
+                            )
+                            .false.)
+                            ((IntegerConstant 1 (Integer 4) Decimal)
+                            .false.)
+                            (()
+                            .false.)]
                             ()
                             .false.
                         )]
@@ -1597,9 +1606,12 @@
                             [((LogicalConstant
                                 .false.
                                 (Logical 1)
-                            ))
-                            ((IntegerConstant 2 (Integer 4) Decimal))
-                            (())]
+                            )
+                            .false.)
+                            ((IntegerConstant 2 (Integer 4) Decimal)
+                            .false.)
+                            (()
+                            .false.)]
                             ()
                             .false.
                         )]
@@ -1639,9 +1651,12 @@
                             [((LogicalConstant
                                 .false.
                                 (Logical 1)
-                            ))
-                            ((IntegerConstant 3 (Integer 4) Decimal))
-                            (())]
+                            )
+                            .false.)
+                            ((IntegerConstant 3 (Integer 4) Decimal)
+                            .false.)
+                            (()
+                            .false.)]
                             ()
                             .false.
                         )]
@@ -1681,9 +1696,12 @@
                             [((LogicalConstant
                                 .false.
                                 (Logical 1)
-                            ))
-                            ((IntegerConstant 4 (Integer 4) Decimal))
-                            (())]
+                            )
+                            .false.)
+                            ((IntegerConstant 4 (Integer 4) Decimal)
+                            .false.)
+                            (()
+                            .false.)]
                             ()
                             .false.
                         )]
@@ -1703,9 +1721,12 @@
                             [((LogicalConstant
                                 .false.
                                 (Logical 1)
-                            ))
-                            ((IntegerConstant 5 (Integer 4) Decimal))
-                            (())]
+                            )
+                            .false.)
+                            ((IntegerConstant 5 (Integer 4) Decimal)
+                            .false.)
+                            (()
+                            .false.)]
                             ()
                             .false.
                         )]
@@ -1744,16 +1765,20 @@
                     (SubroutineCall
                         1 __module_4_prif_prif_sync_all
                         ()
-                        [(())
-                        (())
-                        (())]
+                        [(()
+                        .false.)
+                        (()
+                        .false.)
+                        (()
+                        .false.)]
                         ()
                         .false.
                     )
                     (SubroutineCall
                         1 __module_4_prif_prif_initial_team_index
                         ()
-                        [((Var 1 __module_13_coarrays_51_a_ca__coarray_handle))
+                        [((Var 1 __module_13_coarrays_51_a_ca__coarray_handle)
+                        .true.)
                         ((ArrayPhysicalCast
                             (ArrayConstructor
                                 [(Cast
@@ -1795,18 +1820,24 @@
                                 Global
                             )
                             ()
-                        ))
-                        ((Var 2 __caf_image))
-                        (())]
+                        )
+                        .false.)
+                        ((Var 2 __caf_image)
+                        .true.)
+                        (()
+                        .false.)]
                         ()
                         .false.
                     )
                     (SubroutineCall
                         1 __module_4_prif_prif_get
                         ()
-                        [((Var 2 __caf_image))
-                        ((Var 1 __module_13_coarrays_51_a_ca__coarray_handle))
-                        ((IntegerConstant 0 (Integer 8) Decimal))
+                        [((Var 2 __caf_image)
+                        .true.)
+                        ((Var 1 __module_13_coarrays_51_a_ca__coarray_handle)
+                        .true.)
+                        ((IntegerConstant 0 (Integer 8) Decimal)
+                        .false.)
                         ((PointerToCPtr
                             (GetPointer
                                 (Var 2 __caf_buffer)
@@ -1819,11 +1850,16 @@
                                 CPtrUnspecified
                             )
                             ()
-                        ))
-                        ((IntegerConstant 4 (Integer 8) Decimal))
-                        (())
-                        (())
-                        (())]
+                        )
+                        .false.)
+                        ((IntegerConstant 4 (Integer 8) Decimal)
+                        .false.)
+                        (()
+                        .false.)
+                        (()
+                        .false.)
+                        (()
+                        .false.)]
                         ()
                         .false.
                     )
@@ -1842,9 +1878,12 @@
                             [((LogicalConstant
                                 .false.
                                 (Logical 1)
-                            ))
-                            ((IntegerConstant 6 (Integer 4) Decimal))
-                            (())]
+                            )
+                            .false.)
+                            ((IntegerConstant 6 (Integer 4) Decimal)
+                            .false.)
+                            (()
+                            .false.)]
                             ()
                             .false.
                         )]
@@ -1853,7 +1892,8 @@
                     (SubroutineCall
                         1 __module_4_prif_prif_initial_team_index
                         ()
-                        [((Var 1 __module_13_coarrays_51_b_cb__coarray_handle))
+                        [((Var 1 __module_13_coarrays_51_b_cb__coarray_handle)
+                        .true.)
                         ((ArrayPhysicalCast
                             (ArrayConstructor
                                 [(Cast
@@ -1895,18 +1935,24 @@
                                 Global
                             )
                             ()
-                        ))
-                        ((Var 2 __caf_image1))
-                        (())]
+                        )
+                        .false.)
+                        ((Var 2 __caf_image1)
+                        .true.)
+                        (()
+                        .false.)]
                         ()
                         .false.
                     )
                     (SubroutineCall
                         1 __module_4_prif_prif_get
                         ()
-                        [((Var 2 __caf_image1))
-                        ((Var 1 __module_13_coarrays_51_b_cb__coarray_handle))
-                        ((IntegerConstant 0 (Integer 8) Decimal))
+                        [((Var 2 __caf_image1)
+                        .true.)
+                        ((Var 1 __module_13_coarrays_51_b_cb__coarray_handle)
+                        .true.)
+                        ((IntegerConstant 0 (Integer 8) Decimal)
+                        .false.)
                         ((PointerToCPtr
                             (GetPointer
                                 (Var 2 __caf_buffer1)
@@ -1919,11 +1965,16 @@
                                 CPtrUnspecified
                             )
                             ()
-                        ))
-                        ((IntegerConstant 4 (Integer 8) Decimal))
-                        (())
-                        (())
-                        (())]
+                        )
+                        .false.)
+                        ((IntegerConstant 4 (Integer 8) Decimal)
+                        .false.)
+                        (()
+                        .false.)
+                        (()
+                        .false.)
+                        (()
+                        .false.)]
                         ()
                         .false.
                     )
@@ -1942,9 +1993,12 @@
                             [((LogicalConstant
                                 .false.
                                 (Logical 1)
-                            ))
-                            ((IntegerConstant 7 (Integer 4) Decimal))
-                            (())]
+                            )
+                            .false.)
+                            ((IntegerConstant 7 (Integer 4) Decimal)
+                            .false.)
+                            (()
+                            .false.)]
                             ()
                             .false.
                         )]
@@ -1956,9 +2010,12 @@
                         [((LogicalConstant
                             .false.
                             (Logical 1)
-                        ))
-                        (())
-                        (())]
+                        )
+                        .false.)
+                        (()
+                        .false.)
+                        (()
+                        .false.)]
                         ()
                         .false.
                     )]
@@ -2270,7 +2327,8 @@
                                     (ArrayBroadcast
                                         (StructConstant
                                             6 point
-                                            [((IntegerConstant 5 (Integer 4) Decimal))]
+                                            [((IntegerConstant 5 (Integer 4) Decimal)
+                                            .false.)]
                                             (StructType
                                                 [(Integer 4)]
                                                 []
@@ -2397,8 +2455,10 @@
                     [(SubroutineCall
                         1 __module_4_prif_prif_this_image_no_coarray
                         1 __module_4_prif_prif_this_image_no_coarray
-                        [(())
-                        ((Var 17 lcompilers_prif_this_image))]
+                        [(()
+                        .false.)
+                        ((Var 17 lcompilers_prif_this_image)
+                        .true.)]
                         ()
                         .false.
                     )]

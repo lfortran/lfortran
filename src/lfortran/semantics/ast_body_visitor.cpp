@@ -10226,6 +10226,8 @@ public:
                         call_args[idx].m_value = ASRUtils::EXPR(
                             ASR::make_Var_t(al, stmt->base.loc, var_sym));
                     }
+                    // An argument found to be a procedure is not a variable
+                    ASRUtils::set_by_reference(call_args, n_call_args, master_sym);
                 }
             }
         }
@@ -19221,6 +19223,18 @@ Result<ASR::TranslationUnit_t*> body_visitor(Allocator &al,
             SymbolTable *scope = anchoring_scope(current_scope);
             const_cast<ASR::TypeStmtType_t &>(x).m_type =
                 anchor_ttype(x.m_type, scope);
+        }
+
+        // A dummy argument can turn out to be a procedure only after a call
+        // passed it: `call g(f)` and then `y = f(x)`.
+        void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+            ASR::CallReplacerOnExpressionsVisitor<AnchorStructConstants>::visit_FunctionCall(x);
+            ASRUtils::set_by_reference(x.m_args, x.n_args, x.m_name);
+        }
+
+        void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
+            ASR::CallReplacerOnExpressionsVisitor<AnchorStructConstants>::visit_SubroutineCall(x);
+            ASRUtils::set_by_reference(x.m_args, x.n_args, x.m_name);
         }
 
         // The constants are shared with the module that declares them: they

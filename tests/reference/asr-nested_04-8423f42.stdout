@@ -51,7 +51,8 @@
                         (FunctionCall
                             5 b
                             ()
-                            [((IntegerConstant 5 (Integer 4) Decimal))]
+                            [((IntegerConstant 5 (Integer 4) Decimal)
+                            .false.)]
                             (Integer 4)
                             ()
                             ()
@@ -359,7 +360,8 @@
                                         (FunctionCall
                                             3 c
                                             ()
-                                            [((IntegerConstant 6 (Integer 4) Decimal))]
+                                            [((IntegerConstant 6 (Integer 4) Decimal)
+                                            .false.)]
                                             (Integer 4)
                                             ()
                                             ()

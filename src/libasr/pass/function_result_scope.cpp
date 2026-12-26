@@ -430,10 +430,14 @@ public:
         ASR::expr_t** current_expr_copy = current_expr;
         for (size_t i = 0; i < x->n_args; i++) {
             if (x->m_args[i].m_value != nullptr) {
+                ASR::expr_t* old_base = ASRUtils::get_designator_base(
+                    x->m_args[i].m_value);
                 current_expr = &x->m_args[i].m_value;
                 replace_expr(x->m_args[i].m_value);
+                ASRUtils::update_by_reference(x->m_args[i], old_base);
             }
         }
+        ASRUtils::set_by_reference(x->m_args, x->n_args, x->m_name);
         if (copy_of_passed_object) {
             x->m_dt = x->m_args[index].m_value;
         } else if (x->m_dt != nullptr) {

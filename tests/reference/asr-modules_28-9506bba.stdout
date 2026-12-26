@@ -986,8 +986,10 @@
                                         (FunctionCall
                                             4 git_target_branch
                                             ()
-                                            [((Var 9 url))
-                                            ((Var 9 obj))]
+                                            [((Var 9 url)
+                                            .true.)
+                                            ((Var 9 obj)
+                                            .true.)]
                                             (StructType
                                                 [(Allocatable
                                                     (String 1 () DeferredLength DescriptorString)

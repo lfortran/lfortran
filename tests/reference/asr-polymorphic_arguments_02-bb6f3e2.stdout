@@ -280,7 +280,8 @@
                             [(FunctionCall
                                 2 str_scalar
                                 2 str
-                                [((Var 2 i_value))]
+                                [((Var 2 i_value)
+                                .true.)]
                                 (Integer 4)
                                 ()
                                 ()
@@ -300,7 +301,8 @@
                             (FunctionCall
                                 2 str_scalar
                                 2 str
-                                [((Var 2 i_value))]
+                                [((Var 2 i_value)
+                                .true.)]
                                 (Integer 4)
                                 ()
                                 ()
@@ -321,7 +323,8 @@
                             [(FunctionCall
                                 2 str_scalar
                                 2 str
-                                [((Var 2 r_value))]
+                                [((Var 2 r_value)
+                                .true.)]
                                 (Integer 4)
                                 ()
                                 ()
@@ -341,48 +344,8 @@
                             (FunctionCall
                                 2 str_scalar
                                 2 str
-                                [((Var 2 r_value))]
-                                (Integer 4)
-                                ()
-                                ()
-                            )
-                            NotEq
-                            (IntegerConstant 0 (Integer 4) Decimal)
-                            (Logical 4)
-                            ()
-                        )
-                        [(ErrorStop
-                            ()
-                        )]
-                        []
-                    )
-                    (Print
-                        (StringFormat
-                            ()
-                            [(FunctionCall
-                                2 str_scalar
-                                2 str
-                                [((Var 2 c_value))]
-                                (Integer 4)
-                                ()
-                                ()
-                            )]
-                            FormatFortran
-                            []
-                            ()
-                            (Allocatable
-                                (String 1 () DeferredLength DescriptorString)
-                            )
-                            ()
-                        )
-                    )
-                    (If
-                        ()
-                        (IntegerCompare
-                            (FunctionCall
-                                2 str_scalar
-                                2 str
-                                [((Var 2 c_value))]
+                                [((Var 2 r_value)
+                                .true.)]
                                 (Integer 4)
                                 ()
                                 ()
@@ -403,7 +366,8 @@
                             [(FunctionCall
                                 2 str_scalar
                                 2 str
-                                [((Var 2 l_value))]
+                                [((Var 2 c_value)
+                                .true.)]
                                 (Integer 4)
                                 ()
                                 ()
@@ -423,7 +387,51 @@
                             (FunctionCall
                                 2 str_scalar
                                 2 str
-                                [((Var 2 l_value))]
+                                [((Var 2 c_value)
+                                .true.)]
+                                (Integer 4)
+                                ()
+                                ()
+                            )
+                            NotEq
+                            (IntegerConstant 0 (Integer 4) Decimal)
+                            (Logical 4)
+                            ()
+                        )
+                        [(ErrorStop
+                            ()
+                        )]
+                        []
+                    )
+                    (Print
+                        (StringFormat
+                            ()
+                            [(FunctionCall
+                                2 str_scalar
+                                2 str
+                                [((Var 2 l_value)
+                                .true.)]
+                                (Integer 4)
+                                ()
+                                ()
+                            )]
+                            FormatFortran
+                            []
+                            ()
+                            (Allocatable
+                                (String 1 () DeferredLength DescriptorString)
+                            )
+                            ()
+                        )
+                    )
+                    (If
+                        ()
+                        (IntegerCompare
+                            (FunctionCall
+                                2 str_scalar
+                                2 str
+                                [((Var 2 l_value)
+                                .true.)]
                                 (Integer 4)
                                 ()
                                 ()
@@ -444,7 +452,8 @@
                             [(FunctionCall
                                 2 str_scalar
                                 ()
-                                [((Var 2 i_value))]
+                                [((Var 2 i_value)
+                                .true.)]
                                 (Integer 4)
                                 ()
                                 ()
@@ -464,7 +473,8 @@
                             (FunctionCall
                                 2 str_scalar
                                 ()
-                                [((Var 2 i_value))]
+                                [((Var 2 i_value)
+                                .true.)]
                                 (Integer 4)
                                 ()
                                 ()
@@ -485,7 +495,8 @@
                             [(FunctionCall
                                 2 str_scalar
                                 ()
-                                [((Var 2 r_value))]
+                                [((Var 2 r_value)
+                                .true.)]
                                 (Integer 4)
                                 ()
                                 ()
@@ -505,7 +516,8 @@
                             (FunctionCall
                                 2 str_scalar
                                 ()
-                                [((Var 2 r_value))]
+                                [((Var 2 r_value)
+                                .true.)]
                                 (Integer 4)
                                 ()
                                 ()
@@ -526,7 +538,8 @@
                             [(FunctionCall
                                 2 str_scalar
                                 ()
-                                [((Var 2 c_value))]
+                                [((Var 2 c_value)
+                                .true.)]
                                 (Integer 4)
                                 ()
                                 ()
@@ -546,7 +559,8 @@
                             (FunctionCall
                                 2 str_scalar
                                 ()
-                                [((Var 2 c_value))]
+                                [((Var 2 c_value)
+                                .true.)]
                                 (Integer 4)
                                 ()
                                 ()
@@ -567,7 +581,8 @@
                             [(FunctionCall
                                 2 str_scalar
                                 ()
-                                [((Var 2 l_value))]
+                                [((Var 2 l_value)
+                                .true.)]
                                 (Integer 4)
                                 ()
                                 ()
@@ -587,7 +602,8 @@
                             (FunctionCall
                                 2 str_scalar
                                 ()
-                                [((Var 2 l_value))]
+                                [((Var 2 l_value)
+                                .true.)]
                                 (Integer 4)
                                 ()
                                 ()

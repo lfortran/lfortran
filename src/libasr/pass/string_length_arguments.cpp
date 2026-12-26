@@ -674,10 +674,14 @@ public:
             }
             ASR::call_arg_t arg;
             arg.loc = args[i].loc;
+            ASR::expr_t *old_base = ASRUtils::get_designator_base(
+                args.p[i].m_value);
             arg.m_value = actual_length(args.p[i].m_value, arg.loc);
+            ASRUtils::update_by_reference(args.p[i], old_base);
             args.push_back(al, arg);
         }
         LCOMPILERS_ASSERT(args.size() == fn->n_args);
+        ASRUtils::set_by_reference(args.p, args.size(), x.m_name);
         x.m_args = args.p;
         x.n_args = args.size();
     }
@@ -691,10 +695,14 @@ public:
         for (size_t i = 0; i < x.n_args; i++) {
             for (size_t j : bindc_string_extent_arguments(*fn, i)) {
                 if (j < x.n_args && x.m_args[j].m_value) {
+                    ASR::expr_t *old_base = ASRUtils::get_designator_base(
+                        x.m_args[j].m_value);
                     hoist_impure_calls(x.m_args[j].m_value);
+                    ASRUtils::update_by_reference(x.m_args[j], old_base);
                 }
             }
         }
+        ASRUtils::set_by_reference(x.m_args, x.n_args, x.m_name);
     }
 
     void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {

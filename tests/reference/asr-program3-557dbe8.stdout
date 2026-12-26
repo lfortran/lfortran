@@ -131,8 +131,10 @@
                                         (FunctionCall
                                             2 func2
                                             ()
-                                            [((Var 3 c))
-                                            ((Var 3 c))]
+                                            [((Var 3 c)
+                                            .true.)
+                                            ((Var 3 c)
+                                            .true.)]
                                             (Real 4)
                                             ()
                                             ()
@@ -416,8 +418,10 @@
                         (FunctionCall
                             2 func1
                             ()
-                            [((Var 2 x))
-                            ((Var 2 y))]
+                            [((Var 2 x)
+                            .true.)
+                            ((Var 2 y)
+                            .true.)]
                             (Real 4)
                             ()
                             ()
@@ -450,8 +454,10 @@
                         (FunctionCall
                             2 func2
                             ()
-                            [((Var 2 x))
-                            ((Var 2 y))]
+                            [((Var 2 x)
+                            .true.)
+                            ((Var 2 y)
+                            .true.)]
                             (Real 4)
                             ()
                             ()

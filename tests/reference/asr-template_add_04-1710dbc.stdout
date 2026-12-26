@@ -248,8 +248,10 @@
                                                         (FunctionCall
                                                             5 f
                                                             ()
-                                                            [((Var 7 x))
-                                                            ((Var 7 y))]
+                                                            [((Var 7 x)
+                                                            .true.)
+                                                            ((Var 7 y)
+                                                            .true.)]
                                                             (TypeParameter
                                                                 t
                                                                 NonExtensible
@@ -281,8 +283,10 @@
                                                             (FunctionCall
                                                                 5 f
                                                                 ()
-                                                                [((Var 7 x))
-                                                                ((Var 7 y))]
+                                                                [((Var 7 x)
+                                                                .true.)
+                                                                ((Var 7 y)
+                                                                .true.)]
                                                                 (TypeParameter
                                                                     t
                                                                     NonExtensible
@@ -302,8 +306,10 @@
                                                             (FunctionCall
                                                                 5 f
                                                                 ()
-                                                                [((Var 7 z))
-                                                                ((Var 7 lfortran_tmp))]
+                                                                [((Var 7 z)
+                                                                .true.)
+                                                                ((Var 7 lfortran_tmp)
+                                                                .true.)]
                                                                 (TypeParameter
                                                                     t
                                                                     NonExtensible
@@ -1146,8 +1152,10 @@
                                                         (FunctionCall
                                                             2 func_arg_real
                                                             ()
-                                                            [((Var 11 x))
-                                                            ((Var 11 y))]
+                                                            [((Var 11 x)
+                                                            .true.)
+                                                            ((Var 11 y)
+                                                            .true.)]
                                                             (Real 4)
                                                             ()
                                                             ()
@@ -1175,8 +1183,10 @@
                                                             (FunctionCall
                                                                 2 func_arg_real
                                                                 ()
-                                                                [((Var 11 x))
-                                                                ((Var 11 y))]
+                                                                [((Var 11 x)
+                                                                .true.)
+                                                                ((Var 11 y)
+                                                                .true.)]
                                                                 (Real 4)
                                                                 ()
                                                                 ()
@@ -1192,8 +1202,10 @@
                                                             (FunctionCall
                                                                 2 func_arg_real
                                                                 ()
-                                                                [((Var 11 z))
-                                                                ((Var 11 lfortran_tmp))]
+                                                                [((Var 11 z)
+                                                                .true.)
+                                                                ((Var 11 lfortran_tmp)
+                                                                .true.)]
                                                                 (Real 4)
                                                                 ()
                                                                 ()
@@ -1369,8 +1381,10 @@
                                             (FunctionCall
                                                 10 add_real
                                                 ()
-                                                [((Var 10 x))
-                                                ((Var 10 y))]
+                                                [((Var 10 x)
+                                                .true.)
+                                                ((Var 10 y)
+                                                .true.)]
                                                 (Real 4)
                                                 ()
                                                 ()

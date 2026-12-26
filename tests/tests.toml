@@ -8465,6 +8465,18 @@ filename = "asr/verify/call_allocatable_mismatch.asr"
 asr = true
 
 [[test]]
+filename = "asr/verify/call_by_value_defined_dummy.asr"
+asr = true
+
+[[test]]
+filename = "asr/verify/call_by_reference_constant.asr"
+asr = true
+
+[[test]]
+filename = "asr/verify/call_by_reference_value_dummy.asr"
+asr = true
+
+[[test]]
 filename = "asr/verify/call_pointer_mismatch.asr"
 asr = true
 
@@ -9451,3 +9463,4 @@ asr = true
 filename = "errors/format_l_width_f23_01.f90"
 semantics_only_cc = true
 options = "--std=f23"
+
