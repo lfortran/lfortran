@@ -22,6 +22,12 @@ module lfortran_intrinsic_ieee_exceptions
         integer :: flags(5)
     end type
 
+    ! IEEE modes type (for saving/restoring floating-point modes)
+    type ieee_modes_type
+        private
+        integer :: state(5)
+    end type
+
     ! In IEEE_SUPPORT_FLAG, X is optional only in the single precision
     ! specific, which also answers a reference without X: two specifics
     ! whose only real argument is optional would not be distinguishable
@@ -63,6 +69,15 @@ contains
 
     subroutine ieee_set_status(status_value)
         type(ieee_status_type), intent(in) :: status_value
+    end subroutine
+
+    subroutine ieee_get_modes(modes)
+        type(ieee_modes_type), intent(out) :: modes
+        modes%state = 0
+    end subroutine
+
+    subroutine ieee_set_modes(modes)
+        type(ieee_modes_type), intent(in) :: modes
     end subroutine
 
     pure function spieee_support_flag(flag, x) result(r)
