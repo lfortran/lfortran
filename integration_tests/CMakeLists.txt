@@ -8867,6 +8867,7 @@ RUN(NAME coarrays_116 EXTRA_ARGS --coarray=true) # associate names of coarrays
 RUN(NAME coarrays_117 EXTRA_ARGS --coarray=true NUM_IMAGES=6) # deliberately more images than cores to provoke a race
 RUN(NAME coarrays_122 EXTRA_ARGS --coarray=true) # coindexed reference to an associate name of a coarray
 RUN(NAME coarrays_126 EXTRA_ARGS --coarray=true) # coindexed reference to an associate name of a whole coarray or a section of one
+RUN(NAME coarrays_140 EXTRA_ARGS --coarray=true) # the bounds of an array coarray that do not fit in 4 bytes
 
 # A GPU backend offloads every `do concurrent` (see doc/src/gpu_offloading.md).
 # A loop that uses a construct on the unsupported list of the device -- a

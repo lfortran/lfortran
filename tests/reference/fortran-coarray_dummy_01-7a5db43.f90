@@ -40,14 +40,14 @@ subroutine get_put(x, s, img, x__coarray_handle, s__coarray_handle)
     deallocate(__caf_buffer2) ! Implicit deallocate
     allocate(__caf_buffer2(int(__caf_subscript, kind=4)))
     if (__caf_subscript > 0_8) then
-        call __module_4_prif_prif_get_strided(__caf_image2, x__coarray_alias, 0_8 + (int(1, kind=8) - int(lbound(x, 1),&
-         kind=8))*x__coarray_stride, [int(2, kind=8)*x__coarray_stride], c_loc(__caf_buffer2), [4_8], 4_8, [__caf_subscript])
+        call __module_4_prif_prif_get_strided(__caf_image2, x__coarray_alias, 0_8 + (int(1, kind=8) - lbound(x,&
+         1))*x__coarray_stride, [int(2, kind=8)*x__coarray_stride], c_loc(__caf_buffer2), [4_8], 4_8, [__caf_subscript])
     end if
     v = __caf_buffer2
     call __module_4_prif_prif_initial_team_index(x__coarray_alias, [int(img, kind=8)], __caf_image)
     __caf_buffer = v(1) + v(2)
-    call __module_4_prif_prif_put(__caf_image, x__coarray_alias, 0_8 + (int(2, kind=8) - int(lbound(x, 1),&
-         kind=8))*x__coarray_stride, c_loc(__caf_buffer), 4_8)
+    call __module_4_prif_prif_put(__caf_image, x__coarray_alias, 0_8 + (int(2, kind=8) - lbound(x, 1))*x__coarray_stride,&
+         c_loc(__caf_buffer), 4_8)
     call __module_4_prif_prif_initial_team_index(s__coarray_alias, [int(img, kind=8)], __caf_image1)
     __caf_buffer1 = Sum(v)
     call __module_4_prif_prif_put(__caf_image1, s__coarray_alias, 0_8, c_loc(__caf_buffer1), 4_8)
@@ -64,8 +64,8 @@ subroutine put_alloc(y, img, y__coarray_handle)
     type(prif_coarray_handle), intent(inout) :: y__coarray_handle
     call __module_4_prif_prif_initial_team_index(y__coarray_handle, [int(img, kind=8)], __caf_image)
     __caf_buffer = -y(1)
-    call __module_4_prif_prif_put(__caf_image, y__coarray_handle, 0_8 + (int(2, kind=8) - int(lbound(y, 1),&
-         kind=8))*1_8*4_8, c_loc(__caf_buffer), 4_8)
+    call __module_4_prif_prif_put(__caf_image, y__coarray_handle, 0_8 + (int(2, kind=8) - lbound(y, 1))*1_8*4_8,&
+         c_loc(__caf_buffer), 4_8)
 end subroutine put_alloc
 
 end module coarray_dummy_01_m

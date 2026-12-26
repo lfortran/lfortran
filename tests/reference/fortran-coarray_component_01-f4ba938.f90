@@ -25,9 +25,9 @@ subroutine shift(g, img)
     allocate(__caf_buffer(int(__caf_subscript2, kind=4)))
     __caf_buffer = g%v(lbound(g%v, 1):ubound(g%v, 1), 2)
     if (__caf_subscript2 > 0_8) then
-        call __module_4_prif_prif_put_strided(__caf_image, g%v__coarray_handle, 0_8 + (__caf_subscript - int(lbound(g%v,&
-         1), kind=8))*1_8*4_8 + (int(1, kind=8) - int(lbound(g%v, 2), kind=8))*1_8*int(size(g%v, 1), kind=8)*4_8, [int(1,&
-         kind=8)*1_8*4_8], c_loc(__caf_buffer), [4_8], 4_8, [__caf_subscript2])
+        call __module_4_prif_prif_put_strided(__caf_image, g%v__coarray_handle, 0_8 + (__caf_subscript - lbound(g%v,&
+         1))*1_8*4_8 + (int(1, kind=8) - lbound(g%v, 2))*1_8*size(g%v, 1)*4_8, [int(1, kind=8)*1_8*4_8], c_loc(__caf_buffer),&
+         [4_8], 4_8, [__caf_subscript2])
     end if
 end subroutine shift
 
@@ -89,18 +89,17 @@ call __module_4_prif_prif_initial_team_index(g%v__coarray_handle, [int(n, kind=8
 deallocate(__caf_buffer) ! Implicit deallocate
 allocate(__caf_buffer(int(__caf_subscript2, kind=4)))
 if (__caf_subscript2 > 0_8) then
-    call __module_4_prif_prif_get_strided(__caf_image, g%v__coarray_handle, 0_8 + (__caf_subscript - int(lbound(g%v, 1),&
-         kind=8))*1_8*4_8 + (int(1, kind=8) - int(lbound(g%v, 2), kind=8))*1_8*int(size(g%v, 1), kind=8)*4_8, [int(1,&
-         kind=8)*1_8*4_8], c_loc(__caf_buffer), [4_8], 4_8, [__caf_subscript2])
+    call __module_4_prif_prif_get_strided(__caf_image, g%v__coarray_handle, 0_8 + (__caf_subscript - lbound(g%v,&
+         1))*1_8*4_8 + (int(1, kind=8) - lbound(g%v, 2))*1_8*size(g%v, 1)*4_8, [int(1, kind=8)*1_8*4_8], c_loc(__caf_buffer),&
+         [4_8], 4_8, [__caf_subscript2])
 end if
 r = __caf_buffer
 if (Any(r /= real(1, kind=4))) then
     call __module_4_prif_prif_error_stop(.false., 1)
 end if
 call __module_4_prif_prif_initial_team_index(g%v__coarray_handle, [int(n, kind=8)], __caf_image1)
-call __module_4_prif_prif_get(__caf_image1, g%v__coarray_handle, 0_8 + (int(2, kind=8) - int(lbound(g%v, 1),&
-         kind=8))*1_8*4_8 + (int(2, kind=8) - int(lbound(g%v, 2), kind=8))*1_8*int(size(g%v, 1), kind=8)*4_8,&
-         c_loc(__caf_buffer1), 4_8)
+call __module_4_prif_prif_get(__caf_image1, g%v__coarray_handle, 0_8 + (int(2, kind=8) - lbound(g%v,&
+         1))*1_8*4_8 + (int(2, kind=8) - lbound(g%v, 2))*1_8*size(g%v, 1)*4_8, c_loc(__caf_buffer1), 4_8)
 if (__caf_buffer1 /= real(n, kind=4)) then
     call __module_4_prif_prif_error_stop(.false., 2)
 end if
