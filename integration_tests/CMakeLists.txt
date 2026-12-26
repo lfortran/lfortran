@@ -7654,6 +7654,8 @@ RUN(NAME equivalence_28 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME equivalence_29 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME equivalence_30 LABELS gfortran llvm)
 RUN(NAME equivalence_31 LABELS gfortran llvm)
+RUN(NAME equivalence_substring_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # substrings as EQUIVALENCE objects (#18934)
+RUN(NAME equivalence_substring_02 LABELS llvm EXTRA_ARGS --implicit-interface) # substrings of character(kind=4), which GFortran 16 rejects
 RUN(NAME equivalence_character_01 LABELS gfortran llvm EXTRAFILES equivalence_character_01_mod.f90)
 RUN(NAME equivalence_32 LABELS gfortran llvm)
 RUN(NAME equivalence_33 LABELS gfortran llvm)

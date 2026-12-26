@@ -7723,3 +7723,37 @@ subroutine cc1_random_seed_kinds()
     call random_seed(size=cc1_rs_m)
     call random_seed(put=cc1_rs_w)
 end subroutine cc1_random_seed_kinds
+
+subroutine cc1_equivalence_substring_end()
+    character(8) :: s, a
+    equivalence (s(5:9), a)  ! {Error} Substring end index exceeds the string length
+end subroutine
+
+subroutine cc1_equivalence_substring_start()
+    character(8) :: s(2), a
+    equivalence (s(2)(0:3), a)  ! {Error} the substring (0:3) is outside of the string, which has length 8
+end subroutine
+
+subroutine cc1_equivalence_substring_empty()
+    character(8) :: s, a
+    equivalence (a, s(4:3))  ! {Error} a substring of length zero cannot be an equivalence object
+end subroutine
+
+subroutine cc1_equivalence_substring_variable()
+    character(8) :: s, a
+    integer :: n = 3
+    equivalence (s(n:4), a)  ! {Error} the bounds of a substring in EQUIVALENCE must be constant
+end subroutine
+
+subroutine cc1_equivalence_substring_same_string()
+    character(8) :: s
+    equivalence (s(1:3), s(2:4))  ! {Error} inconsistent EQUIVALENCE: 's' is already associated at another position
+end subroutine
+
+subroutine cc1_equivalence_substring_common()
+    character(8) :: s, a, b
+    integer :: n
+    common /cc1_eq_sub/ s
+    equivalence (s(2:9), a)  ! {Error} Substring end index exceeds the string length
+    equivalence (s(:n), b)  ! {Error} the bounds of a substring in EQUIVALENCE must be constant
+end subroutine
