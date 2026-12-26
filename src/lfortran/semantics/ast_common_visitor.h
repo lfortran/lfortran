@@ -25089,6 +25089,7 @@ public:
         }
         ASRUtils::insert_module_dependency(v, al, current_module_dependencies);
         cast_procedure_actuals(full_args, func);
+        set_by_value_actuals(full_args.p, full_args.size(), func);
         return ASRUtils::make_FunctionCall_t_util(al, loc,
                 v, nullptr, full_args.p, full_args.size(), type, nullptr,
                 v_expr, current_scope, current_function_dependencies,
@@ -25141,6 +25142,7 @@ public:
         validate_missing_required_arguments(loc, args, func);
         ASRUtils::set_absent_optional_arguments_to_null(args, func, al);
         cast_procedure_actuals(args, func);
+        set_by_value_actuals(args.p, args.size(), func);
         return ASRUtils::make_FunctionCall_t_util(al, loc,
             final_sym, v, args.p, args.size(), type,
             nullptr, nullptr, current_scope, current_function_dependencies,
@@ -25406,6 +25408,7 @@ public:
                 ASRUtils::set_absent_optional_arguments_to_null(args, func, al);
             }
             cast_procedure_actuals(args, func);
+            set_by_value_actuals(args.p, args.size(), func);
             return ASRUtils::make_FunctionCall_t_util(al, loc,
                 cp_s, nullptr, args.p, args.size(), type,
                 nullptr, passed_object, current_scope, current_function_dependencies,
@@ -25420,6 +25423,7 @@ public:
             check_definable_arguments(args, *func);
             ASRUtils::set_absent_optional_arguments_to_null(args, func, al);
             cast_procedure_actuals(args, func);
+            set_by_value_actuals(args.p, args.size(), func);
             return ASRUtils::make_FunctionCall_t_util(al, loc,
                 final_sym, v, args.p, args.size(), type,
                 nullptr, nullptr, current_scope, current_function_dependencies,
@@ -26447,6 +26451,7 @@ public:
         if (!func->m_side_effect_free) {
             current_function_side_effect_free = false;
         }
+        set_by_value_actuals(args.p, args.size(), func);
         return ASRUtils::make_FunctionCall_t_util(al, loc, v, nullptr,
             args.p, args.size(), return_type, value, nullptr, current_scope, current_function_dependencies,
             compiler_options.implicit_argument_casting);
@@ -26533,7 +26538,10 @@ public:
             validate_function_call_argument_count(loc, call_args, interface_func);
             ASRUtils::set_absent_optional_arguments_to_null(call_args, interface_func, al);
             validate_create_function_arguments(call_args, v);
+        } else {
+            interface_func = nullptr;
         }
+        set_by_value_actuals(call_args.p, call_args.size(), interface_func);
         return ASRUtils::make_FunctionCall_t_util(al, loc, v, cast_source,
             call_args.p, call_args.size(), return_type, nullptr, dt, current_scope, current_function_dependencies,
             compiler_options.implicit_argument_casting);
@@ -37741,9 +37749,27 @@ public:
         this->visit_expr(*x.m_operand);
         if (tmp && ASR::is_a<ASR::expr_t>(*tmp)) {
             ASR::expr_t *operand = ASRUtils::EXPR(tmp);
-            if (ASRUtils::is_modifiable_actual_argument_expr(operand)) {
+            if (ASRUtils::is_variable_designator(operand)) {
                 parenthesized_designators.insert(operand);
             }
+        }
+    }
+
+    // `(x)` is an expression, not a variable, so a dummy argument is associated
+    // with its value: it does not change when `x` is defined during the call
+    // through another argument, a module variable or a common block.
+    // `interface` is the procedure if its interface is explicit.
+    void set_by_value_actuals(ASR::call_arg_t *args, size_t n_args,
+            const ASR::Function_t *interface) {
+        if (parenthesized_designators.empty()) return;
+        for (size_t i = 0; i < n_args; i++) {
+            if (!is_parenthesized_designator(args[i].m_value)) continue;
+            ASR::Variable_t *dummy = nullptr;
+            if (interface && i < interface->n_args) {
+                dummy = ASRUtils::expr_to_variable_or_null(interface->m_args[i]);
+                if (dummy == nullptr) continue;
+            }
+            ASRUtils::set_by_value(args[i], dummy);
         }
     }
 

@@ -9464,3 +9464,7 @@ filename = "errors/format_l_width_f23_01.f90"
 semantics_only_cc = true
 options = "--std=f23"
 
+[[test]]
+filename = "parenthesized_argument_01.f90"
+asr = true
+fortran = true
