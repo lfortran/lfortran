@@ -3111,6 +3111,16 @@ public:
         return true;
     }
 
+    static bool contains_derived_type_item(ASR::expr_t* item) {
+        if (!ASR::is_a<ASR::ImpliedDoLoop_t>(*item)) {
+            return ASR::is_a<ASR::StructType_t>(
+                *ASRUtils::extract_type(ASRUtils::expr_type(item)));
+        }
+        ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(item);
+        return std::any_of(idl->m_values, idl->m_values + idl->n_values,
+            contains_derived_type_item);
+    }
+
     // Expands the implied-do loops of a READ input list. The backend does a
     // formatted READ with a nested implied-do loop as one data transfer that
     // runs its loops. So such a READ keeps its list unexpanded if the
@@ -4664,7 +4674,16 @@ public:
                         ASR::down_cast<ASR::ImpliedDoLoop_t>(a_values_vec[i]));
                 }
             }
-            expand_implied_do_loops_for_read(a_values_vec, post_stmts, a_fmt != nullptr);
+            // The implied_do_loops pass lowers the loops of any other READ,
+            // but a defined input procedure is only found for a single item.
+            bool has_derived_type_item = false;
+            for (size_t i = 0; i < a_values_vec.size(); i++) {
+                has_derived_type_item = has_derived_type_item ||
+                    contains_derived_type_item(a_values_vec[i]);
+            }
+            if (a_fmt != nullptr || has_derived_type_item) {
+                expand_implied_do_loops_for_read(a_values_vec, post_stmts, a_fmt != nullptr);
+            }
             if (a_nml) {
                 auto *group = ASR::down_cast<ASR::Namelist_t>(
                     ASRUtils::symbol_get_past_external(a_nml));
