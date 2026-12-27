@@ -6000,6 +6000,7 @@ RUN(NAME external_26 LABELS gfortran llvm fortran EXTRAFILES external_26_procs.f
 RUN(NAME external_27 LABELS gfortran llvm)
 RUN(NAME external_28 LABELS gfortran llvm EXTRAFILES external_28_procs.f90)
 RUN(NAME external_29 LABELS gfortran llvm wasm)
+RUN(NAME private_external_01 LABELS gfortran llvm EXTRAFILES private_external_01_mod.f90 EXTRA_ARGS --implicit-interface) # external procedures with the names of private module entities in the same file
 RUN(NAME external_30 LABELS gfortran llvm EXTRA_ARGS --implicit-interface --implicit-typing)
 RUN(NAME external_31 LABELS gfortran llvm)
 RUN(NAME external_32 LABELS gfortran llvm)
