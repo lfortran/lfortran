@@ -1676,11 +1676,13 @@ struct FixedFormRecursiveDescent {
             return false;
         }
         if (next_is(cur, "enddo")) {
-            // end one nesting of loop
             // TODO: add continue label
-            lex_enddo_line(cur);
-            LCOMPILERS_ASSERT(label_last(do_label))
-            do_labels.pop_back();
+            // An extension: nested loops can share the `end do` like a
+            // `continue`. They leave the stack first, because
+            // `lex_enddo_line` also reads the statements after a `;`.
+            size_t n_match = last_labels_match(label);
+            do_labels.resize(do_labels.size() - n_match);
+            lex_enddo_line(cur, n_match);
             return true;
         } else if (all_labels_match(label)) {
             // end entire loop nesting with single `CONTINUE`
@@ -1913,8 +1915,11 @@ struct FixedFormRecursiveDescent {
         }
     }
 
-    void lex_enddo_line(unsigned char *&cur) {
+    // Lexes a line with `enddo [name]` that ends `n_loops` nested loops. The
+    // name belongs to the innermost one.
+    void lex_enddo_line(unsigned char *&cur, size_t n_loops = 1) {
         LCOMPILERS_ASSERT(next_is(cur, "enddo"))
+        unsigned char *enddo_start = cur;
         // The `end_do` token covers the 5 characters of `enddo`
         push_token_no_advance_token(cur, "end_do", KW_END_DO, 5);
         cur += 5;
@@ -1923,6 +1928,11 @@ struct FixedFormRecursiveDescent {
         if (try_name(cur)) {
             std::string name = tostr(name_start, cur);
             push_token_no_advance_token(name_start, name, TK_NAME);
+            t.cur = cur;
+        }
+        for (size_t i = 1; i < n_loops; i++) {
+            push_token_no_advance(cur, "\n");
+            push_token_no_advance_token(enddo_start, "end_do", KW_END_DO, 5);
             t.cur = cur;
         }
         if (*cur == ';') {
