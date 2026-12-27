@@ -36367,7 +36367,7 @@ public:
                         "a coindexed reference to this associate name of a coarray is not supported yet",
                         Level::Error, Stage::Semantic,
                         {Label("`" + var_name + "` is associated with a selector that contains a coarray "
-                            "and is not supported yet", {loc})}));
+                            "and a vector subscript or a non-constant subscript, which is not supported yet", {loc})}));
                     throw SemanticAbort();
                 }
             }
@@ -36465,6 +36465,18 @@ public:
             return is_copyable_component_base(
                 ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_v);
         }
+        if (ASR::is_a<ASR::ArrayItem_t>(*e)) {
+            // An element of an array of derived type objects with constant
+            // subscripts, as in ta(2). The subscripts of the selector are
+            // evaluated once, so they must not be able to change.
+            ASR::ArrayItem_t *item = ASR::down_cast<ASR::ArrayItem_t>(e);
+            for (size_t d = 0; d < item->n_args; d++) {
+                const auto &index = item->m_args[d];
+                if (index.m_left || index.m_step || !index.m_right
+                        || !ASRUtils::expr_value(index.m_right)) return false;
+            }
+            return is_copyable_component_base(item->m_v);
+        }
         return false;
     }
 
@@ -36472,6 +36484,16 @@ public:
         if (ASR::is_a<ASR::Var_t>(*e)) {
             return ASRUtils::EXPR(ASR::make_Var_t(al, loc,
                 ASR::down_cast<ASR::Var_t>(e)->m_v));
+        }
+        if (ASR::is_a<ASR::ArrayItem_t>(*e)) {
+            ASR::ArrayItem_t *item = ASR::down_cast<ASR::ArrayItem_t>(e);
+            return ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc,
+                copy_component_base(item->m_v, loc),
+            item->m_args, item->n_args,
+            item->m_type,
+            item->m_storage_format,
+            nullptr,
+            item->m_in_bounds));
         }
         ASR::StructInstanceMember_t *member = ASR::down_cast<ASR::StructInstanceMember_t>(e);
         return ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc,

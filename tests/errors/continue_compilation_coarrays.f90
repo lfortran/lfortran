@@ -190,6 +190,15 @@ contains
             allocate(n[*]) ! error, the associate name `n` is neither allocatable nor a pointer, so it cannot be allocated
         end associate
     end subroutine
+
+    subroutine cc_coarray_associate_variable_subscript()
+        type(cc_coarray_associate_t) :: da(2)
+        integer :: i
+        i = 2
+        associate (k => da(i)%c)
+            print *, k[1] ! error, the subscript `i` is not constant, which is not supported yet
+        end associate
+    end subroutine
     subroutine cc_coarray_associate_scalar_subscript()
         integer, allocatable :: m(:, :)[:]
         allocate(m(2, 2)[*])
