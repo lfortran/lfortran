@@ -4710,12 +4710,6 @@ public:
                             builder->CreatePtrToInt(current_ptr, llvm::Type::getInt64Ty(context)),
                             builder->CreatePtrToInt(llvm::ConstantPointerNull::get(llvm_arg_type->getPointerTo()),
                                 llvm::Type::getInt64Ty(context)));
-                        std::string var_name = "";
-                        if (ASR::is_a<ASR::Var_t>(*tmp_expr)) {
-                            ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
-                                ASR::down_cast<ASR::Var_t>(tmp_expr)->m_v);
-                            var_name = ASRUtils::symbol_name(sym);
-                        }
                         if (m_stat) {
                             llvm_utils->create_if_else(
                                 is_allocated,
@@ -4729,7 +4723,8 @@ public:
                                 });
                             continue;
                         }
-                        llvm::Value* var_name_llvm = llvm_utils->get_runtime_error_string(var_name);
+                        llvm::Value* var_name_llvm = llvm_utils->get_runtime_error_string(
+                            get_expr_name_for_runtime_message(tmp_expr));
                         llvm_utils->generate_runtime_error(is_allocated,
                             "Attempting to allocate already allocated variable '%s'",
                             {LLVMUtils::RuntimeLabel("Cannot allocate '%s' because it is already allocated", {tmp_expr->base.loc}, {var_name_llvm})},
@@ -5120,7 +5115,6 @@ public:
                     ptr_val = llvm::ConstantPointerNull::get(character_type);
                 }
                 llvm::Value* is_allocated = nullptr;
-                std::string var_name = "";
                 if (check_allocated && m_stat) {
                     handle_allocated(tmp_expr);
                     is_allocated = tmp;
@@ -5130,14 +5124,10 @@ public:
                         ? llvm_utils->CreateLoad2(type->getPointerTo(), x_arr)
                         : x_arr;
                     is_allocated = arr_descr->get_is_allocated_flag(desc_ptr, tmp_expr);
-                    if (ASR::is_a<ASR::Var_t>(*tmp_expr)) {
-                        ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
-                            ASR::down_cast<ASR::Var_t>(tmp_expr)->m_v);
-                        var_name = ASRUtils::symbol_name(sym);
-                    }
                 }
                 if (check_allocated && compiler_options.po.bounds_checking && is_allocated != nullptr && !m_stat) {
-                    llvm::Value* var_name_llvm = llvm_utils->get_runtime_error_string(var_name);
+                    llvm::Value* var_name_llvm = llvm_utils->get_runtime_error_string(
+                        get_expr_name_for_runtime_message(tmp_expr));
                     llvm_utils->generate_runtime_error(is_allocated,
                         "Attempting to allocate already allocated variable '%s'",
                         {LLVMUtils::RuntimeLabel("Cannot allocate '%s' because it is already allocated", {tmp_expr->base.loc}, {var_name_llvm})},
