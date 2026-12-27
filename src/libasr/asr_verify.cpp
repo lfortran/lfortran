@@ -113,6 +113,9 @@ private:
 
     std::set<std::pair<uint64_t, std::string>> const_assigned;
     std::unordered_map<const SymbolTable*, std::unordered_set<const StructType_t*>> visited_struct_types;
+    // The answers of declares_frame_type. The verifier does not change the
+    // ASR, so they hold for the whole verification.
+    std::unordered_map<const SymbolTable*, bool> scope_declares_frame_type;
 
     // checks whether we've visited any `Var`, which isn't a global `Variable`
     bool non_global_symbol_visited;
@@ -3074,23 +3077,28 @@ public:
 
     // Whether `scope`, or a scope nested in it, declares the type of a frame,
     // which only the nested_vars pass makes (see ASRVerifyOptions::nested_vars).
-    static bool declares_frame_type(SymbolTable *scope) {
+    // The answer is kept for each scope: this is asked for every variable.
+    bool declares_frame_type(SymbolTable *scope) {
         if (scope == nullptr) {
             return false;
         }
+        auto known = scope_declares_frame_type.find(scope);
+        if (known != scope_declares_frame_type.end()) {
+            return known->second;
+        }
+        bool found = false;
         for (auto &item: scope->get_scope()) {
             if (ASR::is_a<ASR::ExternalSymbol_t>(*item.second)) {
                 continue;
             }
-            if (ASRUtils::is_frame_type(item.second)) {
-                return true;
-            }
-            SymbolTable *nested = ASRUtils::symbol_symtab(item.second);
-            if (nested != nullptr && declares_frame_type(nested)) {
-                return true;
+            if (ASRUtils::is_frame_type(item.second) ||
+                    declares_frame_type(ASRUtils::symbol_symtab(item.second))) {
+                found = true;
+                break;
             }
         }
-        return false;
+        scope_declares_frame_type[scope] = found;
+        return found;
     }
 
     // The procedure or main program whose scope `scope` is, or is nested in
