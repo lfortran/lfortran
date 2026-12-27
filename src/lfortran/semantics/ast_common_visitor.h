@@ -21345,7 +21345,9 @@ public:
                 } else if (func_name == "logical") {
                     return_type = ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4));
                 } else if (func_name == "character") {
-                    return_type = ASRUtils::TYPE(ASR::make_String_t(al, loc, 1, nullptr,
+                    // The length is 1 if it is not given.
+                    return_type = ASRUtils::TYPE(ASR::make_String_t(al, loc, 1,
+                        ASRUtils::ASRBuilder(al, loc).i32(1),
                         ASR::string_length_kindType::ExpressionLength,
                         ASR::string_physical_typeType::DescriptorString));
                 }
