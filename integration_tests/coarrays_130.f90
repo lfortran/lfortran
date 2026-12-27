@@ -5,12 +5,13 @@ program coarrays_130
         integer, allocatable :: v(:)[:]
     end type
     type(t) :: d
-    integer :: s(5)[*]
+    integer :: s(5)[*], z(20)[*], i
     allocate(d%c[*])
     allocate(d%v(3)[*])
     d%c = 7 * this_image()
     d%v = this_image() * [1, 2, 3]
     s = this_image() * [1, 2, 3, 4, 5]
+    z = this_image() * [(i, i = 1, 20)]
     sync all
     associate (n => d%c)
         if (n[1] /= 7) error stop 1
@@ -35,6 +36,16 @@ program coarrays_130
         end associate
         associate (c => a)
             if (c(2)[1] /= 3) error stop 11
+        end associate
+    end associate
+    associate (a1 => z(1:19:2))
+        associate (a2 => a1(2:8:2))
+            associate (a3 => a2)
+                associate (a4 => a3(2:3))
+                    if (a4(1)[1] /= 7) error stop 12
+                    if (a4(2)[num_images()] /= 11 * num_images()) error stop 13
+                end associate
+            end associate
         end associate
     end associate
     sync all

@@ -183,6 +183,13 @@ contains
             deallocate(y)
         end associate
     end subroutine
+
+    subroutine cc_coarray_associate_component_allocate()
+        type(cc_coarray_associate_t) :: d
+        associate (n => d%c)
+            allocate(n[*]) ! error, the associate name `n` is neither allocatable nor a pointer, so it cannot be allocated
+        end associate
+    end subroutine
     subroutine cc_coarray_associate_scalar_subscript()
         integer, allocatable :: m(:, :)[:]
         allocate(m(2, 2)[*])

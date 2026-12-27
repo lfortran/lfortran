@@ -388,11 +388,11 @@ semantic error: the associate name `y` is neither allocatable nor a pointer, so 
 183 |             deallocate(y)
     |                        ^ 
 
-semantic error: a coindexed reference to this associate name of a coarray is not supported yet
+semantic error: the associate name `n` is neither allocatable nor a pointer, so it cannot be allocated
    --> tests/errors/continue_compilation_coarrays.f90:190:22
     |
-190 |             print *, r(1)[1]
-    |                      ^^^^^^^ `r` is associated with a selector that contains a coarray and is not supported yet
+190 |             allocate(n[*]) ! error, the associate name `n` is neither allocatable nor a pointer, so it cannot be allocated
+    |                      ^^^^ 
 
 semantic error: a coindexed reference to this associate name of a coarray is not supported yet
    --> tests/errors/continue_compilation_coarrays.f90:197:22
@@ -400,14 +400,20 @@ semantic error: a coindexed reference to this associate name of a coarray is not
 197 |             print *, r(1)[1]
     |                      ^^^^^^^ `r` is associated with a selector that contains a coarray and is not supported yet
 
-semantic error: a coindexed reference to a section of an associate name of a coarray section is not supported yet; only a single element is
+semantic error: a coindexed reference to this associate name of a coarray is not supported yet
    --> tests/errors/continue_compilation_coarrays.f90:204:22
     |
-204 |             print *, r(1:2)[1]
-    |                      ^^^^^^^^^ 
+204 |             print *, r(1)[1]
+    |                      ^^^^^^^ `r` is associated with a selector that contains a coarray and is not supported yet
 
 semantic error: a coindexed reference to a section of an associate name of a coarray section is not supported yet; only a single element is
    --> tests/errors/continue_compilation_coarrays.f90:211:22
     |
-211 |             print *, n(1:2)[1]
+211 |             print *, r(1:2)[1]
+    |                      ^^^^^^^^^ 
+
+semantic error: a coindexed reference to a section of an associate name of a coarray section is not supported yet; only a single element is
+   --> tests/errors/continue_compilation_coarrays.f90:218:22
+    |
+218 |             print *, n(1:2)[1]
     |                      ^^^^^^^^^ 
