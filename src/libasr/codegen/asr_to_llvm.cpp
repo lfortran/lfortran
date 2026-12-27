@@ -18050,9 +18050,12 @@ public:
         }
         ASR::symbol_t* type_decl = nullptr;
         bool is_assumed_type = false;
-        if (ASR::is_a<ASR::Var_t>(*target)) {
+        ASR::expr_t* base_target = ASR::is_a<ASR::ArrayPhysicalCast_t>(*target)
+            ? ASR::down_cast<ASR::ArrayPhysicalCast_t>(target)->m_arg
+            : target;
+        if (ASR::is_a<ASR::Var_t>(*base_target)) {
             ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
-                ASR::down_cast<ASR::Var_t>(target)->m_v);
+                ASR::down_cast<ASR::Var_t>(base_target)->m_v);
             if (ASR::is_a<ASR::Variable_t>(*sym)) {
                 ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
                 is_assumed_type = ASRUtils::is_assumed_type_dummy(v) &&
@@ -23425,14 +23428,20 @@ public:
             m_old == ASR::array_physical_typeType::AssumedRankArray) {
 
             if (!ASRUtils::is_array(m_type)) {
-                // rank(0): extract scalar from the assumed-rank descriptor.
-                llvm::Value* data_ptr = llvm_utils->CreateLoad2(
-                    data_type->getPointerTo(),
-                    arr_descr->get_pointer_to_data(arr_type, arg));
-                if (ASRUtils::is_struct(*m_type) || ptr_loads == 0) {
-                    tmp = data_ptr;
+                // rank(0): extract scalar (or scalar pointer slot) from the
+                // assumed-rank descriptor.
+                llvm::Value* data_slot = arr_descr->get_pointer_to_data(arr_type, arg);
+                if (ASR::is_a<ASR::Pointer_t>(*m_type) && ptr_loads == 0) {
+                    tmp = data_slot;
                 } else {
-                    tmp = llvm_utils->CreateLoad2(data_type, data_ptr);
+                    llvm::Value* data_ptr = llvm_utils->CreateLoad2(
+                        data_type->getPointerTo(), data_slot);
+                    if (ASRUtils::is_struct(*m_type) || ptr_loads == 0 ||
+                            (ASR::is_a<ASR::Pointer_t>(*m_type) && ptr_loads == 1)) {
+                        tmp = data_ptr;
+                    } else {
+                        tmp = llvm_utils->CreateLoad2(data_type, data_ptr);
+                    }
                 }
             } else {
 
@@ -23441,6 +23450,16 @@ public:
                 ASRUtils::type_get_past_allocatable(
                     ASRUtils::type_get_past_pointer(m_type)),
                 module.get());
+            ASR::ttype_t* src_asr_type = ASRUtils::expr_type(m_arg);
+            if (ASR::is_a<ASR::Pointer_t>(*m_type) &&
+                    ASR::is_a<ASR::Pointer_t>(*src_asr_type) &&
+                    !LLVM::is_llvm_pointer(*m_type)) {
+                // In-place mutable descriptor view of an assumed-rank pointer
+                // dummy (e.g. for c_f_pointer(cptr, ptr, shape)): the caller
+                // passed its %array.N* bitcast to %array.15*, so bitcast back
+                // to %array.N* so descriptor updates mutate the caller's pointer.
+                tmp = builder->CreateBitCast(arg, target_desc_type->getPointerTo());
+            } else {
             llvm::Value *target_desc = arr_descr->create_descriptor_alloca(
                 target_desc_type,
                 "array_descriptor");
@@ -23453,7 +23472,6 @@ public:
             llvm::Value* source_desc_as_target = builder->CreateBitCast(
                 source_desc, target_desc_type->getPointerTo());
 
-            ASR::ttype_t* src_asr_type = ASRUtils::expr_type(m_arg);
             ASR::ttype_t* dst_asr_type = m_type;
             ASR::ttype_t* src_arr_asr_type = ASRUtils::type_get_past_allocatable_pointer(src_asr_type);
             ASR::ttype_t* dst_arr_asr_type = ASRUtils::type_get_past_allocatable_pointer(dst_asr_type);
@@ -23491,6 +23509,7 @@ public:
             } else {
                 tmp = target_desc;
             }
+            } // end else (non-in-place pointer view)
             } // end else (rank >= 1)
         } else if (
             (m_new == ASR::array_physical_typeType::PointerArray ||
