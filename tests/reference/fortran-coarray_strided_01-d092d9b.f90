@@ -27,14 +27,14 @@ subroutine get_put(x, img, v, x__coarray_handle)
     call __module_4_prif_prif_alias_create(x__coarray_handle, [1_8], [integer(8) :: ], int(transfer(c_loc(x), 0_8),&
          kind=8) - int(transfer(__caf_base, 0_8), kind=8), x__coarray_alias)
     if (int(size(x, 1), kind=8) > 1_8) then
-        x__coarray_stride = int(transfer(c_loc(x(lbound(x, 1_8) + 1_8, lbound(x, 2_8))), 0_8),&
-         kind=8) - int(transfer(c_loc(x(lbound(x, 1_8), lbound(x, 2_8))), 0_8), kind=8)
+        x__coarray_stride = int(transfer(c_loc(x(lbound(x, 1_8, kind=8) + 1_8, lbound(x, 2_8, kind=8))), 0_8),&
+         kind=8) - int(transfer(c_loc(x(lbound(x, 1_8, kind=8), lbound(x, 2_8, kind=8))), 0_8), kind=8)
     else
         x__coarray_stride = 0_8
     end if
     if (int(size(x, 2), kind=8) > 1_8) then
-        x__coarray_stride1 = int(transfer(c_loc(x(lbound(x, 1_8), lbound(x, 2_8) + 1_8)), 0_8),&
-         kind=8) - int(transfer(c_loc(x(lbound(x, 1_8), lbound(x, 2_8))), 0_8), kind=8)
+        x__coarray_stride1 = int(transfer(c_loc(x(lbound(x, 1_8, kind=8), lbound(x, 2_8, kind=8) + 1_8)), 0_8),&
+         kind=8) - int(transfer(c_loc(x(lbound(x, 1_8, kind=8), lbound(x, 2_8, kind=8))), 0_8), kind=8)
     else
         x__coarray_stride1 = 0_8
     end if
@@ -48,10 +48,10 @@ subroutine get_put(x, img, v, x__coarray_handle)
     deallocate(__caf_buffer1) ! Implicit deallocate
     allocate(__caf_buffer1(int(__caf_subscript3, kind=4), int(__caf_subscript6, kind=4)))
     if (__caf_subscript3 > 0_8 .and. __caf_subscript6 > 0_8) then
-        call __module_4_prif_prif_get_strided(__caf_image1, x__coarray_alias, 0_8 + (int(1, kind=8) - lbound(x,&
-         1))*x__coarray_stride + (__caf_subscript4 - lbound(x, 2))*x__coarray_stride1, [int(2, kind=8)*x__coarray_stride, int(1,&
-         kind=8)*x__coarray_stride1], c_loc(__caf_buffer1), [4_8, 4_8*__caf_subscript3], 4_8, [__caf_subscript3,&
-         __caf_subscript6])
+        call __module_4_prif_prif_get_strided(__caf_image1, x__coarray_alias, 0_8 + (int(1, kind=8) - lbound(x, 1,&
+         kind=8))*x__coarray_stride + (__caf_subscript4 - lbound(x, 2, kind=8))*x__coarray_stride1, [int(2,&
+         kind=8)*x__coarray_stride, int(1, kind=8)*x__coarray_stride1], c_loc(__caf_buffer1), [4_8, 4_8*__caf_subscript3], 4_8,&
+         [__caf_subscript3, __caf_subscript6])
     end if
     v = __caf_buffer1
     __caf_subscript = int(lbound(x, 2), kind=8)
@@ -63,9 +63,9 @@ subroutine get_put(x, img, v, x__coarray_handle)
     allocate(__caf_buffer(int(__caf_subscript2, kind=4)))
     __caf_buffer = real(-1, kind=4)
     if (__caf_subscript2 > 0_8) then
-        call __module_4_prif_prif_put_strided(__caf_image, x__coarray_alias, 0_8 + (int(2, kind=8) - lbound(x,&
-         1))*x__coarray_stride + (__caf_subscript - lbound(x, 2))*x__coarray_stride1, [int(1, kind=8)*x__coarray_stride1],&
-         c_loc(__caf_buffer), [4_8], 4_8, [__caf_subscript2])
+        call __module_4_prif_prif_put_strided(__caf_image, x__coarray_alias, 0_8 + (int(2, kind=8) - lbound(x, 1,&
+         kind=8))*x__coarray_stride + (__caf_subscript - lbound(x, 2, kind=8))*x__coarray_stride1, [int(1,&
+         kind=8)*x__coarray_stride1], c_loc(__caf_buffer), [4_8], 4_8, [__caf_subscript2])
     end if
     call __module_4_prif_prif_alias_destroy(x__coarray_alias)
 end subroutine get_put
@@ -139,10 +139,10 @@ call __module_4_prif_prif_initial_team_index(__cac_a__coarray_handle, [int(n, ki
 deallocate(__caf_buffer) ! Implicit deallocate
 allocate(__caf_buffer(int(__caf_subscript, kind=4), int(__caf_subscript1, kind=4)))
 if (__caf_subscript > 0_8 .and. __caf_subscript1 > 0_8) then
-    call __module_4_prif_prif_get_strided(__caf_image, __cac_a__coarray_handle, 0_8 + (int(1, kind=8) - lbound(a,&
-         1))*1_8*4_8 + (int(2, kind=8) - lbound(a, 2))*1_8*size(a, 1)*4_8 + (int(3, kind=8) - lbound(a, 3))*1_8*size(a,&
-         1)*size(a, 2)*4_8, [int(3, kind=8)*1_8*4_8, int(1, kind=8)*1_8*size(a, 1)*4_8], c_loc(__caf_buffer), [4_8,&
-         4_8*__caf_subscript], 4_8, [__caf_subscript, __caf_subscript1])
+    call __module_4_prif_prif_get_strided(__caf_image, __cac_a__coarray_handle, 0_8 + (int(1, kind=8) - lbound(a, 1,&
+         kind=8))*1_8*4_8 + (int(2, kind=8) - lbound(a, 2, kind=8))*1_8*size(a, 1, kind=8)*4_8 + (int(3, kind=8) - lbound(a, 3,&
+         kind=8))*1_8*size(a, 1, kind=8)*size(a, 2, kind=8)*4_8, [int(3, kind=8)*1_8*4_8, int(1, kind=8)*1_8*size(a, 1,&
+         kind=8)*4_8], c_loc(__caf_buffer), [4_8, 4_8*__caf_subscript], 4_8, [__caf_subscript, __caf_subscript1])
 end if
 b = __caf_buffer
 __libasr_created__intrinsic_array_function_Any = Any(b /= m(1:4:3, 2:4, 3))
@@ -159,10 +159,10 @@ call __module_4_prif_prif_initial_team_index(__cac_a__coarray_handle, [int(n, ki
 deallocate(__caf_buffer1) ! Implicit deallocate
 allocate(__caf_buffer1(int(__caf_subscript2, kind=4), int(__caf_subscript3, kind=4)))
 if (__caf_subscript2 > 0_8 .and. __caf_subscript3 > 0_8) then
-    call __module_4_prif_prif_get_strided(__caf_image1, __cac_a__coarray_handle, 0_8 + (int(2, kind=8) - lbound(a,&
-         1))*1_8*4_8 + (int(1, kind=8) - lbound(a, 2))*1_8*size(a, 1)*4_8 + (int(2, kind=8) - lbound(a, 3))*1_8*size(a,&
-         1)*size(a, 2)*4_8, [int(1, kind=8)*1_8*4_8, int(2, kind=8)*1_8*size(a, 1)*4_8], c_loc(__caf_buffer1), [4_8,&
-         4_8*__caf_subscript2], 4_8, [__caf_subscript2, __caf_subscript3])
+    call __module_4_prif_prif_get_strided(__caf_image1, __cac_a__coarray_handle, 0_8 + (int(2, kind=8) - lbound(a, 1,&
+         kind=8))*1_8*4_8 + (int(1, kind=8) - lbound(a, 2, kind=8))*1_8*size(a, 1, kind=8)*4_8 + (int(2, kind=8) - lbound(a, 3,&
+         kind=8))*1_8*size(a, 1, kind=8)*size(a, 2, kind=8)*4_8, [int(1, kind=8)*1_8*4_8, int(2, kind=8)*1_8*size(a, 1,&
+         kind=8)*4_8], c_loc(__caf_buffer1), [4_8, 4_8*__caf_subscript2], 4_8, [__caf_subscript2, __caf_subscript3])
 end if
 __libasr_created__array_section_ = __caf_buffer1
 __libasr_created__intrinsic_array_function_Any1 = Any(c(1:6:3, 2:6:2) /= m(2:3, 1:5:2, 2))
@@ -181,10 +181,11 @@ if (me == 1) then
     allocate(__caf_buffer2(int(__caf_subscript4, kind=4), int(__caf_subscript5, kind=4)))
     __caf_buffer2 = __libasr_created__array_section_pointer_
     if (__caf_subscript4 > 0_8 .and. __caf_subscript5 > 0_8) then
-        call __module_4_prif_prif_put_strided(__caf_image2, __cac_a__coarray_handle, 0_8 + (int(2, kind=8) - lbound(a,&
-         1))*1_8*4_8 + (int(2, kind=8) - lbound(a, 2))*1_8*size(a, 1)*4_8 + (int(1, kind=8) - lbound(a, 3))*1_8*size(a,&
-         1)*size(a, 2)*4_8, [int(1, kind=8)*1_8*size(a, 1)*4_8, int(2, kind=8)*1_8*size(a, 1)*size(a, 2)*4_8],&
-         c_loc(__caf_buffer2), [4_8, 4_8*__caf_subscript4], 4_8, [__caf_subscript4, __caf_subscript5])
+        call __module_4_prif_prif_put_strided(__caf_image2, __cac_a__coarray_handle, 0_8 + (int(2, kind=8) - lbound(a, 1,&
+         kind=8))*1_8*4_8 + (int(2, kind=8) - lbound(a, 2, kind=8))*1_8*size(a, 1, kind=8)*4_8 + (int(1, kind=8) - lbound(a, 3,&
+         kind=8))*1_8*size(a, 1, kind=8)*size(a, 2, kind=8)*4_8, [int(1, kind=8)*1_8*size(a, 1, kind=8)*4_8, int(2,&
+         kind=8)*1_8*size(a, 1, kind=8)*size(a, 2, kind=8)*4_8], c_loc(__caf_buffer2), [4_8, 4_8*__caf_subscript4], 4_8,&
+         [__caf_subscript4, __caf_subscript5])
     end if
     e = real(0, kind=4)
     __libasr_created__subroutine_call_get_put => a(lbound(a, 1):ubound(a, 1), 1:5:2, 2)

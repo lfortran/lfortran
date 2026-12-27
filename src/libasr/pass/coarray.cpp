@@ -742,12 +742,15 @@ class PRIFInterface {
                 ASR::expr_t *len_expr = d.m_length;
                 if (!ASRUtils::is_integer(*ASRUtils::expr_type(len_expr))) {
                     throw LCompilersException("Array dimension length must be an integer");
-                } else if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(len_expr)) == 4
-                        && source && ASRUtils::is_array(ASRUtils::expr_type(source))) {
+                } else if (source && ASRUtils::is_array(ASRUtils::expr_type(source))) {
                     // A scalar SOURCE= or MOLD= is broadcast, so the shape
                     // comes from the allocate's own bounds.
                     ASR::expr_t *dim_idx = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, i+1, int32_type));
-                    len_expr = ASRUtils::EXPR(ASR::make_ArraySize_t(al, loc, source, dim_idx, int32_type, nullptr));
+                    // The size has the kind of the length that it replaces, so that
+                    // a length that does not fit in 4 bytes is kept.
+                    int len_kind = ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(len_expr));
+                    ASR::ttype_t *len_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, len_kind));
+                    len_expr = ASRUtils::EXPR(ASR::make_ArraySize_t(al, loc, source, dim_idx, len_type, nullptr));
                 }
                 shape_vec.push_back(len_expr);
             }
