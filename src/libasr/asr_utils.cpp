@@ -11762,7 +11762,6 @@ std::pair<int64_t, int64_t> compute_type_size_align(ASR::ttype_t* type) {
         }
         // Pad struct to its alignment
         offset = ((offset + max_align - 1) / max_align) * max_align;
-        if (offset == 0) offset = 1;
         return {offset, max_align};
     } else {
         return {-1, -1};
@@ -11871,7 +11870,6 @@ std::pair<int64_t, int64_t>
         if (!struct_type->m_is_packed) {
             offset = ((offset + max_align - 1) / max_align) * max_align;
         }
-        if (offset == 0) offset = 1;
         return {offset, struct_type->m_is_packed ? 1 : max_align};
     }
 
@@ -11897,7 +11895,7 @@ int64_t get_expr_element_byte_size(ASR::expr_t* expr) {
     }
     if (ASR::is_a<ASR::StructType_t>(*elem_type)) {
         int64_t struct_bytes = get_struct_expr_byte_size(expr);
-        if (struct_bytes > 0) {
+        if (struct_bytes >= 0) {
             return struct_bytes;
         }
     }

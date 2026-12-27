@@ -7956,3 +7956,14 @@ contains
         class(cc1_pass_t), intent(in) :: x
     end subroutine
 end module
+
+subroutine cc1_transfer_empty_mold(n, x)
+    type :: cc1_empty_t
+    end type
+    integer, intent(in) :: n
+    integer, intent(in) :: x(n)
+    type(cc1_empty_t) :: e(3)
+    print *, size(transfer(1.0, e))  ! {Error} array mold of `transfer` must not have a storage size of zero when the source has a storage size greater than zero
+    print *, size(transfer([1, 2], e, 2))  ! {Error} array mold of `transfer` must not have a storage size of zero when the source has a storage size greater than zero
+    print *, size(transfer(e, e)), size(transfer(x, e))
+end subroutine cc1_transfer_empty_mold
