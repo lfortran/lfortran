@@ -4266,6 +4266,11 @@ options = "--coarray=true"
 semantics_only_cc = true
 
 [[test]]
+filename = "errors/continue_compilation_coarrays_components.f90"
+options = "--coarray=true"
+semantics_only_cc = true
+
+[[test]]
 filename = "errors/continue_compilation_ff_1.f"
 fixed_form_cc_asr = true
 

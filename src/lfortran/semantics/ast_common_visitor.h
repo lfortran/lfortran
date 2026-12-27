@@ -17152,6 +17152,54 @@ public:
                             Label("", {pass_attribute->base.loc})
                         }));
                 }
+                // A coarray whose type has an allocatable or a pointer component
+                // is not supported yet (issue #22195): PRIF does not initialize
+                // the storage of a coarray, so such a component starts as
+                // allocated, and the component of another image is not
+                // reachable yet.
+                if (compiler_options.po.coarray && corank > 0 && !is_derived_type
+                        && type_declaration != nullptr) {
+                    ASR::symbol_t *decl = ASRUtils::symbol_get_past_external(type_declaration);
+                    if (ASR::is_a<ASR::Struct_t>(*decl)) {
+                        // The name of an allocatable or pointer component that
+                        // is not a coarray (a component of a component is
+                        // written `a%b`), or "" when there is none.
+                        std::set<ASR::Struct_t*> seen;
+                        std::function<std::string(ASR::Struct_t*)> find_component =
+                                [&](ASR::Struct_t *st) -> std::string {
+                            if (!seen.insert(st).second) return "";
+                            for (size_t i = 0; i < st->n_members; i++) {
+                                ASR::symbol_t *m = st->m_symtab->get_symbol(st->m_members[i]);
+                                if (!m || !ASR::is_a<ASR::Variable_t>(*m)) continue;
+                                ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(m);
+                                if (v->n_codims > 0) continue;
+                                if (ASRUtils::is_allocatable_or_pointer(v->m_type)) return v->m_name;
+                                if (v->m_type_declaration) {
+                                    ASR::symbol_t *d = ASRUtils::symbol_get_past_external(v->m_type_declaration);
+                                    if (ASR::is_a<ASR::Struct_t>(*d)) {
+                                        std::string r = find_component(ASR::down_cast<ASR::Struct_t>(d));
+                                        if (!r.empty()) return std::string(v->m_name) + "%" + r;
+                                    }
+                                }
+                            }
+                            if (st->m_parent) {
+                                ASR::symbol_t *d = ASRUtils::symbol_get_past_external(st->m_parent);
+                                if (ASR::is_a<ASR::Struct_t>(*d)) {
+                                    return find_component(ASR::down_cast<ASR::Struct_t>(d));
+                                }
+                            }
+                            return "";
+                        };
+                        std::string comp = find_component(ASR::down_cast<ASR::Struct_t>(decl));
+                        if (!comp.empty()) {
+                            diag.add(Diagnostic(
+                                "a coarray of a type with the allocatable or pointer component `"
+                                + comp + "` is not supported yet",
+                                Level::Error, Stage::Semantic,
+                                {Label("`" + to_lower(s.m_name) + "` is a coarray of such a type", {s.loc})}));
+                        }
+                    }
+                }
                 if( std::find(excluded_from_symtab.begin(), excluded_from_symtab.end(), sym) == excluded_from_symtab.end() ) {
                     if ( !is_implicitly_declared && !is_external) {
                         SetChar variable_dependencies_vec;
