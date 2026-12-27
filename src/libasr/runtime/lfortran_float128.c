@@ -4167,6 +4167,9 @@ lf_float128 _lfortran_f128_neg(lf_float128 a) { return lf_f128_from_quad(-lf_f12
 lf_float128 _lfortran_f128_fma(lf_float128 a, lf_float128 b, lf_float128 c) {
     return lf_f128_from_quad(fmaq(lf_f128_to_quad(a), lf_f128_to_quad(b), lf_f128_to_quad(c)));
 }
+lf_float128 _lfortran_f128_nextafter(lf_float128 x, lf_float128 y) {
+    return lf_f128_from_quad(nextafterq(lf_f128_to_quad(x), lf_f128_to_quad(y)));
+}
 int _lfortran_f128_isnan   (lf_float128 v) { return isnanq(lf_f128_to_quad(v)); }
 int _lfortran_f128_isinf   (lf_float128 v) { return isinfq(lf_f128_to_quad(v)); }
 int _lfortran_f128_signbit (lf_float128 v) {
@@ -4196,6 +4199,33 @@ lf_float128 _lfortran_f128_sub(lf_float128 a, lf_float128 b) { return __subtf3_l
 lf_float128 _lfortran_f128_mul(lf_float128 a, lf_float128 b) { return __multf3_lf_impl(a, b); }
 lf_float128 _lfortran_f128_div(lf_float128 a, lf_float128 b) { return __divtf3_lf_impl(a, b); }
 lf_float128 _lfortran_f128_neg(lf_float128 a) { return __negtf2_lf_impl(a); }
+
+lf_float128 _lfortran_f128_nextafter(lf_float128 x, lf_float128 y) {
+    if (_lfortran_f128_isnan(x)) return x;
+    if (_lfortran_f128_isnan(y)) return y;
+    if (_lfortran_f128_eq(x, y)) return y;
+    uint64_t lo, hi;
+    memcpy(&lo, x.bytes, 8);
+    memcpy(&hi, x.bytes + 8, 8);
+    if ((hi & UINT64_C(0x7FFFFFFFFFFFFFFF)) == 0 && lo == 0) {
+        uint64_t y_hi;
+        memcpy(&y_hi, y.bytes + 8, 8);
+        hi = y_hi & UINT64_C(0x8000000000000000);
+        lo = 1;
+    } else {
+        int sign_x = (int)(hi >> 63);
+        int cmp = _lfortran_f128_cmp(x, y);
+        if ((!sign_x && cmp < 0) || (sign_x && cmp > 0)) {
+            if (++lo == 0) ++hi;
+        } else {
+            if (lo-- == 0) --hi;
+        }
+    }
+    lf_float128 r;
+    memcpy(r.bytes, &lo, 8);
+    memcpy(r.bytes + 8, &hi, 8);
+    return r;
+}
 
 static void f128_u256_shr(u128 hi, u128 lo, int shift, u128 *out_hi, u128 *out_lo, int *sticky) {
     if (shift <= 0) {

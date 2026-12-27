@@ -25990,6 +25990,36 @@ LFORTRAN_API void _lfortran_ieee_fma10(const void *a, const void *b,
 #endif
 }
 
+LFORTRAN_API void _lfortran_ieee_next_afterq(const void *x, const void *y,
+                                             void *r)
+{
+    lf_float128 qx, qy, qr;
+    memcpy(&qx, x, 16);
+    memcpy(&qy, y, 16);
+    qr = _lfortran_f128_nextafter(qx, qy);
+    memcpy(r, &qr, 16);
+}
+
+LFORTRAN_API void _lfortran_ieee_next_after10(const void *x, const void *y,
+                                              void *r)
+{
+#if defined(__APPLE__) && defined(__aarch64__)
+    _lfortran_ieee_next_afterq(x, y, r);
+#elif defined(__APPLE__)
+    double dx, dy, dr;
+    memcpy(&dx, x, sizeof(dx));
+    memcpy(&dy, y, sizeof(dy));
+    dr = nextafter(dx, dy);
+    memcpy(r, &dr, sizeof(dr));
+#else
+    long double lx, ly, lr;
+    memcpy(&lx, x, sizeof(lx));
+    memcpy(&ly, y, sizeof(ly));
+    lr = nextafterl(lx, ly);
+    memcpy(r, &lr, sizeof(lr));
+#endif
+}
+
 LFORTRAN_API void* _lfortran_assumed_type_pack(
     void* raw_data, int64_t elem_len, int32_t rank,
     const int64_t* dims, int32_t* is_packed_out)
