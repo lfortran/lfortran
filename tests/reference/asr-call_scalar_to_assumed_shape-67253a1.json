@@ -2,7 +2,7 @@
     "basename": "asr-call_scalar_to_assumed_shape-67253a1",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/call_scalar_to_assumed_shape.asr",
-    "infile_hash": "aa60ed38e0d5a25e556100bb431ea95ba92cf462ee40353e76cc5192",
+    "infile_hash": "5feb9b7b324e607e708868b36db80c5f941b8e124808ed866670369d",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,

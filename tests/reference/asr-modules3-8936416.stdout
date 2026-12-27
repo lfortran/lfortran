@@ -456,7 +456,8 @@
                                                     )
                                                 )
                                                 ()
-                                            ))]
+                                            )
+                                            .true.)]
                                             (StructInstanceMember
                                                 (Var 6 self)
                                                 4 1_toml_array_list

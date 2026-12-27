@@ -1436,7 +1436,7 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                     args.size(), args.p, entry.second.second);
                 Vec<ASR::stmt_t*> body;
                 body.reserve(al, 1);
-                body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(al,
+                body.push_back(al, ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al,
                     original->base.base.loc, entry.second.first, entry.second.first,
                     converted.p, converted.size(), nullptr, false)));
                 original->m_body = body.p;
@@ -1812,7 +1812,7 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                     }
                 }
 
-                fast_body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(
+                fast_body.push_back(al, ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                     al, loc, entry.second.first, entry.second.first,
                     call_args.p, call_args.size(), nullptr, false)));
                 fast_body.push_back(al, ASRUtils::STMT(ASR::make_Return_t(al, loc)));
@@ -1830,7 +1830,7 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                         ca.m_value = original->m_args[i];
                         fb_args.push_back(al, ca);
                     }
-                    prefix.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(
+                    prefix.push_back(al, ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                         al, loc, fallback_sym, fallback_sym,
                         fb_args.p, fb_args.size(), nullptr, false)));
                     original->m_body = prefix.p;
@@ -1957,6 +1957,7 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                 // have to grow.
                 Vec<ASR::call_arg_t> new_args = construct_new_args(subrout_sym,
                     x.n_args, x.m_args, inplace->second.indices);
+                ASRUtils::set_by_reference(new_args.p, new_args.size(), x.m_name);
                 xx.m_args = new_args.p;
                 xx.n_args = new_args.size();
                 return;
@@ -2050,6 +2051,7 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
             // the user wrote. Its dummy list is the Fortran signature the
             // runtime size check names and numbers.
             xx.m_original_name = subrout_sym;
+            ASRUtils::set_by_reference(new_args.p, new_args.size(), xx.m_name);
             xx.m_args = new_args.p;
             xx.n_args = new_args.size();
         }
@@ -2081,6 +2083,7 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                     new_args.push_back(al, dim_arg);
                 }
             }
+            ASRUtils::set_launch_by_reference(new_args.p, new_args.size());
             ASR::GpuKernelLaunch_t& xx = const_cast<ASR::GpuKernelLaunch_t&>(x);
             xx.m_args = new_args.p;
             xx.n_args = new_args.size();

@@ -526,6 +526,7 @@ ASR::asr_t* GpuDuplicator::duplicate_FunctionCall(ASR::FunctionCall_t *x) {
         ASR::call_arg_t a;
         a.loc = x->m_args[i].loc;
         a.m_value = nullptr;
+        a.m_by_reference = x->m_args[i].m_by_reference;
         ASR::expr_t *v = x->m_args[i].m_value;
         if (v && ASR::is_a<ASR::Var_t>(*v)) {
             auto am = array_map.find(ASR::down_cast<ASR::Var_t>(v)->m_v);
@@ -537,9 +538,10 @@ ASR::asr_t* GpuDuplicator::duplicate_FunctionCall(ASR::FunctionCall_t *x) {
             }
         }
         if (a.m_value == nullptr) a.m_value = duplicate_expr(v);
+        ASRUtils::update_by_reference(a, ASRUtils::get_designator_base(v));
         args.push_back(al, a);
     }
-    return ASR::make_FunctionCall_t(al, x->base.base.loc, x->m_name,
+    return ASRUtils::make_FunctionCall_t_from_args(al, x->base.base.loc, x->m_name,
         x->m_original_name, args.p, args.n, duplicate_ttype(x->m_type),
         duplicate_expr(x->m_value), duplicate_expr(x->m_dt));
 }
@@ -1557,6 +1559,39 @@ bool assigned_in(ASR::Function_t *fn, ASR::symbol_t *s) {
     return e.unknown || e.scalars.count(s) > 0;
 }
 
+// Whether the body of `fn` may change the value of the actual argument `i`,
+// which its dummy argument has a copy of: by defining the dummy argument or a
+// variable that the actual argument names, through another argument.
+bool may_change_value(ASR::Function_t *fn, ASR::call_arg_t *args, size_t i) {
+    std::set<ASR::symbol_t*> named;
+    gpu_collect_symbols(args[i].m_value, named);
+    auto is_pointer = [](ASR::symbol_t *s) {
+        s = ASRUtils::symbol_get_past_external(s);
+        return ASR::is_a<ASR::Variable_t>(*s)
+            && ASRUtils::is_pointer(ASRUtils::symbol_type(s));
+    };
+    bool names_pointer = std::any_of(named.begin(), named.end(), is_pointer);
+    GpuEffects e;
+    gpu_collect_effects(fn->m_body, fn->n_body, e);
+    if (e.unknown) return true;
+    for (size_t j = 0; j < fn->n_args; j++) {
+        ASR::symbol_t *dummy = ASR::down_cast<ASR::Var_t>(fn->m_args[j])->m_v;
+        if (e.bases.count(dummy) == 0) continue;
+        if (j == i) return true;
+        if (args[j].m_value == nullptr
+                || ASR::down_cast<ASR::Variable_t>(dummy)->m_value_attr) {
+            continue;
+        }
+        ASR::symbol_t *changed = gpu_designator_base(args[j].m_value).root;
+        // A pointer, such as one to a section, may refer to any variable
+        if (changed == nullptr || named.count(changed) || names_pointer
+                || (!named.empty() && is_pointer(changed))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 // Replaces the picked calls of an expression by the variables their
@@ -1766,7 +1801,10 @@ bool GpuInliner::inline_body(ASR::Function_t *fn, ASR::call_arg_t *args,
         if (ASRUtils::has_ignore_tkr(dv) || ASR::is_a<ASR::BufferCast_t>(*actual)) {
             return false;
         }
+        bool may_change = !args[i].m_by_reference && may_change_value(fn, args, i);
         if (ASRUtils::is_array(dv->m_type)) {
+            // The copy of an array is made for the call
+            if (may_change) return false;
             // A change of the descriptor of the actual is not one of its
             // elements.
             while (ASR::is_a<ASR::ArrayPhysicalCast_t>(*actual)) {
@@ -1820,7 +1858,8 @@ bool GpuInliner::inline_body(ASR::Function_t *fn, ASR::call_arg_t *args,
                 }
             }
             dup.array_map[dummy] = aa;
-        } else if (!assigned_in(fn, dummy) && gpu_expr_duplicable(actual)) {
+        } else if (!may_change && !assigned_in(fn, dummy)
+                && gpu_expr_duplicable(actual)) {
             dup.value_map[dummy] = actual;
         } else {
             ASR::symbol_t *t = new_var(dummy, dv->m_name);
@@ -1829,7 +1868,7 @@ bool GpuInliner::inline_body(ASR::Function_t *fn, ASR::call_arg_t *args,
                 pre.push_back(al, b.Assignment(b.Var(t), actual));
             }
             dup.symbol_map[dummy] = t;
-            if (fn->m_return_var == nullptr
+            if (fn->m_return_var == nullptr && !dv->m_value_attr
                     && dv->m_intent != ASR::intentType::In) {
                 // A scalar a subroutine assigns goes back to its actual.
                 if (!ASR::is_a<ASR::Var_t>(*actual)

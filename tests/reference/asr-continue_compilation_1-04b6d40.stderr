@@ -9396,6 +9396,60 @@ semantic error: argument `get` of random_seed must be of type default integer(4)
 7722 |     call random_seed(get=cc1_rs_v)  ! {Error} argument `get` of random_seed must be of type default integer(4), found integer(8)
      |                          ^^^^^^^^ 
 
+semantic error: Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+    --> tests/errors/continue_compilation_1.f90:7823:25
+     |
+7823 |     call cc1_increment(+n)  ! {Error} Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+     |                         ^ 
+
+semantic error: the whole assumed-size array 'a' cannot be used as an expression
+    --> tests/errors/continue_compilation_1.f90:7835:18
+     |
+7835 |     call cc1_sum((a), n)  ! {Error} the whole assumed-size array 'a' cannot be used as an expression
+     |                  ^^^ 
+
+semantic error: the whole assumed-rank array 'b' cannot be used as an expression
+    --> tests/errors/continue_compilation_1.f90:7836:18
+     |
+7836 |     call cc1_sum((b), n)  ! {Error} the whole assumed-rank array 'b' cannot be used as an expression
+     |                  ^^^ 
+
+semantic error: Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+    --> tests/errors/continue_compilation_1.f90:7879:19
+     |
+7879 |         call x%g((i))  ! {Error} Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+     |                   ^ 
+
+semantic error: the actual argument is an expression, but the dummy argument 'r' is allocatable
+    --> tests/errors/continue_compilation_1.f90:7880:19
+     |
+7880 |         call x%g((r))  ! {Error} the actual argument is an expression, but the dummy argument 'r' is allocatable
+     |                   ^ 
+
+semantic error: the actual argument is an expression, but the dummy argument 'l' is a pointer
+    --> tests/errors/continue_compilation_1.f90:7881:30
+     |
+7881 |         call use_pointer(x, (l))  ! {Error} the actual argument is an expression, but the dummy argument 'l' is a pointer
+     |                              ^ 
+
+semantic error: Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+    --> tests/errors/continue_compilation_1.f90:7882:25
+     |
+7882 |         call define(x, +target_of(i))  ! {Error} Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+     |                         ^^^^^^^^^^^^ 
+
+semantic error: passing an assumed-size array to the dummy argument 'a' with the VALUE attribute is not supported yet if it is polymorphic, has a type with character, allocatable or pointer array components, or belongs to a BIND(C) interface body
+    --> tests/errors/continue_compilation_1.f90:7909:28
+     |
+7909 |         call cc1_vas_owner(a)  ! {Error} passing an assumed-size array to the dummy argument 'a' with the VALUE attribute is not supported yet
+     |                            ^ 
+
+semantic error: passing an assumed-size array to the dummy argument 'a' with the VALUE attribute is not supported yet if it is polymorphic, has a type with character, allocatable or pointer array components, or belongs to a BIND(C) interface body
+    --> tests/errors/continue_compilation_1.f90:7910:24
+     |
+7910 |         call cc1_vas_c(i)  ! {Error} passing an assumed-size array to the dummy argument 'a' with the VALUE attribute is not supported yet
+     |                        ^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

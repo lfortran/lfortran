@@ -269,7 +269,8 @@
                                                                 ColMajor
                                                                 ()
                                                                 .false.
-                                                            ))]
+                                                            )
+                                                            .true.)]
                                                             (TypeParameter
                                                                 t
                                                                 NonExtensible
@@ -300,7 +301,8 @@
                                                             (FunctionCall
                                                                 11 plus_t
                                                                 ()
-                                                                [((Var 14 r))
+                                                                [((Var 14 r)
+                                                                .true.)
                                                                 ((ArrayItem
                                                                     (Var 14 a)
                                                                     [(()
@@ -314,7 +316,8 @@
                                                                     ColMajor
                                                                     ()
                                                                     .false.
-                                                                ))]
+                                                                )
+                                                                .true.)]
                                                                 (TypeParameter
                                                                     t
                                                                     NonExtensible
@@ -518,7 +521,8 @@
                                                                 ColMajor
                                                                 ()
                                                                 .false.
-                                                            ))]
+                                                            )
+                                                            .true.)]
                                                             (TypeParameter
                                                                 t
                                                                 NonExtensible
@@ -549,7 +553,8 @@
                                                             (FunctionCall
                                                                 11 plus_t
                                                                 ()
-                                                                [((Var 15 r))
+                                                                [((Var 15 r)
+                                                                .true.)
                                                                 ((ArrayItem
                                                                     (Var 15 a)
                                                                     [(()
@@ -563,7 +568,8 @@
                                                                     ColMajor
                                                                     ()
                                                                     .false.
-                                                                ))]
+                                                                )
+                                                                .true.)]
                                                                 (TypeParameter
                                                                     t
                                                                     NonExtensible
@@ -1361,7 +1367,8 @@
                                                                 ColMajor
                                                                 ()
                                                                 .false.
-                                                            ))]
+                                                            )
+                                                            .true.)]
                                                             (Integer 4)
                                                             ()
                                                             ()
@@ -1388,7 +1395,8 @@
                                                             (FunctionCall
                                                                 7 add_integer
                                                                 ()
-                                                                [((Var 17 r))
+                                                                [((Var 17 r)
+                                                                .true.)
                                                                 ((ArrayItem
                                                                     (Var 17 a)
                                                                     [(()
@@ -1398,7 +1406,8 @@
                                                                     ColMajor
                                                                     ()
                                                                     .false.
-                                                                ))]
+                                                                )
+                                                                .true.)]
                                                                 (Integer 4)
                                                                 ()
                                                                 ()
@@ -1577,7 +1586,8 @@
                                                                 ColMajor
                                                                 ()
                                                                 .false.
-                                                            ))]
+                                                            )
+                                                            .true.)]
                                                             (Integer 4)
                                                             ()
                                                             ()
@@ -1604,7 +1614,8 @@
                                                             (FunctionCall
                                                                 7 add_integer
                                                                 ()
-                                                                [((Var 18 r))
+                                                                [((Var 18 r)
+                                                                .true.)
                                                                 ((ArrayItem
                                                                     (Var 18 a)
                                                                     [(()
@@ -1614,7 +1625,8 @@
                                                                     ColMajor
                                                                     ()
                                                                     .false.
-                                                                ))]
+                                                                )
+                                                                .true.)]
                                                                 (Integer 4)
                                                                 ()
                                                                 ()
@@ -1770,7 +1782,8 @@
                                                     Global
                                                 )
                                                 ()
-                                            ))]
+                                            )
+                                            .true.)]
                                             (Integer 4)
                                             ()
                                             ()
@@ -1791,7 +1804,8 @@
                                                 ()
                                                 (Integer 4)
                                                 (IntegerConstant 10 (Integer 4) Decimal)
-                                            ))
+                                            )
+                                            .false.)
                                             ((ArrayPhysicalCast
                                                 (Var 16 b)
                                                 FixedSizeArray
@@ -1804,7 +1818,8 @@
                                                     Global
                                                 )
                                                 ()
-                                            ))]
+                                            )
+                                            .true.)]
                                             (Integer 4)
                                             ()
                                             ()

@@ -111,7 +111,8 @@
                         (FunctionCall
                             8 f_c
                             ()
-                            [((Var 8 p))]
+                            [((Var 8 p)
+                            .true.)]
                             (Real 4)
                             ()
                             ()
@@ -349,7 +350,8 @@
                                             (FunctionCall
                                                 4 f_a
                                                 ()
-                                                [((Var 5 x))]
+                                                [((Var 5 x)
+                                                .true.)]
                                                 (Real 4)
                                                 ()
                                                 ()
@@ -491,7 +493,8 @@
                                             (FunctionCall
                                                 6 f_b
                                                 ()
-                                                [((Var 7 w))]
+                                                [((Var 7 w)
+                                                .true.)]
                                                 (Real 4)
                                                 ()
                                                 ()

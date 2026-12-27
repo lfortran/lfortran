@@ -104,8 +104,10 @@
                     (SubroutineCall
                         4 identity@chars
                         4 chars
-                        [((Var 4 x))
-                        ((Var 4 y))]
+                        [((Var 4 x)
+                        .true.)
+                        ((Var 4 y)
+                        .true.)]
                         ()
                         .false.
                     )

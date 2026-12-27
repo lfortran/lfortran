@@ -467,7 +467,8 @@
                             ColMajor
                             ()
                             .true.
-                        ))
+                        )
+                        .true.)
                         ((ArrayItem
                             (Var 2 x)
                             [(()
@@ -477,9 +478,12 @@
                             ColMajor
                             ()
                             .true.
-                        ))
-                        ((IntegerConstant 1 (Integer 8) Decimal))
-                        ((IntegerConstant 1 (Integer 8) Decimal))]
+                        )
+                        .true.)
+                        ((IntegerConstant 1 (Integer 8) Decimal)
+                        .false.)
+                        ((IntegerConstant 1 (Integer 8) Decimal)
+                        .false.)]
                         ()
                         .false.
                     )]

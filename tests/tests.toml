@@ -8497,6 +8497,18 @@ filename = "asr/verify/call_allocatable_mismatch.asr"
 asr = true
 
 [[test]]
+filename = "asr/verify/call_by_value_defined_dummy.asr"
+asr = true
+
+[[test]]
+filename = "asr/verify/call_by_reference_constant.asr"
+asr = true
+
+[[test]]
+filename = "asr/verify/call_by_reference_value_dummy.asr"
+asr = true
+
+[[test]]
 filename = "asr/verify/call_pointer_mismatch.asr"
 asr = true
 
@@ -9493,3 +9505,11 @@ options = "--std=f23"
 filename = "errors/c_ptr_assign_mismatch.f90"
 semantics_only_cc = true
 
+[[test]]
+filename = "by_reference_01.f90"
+asr_json = true
+
+[[test]]
+filename = "parenthesized_argument_01.f90"
+asr = true
+fortran = true

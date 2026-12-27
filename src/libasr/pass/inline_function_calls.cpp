@@ -236,6 +236,14 @@ class InlineFunctionCalls: public ASR::BaseExprReplacer<InlineFunctionCalls> {
             // is neither allocatable nor a pointer has the lower bounds it
             // declares. The two agree when both are one.
             ASR::ttype_t* dummy_type = ASRUtils::expr_type(function->m_args[i]);
+            // PointerAssociated tests the C address in a variable, but whether
+            // a pointer to a C address is associated.
+            ASR::Variable_t* dummy = ASRUtils::expr_to_variable_or_null(
+                function->m_args[i]);
+            if( ASR::is_a<ASR::CPtr_t>(*dummy_type) && dummy != nullptr &&
+                is_bound_by_pointer(*dummy, func_call->m_args[i]) ) {
+                return false;
+            }
             if( ASRUtils::is_array(dummy_type) &&
                 !(lower_bounds_are_one(dummy_type) &&
                   (ASR::is_a<ASR::ArraySection_t>(*func_call->m_args[i].m_value) ||
@@ -318,6 +326,18 @@ class InlineFunctionCalls: public ASR::BaseExprReplacer<InlineFunctionCalls> {
         return true;
     }
 
+    // Whether the inlined body refers to the actual argument `actual` through a
+    // pointer instead of a copy: the function may define a variable that is
+    // passed by reference to a dummy argument without INTENT.
+    static bool is_bound_by_pointer(const ASR::Variable_t& dummy,
+            const ASR::call_arg_t& actual) {
+        return dummy.m_intent == ASRUtils::intent_out ||
+            dummy.m_intent == ASRUtils::intent_inout ||
+            (dummy.m_intent == ASRUtils::intent_unspecified &&
+             !dummy.m_value_attr && actual.m_by_reference) ||
+            ASRUtils::is_array(dummy.m_type);
+    }
+
     // The presence flag that transform_optional_argument_functions passes
     // after argument `i` of an optional dummy, or nullptr if the argument is
     // always present
@@ -368,9 +388,7 @@ class InlineFunctionCalls: public ASR::BaseExprReplacer<InlineFunctionCalls> {
             auto *dummy = ASR::down_cast<ASR::Variable_t>(
                 ASR::down_cast<ASR::Var_t>(function->m_args[i])->m_v);
             ASR::ttype_t *type = ASRUtils::duplicate_type(al, dummy->m_type);
-            bool reference = dummy->m_intent == ASRUtils::intent_out ||
-                dummy->m_intent == ASRUtils::intent_inout ||
-                ASRUtils::is_array(type);
+            bool reference = is_bound_by_pointer(*dummy, x->m_args[i]);
             if (reference) {
                 if (ASRUtils::is_array(type)) {
                     type = ASRUtils::duplicate_type_with_empty_dims(al, type,

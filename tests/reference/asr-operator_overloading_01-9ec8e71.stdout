@@ -138,8 +138,10 @@
                             (FunctionCall
                                 5 logical_and@~mul
                                 5 ~mul
-                                [((Var 5 t))
-                                ((Var 5 t))]
+                                [((Var 5 t)
+                                .false.)
+                                ((Var 5 t)
+                                .false.)]
                                 (Logical 4)
                                 ()
                                 ()
@@ -163,8 +165,10 @@
                             (FunctionCall
                                 5 logical_and@~mul
                                 5 ~mul
-                                [((Var 5 t))
-                                ((Var 5 f))]
+                                [((Var 5 t)
+                                .false.)
+                                ((Var 5 f)
+                                .false.)]
                                 (Logical 4)
                                 ()
                                 ()
@@ -188,8 +192,10 @@
                             (FunctionCall
                                 5 logical_and@~mul
                                 5 ~mul
-                                [((Var 5 f))
-                                ((Var 5 t))]
+                                [((Var 5 f)
+                                .false.)
+                                ((Var 5 t)
+                                .false.)]
                                 (Logical 4)
                                 ()
                                 ()
@@ -213,8 +219,10 @@
                             (FunctionCall
                                 5 logical_and@~mul
                                 5 ~mul
-                                [((Var 5 f))
-                                ((Var 5 f))]
+                                [((Var 5 f)
+                                .false.)
+                                ((Var 5 f)
+                                .false.)]
                                 (Logical 4)
                                 ()
                                 ()
@@ -238,8 +246,10 @@
                             (FunctionCall
                                 5 bin_add@~add
                                 5 ~add
-                                [((Var 5 t))
-                                ((Var 5 t))]
+                                [((Var 5 t)
+                                .false.)
+                                ((Var 5 t)
+                                .false.)]
                                 (Integer 4)
                                 ()
                                 ()
@@ -263,8 +273,10 @@
                             (FunctionCall
                                 5 bin_add@~add
                                 5 ~add
-                                [((Var 5 t))
-                                ((Var 5 f))]
+                                [((Var 5 t)
+                                .false.)
+                                ((Var 5 f)
+                                .false.)]
                                 (Integer 4)
                                 ()
                                 ()
@@ -288,8 +300,10 @@
                             (FunctionCall
                                 5 bin_add@~add
                                 5 ~add
-                                [((Var 5 f))
-                                ((Var 5 t))]
+                                [((Var 5 f)
+                                .false.)
+                                ((Var 5 t)
+                                .false.)]
                                 (Integer 4)
                                 ()
                                 ()
@@ -313,8 +327,10 @@
                             (FunctionCall
                                 5 bin_add@~add
                                 5 ~add
-                                [((Var 5 f))
-                                ((Var 5 f))]
+                                [((Var 5 f)
+                                .false.)
+                                ((Var 5 f)
+                                .false.)]
                                 (Integer 4)
                                 ()
                                 ()

@@ -393,8 +393,10 @@
                     [(SubroutineCall
                         7 1_open_hashmap_type_map_entry
                         ()
-                        [((Var 7 map))
-                        ((Var 7 key))]
+                        [((Var 7 map)
+                        .true.)
+                        ((Var 7 key)
+                        .true.)]
                         (Var 7 map)
                         .false.
                     )

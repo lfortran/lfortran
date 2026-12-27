@@ -2,7 +2,7 @@
     "basename": "asr-struct_array_scalar_initializer-f0739ee",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/struct_array_scalar_initializer.asr",
-    "infile_hash": "4f45db1a1e5f9f0daea3f1bf45c5ae530a52e15341872f66040e0a9e",
+    "infile_hash": "500d3a05e1bc2d8026026b7d66d4c8a027ba82270da18c7dfb11d0f7",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,

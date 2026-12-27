@@ -3808,6 +3808,8 @@ public:
 
     // implied do loop nesting
     int idl_nesting_level = 0;
+    // The number of conditional expressions with an arm that is being visited
+    int conditional_arm_nesting_level = 0;
     // Set when a value of the implied do loop being evaluated at compile
     // time cannot be evaluated
     bool idl_not_evaluated = false;
@@ -5907,7 +5909,8 @@ public:
     }
 
     // `e` without the parentheses around it. The parser keeps them around a
-    // name, an array element or section and a function reference.
+    // name, an array element or section, a function reference and a conditional
+    // expression.
     static AST::expr_t* skip_parentheses(AST::expr_t* e) {
         while (AST::is_a<AST::Parenthesis_t>(*e)) {
             e = AST::down_cast<AST::Parenthesis_t>(e)->m_operand;
@@ -8841,6 +8844,7 @@ public:
             }
             args.push_back(al, arg);
         }
+        ASRUtils::set_by_value(args.p, args.size());
         return ASRUtils::EXPR(ASR::make_StructConstant_t(al, loc, dt_sym,
             args.p, args.size(), type));
     }
@@ -21663,6 +21667,7 @@ public:
             folded_arg.m_value = value;
             folded_args.push_back(al, folded_arg);
         }
+        ASRUtils::set_by_value(folded_args.p, folded_args.size());
         return ASRUtils::EXPR(ASR::make_StructConstant_t(al, loc, dt_sym,
             folded_args.p, folded_args.size(), type));
     }
@@ -23076,6 +23081,7 @@ public:
             }
         }
         ASR::ttype_t* der = ASRUtils::make_StructType_t_util(al, loc, v, true);
+        ASRUtils::set_by_value(vals.p, vals.size());
         if (is_const) {
             // A StructConstant holds constants only: store the folded value of
             // each argument, not the parameter reference or nested constructor
@@ -23911,7 +23917,7 @@ public:
                 return (ASR::asr_t*) array_item;
             }
         } else {
-            ASR::ttype_t *v_type = v_sym_type;
+            ASR::ttype_t *v_type = is_assumed_rank ? root_v_type : v_sym_type;
             if (ASR::is_a<ASR::Pointer_t>(*v_type)) {
                 v_type = ASR::down_cast<ASR::Pointer_t>(v_type)->m_type;
             }
@@ -25242,6 +25248,7 @@ public:
         }
         ASRUtils::insert_module_dependency(v, al, current_module_dependencies);
         cast_procedure_actuals(full_args, func);
+        set_by_value_actuals(full_args.p, full_args.size(), func);
         return ASRUtils::make_FunctionCall_t_util(al, loc,
                 v, nullptr, full_args.p, full_args.size(), type, nullptr,
                 v_expr, current_scope, current_function_dependencies,
@@ -25294,6 +25301,7 @@ public:
         validate_missing_required_arguments(loc, args, func);
         ASRUtils::set_absent_optional_arguments_to_null(args, func, al);
         cast_procedure_actuals(args, func);
+        set_by_value_actuals(args.p, args.size(), func);
         return ASRUtils::make_FunctionCall_t_util(al, loc,
             final_sym, v, args.p, args.size(), type,
             nullptr, nullptr, current_scope, current_function_dependencies,
@@ -25559,6 +25567,7 @@ public:
                 ASRUtils::set_absent_optional_arguments_to_null(args, func, al);
             }
             cast_procedure_actuals(args, func);
+            set_by_value_actuals(args.p, args.size(), func);
             return ASRUtils::make_FunctionCall_t_util(al, loc,
                 cp_s, nullptr, args.p, args.size(), type,
                 nullptr, passed_object, current_scope, current_function_dependencies,
@@ -25573,6 +25582,7 @@ public:
             check_definable_arguments(args, *func);
             ASRUtils::set_absent_optional_arguments_to_null(args, func, al);
             cast_procedure_actuals(args, func);
+            set_by_value_actuals(args.p, args.size(), func);
             return ASRUtils::make_FunctionCall_t_util(al, loc,
                 final_sym, v, args.p, args.size(), type,
                 nullptr, nullptr, current_scope, current_function_dependencies,
@@ -26412,6 +26422,9 @@ public:
                 diag.add(Diagnostic(message + "; as a legacy extension, only its "
                     "first element is passed", Level::Warning, Stage::Semantic, {label}));
                 args.p[i].m_value = first_array_element(actual);
+                if (is_parenthesized_designator(actual)) {
+                    add_parenthesized_designator(&args.p[i].m_value->base);
+                }
                 continue;
             }
             diag.add(Diagnostic(message, Level::Error, Stage::Semantic, {label}));
@@ -26638,6 +26651,7 @@ public:
         if (!func->m_side_effect_free) {
             current_function_side_effect_free = false;
         }
+        set_by_value_actuals(args.p, args.size(), func);
         return ASRUtils::make_FunctionCall_t_util(al, loc, v, nullptr,
             args.p, args.size(), return_type, value, nullptr, current_scope, current_function_dependencies,
             compiler_options.implicit_argument_casting);
@@ -26724,7 +26738,10 @@ public:
             validate_function_call_argument_count(loc, call_args, interface_func);
             ASRUtils::set_absent_optional_arguments_to_null(call_args, interface_func, al);
             validate_create_function_arguments(call_args, v);
+        } else {
+            interface_func = nullptr;
         }
+        set_by_value_actuals(call_args.p, call_args.size(), interface_func);
         return ASRUtils::make_FunctionCall_t_util(al, loc, v, cast_source,
             call_args.p, call_args.size(), return_type, nullptr, dt, current_scope, current_function_dependencies,
             compiler_options.implicit_argument_casting);
@@ -26749,6 +26766,24 @@ public:
             LCOMPILERS_ASSERT(ASR::is_a<ASR::GenericProcedure_t>(*f2))
             return create_GenericProcedure(loc, args, fn);
         }
+    }
+
+    // Whether no function that `procedure` stands for returns an array or a
+    // character
+    static bool returns_scalar_of_fixed_size(ASR::symbol_t *procedure) {
+        procedure = ASRUtils::symbol_get_past_external(procedure);
+        if (ASR::is_a<ASR::GenericProcedure_t>(*procedure)) {
+            ASR::GenericProcedure_t *generic =
+                ASR::down_cast<ASR::GenericProcedure_t>(procedure);
+            return std::all_of(generic->m_procs, generic->m_procs + generic->n_procs,
+                returns_scalar_of_fixed_size);
+        }
+        ASR::Function_t *function = ASRUtils::get_function(procedure);
+        if (function == nullptr || function->m_return_var == nullptr) {
+            return false;
+        }
+        ASR::ttype_t *type = ASRUtils::expr_type(function->m_return_var);
+        return !ASRUtils::is_array(type) && !ASRUtils::is_character(*type);
     }
 
     // `call_site_interface`: `v` is the interface of a call through a
@@ -26790,7 +26825,12 @@ public:
                     is_pure = ASRUtils::get_FunctionType(fn)->m_pure;
                 }
                 if (!is_pure) {
-                    if (idl_nesting_level > 0) {
+                    // In an arm of a conditional expression the reference
+                    // is evaluated only if that arm is chosen, and not twice
+                    // unless the extents of a result depend on it.
+                    if (idl_nesting_level > 0 ||
+                            (conditional_arm_nesting_level > 0 &&
+                             returns_scalar_of_fixed_size(f2))) {
                         new_args.push_back(al, arg);
                         continue;
                     }
@@ -26855,6 +26895,16 @@ public:
                         ASRUtils::EXPR(
                             ASR::make_Var_t(al, val->base.loc, tmp_sym)
                         );
+                    if (ASRUtils::is_pointer(tmp_type)) {
+                        // The target of `(getp())` or `x + y` is still passed
+                        // by value
+                        if (is_parenthesized_designator(val)) {
+                            parenthesized_designators.insert(arg.m_value);
+                        }
+                        if (is_value_of(val, defined_operations)) {
+                            defined_operations.insert(arg.m_value);
+                        }
+                    }
                 }
             }
             new_args.push_back(al, arg);
@@ -37500,6 +37550,7 @@ public:
         ensure_not_assumed_rank(left, "Arithmetic", x.base.base.loc);
         ensure_not_assumed_rank(right, "Arithmetic", x.base.base.loc);
         visit_BinOp2(al, x, left, right, tmp, binop2str[x.m_op], current_scope);
+        set_by_value_operands(tmp);
 
         if (ASR::is_a<ASR::IntegerBinOp_t>(*ASRUtils::EXPR(tmp))) {
             ASR::IntegerBinOp_t *bin_op = ASR::down_cast<ASR::IntegerBinOp_t>(ASRUtils::EXPR(tmp));
@@ -37794,6 +37845,7 @@ public:
 
         const std::string op = std::string(x.m_op);
         visit_DefTOp(operand, nullptr, op, x.base.base.loc);
+        set_by_value_operands(tmp);
     }
 
     void visit_DefBinOp(const AST::DefBinOp_t &x) {
@@ -37804,6 +37856,7 @@ public:
 
         std::string op = std::string(x.m_op);
         visit_DefTOp(left, right, op, x.base.base.loc);
+        set_by_value_operands(tmp);
     }
 
     void visit_BoolOp(const AST::BoolOp_t &x) {
@@ -37812,6 +37865,7 @@ public:
         this->visit_expr(*x.m_right);
         ASR::expr_t *right = cast_assumed_rank_selector(ASRUtils::EXPR(tmp));
         CommonVisitorMethods::visit_BoolOp(al, x, left, right, tmp, diag, boolop2str[x.m_op], current_scope, current_function_dependencies, current_module_dependencies);
+        set_by_value_operands(tmp);
     }
 
     void visit_StrOp(const AST::StrOp_t &x) {
@@ -37882,6 +37936,7 @@ public:
             tmp = ASRUtils::make_FunctionCall_t_util(al, x.base.base.loc, v,
                 v, args.p, args.size(), return_type, nullptr, nullptr, current_scope, current_function_dependencies,
                 compiler_options.implicit_argument_casting);
+            set_by_value_operands(tmp);
         }
     }
 
@@ -37912,11 +37967,20 @@ public:
             }
         }
         this->visit_expr(*x.m_operand);
+        ASR::asr_t *selector = tmp;
         ASR::expr_t *operand = cast_assumed_rank_selector(ASRUtils::EXPR(tmp));
         ensure_not_assumed_rank(operand, "Arithmetic", x.base.base.loc);
         CommonVisitorMethods::visit_UnaryOp(al, x, operand, tmp,
             current_scope, current_function_dependencies,
             current_module_dependencies, diag);
+        if (tmp != selector && ASRUtils::EXPR(tmp) != operand) {
+            set_by_value_operands(tmp);
+        } else {
+            // `+x` is an operation, for which ASR has no node
+            tmp = selector_value(tmp);
+            check_array_has_value(tmp, x.base.base.loc);
+            add_parenthesized_designator(tmp);
+        }
     }
 
     // The type of the assumed-rank selector `name` of select rank, in a
@@ -38028,15 +38092,28 @@ public:
                                             current_function_dependencies,
                                             current_module_dependencies,
                                             compiler_options, diag);
+        set_by_value_operands(tmp);
     }
 
     // Designators written in parentheses. `(x)` is an expression, not a
-    // variable, although visit_Parenthesis drops the parentheses.
+    // variable, although visit_Parenthesis drops the parentheses. So is `+x`,
+    // which has the value of `x` too.
     std::set<const ASR::expr_t*> parenthesized_designators;
+    // References to functions by a defined operation. Unlike a function
+    // reference `f(x)`, `.op. x` is not a variable if the function returns a
+    // pointer (F2023 R902). It is only passed by reference to a dummy argument
+    // that is a pointer or that the procedure defines.
+    std::set<const ASR::expr_t*> defined_operations;
 
     bool is_parenthesized_designator(const ASR::expr_t *expr) const {
+        return is_value_of(expr, parenthesized_designators);
+    }
+
+    // Whether `expr` is one of `expressions`, possibly converted
+    static bool is_value_of(const ASR::expr_t *expr,
+            const std::set<const ASR::expr_t*> &expressions) {
         while (expr) {
-            if (parenthesized_designators.count(expr)) {
+            if (expressions.count(expr)) {
                 return true;
             }
             switch (expr->type) {
@@ -38061,12 +38138,188 @@ public:
 
     void visit_Parenthesis(const AST::Parenthesis_t &x) {
         this->visit_expr(*x.m_operand);
-        if (tmp && ASR::is_a<ASR::expr_t>(*tmp)) {
-            ASR::expr_t *operand = ASRUtils::EXPR(tmp);
-            if (ASRUtils::is_modifiable_actual_argument_expr(operand)) {
-                parenthesized_designators.insert(operand);
-            }
+        tmp = selector_value(tmp);
+        check_array_has_value(tmp, x.base.base.loc);
+        add_parenthesized_designator(tmp);
+    }
+
+    // The extents of a whole assumed-size array and the rank of an assumed-rank
+    // array outside of a SELECT RANK block are unknown, so the array has no
+    // value (F2023 R1001, C838).
+    void check_array_has_value(ASR::asr_t *x, const Location &loc) {
+        if (x == nullptr || !ASR::is_a<ASR::expr_t>(*x)) {
+            return;
         }
+        ASR::expr_t *array = ASRUtils::get_past_array_physical_cast(ASRUtils::EXPR(x));
+        ASR::ttype_t *type = ASRUtils::expr_type(ASRUtils::EXPR(x));
+        if (!ASR::is_a<ASR::Var_t>(*array) || !ASRUtils::is_array(type)) {
+            return;
+        }
+        bool is_assumed_rank = ASRUtils::is_assumed_rank_array(type);
+        ASR::dimension_t *dims = nullptr;
+        size_t n_dims = ASRUtils::extract_dimensions_from_ttype(type, dims);
+        // A bind(c) array of C characters is one buffer of them
+        bool is_assumed_size = ASRUtils::is_assumed_size_array(type) ||
+            (ASRUtils::extract_physical_type(type) ==
+                ASR::array_physical_typeType::StringArraySinglePointer &&
+             n_dims > 0 && dims[n_dims - 1].m_length == nullptr);
+        if (!is_assumed_rank && !is_assumed_size) {
+            return;
+        }
+        std::string name = ASRUtils::symbol_name(ASR::down_cast<ASR::Var_t>(array)->m_v);
+        auto selector = assumed_rank_arrays.find(name);
+        if (is_assumed_rank && selector != assumed_rank_arrays.end() &&
+                assumed_size_selectors.find(name) == assumed_size_selectors.end()) {
+            return;
+        }
+        diag.add(Diagnostic("the whole " + std::string(is_assumed_rank &&
+            selector == assumed_rank_arrays.end() ? "assumed-rank" : "assumed-size") +
+            " array '" + name + "' cannot be used as an expression",
+            Level::Error, Stage::Semantic, {Label("", {loc})}));
+        throw SemanticAbort();
+    }
+
+    // The value of the variable `x`. If it is the assumed-rank selector of a
+    // SELECT RANK construct, an array in the current block, it is the section
+    // of all its elements, which has the rank of the block also after it is
+    // converted for a dummy argument of another rank.
+    ASR::asr_t* selector_value(ASR::asr_t *x) {
+        if (x == nullptr || !ASR::is_a<ASR::expr_t>(*x)) {
+            return x;
+        }
+        ASR::expr_t *value = ASRUtils::get_past_array_physical_cast(ASRUtils::EXPR(x));
+        if (!ASR::is_a<ASR::Var_t>(*value) ||
+                !ASRUtils::is_assumed_rank_array(ASRUtils::expr_type(value))) {
+            return x;
+        }
+        ASR::symbol_t *selector = ASR::down_cast<ASR::Var_t>(value)->m_v;
+        std::string name = ASRUtils::symbol_name(selector);
+        auto it = assumed_rank_arrays.find(name);
+        if (it == assumed_rank_arrays.end() || it->second <= 0 ||
+                assumed_size_selectors.find(name) != assumed_size_selectors.end()) {
+            return x;
+        }
+        const Location &loc = value->base.loc;
+        Vec<AST::fnarg_t> subscripts;
+        subscripts.reserve(al, it->second);
+        for (int i = 0; i < (int) it->second; i++) {
+            AST::fnarg_t subscript;
+            subscript.loc = loc;
+            subscript.m_label = 0;
+            subscript.m_start = nullptr;
+            subscript.m_end = nullptr;
+            subscript.m_step = AST::down_cast<AST::expr_t>(
+                AST::make_Num_t(al, loc, 1, nullptr));
+            subscripts.push_back(al, subscript);
+        }
+        return create_ArrayRef(loc, subscripts.p, subscripts.size(), nullptr, 0,
+            nullptr, selector, ASRUtils::symbol_get_past_external(selector));
+    }
+
+    void add_parenthesized_designator(ASR::asr_t *x) {
+        if (x && ASR::is_a<ASR::expr_t>(*x) &&
+                ASRUtils::is_variable_designator(ASRUtils::EXPR(x))) {
+            parenthesized_designators.insert(ASRUtils::EXPR(x));
+        }
+    }
+
+    // `(x)` or `+x`, the actual argument `value`, cannot be associated with a
+    // dummy argument that needs the variable itself.
+    void check_dummy_takes_value(ASR::expr_t *value, const ASR::Variable_t &dummy) {
+        if (dummy.m_intent == ASR::intentType::Out ||
+                dummy.m_intent == ASR::intentType::InOut) {
+            check_not_parenthesized_designator(value);
+        }
+        if (ASRUtils::is_allocatable_or_pointer(dummy.m_type)) {
+            diag.add(diag::Diagnostic("the actual argument is an expression, but the "
+                "dummy argument '" + std::string(dummy.m_name) + "' is " +
+                (ASRUtils::is_pointer(dummy.m_type) ? "a pointer" : "allocatable"),
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("", {value->base.loc})}));
+            throw SemanticAbort();
+        }
+    }
+
+    // The caller copies the assumed-size array `value` for the dummy argument
+    // `dummy` of `procedure`, but does not know how many elements it has.
+    void check_value_dummy_size_known(ASR::expr_t *value, const ASR::Variable_t &dummy,
+            const ASR::Function_t &procedure) {
+        ASR::ttype_t *type = ASRUtils::expr_type(
+            ASRUtils::get_past_array_physical_cast(value));
+        if (!dummy.m_value_attr || !ASRUtils::is_array(dummy.m_type) ||
+                !ASRUtils::is_array(type) || !ASRUtils::is_assumed_size_array(type) ||
+                ASRUtils::is_value_array_copied_by_procedure(dummy, procedure)) {
+            return;
+        }
+        diag.add(diag::Diagnostic("passing an assumed-size array to the dummy argument '"
+            + std::string(dummy.m_name) + "' with the VALUE attribute is not supported "
+            "yet if it is polymorphic, has a type with character, allocatable or pointer "
+            "array components, or belongs to a BIND(C) interface body",
+            diag::Level::Error, diag::Stage::Semantic,
+            {diag::Label("", {value->base.loc})}));
+        throw SemanticAbort();
+    }
+
+    // `(x)` is an expression, not a variable, so a dummy argument is associated
+    // with its value: it does not change when `x` is defined during the call
+    // through another argument, a module variable or a common block.
+    // `interface` is the procedure if its interface is explicit.
+    void set_by_value_actuals(ASR::call_arg_t *args, size_t n_args,
+            const ASR::Function_t *interface) {
+        for (size_t i = 0; i < n_args; i++) {
+            if (args[i].m_value && interface && i < interface->n_args) {
+                ASR::Variable_t *dummy = ASRUtils::expr_to_variable_or_null(
+                    interface->m_args[i]);
+                if (dummy) {
+                    check_value_dummy_size_known(args[i].m_value, *dummy, *interface);
+                }
+            }
+            bool is_parenthesized = is_parenthesized_designator(args[i].m_value);
+            if (!is_parenthesized &&
+                !is_value_of(args[i].m_value, defined_operations)) continue;
+            ASR::Variable_t *dummy = nullptr;
+            if (interface && i < interface->n_args) {
+                dummy = ASRUtils::expr_to_variable_or_null(interface->m_args[i]);
+                if (dummy == nullptr) continue;
+                if (is_parenthesized) {
+                    check_dummy_takes_value(args[i].m_value, *dummy);
+                }
+            }
+            ASRUtils::set_by_value(args[i], dummy);
+        }
+    }
+
+    // The operands of the defined operation `operation` are the actual
+    // arguments of its function. An intrinsic operation has only values.
+    void set_by_value_operands(ASR::asr_t *operation) {
+        if (operation == nullptr || !ASR::is_a<ASR::expr_t>(*operation)) {
+            return;
+        }
+        ASR::expr_t *call = ASRUtils::EXPR(operation);
+        switch (call->type) {
+            case ASR::exprType::OverloadedBinOp:
+                call = ASR::down_cast<ASR::OverloadedBinOp_t>(call)->m_overloaded;
+                break;
+            case ASR::exprType::OverloadedCompare:
+                call = ASR::down_cast<ASR::OverloadedCompare_t>(call)->m_overloaded;
+                break;
+            case ASR::exprType::OverloadedBoolOp:
+                call = ASR::down_cast<ASR::OverloadedBoolOp_t>(call)->m_overloaded;
+                break;
+            case ASR::exprType::OverloadedUnaryMinus:
+                call = ASR::down_cast<ASR::OverloadedUnaryMinus_t>(call)->m_overloaded;
+                break;
+            case ASR::exprType::OverloadedStringConcat:
+                call = ASR::down_cast<ASR::OverloadedStringConcat_t>(call)->m_overloaded;
+                break;
+            default:
+                break;
+        }
+        if (!ASR::is_a<ASR::FunctionCall_t>(*call)) return;
+        defined_operations.insert(call);
+        ASR::FunctionCall_t *function_call = ASR::down_cast<ASR::FunctionCall_t>(call);
+        set_by_value_actuals(function_call->m_args, function_call->n_args,
+            ASRUtils::get_function(function_call->m_name));
     }
 
     // A conditional expression is a primary (R1001), but 10.1.11 and 10.1.12
@@ -38150,6 +38403,9 @@ public:
         ASR::expr_t *test = cast_assumed_rank_selector(ASRUtils::EXPR(tmp));
         // Only one of the two expressions is evaluated.
         EvaluateBoundsFirstGuard bounds_guard(evaluate_bounds_first, false);
+        IdlNestingGuard arm_guard{conditional_arm_nesting_level,
+            conditional_arm_nesting_level};
+        conditional_arm_nesting_level++;
         this->visit_expr(*x.m_body);
         ASR::expr_t *body = cast_assumed_rank_selector(ASRUtils::EXPR(tmp));
         this->visit_expr(*x.m_orelse);
@@ -38443,21 +38699,26 @@ public:
     }
 
     // The index of the first actual argument that is a conditional argument,
-    // or -1. A keyword argument (R1523) is indexed after the positional ones.
-    // Only the first one is reported: the copies made for it carry the rest,
-    // and processing a copy finds the next one.
+    // or -1. A conditional expression in parentheses of its own is not one: it
+    // is the value of the chosen arm, so `f(((c ? a : b)))` is
+    // `(c ? f((a)) : f((b)))`, and it is found here as well. A keyword argument
+    // (R1523) is indexed after the positional ones. Only the first one is
+    // reported: the copies made for it carry the rest, and processing a copy
+    // finds the next one.
     int64_t first_conditional_arg(AST::fnarg_t *args, size_t n_args,
             AST::keyword_t *kwargs, size_t n_kwargs) {
         for (size_t i = 0; i < n_args; i++) {
             if (args[i].m_end != nullptr && args[i].m_start == nullptr
                     && args[i].m_step == nullptr
-                    && AST::is_a<AST::ConditionalExpr_t>(*args[i].m_end)) {
+                    && AST::is_a<AST::ConditionalExpr_t>(
+                        *skip_parentheses(args[i].m_end))) {
                 return (int64_t)i;
             }
         }
         for (size_t i = 0; i < n_kwargs; i++) {
             if (kwargs[i].m_value != nullptr
-                    && AST::is_a<AST::ConditionalExpr_t>(*kwargs[i].m_value)) {
+                    && AST::is_a<AST::ConditionalExpr_t>(
+                        *skip_parentheses(kwargs[i].m_value))) {
                 return (int64_t)(n_args + i);
             }
         }
@@ -38471,11 +38732,16 @@ public:
     }
 
     // One copy of the argument list, with the conditional argument at `idx`
-    // replaced by one of its consequents.
+    // replaced by one of its consequents, in parentheses if the argument is.
     void copy_args_with_consequent(AST::fnarg_t *args, size_t n_args,
             AST::keyword_t *kwargs, size_t n_kwargs, int64_t idx,
             AST::expr_t *consequent, AST::fnarg_t *&new_args,
             AST::keyword_t *&new_kwargs) {
+        if (AST::is_a<AST::Parenthesis_t>(
+                *conditional_arg_at(args, n_args, kwargs, idx))) {
+            consequent = AST::down_cast<AST::expr_t>(AST::make_Parenthesis_t(
+                al, consequent->base.loc, consequent));
+        }
         new_args = n_args > 0 ? al.allocate<AST::fnarg_t>(n_args) : nullptr;
         for (size_t i = 0; i < n_args; i++) {
             new_args[i] = args[i];
@@ -38544,11 +38810,14 @@ public:
         if (proc == nullptr) {
             return false;
         }
+        AST::expr_t *arg = conditional_arg_at(x.m_args, x.n_args,
+            x.m_keywords, idx);
         AST::ConditionalExpr_t *c = AST::down_cast<AST::ConditionalExpr_t>(
-            conditional_arg_at(x.m_args, x.n_args, x.m_keywords, idx));
+            skip_parentheses(arg));
         check_conditional_arg(c);
         check_conditional_arg_consequents(c);
-        if (ASR::is_a<ASR::GenericProcedure_t>(*proc)) {
+        if (ASR::is_a<ASR::GenericProcedure_t>(*proc)
+                && !AST::is_a<AST::Parenthesis_t>(*arg)) {
             check_conditional_arg_generic(c);
         }
         AST::expr_t *arms[2] = {c->m_body, c->m_orelse};

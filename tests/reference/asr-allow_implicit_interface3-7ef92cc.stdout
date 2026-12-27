@@ -355,11 +355,13 @@
                                 (FunctionCall
                                     2 lsame~fpcast_ptr
                                     2 lsame
-                                    [((Var 2 uplo))
+                                    [((Var 2 uplo)
+                                    .true.)
                                     ((StringConstant
                                         "U"
                                         (String 1 (IntegerConstant 1 (Integer 4) Decimal) ExpressionLength DescriptorString)
-                                    ))]
+                                    )
+                                    .false.)]
                                     (Logical 4)
                                     ()
                                     ()
@@ -372,11 +374,13 @@
                                 (FunctionCall
                                     2 lsame~fpcast_ptr
                                     2 lsame
-                                    [((Var 2 uplo))
+                                    [((Var 2 uplo)
+                                    .true.)
                                     ((StringConstant
                                         "L"
                                         (String 1 (IntegerConstant 1 (Integer 4) Decimal) ExpressionLength DescriptorString)
-                                    ))]
+                                    )
+                                    .false.)]
                                     (Logical 4)
                                     ()
                                     ()

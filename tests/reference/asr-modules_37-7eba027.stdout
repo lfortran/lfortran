@@ -801,14 +801,17 @@
                                     [(SubroutineCall
                                         2 build_package
                                         ()
-                                        [((Var 10 targets))
-                                        ((Var 10 model))
+                                        [((Var 10 targets)
+                                        .true.)
+                                        ((Var 10 model)
+                                        .true.)
                                         ((StructInstanceMember
                                             (Var 10 settings)
                                             2 1_fpm_cmd_settings_verbose
                                             (Logical 4)
                                             ()
-                                        ))]
+                                        )
+                                        .true.)]
                                         ()
                                         .false.
                                     )]

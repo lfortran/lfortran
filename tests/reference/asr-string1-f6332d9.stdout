@@ -248,7 +248,8 @@
                                         (FunctionCall
                                             15 c_strlen
                                             ()
-                                            [((Var 15 cptr))]
+                                            [((Var 15 cptr)
+                                            .false.)]
                                             (Integer 8)
                                             ()
                                             ()
@@ -264,8 +265,10 @@
                                         (FunctionCall
                                             2 f_string_cptr_n
                                             ()
-                                            [((Var 15 cptr))
-                                            ((Var 15 lfortran_tmp))]
+                                            [((Var 15 cptr)
+                                            .false.)
+                                            ((Var 15 lfortran_tmp)
+                                            .true.)]
                                             (String 1 (Var 15 lfortran_tmp) ExpressionLength DescriptorString)
                                             ()
                                             ()

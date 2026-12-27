@@ -180,6 +180,7 @@
                     )
                     :Decimal
                   )
+                  false
                 )
               ]
               (StructType

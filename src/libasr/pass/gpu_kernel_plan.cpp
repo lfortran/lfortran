@@ -795,7 +795,7 @@ public:
                     }
                     call_args.push_back(al, arg);
                 }
-                return ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc,
+                return ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_from_args(al, loc,
                     &callee->base, nullptr, call_args.p, call_args.n,
                     call->m_type, nullptr, nullptr));
             }

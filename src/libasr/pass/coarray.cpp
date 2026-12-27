@@ -337,9 +337,9 @@ class PRIFInterface {
             call_args.push_back(al, stat_arg);
 
             Vec<ASR::stmt_t*> body; body.reserve(al, 2);
-            body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(
+            body.push_back(al, ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                 al, loc, prif_img_idx_sym, nullptr, img_idx_args.p, img_idx_args.n, nullptr, false)));
-            body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(
+            body.push_back(al, ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                 al, loc, prif_sym, nullptr, call_args.p, call_args.n, nullptr, false)));
 
             Vec<char*> dep; dep.reserve(al, 2);
@@ -496,9 +496,9 @@ class PRIFInterface {
             call_args.push_back(al, size_arg);
 
             Vec<ASR::stmt_t*> body; body.reserve(al, 2);
-            body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(
+            body.push_back(al, ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                 al, loc, prif_img_idx_sym, nullptr, img_idx_args.p, img_idx_args.n, nullptr, false)));
-            body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(
+            body.push_back(al, ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                 al, loc, prif_get_sym, nullptr, call_args.p, call_args.n, nullptr, false)));
 
             Vec<char*> dep; dep.reserve(al, 2);
@@ -1400,7 +1400,7 @@ class PRIFInterface {
             args.push_back(al, quiet_arg);
             args.push_back(al, sci_arg);
             args.push_back(al, scc_arg);
-            return ASRUtils::STMT(ASR::make_SubroutineCall_t(
+            return ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                 al, loc, stop_sub, nullptr, args.p, args.n, nullptr, false));
         }
 
@@ -1503,7 +1503,7 @@ class PRIFInterface {
             call_args.push_back(al, arg3);
             call_args.push_back(al, arg4);
 
-            return ASRUtils::STMT(ASR::make_SubroutineCall_t(
+            return ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                 al, loc, sub, nullptr, call_args.p, call_args.n, nullptr, false));
         }
 
@@ -1548,7 +1548,7 @@ class PRIFInterface {
             call_args.push_back(al, arg2);
             call_args.push_back(al, arg3);
 
-            return ASRUtils::STMT(ASR::make_SubroutineCall_t(
+            return ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                 al, loc, sub, nullptr, call_args.p, call_args.n, nullptr, false));
         }
 
@@ -1696,7 +1696,7 @@ class PRIFInterface {
                 create_args.push_back(al, a3);
                 create_args.push_back(al, a4);
                 create_args.push_back(al, a5);
-                create_body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(
+                create_body.push_back(al, ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                     al, loc, create_sub, nullptr,
                     create_args.p, create_args.n, nullptr, false)));
                 create_body.push_back(al, ASRUtils::STMT(ASR::make_Associate_t(
@@ -1706,7 +1706,7 @@ class PRIFInterface {
                 Vec<ASR::call_arg_t> destroy_args; destroy_args.reserve(al, 1);
                 ASR::call_arg_t d1; d1.loc = loc; d1.m_value = alias_handle;
                 destroy_args.push_back(al, d1);
-                destroy_body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(
+                destroy_body.push_back(al, ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                     al, loc, destroy_sub, nullptr,
                     destroy_args.p, destroy_args.n, nullptr, false)));
             }
@@ -1824,7 +1824,7 @@ class PRIFInterface {
             }
             ASR::symbol_t *team_type_sym = get_or_create_prif_team_type_struct(loc);
             ASR::ttype_t *team_type = ASRUtils::make_StructType_t_util(al, loc, team_type_sym, true);
-            return ASRUtils::EXPR(ASR::make_FunctionCall_t(
+            return ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_from_args(
                 al, loc, wrapper_fn, wrapper_fn, call_args.p, call_args.n,
                 team_type, nullptr, nullptr));
         }
@@ -1913,7 +1913,7 @@ class PRIFInterface {
             call_args.push_back(al, arg5);
             call_args.push_back(al, arg6);
 
-            return ASRUtils::STMT(ASR::make_SubroutineCall_t(
+            return ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                 al, loc, sub, nullptr, call_args.p, call_args.n, nullptr, false));
         }
 
@@ -2278,7 +2278,7 @@ class PRIFInterface {
             call_args.push_back(al, arg4);
             call_args.push_back(al, arg5);
 
-            return ASRUtils::STMT(ASR::make_SubroutineCall_t(
+            return ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                 al, loc, sub, nullptr, call_args.p, call_args.n, nullptr, false));
         }
 
@@ -2304,7 +2304,7 @@ class PRIFInterface {
             call_args.push_back(al, arg4);
             call_args.push_back(al, arg5);
 
-            return ASRUtils::STMT(ASR::make_SubroutineCall_t(
+            return ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                 al, loc, sub, nullptr, call_args.p, call_args.n, nullptr, false));
         }
         ASR::stmt_t* make_prif_co_broadcast_cptr_call(const Location &loc,
@@ -2332,7 +2332,7 @@ class PRIFInterface {
             call_args.push_back(al, arg5);
             call_args.push_back(al, arg6);
 
-            return ASRUtils::STMT(ASR::make_SubroutineCall_t(
+            return ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                 al, loc, sub, nullptr, call_args.p, call_args.n, nullptr, false));
         }
 
@@ -2352,7 +2352,7 @@ class PRIFInterface {
             call_args.push_back(al, arg2);
             call_args.push_back(al, arg3);
 
-            return ASRUtils::STMT(ASR::make_SubroutineCall_t(
+            return ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                 al, loc, sub, nullptr, call_args.p, call_args.n, nullptr, false));
         }
 
@@ -2372,7 +2372,7 @@ class PRIFInterface {
             call_args.push_back(al, arg2);
             call_args.push_back(al, arg3);
 
-            return ASRUtils::STMT(ASR::make_SubroutineCall_t(
+            return ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                 al, loc, sub, nullptr, call_args.p, call_args.n, nullptr, false));
         }
 
@@ -2395,7 +2395,7 @@ class PRIFInterface {
             call_args.push_back(al, arg3);
             call_args.push_back(al, arg4);
 
-            return ASRUtils::STMT(ASR::make_SubroutineCall_t(
+            return ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                 al, loc, sub, nullptr, call_args.p, call_args.n, nullptr, false));
         }
         
@@ -2422,7 +2422,7 @@ class PRIFInterface {
             call_args.push_back(al, arg3);
             call_args.push_back(al, arg4);
 
-            return ASRUtils::STMT(ASR::make_SubroutineCall_t(
+            return ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                 al, loc, sub, nullptr, call_args.p, call_args.n, nullptr, false));
         }
 
@@ -2531,7 +2531,7 @@ class PRIFInterface {
             ASR::call_arg_t a; a.loc = loc;
             a.m_value = nullptr; args.push_back(al, a);
             a.m_value = get_initial_image_index_var(loc); args.push_back(al, a);
-            body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+            body.push_back(al, ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, loc,
                 get_or_create_prif_this_image_no_coarray_sub(loc), nullptr,
                 args.p, args.n, nullptr, false)));
         }
@@ -2561,7 +2561,7 @@ class PRIFInterface {
             a.m_value = stat; args.push_back(al, a);
             a.m_value = errmsg; args.push_back(al, a);
             a.m_value = errmsg_alloc; args.push_back(al, a);
-            out.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+            out.push_back(al, ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, loc,
                 get_or_create_prif_event_post_sub(loc), nullptr,
                 args.p, args.n, nullptr, false)));
         }
@@ -2596,7 +2596,7 @@ class PRIFInterface {
             ASR::symbol_t *wait_sub = notify
                 ? get_or_create_prif_wait_sub(loc, "prif_notify_wait", "notify_var_ptr")
                 : get_or_create_prif_wait_sub(loc, "prif_event_wait", "event_var_ptr");
-            return ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+            return ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, loc,
                 wait_sub, nullptr,
                 args.p, args.n, nullptr, false));
         }
@@ -2928,7 +2928,7 @@ class PRIFInterface {
             call_args.push_back(al, a7);
             call_args.push_back(al, a8);
             call_args.push_back(al, a9);
-            ASR::stmt_t *call_stmt = ASRUtils::STMT(ASR::make_SubroutineCall_t(
+            ASR::stmt_t *call_stmt = ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                 al, loc, alloc_sub, nullptr,
                 call_args.p, call_args.n, nullptr, false));
             new_body.push_back(al, call_stmt);
@@ -3010,7 +3010,7 @@ class PRIFInterface {
             call_args.push_back(al, a3);
             call_args.push_back(al, a4);
 
-            ASR::stmt_t *call_stmt = ASRUtils::STMT(ASR::make_SubroutineCall_t(
+            ASR::stmt_t *call_stmt = ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                 al, loc, dealloc_sub, nullptr,
                 call_args.p, call_args.n, nullptr, false));
             new_body.push_back(al, call_stmt);
@@ -3245,7 +3245,7 @@ class PRIFInterface {
             Vec<ASR::call_arg_t> init_args; init_args.reserve(al, 1);
             ASR::call_arg_t ec_arg; ec_arg.loc = loc; ec_arg.m_value = nullptr;
             init_args.push_back(al, ec_arg);
-            body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(
+            body.push_back(al, ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                 al, loc, init_sub, nullptr,
                 init_args.p, init_args.n, nullptr, false)));
         }
@@ -3480,7 +3480,7 @@ class PRIFInterface {
             args.push_back(al, sub_arg);
             args.push_back(al, offset_arg);
 
-            return ASRUtils::EXPR(ASR::make_FunctionCall_t(
+            return ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_from_args(
                 al, loc, wrapper, wrapper,
                 args.p, args.n, return_type, nullptr, nullptr));
         }
@@ -3529,7 +3529,7 @@ class PRIFInterface {
                 ASR::call_arg_t stat_arg; stat_arg.loc = loc; stat_arg.m_value = stat;
                 args.push_back(al, stat_arg);
             }
-            return ASRUtils::STMT(ASR::make_SubroutineCall_t(
+            return ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                 al, loc, wrapper, nullptr, args.p, args.n, nullptr, false));
         }
 
@@ -3895,7 +3895,7 @@ class PRIFInterface {
             a.m_value = i64_array_arg(loc, sub); args.push_back(al, a);
             a.m_value = img; args.push_back(al, a);
             a.m_value = nullptr; args.push_back(al, a);
-            out.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+            out.push_back(al, ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, loc,
                 get_or_create_prif_initial_team_index_subroutine(loc), nullptr,
                 args.p, args.n, nullptr, false)));
             return img;
@@ -4008,7 +4008,7 @@ class PRIFInterface {
                 a.m_value = buf; args.push_back(al, a);
                 a.m_value = r.elem_size; args.push_back(al, a);
                 for (int k = 0; k < 3; k++) { a.m_value = nullptr; args.push_back(al, a); }
-                return ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc, sub, nullptr,
+                return ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, loc, sub, nullptr,
                     args.p, args.n, nullptr, false));
             }
             std::vector<ASR::expr_t*> local_strides;
@@ -4026,7 +4026,7 @@ class PRIFInterface {
             a.m_value = r.elem_size; args.push_back(al, a);
             a.m_value = i64_array_arg(loc, r.extents); args.push_back(al, a);
             for (int k = 0; k < 3; k++) { a.m_value = nullptr; args.push_back(al, a); }
-            ASR::stmt_t *call = ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+            ASR::stmt_t *call = ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, loc,
                 get_or_create_prif_strided_sub(loc, is_put), nullptr,
                 args.p, args.n, nullptr, false));
             // Nothing is transferred for an empty section, and the address
@@ -4252,6 +4252,7 @@ class PRIFInterface {
                 a.m_value = actual ? coarray_handle_of(loc, actual) : nullptr;
                 args.push_back(al, a);
             }
+            ASRUtils::set_by_reference(args.p, args.size(), callee);
             m_args = args.p; n_args = args.size();
             return true;
         }
@@ -4304,7 +4305,7 @@ class PRIFInterface {
                 ASR::call_arg_t a; a.loc = loc;
                 a.m_value = source; args.push_back(al, a);
                 a.m_value = base; args.push_back(al, a);
-                body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+                body.push_back(al, ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, loc,
                     get_or_create_prif_local_data_pointer_sub(loc), nullptr,
                     args.p, args.n, nullptr, false)));
                 ASR::expr_t *lcobounds = nullptr;
@@ -4319,7 +4320,7 @@ class PRIFInterface {
                 cargs.push_back(al, a);
                 a.m_value = ASRUtils::EXPR(ASR::make_Var_t(al, loc, da.alias));
                 cargs.push_back(al, a);
-                body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+                body.push_back(al, ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, loc,
                     get_or_create_prif_alias_create_sub(loc), nullptr,
                     cargs.p, cargs.n, nullptr, false)));
                 // The byte stride of dimension `i` is the distance between
@@ -4358,7 +4359,7 @@ class PRIFInterface {
                 a.m_value = ASRUtils::EXPR(ASR::make_Var_t(al, loc, it->second.alias));
                 args.push_back(al, a);
                 Vec<ASR::stmt_t*> body; body.reserve(al, 1);
-                body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+                body.push_back(al, ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, loc,
                     get_or_create_prif_alias_destroy_sub(loc), nullptr,
                     args.p, args.n, nullptr, false)));
                 append_for_dummy(loc, item.second, body, out);
@@ -4511,7 +4512,7 @@ class PRIFInterface {
                 ASR::call_arg_t arg; arg.loc = loc; arg.m_value = query_arg;
                 args.push_back(al, arg);
             }
-            return ASRUtils::EXPR(ASR::make_FunctionCall_t(
+            return ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_from_args(
                 al, loc, wrapper_fn, wrapper_fn, args.p, args.n,
                 type, nullptr, nullptr));
         }
@@ -4666,7 +4667,7 @@ class PRIFInterface {
                 w_team_arg.m_value = team;
                 call_wrapper_args.push_back(al, w_team_arg);
             }
-            return ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, wrapper_fn, wrapper_fn,
+            return ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_from_args(al, loc, wrapper_fn, wrapper_fn,
                 call_wrapper_args.p, call_wrapper_args.n, type, nullptr, nullptr));
         }
 
@@ -4763,7 +4764,7 @@ class PRIFInterface {
                 call_args.push_back(al, cosub_arg);
 
                 Vec<ASR::stmt_t*> body; body.reserve(al, 2);
-                body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(
+                body.push_back(al, ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                     al, loc, prif_sym, nullptr, call_args.p, call_args.n, nullptr, false)));
                 body.push_back(al, b.Assignment(return_var, b.i2i_t(cosubs, return_type)));
 
@@ -4788,7 +4789,7 @@ class PRIFInterface {
                 w_team_arg.m_value = team;
                 call_wrapper_args.push_back(al, w_team_arg);
             }
-            return ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, wrapper_sym, wrapper_sym,
+            return ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_from_args(al, loc, wrapper_sym, wrapper_sym,
                 call_wrapper_args.p, call_wrapper_args.n, return_type, nullptr, nullptr));
         }
 
@@ -4960,7 +4961,7 @@ class PRIFInterface {
             ASR::call_arg_t w_dim_arg; w_dim_arg.loc = loc;
             w_dim_arg.m_value = dim;
             call_wrapper_args.push_back(al, w_dim_arg);
-            return ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, wrapper_fn, wrapper_fn, call_wrapper_args.p, call_wrapper_args.n, type, nullptr, nullptr));
+            return ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_from_args(al, loc, wrapper_fn, wrapper_fn, call_wrapper_args.p, call_wrapper_args.n, type, nullptr, nullptr));
         }
 
         ASR::expr_t* make_prif_ucobound_call(const Location &loc, ASR::ttype_t *type, ASR::expr_t *coarray, ASR::expr_t *dim) {
@@ -5047,7 +5048,7 @@ class PRIFInterface {
             ASR::call_arg_t w_dim_arg; w_dim_arg.loc = loc;
             w_dim_arg.m_value = dim;
             call_wrapper_args.push_back(al, w_dim_arg);
-            return ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, wrapper_fn, wrapper_fn, call_wrapper_args.p, call_wrapper_args.n, type, nullptr, nullptr));
+            return ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_from_args(al, loc, wrapper_fn, wrapper_fn, call_wrapper_args.p, call_wrapper_args.n, type, nullptr, nullptr));
         }
 
         ASR::symbol_t* get_or_create_prif_coshape_subroutine(const Location &loc) {
@@ -5136,7 +5137,7 @@ class PRIFInterface {
 
                 Vec<ASR::stmt_t*> body; body.reserve(al, 2);
                 
-                body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(
+                body.push_back(al, ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                     al, loc, prif_sym, nullptr, call_args.p, call_args.n, nullptr, false)));
                 
                 body.push_back(al, b.Assignment(return_var, b.i2i_t(sizes, return_type)));
@@ -5161,7 +5162,7 @@ class PRIFInterface {
             w_coarray_arg.m_value = make_prif_handle_expr(loc, coarray);
             call_wrapper_args.push_back(al, w_coarray_arg);
 
-            return ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, wrapper_sym, wrapper_sym, call_wrapper_args.p, call_wrapper_args.n, return_type, nullptr, nullptr));
+            return ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_from_args(al, loc, wrapper_sym, wrapper_sym, call_wrapper_args.p, call_wrapper_args.n, return_type, nullptr, nullptr));
         }
 
         // The optional third argument of IMAGE_INDEX, which selects the PRIF
@@ -5322,7 +5323,7 @@ class PRIFInterface {
                 call_args.push_back(al, index_arg);
 
                 Vec<ASR::stmt_t*> body; body.reserve(al, 1);
-                body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(
+                body.push_back(al, ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                     al, loc, prif_sym, nullptr, call_args.p, call_args.n, nullptr, false)));
 
                 Vec<char*> dep; dep.reserve(al, 1);
@@ -5354,7 +5355,7 @@ class PRIFInterface {
                 call_wrapper_args.push_back(al, w_team_arg);
             }
 
-            return ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, wrapper_sym, wrapper_sym,
+            return ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_from_args(al, loc, wrapper_sym, wrapper_sym,
                 call_wrapper_args.p, call_wrapper_args.n, return_type, nullptr, nullptr));
         }
 
@@ -6857,7 +6858,7 @@ class CoarrayInitVisitor : public ASR::BaseWalkVisitor<CoarrayInitVisitor> {
             stop_args.push_back(al, quiet_arg);
             stop_args.push_back(al, sci_arg);
             stop_args.push_back(al, scc_arg);
-            new_body.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(
+            new_body.push_back(al, ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(
                 al, loc, stop_sub, nullptr, stop_args.p, stop_args.n, nullptr, false)));
 
             xx.m_body = new_body.p;

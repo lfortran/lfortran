@@ -10212,6 +10212,8 @@ public:
                         call_args[idx].m_value = ASRUtils::EXPR(
                             ASR::make_Var_t(al, stmt->base.loc, var_sym));
                     }
+                    // An argument found to be a procedure is not a variable
+                    ASRUtils::set_by_reference(call_args, n_call_args, master_sym);
                 }
             }
         }
@@ -12152,7 +12154,8 @@ public:
                 target = ASR::down_cast<ASR::Function_t>(sym)->m_return_var;
             }
         }
-        if( ASRUtils::use_overloaded_assignment(target, value,
+        ASR::expr_t *passed_value = ASRUtils::EXPR(selector_value(&value->base));
+        if( ASRUtils::use_overloaded_assignment(target, passed_value,
             current_scope, asr, al, x.base.base.loc, current_function_dependencies,
             current_module_dependencies,
             [&](const std::string &msg, const Location &loc) {
@@ -12164,6 +12167,7 @@ public:
                 throw SemanticAbort();
                 }) ) {
             overloaded_stmt = ASRUtils::STMT(asr);
+            value = passed_value;
         }
         // The value assigned to a complex part (`z%re = y`) is converted to
         // the real type of that part. A deferred type of a template has no
@@ -13386,11 +13390,13 @@ public:
         if (idx < 0) {
             return false;
         }
+        AST::expr_t *arg = conditional_arg_at(x.m_args, x.n_args,
+            x.m_keywords, idx);
         AST::ConditionalExpr_t *c = AST::down_cast<AST::ConditionalExpr_t>(
-            conditional_arg_at(x.m_args, x.n_args, x.m_keywords, idx));
+            skip_parentheses(arg));
         check_conditional_arg(c);
         check_conditional_arg_consequents(c);
-        {
+        if (!AST::is_a<AST::Parenthesis_t>(*arg)) {
             ASR::symbol_t *s = current_scope->resolve_symbol(
                 to_lower(x.m_name));
             if (s != nullptr && ASR::is_a<ASR::GenericProcedure_t>(
@@ -14186,6 +14192,8 @@ public:
         }
         check_passed_object_definable(final_sym, v_expr);
         ASRUtils::insert_self_arg(al, final_sym, call_args, n_call_args, v_expr);
+        set_by_value_actuals(call_args, n_call_args,
+            ASRUtils::get_function(final_sym));
         tmp = ASRUtils::make_SubroutineCall_t_util(al, x.base.base.loc,
                 final_sym, original_sym, call_args, n_call_args, v_expr, &cast_stmt, compiler_options.implicit_argument_casting, current_scope, current_function_dependencies);
         if (component_procedure != nullptr) {
@@ -19305,6 +19313,18 @@ Result<ASR::TranslationUnit_t*> body_visitor(Allocator &al,
             SymbolTable *scope = anchoring_scope(current_scope);
             const_cast<ASR::TypeStmtType_t &>(x).m_type =
                 anchor_ttype(x.m_type, scope);
+        }
+
+        // A dummy argument can turn out to be a procedure only after a call
+        // passed it: `call g(f)` and then `y = f(x)`.
+        void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+            ASR::CallReplacerOnExpressionsVisitor<AnchorStructConstants>::visit_FunctionCall(x);
+            ASRUtils::set_by_reference(x.m_args, x.n_args, x.m_name);
+        }
+
+        void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
+            ASR::CallReplacerOnExpressionsVisitor<AnchorStructConstants>::visit_SubroutineCall(x);
+            ASRUtils::set_by_reference(x.m_args, x.n_args, x.m_name);
         }
 
         // The constants are shared with the module that declares them: they

@@ -87,7 +87,8 @@
                     [(SubroutineCall
                         9 cmd_new
                         ()
-                        [((Var 9 settings))]
+                        [((Var 9 settings)
+                        .true.)]
                         ()
                         .false.
                     )]
@@ -236,8 +237,10 @@
                                                 (String 1 () DeferredLength DescriptorString)
                                             )
                                             ()
-                                        ))
-                                        ((Var 8 littlefile))]
+                                        )
+                                        .true.)
+                                        ((Var 8 littlefile)
+                                        .true.)]
                                         ()
                                         .false.
                                     )]

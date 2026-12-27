@@ -191,6 +191,7 @@
                 :value (Var
                   :v (SymbolRef 2 "a")
                 )
+                :by_reference true
               )
             ]
             :component_fit nil

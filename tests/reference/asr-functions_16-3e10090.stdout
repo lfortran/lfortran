@@ -699,7 +699,8 @@
                                                 ColMajor
                                                 ()
                                                 .false.
-                                            ))
+                                            )
+                                            .true.)
                                             ((ArrayItem
                                                 (Var 6 idx)
                                                 [(()
@@ -721,7 +722,8 @@
                                                 ColMajor
                                                 ()
                                                 .false.
-                                            ))]
+                                            )
+                                            .true.)]
                                             ()
                                             .false.
                                         )
@@ -776,7 +778,8 @@
                                                         ColMajor
                                                         ()
                                                         .false.
-                                                    ))
+                                                    )
+                                                    .true.)
                                                     ((ArrayItem
                                                         (Var 6 list)
                                                         [(()
@@ -802,7 +805,8 @@
                                                         ColMajor
                                                         ()
                                                         .false.
-                                                    ))]
+                                                    )
+                                                    .true.)]
                                                     (Logical 4)
                                                     ()
                                                     ()
@@ -834,7 +838,8 @@
                                                         ColMajor
                                                         ()
                                                         .false.
-                                                    ))
+                                                    )
+                                                    .true.)
                                                     ((ArrayItem
                                                         (Var 6 idx)
                                                         [(()
@@ -844,7 +849,8 @@
                                                         ColMajor
                                                         ()
                                                         .false.
-                                                    ))]
+                                                    )
+                                                    .true.)]
                                                     ()
                                                     .false.
                                                 )]
@@ -864,7 +870,8 @@
                                                 ColMajor
                                                 ()
                                                 .false.
-                                            ))
+                                            )
+                                            .true.)
                                             ((ArrayItem
                                                 (Var 6 idx)
                                                 [(()
@@ -874,7 +881,8 @@
                                                 ColMajor
                                                 ()
                                                 .false.
-                                            ))]
+                                            )
+                                            .true.)]
                                             ()
                                             .false.
                                         )
@@ -909,7 +917,8 @@
                                                     Global
                                                 )
                                                 ()
-                                            ))
+                                            )
+                                            .true.)
                                             ((ArrayPhysicalCast
                                                 (Var 6 idx)
                                                 DescriptorArray
@@ -922,16 +931,20 @@
                                                     Global
                                                 )
                                                 ()
-                                            ))
-                                            ((Var 6 low))
+                                            )
+                                            .true.)
+                                            ((Var 6 low)
+                                            .true.)
                                             ((IntegerBinOp
                                                 (Var 6 pivot)
                                                 Sub
                                                 (IntegerConstant 1 (Integer 4) Decimal)
                                                 (Integer 4)
                                                 ()
-                                            ))
-                                            ((Var 6 less))]
+                                            )
+                                            .false.)
+                                            ((Var 6 less)
+                                            .false.)]
                                             ()
                                             .false.
                                         )
@@ -957,7 +970,8 @@
                                                     Global
                                                 )
                                                 ()
-                                            ))
+                                            )
+                                            .true.)
                                             ((ArrayPhysicalCast
                                                 (Var 6 idx)
                                                 DescriptorArray
@@ -970,16 +984,20 @@
                                                     Global
                                                 )
                                                 ()
-                                            ))
+                                            )
+                                            .true.)
                                             ((IntegerBinOp
                                                 (Var 6 pivot)
                                                 Add
                                                 (IntegerConstant 1 (Integer 4) Decimal)
                                                 (Integer 4)
                                                 ()
-                                            ))
-                                            ((Var 6 high))
-                                            ((Var 6 less))]
+                                            )
+                                            .false.)
+                                            ((Var 6 high)
+                                            .true.)
+                                            ((Var 6 less)
+                                            .false.)]
                                             ()
                                             .false.
                                         )]
@@ -1455,22 +1473,32 @@
                                         [(SubroutineCall
                                             2 quicksort
                                             ()
-                                            [((Var 5 sorted))
-                                            ((Var 5 indexarray))
-                                            ((Var 5 low))
-                                            ((Var 5 high))
-                                            ((Var 5 compare))]
+                                            [((Var 5 sorted)
+                                            .true.)
+                                            ((Var 5 indexarray)
+                                            .true.)
+                                            ((Var 5 low)
+                                            .true.)
+                                            ((Var 5 high)
+                                            .true.)
+                                            ((Var 5 compare)
+                                            .false.)]
                                             ()
                                             .false.
                                         )]
                                         [(SubroutineCall
                                             2 quicksort
                                             ()
-                                            [((Var 5 sorted))
-                                            ((Var 5 indexarray))
-                                            ((Var 5 low))
-                                            ((Var 5 high))
-                                            ((Var 2 compare_keys_less))]
+                                            [((Var 5 sorted)
+                                            .true.)
+                                            ((Var 5 indexarray)
+                                            .true.)
+                                            ((Var 5 low)
+                                            .true.)
+                                            ((Var 5 high)
+                                            .true.)
+                                            ((Var 2 compare_keys_less)
+                                            .false.)]
                                             ()
                                             .false.
                                         )]

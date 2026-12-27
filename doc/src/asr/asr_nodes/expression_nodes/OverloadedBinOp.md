@@ -66,11 +66,13 @@ and diagnostics can name the operator rather than the procedure.
         :value (Var
           :v (SymbolRef 8 "p")
         )
+        :by_reference true
       )
       (call_arg
         :value (Var
           :v (SymbolRef 8 "p")
         )
+        :by_reference true
       )
     ]
     :type (StructType

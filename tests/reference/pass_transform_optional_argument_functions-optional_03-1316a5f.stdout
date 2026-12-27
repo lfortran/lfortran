@@ -310,7 +310,8 @@
                         (FunctionCall
                             5 f1
                             ()
-                            [((Var 5 __libasr_created_variable_pointer_))
+                            [((Var 5 __libasr_created_variable_pointer_)
+                            .true.)
                             ((LogicalBinOp
                                 (IntrinsicImpureFunction
                                     Allocated
@@ -326,7 +327,8 @@
                                 )
                                 (Logical 4)
                                 ()
-                            ))]
+                            )
+                            .false.)]
                             (Allocatable
                                 (Integer 4)
                             )
@@ -364,7 +366,8 @@
                         (FunctionCall
                             5 f1
                             ()
-                            [((Var 5 __libasr_created_variable_pointer_1))
+                            [((Var 5 __libasr_created_variable_pointer_1)
+                            .true.)
                             ((LogicalBinOp
                                 (IntrinsicImpureFunction
                                     Allocated
@@ -380,7 +383,8 @@
                                 )
                                 (Logical 4)
                                 ()
-                            ))]
+                            )
+                            .false.)]
                             (Allocatable
                                 (Integer 4)
                             )
@@ -419,7 +423,8 @@
                         [((FunctionCall
                             5 f1
                             ()
-                            [((Var 5 __libasr_created_variable_pointer_2))
+                            [((Var 5 __libasr_created_variable_pointer_2)
+                            .true.)
                             ((LogicalBinOp
                                 (IntrinsicImpureFunction
                                     Allocated
@@ -435,13 +440,15 @@
                                 )
                                 (Logical 4)
                                 ()
-                            ))]
+                            )
+                            .false.)]
                             (Allocatable
                                 (Integer 4)
                             )
                             ()
                             ()
-                        ))]
+                        )
+                        .false.)]
                         ()
                         .false.
                     )]

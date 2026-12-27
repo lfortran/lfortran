@@ -2505,6 +2505,11 @@ public:
                     if (is_master || !ASRUtils::is_arg_dummy(var->m_intent)) {
                         var->m_intent = ASR::intentType::Unspecified;
                     }
+                    if (is_master) {
+                        // The entry point has already copied its VALUE dummy
+                        // arguments, and the master uses these copies.
+                        var->m_value_attr = false;
+                    }
                 } else {
                     var->m_ignore_tkr = nullptr;
                 }

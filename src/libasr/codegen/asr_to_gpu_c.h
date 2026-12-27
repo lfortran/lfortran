@@ -2558,6 +2558,9 @@ public:
                 } else if (sect != ptr_section_dim_sizes.end()
                         && d < sect->second.size()) {
                     src << sect->second[d];
+                } else if (std::string extent_in_workspace =
+                        workspace_dim_str(vsym, d); !extent_in_workspace.empty()) {
+                    src << extent_in_workspace;
                 } else if (local_alloc_arrays.count(vsym)) {
                     auto ait = alloc_array_sizes.find(vname);
                     if (ait != alloc_array_sizes.end()) {
@@ -6296,6 +6299,11 @@ public:
                 // Skip allocation on the GPU — local allocatable arrays
                 // are declared as fixed-size arrays based on pre-scanned
                 // Allocate dimensions.
+                if (ASR::down_cast<ASR::Allocate_t>(stmt)->m_source != nullptr) {
+                    throw CodeGenError("gpu offload: an allocate statement "
+                        "with a source expression is not supported yet",
+                        stmt->base.loc);
+                }
                 break;
             }
             case ASR::stmtType::ImplicitDeallocate: {
@@ -6681,6 +6689,16 @@ public:
                             ? deferred_lower_bound_str(ab->m_v, arr,
                                 dim_idx)
                             : "1";
+                        // An assumed-shape array declared as a(lower:)
+                        ASR::expr_t *declared_lb = arr->n_dims > 0
+                            && dim_idx >= 0 && (size_t)dim_idx < arr->n_dims
+                            && !arr->m_dims[dim_idx].m_length
+                            ? arr->m_dims[dim_idx].m_start : nullptr;
+                        int64_t constant_lb = 0;
+                        if (ASRUtils::extract_value(declared_lb, constant_lb)
+                                && constant_lb == 1) {
+                            declared_lb = nullptr;
+                        }
                         if (dim_idx >= 0 && (size_t)dim_idx < arr->n_dims) {
                             if (ab->m_bound == ASR::arrayboundType::LBound) {
                                 if (arr->m_dims[dim_idx].m_start) {
@@ -6695,8 +6713,12 @@ public:
                                 // at one.
                                 bool offset_extent =
                                     !arr->m_dims[dim_idx].m_length
-                                    && registered_lb != "1";
-                                if (offset_extent) {
+                                    && (registered_lb != "1" || declared_lb);
+                                if (declared_lb) {
+                                    src << "((";
+                                    visit_expr(declared_lb);
+                                    src << ") + ";
+                                } else if (offset_extent) {
                                     src << "((" << registered_lb << ") + ";
                                 }
                                 // UBound = start + length - 1

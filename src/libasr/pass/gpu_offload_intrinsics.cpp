@@ -206,7 +206,7 @@ ASR::expr_t* GpuOffloadVisitor::elementize_array_expr(ASR::expr_t *e,
             }
             args.push_back(al, arg);
         }
-        return ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc,
+        return ASRUtils::EXPR(ASRUtils::make_FunctionCall_t_from_args(al, loc,
             call->m_name, call->m_original_name, args.p, args.n,
             element_type, nullptr, call->m_dt));
     } else if (ASR::is_a<ASR::RealUnaryMinus_t>(*e)) {
@@ -893,22 +893,17 @@ void GpuOffloadVisitor::inline_matmul_stmts(
                     Vec<ASR::call_arg_t> new_args;
                     new_args.reserve(al, fc->n_args);
                     for (size_t i = 0; i < fc->n_args; i++) {
-                        ASR::call_arg_t arg;
-                        arg.loc = fc->m_args[i].loc;
-                        if (fc->m_args[i].m_value &&
-                                ASRUtils::is_array(
-                                    ASRUtils::expr_type(
-                                        fc->m_args[i].m_value))) {
+                        ASR::call_arg_t arg = fc->m_args[i];
+                        if (arg.m_value && ASRUtils::is_array(
+                                    ASRUtils::expr_type(arg.m_value))) {
                             arg.m_value = make_section_item(
-                                fc->m_args[i].m_value, loop_vars);
-                        } else {
-                            arg.m_value = fc->m_args[i].m_value;
+                                arg.m_value, loop_vars);
                         }
                         new_args.push_back(al, arg);
                     }
                     ASR::ttype_t *ret_type = elem_type;
                     return ASRUtils::EXPR(
-                        ASR::make_FunctionCall_t(al, fc->base.base.loc,
+                        ASRUtils::make_FunctionCall_t_from_args(al, fc->base.base.loc,
                             fc->m_name, fc->m_original_name,
                             new_args.p, new_args.n, ret_type,
                             nullptr, fc->m_dt));

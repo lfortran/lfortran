@@ -264,8 +264,10 @@
                     (SubroutineCall
                         1 increment_ctr
                         ()
-                        [((Var 3 n))
-                        ((Var 3 ctr))]
+                        [((Var 3 n)
+                        .false.)
+                        ((Var 3 ctr)
+                        .true.)]
                         ()
                         .false.
                     )

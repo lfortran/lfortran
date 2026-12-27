@@ -1524,7 +1524,7 @@ public:
             std::vector<bool> is_arg_class_dummy(x.n_args, false);
             for (size_t i = 0; func && i < func->n_args && i < x.n_args; i++ ) {
                 ASR::Variable_t* var = ASRUtils::expr_to_variable_or_null(func->m_args[i]);
-                is_arg_intent_out[i] = var && (
+                is_arg_intent_out[i] = var && !var->m_value_attr && (
                     var->m_intent == ASR::intentType::Out ||
                     var->m_intent == ASR::intentType::InOut ||
                     var->m_intent == ASR::intentType::Unspecified);
@@ -1541,6 +1541,11 @@ public:
                      ASRUtils::extract_physical_type(var->m_type) ==
                         ASR::array_physical_typeType::AssumedRankArray);
             }
+            for (size_t i = 0; i < x.n_args; i++ ) {
+                // The procedure has a copy of its own of any other argument
+                is_arg_intent_out[i] = is_arg_intent_out[i] &&
+                    x.m_args[i].m_by_reference;
+            }
             traverse_call_args(x_m_args, x.m_args, x.n_args,
                 name_hint + ASRUtils::symbol_name(x.m_name), is_arg_intent_out,
                 is_arg_contiguous_dummy, is_arg_class_dummy);
@@ -1550,6 +1555,7 @@ public:
         }
         add_class_to_struct_casts(x_m_args, x);
 
+        ASRUtils::set_by_reference(x_m_args.p, x_m_args.size(), x.m_name);
         T& xx = const_cast<T&>(x);
         xx.m_args = x_m_args.p;
         xx.n_args = x_m_args.size();

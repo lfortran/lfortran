@@ -325,6 +325,8 @@ class FixTypeVisitor: public ASR::CallReplacerOnExpressionsVisitor<FixTypeVisito
             xx.m_type = ASRUtils::extract_type(xx.m_type);
             xx.m_value = nullptr;
         }
+        // An element is passed by value to a VALUE dummy argument
+        ASRUtils::set_by_reference(xx.m_args, xx.n_args, xx.m_name);
     }
 
     template <typename T>
@@ -2504,6 +2506,16 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         for( size_t i = 0; i < fix_types_args.size(); i++ ) {
             cleanup.current_expr = fix_types_args[i];
             cleanup.replace_expr(*fix_types_args[i]);
+        }
+
+        // An element is passed by value to a VALUE dummy argument
+        const ASR::stmt_t* call = &x.base;
+        if( ASR::is_a<ASR::Assignment_t>(*call) ) {
+            call = ASR::down_cast<ASR::Assignment_t>(call)->m_overloaded;
+        }
+        if( call != nullptr && ASR::is_a<ASR::SubroutineCall_t>(*call) ) {
+            const ASR::SubroutineCall_t& sc = *ASR::down_cast<ASR::SubroutineCall_t>(call);
+            ASRUtils::set_by_reference(sc.m_args, sc.n_args, sc.m_name);
         }
 
         FixTypeVisitor fix_types(al);

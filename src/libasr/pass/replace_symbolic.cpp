@@ -86,7 +86,7 @@ public:
             call_arg.m_value = x;
             call_args.push_back(al, call_arg);
         }
-        return ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc, sym,
+        return ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, loc, sym,
             sym, call_args.p, call_args.n, nullptr, false));
     }
 
@@ -806,7 +806,7 @@ public:
             }
         }
         if (!args_modified) return;
-        ASR::stmt_t* stmt = ASRUtils::STMT(ASR::make_SubroutineCall_t(al, x.base.base.loc, x.m_name,
+        ASR::stmt_t* stmt = ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_from_args(al, x.base.base.loc, x.m_name,
             x.m_name, call_args.p, call_args.n, x.m_dt, x.m_strict_bounds_checking));
         pass_result.push_back(al, stmt);
     }

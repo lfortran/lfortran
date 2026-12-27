@@ -838,7 +838,8 @@
                                         Global
                                     )
                                     ()
-                                ))
+                                )
+                                .true.)
                                 ((ArrayPhysicalCast
                                     (Var 6 b1)
                                     FixedSizeArray
@@ -851,8 +852,10 @@
                                         Global
                                     )
                                     ()
-                                ))
-                                (())]
+                                )
+                                .true.)
+                                (()
+                                .false.)]
                                 (Integer 4)
                                 ()
                                 ()
@@ -884,7 +887,8 @@
                                         Global
                                     )
                                     ()
-                                ))
+                                )
+                                .true.)
                                 ((ArrayPhysicalCast
                                     (Var 6 b1)
                                     FixedSizeArray
@@ -897,7 +901,8 @@
                                         Global
                                     )
                                     ()
-                                ))
+                                )
+                                .true.)
                                 ((ArrayPhysicalCast
                                     (Var 6 m1)
                                     FixedSizeArray
@@ -910,7 +915,8 @@
                                         Global
                                     )
                                     ()
-                                ))]
+                                )
+                                .true.)]
                                 (Integer 4)
                                 ()
                                 ()
@@ -942,7 +948,8 @@
                                         Global
                                     )
                                     ()
-                                ))
+                                )
+                                .true.)
                                 ((ArrayPhysicalCast
                                     (Var 6 b1)
                                     FixedSizeArray
@@ -955,7 +962,8 @@
                                         Global
                                     )
                                     ()
-                                ))
+                                )
+                                .true.)
                                 ((ArrayPhysicalCast
                                     (Var 6 m1)
                                     FixedSizeArray
@@ -968,7 +976,8 @@
                                         Global
                                     )
                                     ()
-                                ))]
+                                )
+                                .true.)]
                                 (Integer 4)
                                 ()
                                 ()
@@ -1000,7 +1009,8 @@
                                         Global
                                     )
                                     ()
-                                ))
+                                )
+                                .true.)
                                 ((ArrayPhysicalCast
                                     (Var 6 b2)
                                     FixedSizeArray
@@ -1013,8 +1023,10 @@
                                         Global
                                     )
                                     ()
-                                ))
-                                (())]
+                                )
+                                .true.)
+                                (()
+                                .false.)]
                                 (Real 4)
                                 ()
                                 ()
@@ -1046,7 +1058,8 @@
                                         Global
                                     )
                                     ()
-                                ))
+                                )
+                                .true.)
                                 ((ArrayPhysicalCast
                                     (Var 6 b2)
                                     FixedSizeArray
@@ -1059,7 +1072,8 @@
                                         Global
                                     )
                                     ()
-                                ))
+                                )
+                                .true.)
                                 ((ArrayPhysicalCast
                                     (Var 6 m2)
                                     FixedSizeArray
@@ -1072,7 +1086,8 @@
                                         Global
                                     )
                                     ()
-                                ))]
+                                )
+                                .true.)]
                                 (Real 4)
                                 ()
                                 ()
@@ -1104,7 +1119,8 @@
                                         Global
                                     )
                                     ()
-                                ))
+                                )
+                                .true.)
                                 ((ArrayPhysicalCast
                                     (Var 6 b2)
                                     FixedSizeArray
@@ -1117,7 +1133,8 @@
                                         Global
                                     )
                                     ()
-                                ))
+                                )
+                                .true.)
                                 ((ArrayPhysicalCast
                                     (Var 6 m2)
                                     FixedSizeArray
@@ -1130,7 +1147,8 @@
                                         Global
                                     )
                                     ()
-                                ))]
+                                )
+                                .true.)]
                                 (Real 4)
                                 ()
                                 ()

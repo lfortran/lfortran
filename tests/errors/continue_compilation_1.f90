@@ -7815,3 +7815,100 @@ end subroutine
 subroutine cc1_priv_nml_use_reexport_default()
     use cc1_priv_nml_reexport_default, only: nml_pub  ! {Error} Private namelist `nml_pub` cannot be imported
 end subroutine
+
+subroutine cc1_unary_plus_actual()
+    ! `+n` is an operation, not a variable
+    integer :: n
+    n = 1
+    call cc1_increment(+n)  ! {Error} Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+contains
+    subroutine cc1_increment(k)
+        integer, intent(inout) :: k
+        k = k + 1
+    end subroutine
+end subroutine cc1_unary_plus_actual
+
+subroutine cc1_array_without_value(a, b, n)
+    ! `(a)` is an expression, which needs the extents and the rank of `a`
+    integer :: n, a(*)
+    integer, intent(in) :: b(..)
+    call cc1_sum((a), n)  ! {Error} the whole assumed-size array 'a' cannot be used as an expression
+    call cc1_sum((b), n)  ! {Error} the whole assumed-rank array 'b' cannot be used as an expression
+    call cc1_sum((a(1:n)), n)
+contains
+    subroutine cc1_sum(x, n)
+        integer, intent(in) :: n, x(n)
+        print *, sum(x)
+    end subroutine
+end subroutine cc1_array_without_value
+
+module cc1_value_for_variable_m
+    ! `(x)` cannot be associated with a dummy argument that needs a variable
+    implicit none
+    type :: cc1_vfv_t
+    contains
+        procedure :: define, use_allocatable, use_pointer
+        generic :: g => define, use_allocatable, use_pointer
+    end type
+contains
+    subroutine define(self, i)
+        class(cc1_vfv_t), intent(in) :: self
+        integer, intent(inout) :: i
+        i = i + 1
+    end subroutine
+    subroutine use_allocatable(self, r)
+        class(cc1_vfv_t), intent(in) :: self
+        real, allocatable, intent(in) :: r(:)
+        print *, allocated(r)
+    end subroutine
+    subroutine use_pointer(self, l)
+        class(cc1_vfv_t), intent(in) :: self
+        logical, pointer, intent(in) :: l
+        print *, associated(l)
+    end subroutine
+    function target_of(i) result(p)
+        integer, intent(in), target :: i
+        integer, pointer :: p
+        p => i
+    end function
+    subroutine cc1_vfv_calls(x, i, r, l)
+        type(cc1_vfv_t), intent(in) :: x
+        integer, intent(inout) :: i
+        real, allocatable, intent(in) :: r(:)
+        logical, pointer, intent(in) :: l
+        call x%g((i))  ! {Error} Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+        call x%g((r))  ! {Error} the actual argument is an expression, but the dummy argument 'r' is allocatable
+        call use_pointer(x, (l))  ! {Error} the actual argument is an expression, but the dummy argument 'l' is a pointer
+        call define(x, +target_of(i))  ! {Error} Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+        call x%g(i)
+        call x%g(r)
+        call use_pointer(x, l)
+    end subroutine
+end module
+
+module cc1_value_of_assumed_size_m
+    ! The caller copies these arrays, but does not know their size
+    implicit none
+    type :: cc1_vas_t
+        integer, allocatable :: v(:)
+    end type
+    interface
+        subroutine cc1_vas_c(a) bind(c)
+            use iso_c_binding, only: c_int
+            integer(c_int), value :: a(3)
+        end subroutine
+    end interface
+contains
+    subroutine cc1_vas_owner(a)
+        type(cc1_vas_t), value :: a(3)
+        print *, a(1)%v
+    end subroutine
+    subroutine cc1_vas_calls(a, i)
+        type(cc1_vas_t), intent(in) :: a(*)
+        integer, intent(in) :: i(*)
+        call cc1_vas_owner(a)  ! {Error} passing an assumed-size array to the dummy argument 'a' with the VALUE attribute is not supported yet
+        call cc1_vas_c(i)  ! {Error} passing an assumed-size array to the dummy argument 'a' with the VALUE attribute is not supported yet
+        call cc1_vas_owner(a(1:3))
+        call cc1_vas_c(i(1:3))
+    end subroutine
+end module

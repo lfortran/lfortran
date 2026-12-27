@@ -634,6 +634,7 @@ private:
             arg.loc = actual->base.loc;
             arg.m_value = actual;
             arguments.push_back(al, arg);
+            arg.m_by_reference = false;
             for (size_t d = 0; d < component.layout.rank; d++) {
                 arg.m_value = b.ArraySize(actual, b.i32(d + 1), b.int_type(4));
                 arguments.push_back(al, arg);

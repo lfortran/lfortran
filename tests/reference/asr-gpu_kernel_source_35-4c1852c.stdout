@@ -1049,36 +1049,44 @@
                             1 __lfortran_gpu_kernel_0_20gpu_kernel_source_35
                             (Var 2 __gpu_iteration_count)
                             (IntegerConstant 256 (Integer 4) Decimal)
-                            [((Var 2 a))
-                            ((Var 2 b))
-                            ((Var 2 n))
+                            [((Var 2 a)
+                            .true.)
+                            ((Var 2 b)
+                            .true.)
+                            ((Var 2 n)
+                            .false.)
                             ((ArraySize
                                 (Var 2 a)
                                 (IntegerConstant 1 (Integer 4) Decimal)
                                 (Integer 4)
                                 ()
-                            ))
+                            )
+                            .false.)
                             ((ArrayBound
                                 (Var 2 a)
                                 (IntegerConstant 1 (Integer 4) Decimal)
                                 (Integer 4)
                                 LBound
                                 ()
-                            ))
+                            )
+                            .false.)
                             ((ArraySize
                                 (Var 2 b)
                                 (IntegerConstant 1 (Integer 4) Decimal)
                                 (Integer 4)
                                 ()
-                            ))
+                            )
+                            .false.)
                             ((ArrayBound
                                 (Var 2 b)
                                 (IntegerConstant 1 (Integer 4) Decimal)
                                 (Integer 4)
                                 LBound
                                 ()
-                            ))
-                            ((Var 2 __gpu_loop_end))]
+                            )
+                            .false.)
+                            ((Var 2 __gpu_loop_end)
+                            .false.)]
                             ()
                             []
                             ()

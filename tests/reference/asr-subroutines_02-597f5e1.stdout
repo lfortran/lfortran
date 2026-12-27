@@ -286,8 +286,10 @@
                                     [(SubroutineCall
                                         2 g
                                         ()
-                                        [((Var 5 a))
-                                        ((Var 5 b))]
+                                        [((Var 5 a)
+                                        .true.)
+                                        ((Var 5 b)
+                                        .true.)]
                                         ()
                                         .false.
                                     )]
@@ -373,8 +375,10 @@
                     (SubroutineCall
                         2 f
                         ()
-                        [((Var 2 i))
-                        ((Var 2 j))]
+                        [((Var 2 i)
+                        .true.)
+                        ((Var 2 j)
+                        .true.)]
                         ()
                         .false.
                     )
@@ -423,8 +427,10 @@
                     (SubroutineCall
                         2 g
                         ()
-                        [((Var 2 i))
-                        ((Var 2 j))]
+                        [((Var 2 i)
+                        .true.)
+                        ((Var 2 j)
+                        .true.)]
                         ()
                         .false.
                     )
@@ -473,8 +479,10 @@
                     (SubroutineCall
                         2 h
                         ()
-                        [((Var 2 i))
-                        ((Var 2 j))]
+                        [((Var 2 i)
+                        .true.)
+                        ((Var 2 j)
+                        .true.)]
                         ()
                         .false.
                     )

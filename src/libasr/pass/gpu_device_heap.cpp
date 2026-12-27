@@ -4453,6 +4453,7 @@ void HeapLaunches::visit_GpuKernelLaunch(const ASR::GpuKernelLaunch_t &x) {
         arg.m_value = e;
         args.push_back(al, arg);
     }
+    ASRUtils::set_launch_by_reference(args.p, args.n);
     launch.m_args = args.p;
     launch.n_args = args.n;
     launch.m_scratch = scratch_buffers.p;

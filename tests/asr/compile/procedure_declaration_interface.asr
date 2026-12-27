@@ -177,6 +177,7 @@
                       (Var
                         (SymbolRef 1 "my_fun")
                       )
+                      false
                     )
                   ]
                   (Real
@@ -259,6 +260,7 @@
                           (Var
                             (SymbolRef 1 "my_fun")
                           )
+                          false
                         )
                       ]
                       (Real

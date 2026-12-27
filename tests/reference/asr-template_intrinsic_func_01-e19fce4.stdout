@@ -116,8 +116,10 @@
                                         (FunctionCall
                                             8 max_intrinsic
                                             ()
-                                            [((Var 12 x))
-                                            ((Var 12 y))]
+                                            [((Var 12 x)
+                                            .true.)
+                                            ((Var 12 y)
+                                            .true.)]
                                             (Integer 4)
                                             ()
                                             ()
@@ -243,8 +245,10 @@
                                         (FunctionCall
                                             8 min_intrinsic
                                             ()
-                                            [((Var 10 x))
-                                            ((Var 10 y))]
+                                            [((Var 10 x)
+                                            .true.)
+                                            ((Var 10 y)
+                                            .true.)]
                                             (Integer 4)
                                             ()
                                             ()
@@ -894,8 +898,10 @@
                                         (FunctionCall
                                             8 max_intrinsic1
                                             ()
-                                            [((Var 16 x))
-                                            ((Var 16 y))]
+                                            [((Var 16 x)
+                                            .true.)
+                                            ((Var 16 y)
+                                            .true.)]
                                             (Real 4)
                                             ()
                                             ()
@@ -1021,8 +1027,10 @@
                                         (FunctionCall
                                             8 min_intrinsic1
                                             ()
-                                            [((Var 14 x))
-                                            ((Var 14 y))]
+                                            [((Var 14 x)
+                                            .true.)
+                                            ((Var 14 y)
+                                            .true.)]
                                             (Real 4)
                                             ()
                                             ()
@@ -1048,8 +1056,10 @@
                             (FunctionCall
                                 8 int_min
                                 ()
-                                [((IntegerConstant 3 (Integer 4) Decimal))
-                                ((IntegerConstant 7 (Integer 4) Decimal))]
+                                [((IntegerConstant 3 (Integer 4) Decimal)
+                                .false.)
+                                ((IntegerConstant 7 (Integer 4) Decimal)
+                                .false.)]
                                 (Integer 4)
                                 ()
                                 ()
@@ -1070,8 +1080,10 @@
                             (FunctionCall
                                 8 int_max
                                 ()
-                                [((IntegerConstant 3 (Integer 4) Decimal))
-                                ((IntegerConstant 7 (Integer 4) Decimal))]
+                                [((IntegerConstant 3 (Integer 4) Decimal)
+                                .false.)
+                                ((IntegerConstant 7 (Integer 4) Decimal)
+                                .false.)]
                                 (Integer 4)
                                 ()
                                 ()
@@ -1096,12 +1108,14 @@
                                     (IntegerConstant 2 (Integer 4) Decimal)
                                     (Integer 4)
                                     (IntegerConstant -2 (Integer 4) Decimal)
-                                ))
+                                )
+                                .false.)
                                 ((IntegerUnaryMinus
                                     (IntegerConstant 9 (Integer 4) Decimal)
                                     (Integer 4)
                                     (IntegerConstant -9 (Integer 4) Decimal)
-                                ))]
+                                )
+                                .false.)]
                                 (Integer 4)
                                 ()
                                 ()
@@ -1130,12 +1144,14 @@
                                     (IntegerConstant 2 (Integer 4) Decimal)
                                     (Integer 4)
                                     (IntegerConstant -2 (Integer 4) Decimal)
-                                ))
+                                )
+                                .false.)
                                 ((IntegerUnaryMinus
                                     (IntegerConstant 9 (Integer 4) Decimal)
                                     (Integer 4)
                                     (IntegerConstant -9 (Integer 4) Decimal)
-                                ))]
+                                )
+                                .false.)]
                                 (Integer 4)
                                 ()
                                 ()
@@ -1166,11 +1182,13 @@
                                         [((RealConstant
                                             1.500000
                                             (Real 4)
-                                        ))
+                                        )
+                                        .false.)
                                         ((RealConstant
                                             2.500000
                                             (Real 4)
-                                        ))]
+                                        )
+                                        .false.)]
                                         (Real 4)
                                         ()
                                         ()
@@ -1212,11 +1230,13 @@
                                         [((RealConstant
                                             1.500000
                                             (Real 4)
-                                        ))
+                                        )
+                                        .false.)
                                         ((RealConstant
                                             2.500000
                                             (Real 4)
-                                        ))]
+                                        )
+                                        .false.)]
                                         (Real 4)
                                         ()
                                         ()
@@ -1604,8 +1624,10 @@
                                                         (FunctionCall
                                                             5 op_func
                                                             ()
-                                                            [((Var 7 x))
-                                                            ((Var 7 y))]
+                                                            [((Var 7 x)
+                                                            .true.)
+                                                            ((Var 7 y)
+                                                            .true.)]
                                                             (TypeParameter
                                                                 v
                                                                 NonExtensible

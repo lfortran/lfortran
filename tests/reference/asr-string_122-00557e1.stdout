@@ -371,8 +371,10 @@
                     (SubroutineCall
                         2 clear
                         ()
-                        [((Var 2 t))
-                        ((Var 2 u))]
+                        [((Var 2 t)
+                        .true.)
+                        ((Var 2 u)
+                        .true.)]
                         ()
                         .false.
                     )

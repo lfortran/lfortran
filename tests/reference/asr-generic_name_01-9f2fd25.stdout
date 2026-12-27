@@ -967,8 +967,10 @@
                         (Var 6 c)
                         (StructConstructor
                             6 complextype
-                            [((Var 6 fpone))
-                            ((Var 6 fptwo))]
+                            [((Var 6 fpone)
+                            .false.)
+                            ((Var 6 fptwo)
+                            .false.)]
                             (StructType
                                 [(Real 4)
                                 (Real 4)]
@@ -987,10 +989,14 @@
                     (SubroutineCall
                         6 1_complextype_integer_add_subrout
                         6 1_add
-                        [((Var 6 c))
-                        ((Var 6 ione))
-                        ((Var 6 izero))
-                        ((Var 6 a))]
+                        [((Var 6 c)
+                        .true.)
+                        ((Var 6 ione)
+                        .true.)
+                        ((Var 6 izero)
+                        .true.)
+                        ((Var 6 a)
+                        .true.)]
                         (Var 6 c)
                         .false.
                     )
@@ -1065,10 +1071,14 @@
                     (SubroutineCall
                         6 1_complextype_real_add_subrout
                         6 1_add
-                        [((Var 6 c))
-                        ((Var 6 fpzero))
-                        ((Var 6 negfpone))
-                        ((Var 6 a))]
+                        [((Var 6 c)
+                        .true.)
+                        ((Var 6 fpzero)
+                        .true.)
+                        ((Var 6 negfpone)
+                        .true.)
+                        ((Var 6 a)
+                        .true.)]
                         (Var 6 c)
                         .false.
                     )

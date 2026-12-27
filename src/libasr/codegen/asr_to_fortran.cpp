@@ -2572,6 +2572,19 @@ public:
 
     // void visit_Assert(const ASR::Assert_t &x) {}
 
+    // Argument `i` of a call. Parentheses pass a variable by value. A conditional
+    // expression without them would be a conditional argument, which passes the
+    // chosen variable.
+    template <typename T>
+    void visit_actual_argument(const T &x, size_t i) {
+        visit_expr(*x.m_args[i].m_value);
+        if (ASRUtils::is_variable_passed_by_value(x.m_args, i, x.m_name) ||
+                (ASR::is_a<ASR::IfExp_t>(*x.m_args[i].m_value) &&
+                 !x.m_args[i].m_by_reference)) {
+            src = "(" + src + ")";
+        }
+    }
+
     void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
         std::string r = indent;
         r += "call ";
@@ -2598,7 +2611,7 @@ public:
                     ASR::down_cast<ASR::Var_t>(callee_fn->m_args[i])->m_v);
                 r += "=";
             }
-            visit_expr(*x.m_args[i].m_value);
+            visit_actual_argument(x, i);
             r += src;
             first_arg = false;
         }
@@ -3070,7 +3083,7 @@ public:
         bool is_method = takes_passed_object(x.m_name, x.m_dt);
         size_t start_idx = is_method ? 1 : 0;
         for (size_t i = start_idx; i < x.n_args; i ++) {
-            visit_expr(*x.m_args[i].m_value);
+            visit_actual_argument(x, i);
             r += src;
             if (i < x.n_args-1) r += ", ";
         }

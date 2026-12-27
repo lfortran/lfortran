@@ -4016,6 +4016,46 @@ public:
         return true;
     }
 
+    // An argument is passed by reference exactly if the dummy argument is the
+    // variable that it designates (see call_arg.md). `call f((x))` passes the
+    // variable `x` by value, so that only a dummy argument that needs the
+    // variable shows that a false `by_reference` is wrong.
+    template <typename T>
+    void verify_by_reference(const T& x, const ASR::Function_t* func) {
+        bool is_elemental = func && ASRUtils::get_FunctionType(func)->m_elemental;
+        for (size_t i = 0; i < x.n_args; i++) {
+            const ASR::Variable_t* dummy = func && i < func->n_args ?
+                ASRUtils::expr_to_variable_or_null(func->m_args[i]) : nullptr;
+            bool can_pass = ASRUtils::can_pass_by_reference(
+                x.m_args[i].m_value, dummy, is_elemental);
+            require_id(!x.m_args[i].m_by_reference || can_pass,
+                "asr.verify.call.by_reference",
+                "Argument " + std::to_string(i + 1) + " of the call to '" +
+                    std::string(ASRUtils::symbol_name(x.m_name)) +
+                    "' is passed by reference, but it is not a variable that the "
+                    "dummy argument can be associated with");
+            require_id(x.m_args[i].m_by_reference || !can_pass || !dummy ||
+                    (!ASRUtils::is_allocatable_or_pointer(dummy->m_type) &&
+                     dummy->m_intent != intentType::Out &&
+                     dummy->m_intent != intentType::InOut),
+                "asr.verify.call.by_value",
+                "Argument " + std::to_string(i + 1) + " of the call to '" +
+                    std::string(ASRUtils::symbol_name(x.m_name)) +
+                    "' is passed by value, but the dummy argument is allocatable, a "
+                    "pointer or defined by the procedure");
+        }
+    }
+
+    // The arguments of a constructor are the values of its components
+    template <typename T>
+    void verify_by_value(const char* name, const T& x) {
+        for (size_t i = 0; i < x.n_args; i++) {
+            require_id(!x.m_args[i].m_by_reference, "asr.verify.constructor.by_value",
+                "Argument " + std::to_string(i + 1) + " of " + std::string(name) +
+                    " is passed by reference");
+        }
+    }
+
     template <typename T>
     void verify_args(const T& x) {
         ASR::symbol_t* func_sym = ASRUtils::symbol_get_past_external(x.m_name);
@@ -4065,6 +4105,10 @@ public:
         // struct that dt points to.
         if (is_method && check_external) {
             verify_dt_member(x);
+        }
+
+        if (check_external) {
+            verify_by_reference(x, func);
         }
 
         // Verify self argument is explicit for method calls with PASS
@@ -4493,6 +4537,11 @@ public:
             require_id(dummy && ASR::is_a<ASR::Variable_t>(*dummy),
                 "asr.verify.gpu_kernel_launch.dummy_is_a_variable",
                 "the kernel dummy for " + at + " is not a variable");
+            require_id(x.m_args[i].m_by_reference ==
+                    ASRUtils::is_launch_argument_by_reference(x.m_args[i].m_value),
+                "asr.verify.gpu_kernel_launch.by_reference",
+                at + " must be passed by reference exactly if it is an array or a "
+                    "variable of derived type");
             verify_gpu_kernel_launch_argument(x, at, x.m_args[i].m_value,
                 ASR::down_cast<ASR::Variable_t>(dummy));
         }
@@ -6525,6 +6574,7 @@ public:
     }
 
     void visit_StructConstructor(const StructConstructor_t &x) {
+        verify_by_value("StructConstructor", x);
         verify_struct_constructor_arguments("StructConstructor",
             "asr.verify.struct_constructor", x.m_dt_sym, x.m_args, x.n_args,
             false, x.base.base.loc);
@@ -6576,6 +6626,7 @@ public:
     }
 
     void visit_StructConstant(const StructConstant_t &x) {
+        verify_by_value("StructConstant", x);
         // Classifying an argument looks through ExternalSymbol, which is
         // possible only once external symbols are resolved (a module file
         // is verified with check_external=false before that), so the check

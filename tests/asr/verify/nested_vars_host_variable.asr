@@ -375,6 +375,7 @@
                       :value (Var
                         :v (SymbolRef 2 "f")
                       )
+                      :by_reference true
                     )
                   ]
                   :dt nil
@@ -417,6 +418,7 @@
                 :value (Var
                   :v (SymbolRef 1 "k")
                 )
+                :by_reference true
               )
             ]
             :dt nil

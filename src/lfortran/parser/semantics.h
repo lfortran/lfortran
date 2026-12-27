@@ -1290,13 +1290,17 @@ static inline reduce_opType convert_id_to_reduce_type(
 // Parentheses are kept around a name, an array element or section and a
 // function reference (the parser cannot tell the last ones apart): around a
 // designator, `(x)` is an expression, not a variable (F2018 R1001, 9.1), so
-// semantics needs to know about them, e.g. for an ASSOCIATE selector. Around
-// any other expression they only group and are dropped.
+// semantics needs to know about them, e.g. for an ASSOCIATE selector. So they are
+// around a conditional expression, which has parentheses of its own: in
+// `f((c ? x : y))` it chooses one of the variables, in `f(((c ? x : y)))` it is
+// an expression (F2023 R1524, R1526). Around any other expression they only
+// group and are dropped.
 ast_t* parenthesis(Allocator &al, Location &loc, expr_t *op) {
     switch (op->type) {
         case LCompilers::LFortran::AST::exprType::Name:
         case LCompilers::LFortran::AST::exprType::FuncCallOrArray:
-        case LCompilers::LFortran::AST::exprType::CoarrayRef: {
+        case LCompilers::LFortran::AST::exprType::CoarrayRef:
+        case LCompilers::LFortran::AST::exprType::ConditionalExpr: {
             return make_Parenthesis_t(al, loc, op); }
         default : { return (ast_t*)op; }
     }

@@ -785,6 +785,18 @@ RUN(NAME value_attribute_05 LABELS gfortran llvm EXTRAFILES value_attribute_05c.
 RUN(NAME value_attribute_06 LABELS gfortran llvm)
 RUN(NAME value_attribute_07 LABELS llvm)
 RUN(NAME value_attribute_08 LABELS llvm)
+RUN(NAME value_attribute_09 LABELS gfortran llvm)
+RUN(NAME value_attribute_10 LABELS gfortran llvm)
+# GFortran does not support assumed-length VALUE dummy arguments, nor arrays
+RUN(NAME value_attribute_11 LABELS llvm)
+RUN(NAME value_attribute_12 LABELS llvm)
+RUN(NAME value_attribute_13 LABELS gfortran llvm)
+RUN(NAME value_attribute_14 LABELS llvm) # GFortran 16 cannot compile it
+RUN(NAME value_attribute_15 LABELS llvm EXTRA_ARGS --legacy-array-sections) # GFortran 16 rejects an array with VALUE
+RUN(NAME value_attribute_16 LABELS gfortran llvm)
+RUN(NAME value_attribute_17 LABELS llvm) # GFortran 16 rejects an array with VALUE
+RUN(NAME value_attribute_18 LABELS llvm) # GFortran 16 rejects an array with VALUE
+RUN(NAME value_attribute_19 LABELS llvm) # GFortran 16 rejects an array with VALUE
 RUN(NAME volatile_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm)
 RUN(NAME volatile_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm)
 RUN(NAME volatile_03 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc wasm)
@@ -1536,6 +1548,7 @@ RUN(NAME assumed_rank_logical_01 LABELS gfortran llvm)
 RUN(NAME assumed_rank_35 LABELS gfortran llvm)
 RUN(NAME assumed_rank_36 LABELS gfortran llvm)
 RUN(NAME assumed_rank_37 LABELS gfortran llvm) # assumed-size actual to an assumed-rank dummy selects RANK (*) (#17319)
+RUN(NAME assumed_rank_38 LABELS gfortran llvm)
 RUN(NAME assumed_rank_class_01 LABELS gfortran llvm)
 RUN(NAME assumed_rank_class_02 LABELS gfortran llvm)
 RUN(NAME assume_rank_shape_product_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
@@ -1774,6 +1787,13 @@ RUN(NAME gpu_guard_fold_02 FAIL LABELS gfortran llvm metal cuda) # stops: a part
 RUN(NAME gpu_inline_loop_calls_01 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_inline_loop_calls_02 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_inline_loop_subroutine_01 LABELS gfortran llvm metal cuda)
+RUN(NAME gpu_parenthesized_argument_01 LABELS gfortran llvm metal cuda)
+RUN(NAME gpu_parenthesized_argument_02 LABELS gfortran llvm metal cuda)
+RUN(NAME gpu_parenthesized_argument_03 LABELS gfortran llvm metal cuda)
+# GFortran 16 does not copy the argument of a polymorphic VALUE dummy argument, and
+# does not support VALUE arrays
+RUN(NAME gpu_parenthesized_argument_04 LABELS llvm metal cuda)
+RUN(NAME gpu_parenthesized_argument_05 LABELS llvm metal cuda)
 RUN(NAME dot_product_01 LABELS gfortran llvm)
 RUN(NAME dot_product_02 LABELS gfortran llvm)
 RUN(NAME dot_product_03 LABELS gfortran llvm)
@@ -3417,6 +3437,27 @@ RUN(NAME interface_34 LABELS gfortran llvm)
 RUN(NAME interface_35 LABELS gfortran llvm)
 RUN(NAME interface_36 LABELS gfortran llvm)
 
+RUN(NAME parenthesized_argument_01 LABELS gfortran llvm)
+RUN(NAME parenthesized_argument_02 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
+# GFortran does not copy these actual arguments
+RUN(NAME parenthesized_argument_03 LABELS llvm)
+RUN(NAME parenthesized_argument_04 LABELS gfortran llvm)
+RUN(NAME parenthesized_argument_05 LABELS gfortran llvm)
+RUN(NAME parenthesized_argument_06 LABELS gfortran llvm)
+# gfortran 16 evaluates an argument in the arm that is not chosen
+RUN(NAME parenthesized_argument_07 LABELS llvm)
+RUN(NAME parenthesized_argument_08 LABELS gfortran llvm)
+RUN(NAME parenthesized_argument_09 LABELS gfortran llvm)
+# GFortran passes `(c ? x : y)` in parentheses and the pointer that a defined
+# operation returns by reference
+RUN(NAME parenthesized_argument_10 LABELS llvm)
+RUN(NAME parenthesized_argument_11 LABELS gfortran llvm)
+RUN(NAME parenthesized_argument_12 LABELS gfortran llvm)
+RUN(NAME parenthesized_operand_01 LABELS gfortran llvm)
+# GFortran does not copy operands of derived type
+RUN(NAME parenthesized_operand_02 LABELS llvm)
+RUN(NAME parenthesized_operand_03 LABELS gfortran llvm)
+RUN(NAME parenthesized_operand_04 LABELS llvm) # GFortran 16 passes a polymorphic operand in parentheses by reference
 RUN(NAME implicit_interface_01 LABELS gfortran llvmImplicit)
 RUN(NAME implicit_interface_02 LABELS gfortran llvmImplicit)
 RUN(NAME implicit_interface_03 LABELS gfortran llvmImplicit)
@@ -3584,6 +3625,7 @@ RUN(NAME implicit_interface_129 LABELS gfortran llvm EXTRAFILES implicit_interfa
 RUN(NAME implicit_interface_130 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # external dummy and re-declared procedure matching use-associated external subroutine
 RUN(NAME implicit_interface_131 LABELS gfortran llvm EXTRA_ARGS --implicit-interface --implicit-typing
     EXTRAFILES implicit_interface_131b.f90) # external function in a statement function or ASSOCIATE construct
+RUN(NAME implicit_interface_132 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 RUN(NAME implicit_interface_sizeof_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface) # sizeof and other non-struct expressions in implicit-interface calls (#19478)
 RUN(NAME implicit_none_external_01 LABELS gfortran llvm EXTRA_ARGS --implicit-interface)
 
@@ -4265,6 +4307,9 @@ RUN(NAME defined_assignment_11 LABELS llvm) # GFortran 16.2 has an internal comp
 RUN(NAME defined_assignment_12 LABELS gfortran llvm)
 RUN(NAME defined_assignment_13 LABELS gfortran llvm)
 RUN(NAME defined_assignment_14 LABELS gfortran llvm)
+RUN(NAME defined_assignment_15 LABELS gfortran llvm)
+# gfortran 16 passes the variable on the right side itself
+RUN(NAME defined_assignment_16 LABELS llvm)
 RUN(NAME defined_assignment_elemental_01 LABELS gfortran llvm)
 RUN(NAME defined_assignment_elemental_02 LABELS gfortran llvm)
 RUN(NAME defined_assignment_elemental_03 LABELS gfortran llvm)
@@ -6079,6 +6124,7 @@ RUN(NAME array_section_14 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME array_lazy_allocator_01 LABELS gfortran llvm)
 RUN(NAME array_allocatable_layout_01 LABELS gfortran llvm)
 RUN(NAME array_automatic_stack_cleanup_01 LABELS gfortran llvm EXTRA_ARGS --stack-arrays=true)
+RUN(NAME array_automatic_stack_cleanup_02 LABELS gfortran llvm EXTRA_ARGS --stack-arrays=true)
 RUN(NAME array_section_15 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME array_section_16 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME array_section_17 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
@@ -9773,6 +9819,7 @@ RUN(NAME gpu_metal_556 LABELS gfortran llvm cuda EXTRA_ARGS --gpu-cache-bytes=40
 # and belongs here; ordinary LLVM is excluded for its pre-existing LOCAL
 # preservation gap (#14622).
 RUN(NAME gpu_local_preservation_01 LABELS metal cuda)
+RUN(NAME gpu_local_type_01 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_484 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_485 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_metal_490 LABELS gfortran llvm metal cuda)
@@ -9816,6 +9863,7 @@ RUN(NAME gpu_metal_413 LABELS gfortran llvm metal cuda EXTRAFILES gpu_metal_413_
 RUN(NAME gpu_metal_435 LABELS gfortran llvm metal cuda EXTRAFILES gpu_metal_435_mod.f90 EXTRA_ARGS --separate-compilation $<$<STREQUAL:${LFORTRAN_BACKEND},metal>:--gpu-cpu-fallback>)
 RUN(NAME inline_scoped_01 LABELS gfortran llvm EXTRA_ARGS --fast)
 RUN(NAME inline_function_calls_01 LABELS gfortran llvm EXTRA_ARGS --fast)
+RUN(NAME inline_function_calls_02 LABELS gfortran llvm EXTRA_ARGS --fast)
 
 RUN(NAME gpu_nint_01 LABELS gfortran llvm metal cuda)
 RUN(NAME gpu_nint_02 LABELS gfortran llvm cuda) # metal declines real(8)

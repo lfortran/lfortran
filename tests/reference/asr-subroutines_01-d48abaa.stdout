@@ -196,8 +196,10 @@
                     (SubroutineCall
                         2 f
                         ()
-                        [((Var 2 i))
-                        ((Var 2 j))]
+                        [((Var 2 i)
+                        .true.)
+                        ((Var 2 j)
+                        .true.)]
                         ()
                         .false.
                     )
@@ -269,8 +271,10 @@
                     (SubroutineCall
                         2 f
                         ()
-                        [((IntegerConstant 3 (Integer 4) Decimal))
-                        ((Var 2 j))]
+                        [((IntegerConstant 3 (Integer 4) Decimal)
+                        .false.)
+                        ((Var 2 j)
+                        .true.)]
                         ()
                         .false.
                     )
@@ -333,8 +337,10 @@
                             (IntegerConstant 2 (Integer 4) Decimal)
                             (Integer 4)
                             (IntegerConstant 3 (Integer 4) Decimal)
-                        ))
-                        ((Var 2 j))]
+                        )
+                        .false.)
+                        ((Var 2 j)
+                        .true.)]
                         ()
                         .false.
                     )
@@ -397,8 +403,10 @@
                             (IntegerConstant 2 (Integer 4) Decimal)
                             (Integer 4)
                             ()
-                        ))
-                        ((Var 2 j))]
+                        )
+                        .false.)
+                        ((Var 2 j)
+                        .true.)]
                         ()
                         .false.
                     )

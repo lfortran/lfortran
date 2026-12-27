@@ -581,6 +581,7 @@ public:
             ASR::call_arg_t new_arg;
             new_arg.loc = x->m_args[i].loc;
             new_arg.m_value = duplicate_expr(x->m_args[i].m_value);
+            new_arg.m_by_reference = x->m_args[i].m_by_reference;
             args.push_back(al, new_arg);
         }
 
@@ -627,6 +628,7 @@ public:
             ASR::call_arg_t new_arg;
             new_arg.loc = x->m_args[i].loc;
             new_arg.m_value = duplicate_expr(x->m_args[i].m_value);
+            new_arg.m_by_reference = x->m_args[i].m_by_reference;
             args.push_back(al, new_arg);
         }
 
@@ -3294,6 +3296,7 @@ public:
             ASR::call_arg_t new_arg;
             new_arg.loc = x->m_args[i].loc;
             new_arg.m_value = duplicate_expr(x->m_args[i].m_value);
+            new_arg.m_by_reference = x->m_args[i].m_by_reference;
             args.push_back(al, new_arg);
         }
 
@@ -3359,6 +3362,7 @@ public:
             ASR::call_arg_t new_arg;
             new_arg.loc = x->m_args[i].loc;
             new_arg.m_value = duplicate_expr(x->m_args[i].m_value);
+            new_arg.m_by_reference = x->m_args[i].m_by_reference;
             args.push_back(al, new_arg);
         }
 

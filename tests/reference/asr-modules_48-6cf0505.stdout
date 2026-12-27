@@ -427,8 +427,10 @@
                         (FunctionCall
                             8 fnv_1a_char@fnv_1a
                             8 fnv_1a
-                            [((Var 8 char_str))
-                            ((IntegerConstant 2166136261 (Integer 8) Decimal))]
+                            [((Var 8 char_str)
+                            .true.)
+                            ((IntegerConstant 2166136261 (Integer 8) Decimal)
+                            .false.)]
                             (Integer 8)
                             ()
                             ()
@@ -444,8 +446,10 @@
                         (FunctionCall
                             8 fnv_1a_char@fnv_1a
                             8 fnv_1a
-                            [((Var 8 char_str))
-                            (())]
+                            [((Var 8 char_str)
+                            .true.)
+                            (()
+                            .false.)]
                             (Integer 8)
                             ()
                             ()
@@ -508,8 +512,10 @@
                                     Global
                                 )
                                 ()
-                            ))
-                            ((IntegerConstant 2166136261 (Integer 8) Decimal))]
+                            )
+                            .true.)
+                            ((IntegerConstant 2166136261 (Integer 8) Decimal)
+                            .false.)]
                             (Integer 8)
                             ()
                             ()
@@ -544,8 +550,10 @@
                                     Global
                                 )
                                 ()
-                            ))
-                            (())]
+                            )
+                            .true.)
+                            (()
+                            .false.)]
                             (Integer 8)
                             ()
                             ()
@@ -608,11 +616,13 @@
                                     Global
                                 )
                                 ()
-                            ))
+                            )
+                            .true.)
                             ((StringConstant
                                 ":"
                                 (String 1 (IntegerConstant 1 (Integer 4) Decimal) ExpressionLength DescriptorString)
-                            ))]
+                            )
+                            .false.)]
                             (Allocatable
                                 (String 1 () DeferredLength DescriptorString)
                             )
@@ -632,7 +642,8 @@
                             (FunctionCall
                                 8 is_fortran_name
                                 ()
-                                [((Var 8 cat_str_alloc))]
+                                [((Var 8 cat_str_alloc)
+                                .true.)]
                                 (Logical 4)
                                 ()
                                 ()
@@ -668,7 +679,8 @@
                         (FunctionCall
                             8 is_fortran_name
                             ()
-                            [((Var 8 cat_str_alloc))]
+                            [((Var 8 cat_str_alloc)
+                            .true.)]
                             (Logical 4)
                             ()
                             ()
@@ -702,8 +714,10 @@
                                     Global
                                 )
                                 ()
-                            ))
-                            (())]
+                            )
+                            .true.)
+                            (()
+                            .false.)]
                             (Allocatable
                                 (String 1 () DeferredLength DescriptorString)
                             )
@@ -723,7 +737,8 @@
                             (FunctionCall
                                 8 is_fortran_name
                                 ()
-                                [((Var 8 cat_str_alloc))]
+                                [((Var 8 cat_str_alloc)
+                                .true.)]
                                 (Logical 4)
                                 ()
                                 ()
@@ -760,7 +775,8 @@
                             (FunctionCall
                                 8 is_fortran_name
                                 ()
-                                [((Var 8 cat_str_alloc))]
+                                [((Var 8 cat_str_alloc)
+                                .true.)]
                                 (Logical 4)
                                 ()
                                 ()
@@ -1243,8 +1259,10 @@
                                                     (String 1 () DeferredLength DescriptorString)
                                                 )
                                                 ()
-                                            ))
-                                            ((Var 5 seed))]
+                                            )
+                                            .true.)
+                                            ((Var 5 seed)
+                                            .true.)]
                                             (Integer 8)
                                             ()
                                             ()
@@ -1294,8 +1312,10 @@
                                                         (String 1 () DeferredLength DescriptorString)
                                                     )
                                                     ()
-                                                ))
-                                                ((Var 5 hash))]
+                                                )
+                                                .true.)
+                                                ((Var 5 hash)
+                                                .true.)]
                                                 (Integer 8)
                                                 ()
                                                 ()

@@ -226,7 +226,8 @@
                     (SubroutineCall
                         2 f~fpcast_ptr
                         2 f
-                        [((Var 2 n))]
+                        [((Var 2 n)
+                        .true.)]
                         ()
                         .false.
                     )]

@@ -988,9 +988,12 @@
                         [(SubroutineCall
                             6 matmul2
                             ()
-                            [((Var 6 a))
-                            ((Var 6 b))
-                            ((Var 6 c2))]
+                            [((Var 6 a)
+                            .true.)
+                            ((Var 6 b)
+                            .true.)
+                            ((Var 6 c2)
+                            .true.)]
                             ()
                             .false.
                         )]
@@ -1329,9 +1332,12 @@
                         [(SubroutineCall
                             6 matmul1
                             ()
-                            [((Var 6 a))
-                            ((Var 6 b))
-                            ((Var 6 c2))]
+                            [((Var 6 a)
+                            .true.)
+                            ((Var 6 b)
+                            .true.)
+                            ((Var 6 c2)
+                            .true.)]
                             ()
                             .false.
                         )]
@@ -5517,7 +5523,8 @@
                                                                     Global
                                                                 )
                                                                 ()
-                                                            ))
+                                                            )
+                                                            .true.)
                                                             ((ArrayPhysicalCast
                                                                 (Var 5 b)
                                                                 DescriptorArray
@@ -5532,7 +5539,8 @@
                                                                     Global
                                                                 )
                                                                 ()
-                                                            ))
+                                                            )
+                                                            .true.)
                                                             ((ArrayPhysicalCast
                                                                 (Var 5 c)
                                                                 DescriptorArray
@@ -5547,11 +5555,16 @@
                                                                     Global
                                                                 )
                                                                 ()
-                                                            ))
-                                                            ((Var 5 x))
-                                                            ((Var 5 y))
-                                                            ((Var 5 i1))
-                                                            ((Var 5 s1))]
+                                                            )
+                                                            .true.)
+                                                            ((Var 5 x)
+                                                            .true.)
+                                                            ((Var 5 y)
+                                                            .true.)
+                                                            ((Var 5 i1)
+                                                            .true.)
+                                                            ((Var 5 s1)
+                                                            .true.)]
                                                             ()
                                                             .false.
                                                         )]

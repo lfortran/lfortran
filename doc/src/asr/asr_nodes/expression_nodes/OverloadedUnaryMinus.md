@@ -55,6 +55,7 @@ The value of the expression.
         :value (Var
           :v (SymbolRef 8 "p")
         )
+        :by_reference true
       )
     ]
     :type (StructType

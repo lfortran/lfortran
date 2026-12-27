@@ -2,7 +2,7 @@
     "basename": "asr-call_allocatable_mismatch-e5c91d8",
     "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
     "infile": "tests/asr/verify/call_allocatable_mismatch.asr",
-    "infile_hash": "bc1bdbda7e57075264ef5ed45f856cca1230f04ff2ccab08b4ede6d6",
+    "infile_hash": "13340efa533a464c1412a150b5f03b57fe29cc66541b3dbcea72b191",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
