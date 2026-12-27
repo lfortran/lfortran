@@ -31631,7 +31631,7 @@ public:
                 !ASRUtils::is_fixed_size_array(arg_type)) {
             ASR::ttype_t *element_type = ASRUtils::extract_type(arg_type);
             ASR::expr_t *element_value = nullptr;
-            int64_t element_size = ASRUtils::get_type_byte_size(element_type);
+            int64_t element_size = ASRUtils::get_expr_element_byte_size(arg);
             if (element_size > 0) {
                 element_value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
                     al, x.base.base.loc, element_size, size_type));
@@ -31644,7 +31644,7 @@ public:
                 array_size, ASR::binopType::Mul, element_bytes, size_type, nullptr);
         }
         ASR::expr_t *value = nullptr;
-        int64_t type_size = ASRUtils::get_type_byte_size(arg_type);
+        int64_t type_size = ASRUtils::get_expr_byte_size(arg);
         if (type_size > 0) {
             value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
                 al, x.base.base.loc, type_size, size_type));
@@ -31762,8 +31762,24 @@ public:
         ASR::ttype_t *arg_type = ASRUtils::expr_type(arg);
         ASR::ttype_t *size_type = ASRUtils::TYPE(
             ASR::make_Integer_t(al, x.base.base.loc, 8));
+        if (ASRUtils::is_array(arg_type) &&
+                !ASRUtils::is_fixed_size_array(arg_type)) {
+            ASR::ttype_t *element_type = ASRUtils::extract_type(arg_type);
+            ASR::expr_t *element_value = nullptr;
+            int64_t element_size = ASRUtils::get_expr_element_byte_size(arg);
+            if (element_size > 0) {
+                element_value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                    al, x.base.base.loc, element_size, size_type));
+            }
+            ASR::expr_t *element_bytes = ASRUtils::EXPR(ASR::make_SizeOfType_t(
+                al, x.base.base.loc, element_type, size_type, element_value));
+            ASR::expr_t *array_size = ASRUtils::EXPR(ASRUtils::make_ArraySize_t_util(
+                al, x.base.base.loc, arg, nullptr, size_type, nullptr, false));
+            return ASR::make_IntegerBinOp_t(al, x.base.base.loc,
+                array_size, ASR::binopType::Mul, element_bytes, size_type, nullptr);
+        }
         ASR::expr_t *value = nullptr;
-        int64_t type_size = ASRUtils::get_type_byte_size(arg_type);
+        int64_t type_size = ASRUtils::get_expr_byte_size(arg);
         if (type_size > 0) {
             value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
                 al, x.base.base.loc, type_size, size_type));
