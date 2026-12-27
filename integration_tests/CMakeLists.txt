@@ -4660,6 +4660,7 @@ RUN(NAME associate_52 LABELS gfortran llvm)
 RUN(NAME associate_53 LABELS gfortran llvm)
 RUN(NAME associate_54 LABELS gfortran llvm)
 RUN(NAME associate_78 LABELS gfortran llvm EXTRAFILES associate_78b.f90) # saved and module variables as selectors, with recursion
+RUN(NAME associate_79 LABELS gfortran llvm)
 RUN(NAME associate_55 LABELS gfortran llvm)
 RUN(NAME associate_56 LABELS llvm)
 RUN(NAME associate_57 LABELS gfortran llvm)

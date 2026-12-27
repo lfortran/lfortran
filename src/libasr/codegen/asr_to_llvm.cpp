@@ -13427,6 +13427,34 @@ public:
         }
     }
 
+    // Whether `v` is an associate name of the ASSOCIATE construct `owner` whose
+    // association with an array section stores the complete descriptor, see
+    // store_descriptor_to_pointer_target. Null and default values of the
+    // descriptor would be written in every execution and never read. The
+    // descriptor of a character or polymorphic array refers to storage that is
+    // set up before.
+    bool association_defines_descriptor(const ASR::symbol_t &owner,
+            const ASR::Variable_t &v) {
+        if (!ASR::is_a<ASR::AssociateBlock_t>(owner) ||
+                !ASRUtils::is_pointer(v.m_type) ||
+                !LLVM::is_inline_descriptor_array(*v.m_type) ||
+                ASRUtils::is_character(*v.m_type) ||
+                ASRUtils::is_class_type(ASRUtils::extract_type(v.m_type))) {
+            return false;
+        }
+        const ASR::AssociateBlock_t &block = *ASR::down_cast<ASR::AssociateBlock_t>(&owner);
+        for (size_t i = 0; i < block.n_body; i++) {
+            if (!ASR::is_a<ASR::Associate_t>(*block.m_body[i])) continue;
+            ASR::Associate_t *a = ASR::down_cast<ASR::Associate_t>(block.m_body[i]);
+            if (ASR::is_a<ASR::Var_t>(*a->m_target) &&
+                    ASR::down_cast<ASR::Var_t>(a->m_target)->m_v == &v.base) {
+                return a->m_form == ASR::pointer_bounds_formType::NoPointerBounds
+                    && ASR::is_a<ASR::ArraySection_t>(*a->m_value);
+            }
+        }
+        return false;
+    }
+
     template<typename T>
     void process_Variable(ASR::symbol_t* var_sym, T& x, uint32_t &debug_arg_count) {
         llvm::Value *target_var = nullptr;
@@ -13786,7 +13814,7 @@ public:
                     builder->CreateStore(llvm::Constant::getNullValue(class_type), ptr);
 
                 }
-            } else {
+            } else if (!association_defines_descriptor(x.base, *v)) {
                 set_pointer_variable_to_null(v, llvm::Constant::getNullValue(type), ptr);
             }
             // std::cout<< "Allocated variable " << v->m_name << " of type ";
@@ -14020,7 +14048,7 @@ public:
                             ASRUtils::is_allocatable(v->m_type)) {
                         saved_allocatable_array_vec.push_back({v, ptr, guard});
                     }
-                } else {
+                } else if (!association_defines_descriptor(x.base, *v)) {
                     fill_array_details_(v, ptr, type_, m_dims, n_dims,
                         is_malloc_array_type, is_array_type, is_list, v->m_type,
                         /*is_data_only=*/false, /*reserve_data_memory=*/!skip_data_alloc);
