@@ -18986,7 +18986,6 @@ static bool read_field(InputSource *inputSource, int read_width, bool advance_no
                 fprintf(stderr, "Runtime Error: End of file\n");
                 error_exit();
             }
-            if (chunk) *chunk = 0;
             internal_free(*buffer);
             *buffer = NULL;
             *field_len = 0;
@@ -19003,7 +19002,6 @@ static bool read_field(InputSource *inputSource, int read_width, bool advance_no
         *consumed_newline = true;
     }
 
-    if (chunk && !record_ended) *chunk = (int32_t)(*field_len);
     record_ended = *consumed_newline || past_record || (*field_len < read_width
         && !ended_by_comma && in_unterminated_record(inputSource)
         && input_eof(inputSource->file));
@@ -19021,13 +19019,14 @@ static bool read_field(InputSource *inputSource, int read_width, bool advance_no
                 : "Runtime Error: End of file\n");
             error_exit();
         }
-        if (chunk) *chunk = 0;
         internal_free(*buffer);
         *buffer = NULL;
         *field_len = 0;
         return false;
     }
 
+    // SIZE= counts the characters of all the fields, without the padding
+    if (chunk) *chunk += *field_len;
     return true;
 }
 
