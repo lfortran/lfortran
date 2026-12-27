@@ -4687,6 +4687,13 @@ public:
                     } else {
                         amount_to_allocate = nullptr;
                     }
+                    int64_t constant_length = 0;
+                    if (is_pointer_arg && str->m_len_kind == ASR::string_length_kindType::ExpressionLength
+                            && ASRUtils::extract_value(ASRUtils::expr_value(str->m_len), constant_length)) {
+                        // The storage of a common block starts as zeros, also
+                        // the length of a pointer in it.
+                        setup_string_length(x_arr, str, str->m_len);
+                    }
                     llvm_utils->allocate_allocatable_string(str, x_arr, amount_to_allocate,
                         !is_pointer_arg);
                 } else if(ASR::is_a<ASR::Integer_t>(*curr_arg_m_a_type) ||
