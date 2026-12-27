@@ -17153,10 +17153,10 @@ public:
                         }));
                 }
                 // A coarray whose type has an allocatable or a pointer component
-                // is not supported yet (issue #22195): PRIF does not initialize
-                // the storage of a coarray, so such a component starts as
-                // allocated, and the component of another image is not
-                // reachable yet.
+                // is not supported yet (issue #22195): initialization may be lacking
+                // for the storage of such a component, so an allocatable may appear
+                // allocated. More importantly a pointer/allocatable component of 
+                // another image is not reachable yet in coindexed access.
                 if (compiler_options.po.coarray && corank > 0 && !is_derived_type
                         && type_declaration != nullptr) {
                     ASR::symbol_t *decl = ASRUtils::symbol_get_past_external(type_declaration);
