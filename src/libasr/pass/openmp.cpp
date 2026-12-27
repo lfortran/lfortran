@@ -3241,9 +3241,18 @@ class ParallelRegionVisitor :
             for (size_t i = 0; i < array_type->n_dims; i++) {
                 dims.push_back(al, empty_dim);
             }
+            ASR::ttype_t* elem_type = array_type->m_type;
+            if (ASR::is_a<ASR::String_t>(*elem_type) && has_nonconstant_string_length(elem_type)) {
+                ASR::String_t* str_type = ASR::down_cast<ASR::String_t>(elem_type);
+                if (str_type->m_physical_type == ASR::string_physical_typeType::DescriptorString) {
+                    elem_type = ASRUtils::TYPE(ASR::make_String_t(al, str_type->base.base.loc,
+                        str_type->m_kind, nullptr, ASR::string_length_kindType::DeferredLength,
+                        ASR::string_physical_typeType::DescriptorString));
+                }
+            }
             return ASRUtils::TYPE(ASR::make_Pointer_t(al, array_type->base.base.loc,
                 ASRUtils::TYPE(ASR::make_Array_t(al, array_type->base.base.loc,
-                array_type->m_type, dims.p, dims.n, ASR::array_physical_typeType::DescriptorArray, ASR::memory_spaceType::Global))));
+                elem_type, dims.p, dims.n, ASR::array_physical_typeType::DescriptorArray, ASR::memory_spaceType::Global))));
         }
 
         ASR::ttype_t* build_outlined_assumed_size_type(const Location &loc,
@@ -3400,7 +3409,8 @@ class ParallelRegionVisitor :
             }
             if (ASR::is_a<ASR::String_t>(*element_type)) {
                 ASR::String_t* string_type = ASR::down_cast<ASR::String_t>(element_type);
-                if (string_type->m_len == nullptr || ASRUtils::expr_value(string_type->m_len) == nullptr) {
+                if (has_nonconstant_string_length(element_type)
+                        && string_type->m_physical_type != ASR::string_physical_typeType::DescriptorString) {
                     return false;
                 }
             }
@@ -3816,8 +3826,14 @@ class ParallelRegionVisitor :
                     && can_store_descriptor_in_thread_data(var)
                     && (is_program_pointer_array(current_scope_copy, it.first)
                         || is_local_allocatable_array(current_scope_copy, it.first));
+                bool has_nonconstant_string_elem = is_array
+                    && ASR::is_a<ASR::String_t>(*ASRUtils::extract_type(var->m_type))
+                    && ASRUtils::get_string_type(ASRUtils::extract_type(var->m_type))->m_physical_type
+                        == ASR::string_physical_typeType::DescriptorString
+                    && has_nonconstant_string_length(ASRUtils::extract_type(var->m_type));
                 bool shares_descriptor = (noncontiguous && share_descriptors)
-                    || is_shared_mutated_array || shared_desc_array;
+                    || is_shared_mutated_array || shared_desc_array
+                    || (share_descriptors && !is_reference_allocatable && has_nonconstant_string_elem);
                 if (is_shared_mutated_array || shared_desc_array) {
                     c->shared_descriptor_arrays.insert(it.first);
                 }
@@ -4145,7 +4161,13 @@ class ParallelRegionVisitor :
                         dim.m_length = b.ArraySize(original, b.i32(i + 1), ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)));
                         dims.push_back(al, dim);
                     }
-                    std::vector<ASR::stmt_t*> allocate_copy = {b.Allocate(copy, dims.p, dims.n)};
+                    ASR::expr_t* str_len = nullptr;
+                    ASR::ttype_t* copy_elem = ASRUtils::extract_type(ASRUtils::expr_type(copy));
+                    if (ASR::is_a<ASR::String_t>(*copy_elem) && has_nonconstant_string_length(copy_elem)) {
+                        str_len = ASRUtils::EXPR(ASR::make_StringLen_t(
+                            al, loc, original, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)), nullptr));
+                    }
+                    std::vector<ASR::stmt_t*> allocate_copy = {b.Allocate(copy, dims.p, dims.n, str_len)};
                     if (private_array->second == ASR::omp_clauseType::OMPFirstPrivate) {
                         allocate_copy.push_back(b.Assignment(copy, original));
                     } else if (private_array->second == ASR::omp_clauseType::OMPReduction) {
