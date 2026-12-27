@@ -5935,61 +5935,7 @@ public:
                 ptr_loads = ptr_loads_copy;
                 abt = v->m_abi;
             } else if (ASR::is_a<ASR::StructInstanceMember_t>(*tmp_expr)) {
-                ASR::StructInstanceMember_t* sm = ASR::down_cast<ASR::StructInstanceMember_t>(tmp_expr);
-                ASR::ttype_t* caller_type = ASRUtils::type_get_past_allocatable(
-                        ASRUtils::expr_type(sm->m_v));
-                int64_t ptr_loads_copy = ptr_loads;
-                ptr_loads = 1;
-                this->visit_expr_wrapper(sm->m_v, ASRUtils::is_class_type(ASRUtils::extract_type(caller_type)));
-                ptr_loads = ptr_loads_copy;
-                llvm::Value* dt = tmp;
-                ASR::symbol_t *struct_sym = nullptr;
-                llvm::Type* dt_type = llvm_utils->getStructType(
-                    ASR::down_cast<ASR::Struct_t>(
-                        ASRUtils::symbol_get_past_external(ASRUtils::get_struct_sym_from_struct_expr(sm->m_v))),
-                    module.get());
-                struct_sym = ASRUtils::symbol_get_past_external(
-                    ASRUtils::symbol_get_past_external(ASRUtils::get_struct_sym_from_struct_expr(sm->m_v)));
-                if (ASRUtils::is_class_type(ASRUtils::extract_type(caller_type))) {
-                    llvm::Type* dt_type_poly = llvm_utils->get_type_from_ttype_t_util(sm->m_v,
-                        ASRUtils::type_get_past_pointer(ASRUtils::type_get_past_allocatable(caller_type)),
-                        module.get());
-                    if (!dt->getType()->isPointerTy()) {
-                        llvm::Value* dt_val = dt;
-                        llvm::Value* alloca_tmp = llvm_utils->CreateAlloca(dt_val->getType());
-                        builder->CreateStore(dt_val, alloca_tmp);
-                        dt = alloca_tmp;
-                    }
-                    llvm::Value* dt_ptr = llvm_utils->create_gep2(dt_type_poly, dt, 1);
-                    dt = llvm_utils->CreateLoad2(dt_type->getPointerTo(), dt_ptr);
-                } else if (ASR::is_a<ASR::StructInstanceMember_t>(*sm->m_v) &&
-                           ASRUtils::is_allocatable_or_pointer(ASRUtils::expr_type(sm->m_v))) {
-                    dt = llvm_utils->CreateLoad2(dt_type->getPointerTo(), dt);
-                }
-
-                std::string curr_struct = get_type_key(struct_sym);
-                std::string member_name = ASRUtils::symbol_name(ASRUtils::symbol_get_past_external(sm->m_m));
-                while( name2memidx[curr_struct].find(member_name) == name2memidx[curr_struct].end() ) {
-                    if( dertype2parent.find(curr_struct) == dertype2parent.end() ) {
-                        throw CodeGenError(curr_struct + " doesn't have any member named " + member_name,
-                                            x.base.base.loc);
-                    }
-                    dt = llvm_utils->create_gep2(name2dertype[curr_struct], dt, 0);
-                    curr_struct = dertype2parent[curr_struct];
-                }
-                int dt_idx = 0;
-                dt_idx = name2memidx[curr_struct][member_name];
-                std::vector<llvm::Value*> idx_vars = {llvm::ConstantInt::get(context, llvm::APInt(32, 0)),
-                    llvm::ConstantInt::get(context, llvm::APInt(32, dt_idx))};
-                if (dt->getType() != name2dertype[curr_struct]->getPointerTo()) {
-                    llvm::Value* dt_val = dt;
-                    llvm::Value* alloca_tmp = llvm_utils->CreateAlloca(name2dertype[curr_struct]);
-                    builder->CreateStore(dt_val, alloca_tmp);
-                    dt = alloca_tmp;
-                }
-                LCOMPILERS_ASSERT(dt->getType()->isPointerTy());
-                llvm::Value* dt_1 = builder->CreateGEP(name2dertype[curr_struct], dt, idx_vars);
-                tmp = dt_1;
+                visit_expr_load_wrapper(tmp_expr, 0);
             } else {
                 throw CodeGenError("Cannot deallocate variables in expression " +
                                     ASRUtils::type_to_str_python_expr(ASRUtils::expr_type(tmp_expr), tmp_expr),
