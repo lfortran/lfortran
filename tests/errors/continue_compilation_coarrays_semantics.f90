@@ -1,0 +1,60 @@
+! Semantic errors of coarray statements and intrinsics, compiled with --coarray=true
+program continue_compilation_coarrays_semantics
+    use iso_fortran_env, only: atomic_int_kind, event_type, notify_type, team_type
+    implicit none
+    integer :: i[*], s, x, ia(2) = 1
+    type(event_type) :: ev[*], e[*]
+    type(notify_type) :: n[*], ns(2)[*]
+    type(team_type) :: t
+    integer :: b[*]
+    integer(atomic_int_kind) :: a[*], ca(3)[*], v
+    integer(4) :: v4
+    integer(8) :: s8
+    logical(8) :: l[*]
+
+    ! the event variable is not of type event_type
+    event post(i)
+    ! the event variable of event wait is coindexed
+    event wait(ev[1])
+    ! until_count appears twice, after another specifier
+    event wait(ev, stat=s, until_count=1, until_count=2)
+
+    ! the level of get_team is not an integer
+    t = get_team(1.0)
+    ! the level of get_team is an array
+    t = get_team(ia)
+    ! too many arguments
+    t = get_team(1, 2)
+    ! the result of get_team is a team_type
+    x = get_team()
+
+    ! atom is not integer(atomic_int_kind)
+    call atomic_define(b[1], 1)
+    ! atom without a coindex
+    call atomic_define(a, 1_atomic_int_kind)
+    ! atom is an array element
+    call atomic_define(ca(2)[1], 1_atomic_int_kind)
+    ! value of atomic_ref is not of kind atomic_int_kind
+    call atomic_ref(v4, a[1])
+    ! value is not an integer
+    call atomic_define(a[1], 1.0)
+    ! stat is not a default integer
+    call atomic_define(a[1], 1, s8)
+    ! wrong number of arguments
+    call atomic_define(a[1])
+    ! logical atom
+    call atomic_define(l[1], .true.)
+
+    ! the variable is an event_type
+    notify wait(e)
+    ! the variable of EVENT WAIT is a notify_type
+    event wait(n)
+    ! coindexed
+    notify wait(n[1])
+    ! not a scalar
+    notify wait(ns)
+    ! not a specifier of NOTIFY WAIT
+    notify wait(n, count=1)
+    ! until_count is not an integer
+    notify wait(n, until_count=1.5)
+end program
