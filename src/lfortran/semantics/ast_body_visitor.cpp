@@ -7873,6 +7873,15 @@ public:
                 new_arg.m_a = array_stmt;
                 new_arg.m_dims = nullptr;
                 new_arg.n_dims = 0;
+            } else {
+                // A constant, an expression or a function reference; with implicit
+                // interfaces an undeclared array is a function reference as well
+                diag.add(Diagnostic(
+                    "an allocate-object must be a declared variable or a structure component",
+                    Level::Error, Stage::Semantic, {
+                        Label("", {array_stmt->base.loc})
+                    }));
+                throw SemanticAbort();
             }
             if( new_arg.m_a ) {
                 check_not_associate_name(new_arg.m_a, "allocated");

@@ -9420,6 +9420,18 @@ warning: `sizeof` is an LFortran extension
 7824 |     print *, sizeof(x(1:2)), c_sizeof(x(1))
      |              ^^^^^^^^^^^^^^ use the `storage_size` intrinsic function. Alternatively, use `c_sizeof` from `iso_c_binding` for `bind(c)` types
 
+semantic error: an allocate-object must be a declared variable or a structure component
+    --> tests/errors/continue_compilation_1.f90:7832:14
+     |
+7832 |     allocate(cc1_af(3), stat=ierr)  ! {Error} an allocate-object must be a declared variable or a structure component
+     |              ^^^^^^^^^ 
+
+semantic error: an allocate-object must be a declared variable or a structure component
+    --> tests/errors/continue_compilation_1.f90:7833:14
+     |
+7833 |     allocate(size(z))  ! {Error} an allocate-object must be a declared variable or a structure component
+     |              ^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
