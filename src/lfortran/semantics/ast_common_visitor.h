@@ -31621,11 +31621,23 @@ public:
         return ASR::make_PointerToCPtr_t(al, x.base.base.loc, v_Var, type, nullptr);
     }
 
+    // An assumed-size array has no known number of elements.
+    void reject_assumed_size_array(ASR::expr_t *arg, const std::string &intrinsic_name) {
+        if (ASRUtils::is_assumed_size_array(ASRUtils::expr_type(arg))) {
+            diag.add(diag::Diagnostic(
+                "argument of `" + intrinsic_name + "` must not be an assumed-size array",
+                diag::Level::Error, diag::Stage::Semantic, {
+                    diag::Label("", {arg->base.loc})}));
+            throw SemanticAbort();
+        }
+    }
+
     ASR::asr_t* create_CSizeOf(const AST::FuncCallOrArray_t& x) {
         Vec<ASR::expr_t*> args;
         std::vector<std::string> kwarg_names = {"X"};
         handle_intrinsic_node_args(x, args, kwarg_names, 1, 1, std::string("c_sizeof"));
         ASR::expr_t *arg = args[0];
+        reject_assumed_size_array(arg, "c_sizeof");
         ASR::ttype_t *arg_type = ASRUtils::expr_type(arg);
         ASR::ttype_t *size_type = ASRUtils::TYPE(
             ASR::make_Integer_t(al, x.base.base.loc, 8));
@@ -31761,6 +31773,7 @@ public:
         std::vector<std::string> kwarg_names = {"X"};
         handle_intrinsic_node_args(x, args, kwarg_names, 1, 1, std::string("sizeof"));
         ASR::expr_t *arg = args[0];
+        reject_assumed_size_array(arg, "sizeof");
         ASR::ttype_t *arg_type = ASRUtils::expr_type(arg);
         ASR::ttype_t *size_type = ASRUtils::TYPE(
             ASR::make_Integer_t(al, x.base.base.loc, 8));
