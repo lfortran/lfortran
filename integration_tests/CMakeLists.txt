@@ -6399,6 +6399,7 @@ RUN(NAME read_113 LABELS gfortran llvm)
 RUN(NAME read_114 FAIL LABELS gfortran llvm)
 RUN(NAME read_115 LABELS gfortran llvm)
 RUN(NAME read_116 LABELS gfortran llvm)
+RUN(NAME read_147 LABELS gfortran llvm) # PAD= with trailing blanks in a READ statement
 RUN(NAME read_117 LABELS gfortran llvm)
 RUN(NAME read_118 LABELS gfortran llvm)
 RUN(NAME read_119 LABELS gfortran llvm)
