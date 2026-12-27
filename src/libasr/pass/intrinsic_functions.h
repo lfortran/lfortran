@@ -4525,6 +4525,8 @@ namespace Ibits {
         * r = ibits(x, y, z)
         * if (z == bit_size(x)) then   ! y is 0; a shift by z is not defined
         *     r = x
+        * else if (z == 0) then        ! y may be bit_size(x); a shift by y is not defined
+        *     r = 0
         * else
         *     r = ( x >> y ) & ~( -1 << z )   ! ( 1 << z ) - 1 overflows for z = bit_size(x) - 1
         * end if
@@ -4533,9 +4535,13 @@ namespace Ibits {
         body.push_back(al, b.If(b.Eq(args[2], b.i_t(bit_size, arg_types[2])), {
             b.Assignment(result, args[0])
         }, {
-            b.Assignment(result, b.And(
-                b.BitRshift(args[0], b.i2i_t(args[1], arg_types[0]), return_type),
-                b.Not(b.BitLshift(b.i_t(-1, arg_types[0]), b.i2i_t(args[2], arg_types[0]), return_type))))
+            b.If(b.Eq(args[2], b.i_t(0, arg_types[2])), {
+                b.Assignment(result, b.i_t(0, return_type))
+            }, {
+                b.Assignment(result, b.And(
+                    b.BitRshift(args[0], b.i2i_t(args[1], arg_types[0]), return_type),
+                    b.Not(b.BitLshift(b.i_t(-1, arg_types[0]), b.i2i_t(args[2], arg_types[0]), return_type))))
+            })
         }));
 
         ASR::symbol_t *f_sym = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
