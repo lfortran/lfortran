@@ -5524,16 +5524,19 @@ public:
         if (x.n_args != 1) return;
         ASR::ttype_t* arg_type = ASRUtils::extract_type(
             ASRUtils::expr_type(x.m_args[0]));
-        require_id(ASR::is_a<ASR::String_t>(*arg_type),
+        bool is_poly = ASRUtils::is_class_type(arg_type);
+        require_id(ASR::is_a<ASR::String_t>(*arg_type) || is_poly,
             "asr.verify.storage_size.character_argument",
             "StorageSize without a compile-time value must have a character "
             "argument; any other storage_size is a TypeInquiry");
         require_id(ASR::is_a<ASR::Integer_t>(*x.m_type),
             "asr.verify.storage_size.scalar_integer_result",
             "StorageSize must have a scalar integer type");
-        require_id(!check_intrinsic_function,
-            "asr.verify.storage_size.lowered",
-            "StorageSize must be lowered by the intrinsic_function pass");
+        if (!is_poly) {
+            require_id(!check_intrinsic_function,
+                "asr.verify.storage_size.lowered",
+                "StorageSize must be lowered by the intrinsic_function pass");
+        }
     }
 
     void visit_IntrinsicElementalFunction(const ASR::IntrinsicElementalFunction_t& x) {

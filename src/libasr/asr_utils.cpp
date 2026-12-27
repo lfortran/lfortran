@@ -11837,6 +11837,9 @@ int64_t get_struct_expr_byte_size(ASR::expr_t* expr) {
 
 int64_t get_expr_element_byte_size(ASR::expr_t* expr) {
     ASR::ttype_t* elem_type = extract_type(expr_type(expr));
+    if (ASRUtils::is_class_type(elem_type)) {
+        return -1;
+    }
     if (ASR::is_a<ASR::StructType_t>(*elem_type)) {
         int64_t struct_bytes = get_struct_expr_byte_size(expr);
         if (struct_bytes > 0) {
