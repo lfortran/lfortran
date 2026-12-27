@@ -4464,21 +4464,21 @@ public:
         return !is_earlier_cell_global(*array.var);
     }
 
+    // Only for interactive mode. Otherwise the static descriptor is complete,
+    // and by the time a program runs, an initializer may have associated the
+    // pointer already.
     void emit_allocatable_global_array_setup() {
         for (to_be_allocated_array array : allocatable_array_details) {
-            if (compiler_options.interactive
-                    && !allocatable_array_defined_here(array)) {
+            if (!allocatable_array_defined_here(array)) {
                 // An earlier cell already set this descriptor up, and the
                 // allocation it holds now has to be left in place. One this
                 // cell defines is set up below, on its companion global.
                 continue;
             }
-            llvm::GlobalVariable *descriptor = compiler_options.interactive
-                ? array.descriptor : nullptr;
             fill_array_details_(array.var, array.pointer_to_array_type,
                 array.array_type, nullptr, array.n_dims,
                 true, true, false, array.var_type,
-                false, true, descriptor);
+                false, true, array.descriptor);
         }
     }
 
@@ -11812,12 +11812,6 @@ public:
             llvm::Value *use_colors = llvm::ConstantInt::get(context,
                 llvm::APInt(32, 1));
             builder->CreateCall(fn, {use_colors});
-        }
-        // Interactive mode already set these up, once, before this program
-        // (see emit_interactive_global_setup). Doing it again would drop an
-        // allocation made by an earlier cell.
-        if (!compiler_options.interactive) {
-            emit_allocatable_global_array_setup();
         }
         emit_global_struct_members_setup();
         emit_threadprivate_setup_calls(x);
