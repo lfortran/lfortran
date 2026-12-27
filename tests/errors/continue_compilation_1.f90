@@ -7815,3 +7815,11 @@ end subroutine
 subroutine cc1_priv_nml_use_reexport_default()
     use cc1_priv_nml_reexport_default, only: nml_pub  ! {Error} Private namelist `nml_pub` cannot be imported
 end subroutine
+
+subroutine cc1_sizeof_assumed_size(x)
+    use iso_c_binding, only: c_int, c_sizeof
+    integer(c_int), intent(in) :: x(*)
+    print *, sizeof(x)  ! {Error} argument of `sizeof` must not be an assumed-size array
+    print *, c_sizeof(x)  ! {Error} argument of `c_sizeof` must not be an assumed-size array
+    print *, sizeof(x(1:2)), c_sizeof(x(1))
+end subroutine cc1_sizeof_assumed_size

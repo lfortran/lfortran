@@ -31621,11 +31621,23 @@ public:
         return ASR::make_PointerToCPtr_t(al, x.base.base.loc, v_Var, type, nullptr);
     }
 
+    // An assumed-size array has no known number of elements.
+    void reject_assumed_size_array(ASR::expr_t *arg, const std::string &intrinsic_name) {
+        if (ASRUtils::is_assumed_size_array(ASRUtils::expr_type(arg))) {
+            diag.add(diag::Diagnostic(
+                "argument of `" + intrinsic_name + "` must not be an assumed-size array",
+                diag::Level::Error, diag::Stage::Semantic, {
+                    diag::Label("", {arg->base.loc})}));
+            throw SemanticAbort();
+        }
+    }
+
     ASR::asr_t* create_CSizeOf(const AST::FuncCallOrArray_t& x) {
         Vec<ASR::expr_t*> args;
         std::vector<std::string> kwarg_names = {"X"};
         handle_intrinsic_node_args(x, args, kwarg_names, 1, 1, std::string("c_sizeof"));
         ASR::expr_t *arg = args[0];
+        reject_assumed_size_array(arg, "c_sizeof");
         ASR::ttype_t *arg_type = ASRUtils::expr_type(arg);
         ASR::ttype_t *size_type = ASRUtils::TYPE(
             ASR::make_Integer_t(al, x.base.base.loc, 8));
@@ -31634,7 +31646,7 @@ public:
             ASR::ttype_t *element_type = ASRUtils::extract_type(arg_type);
             ASR::expr_t *element_value = nullptr;
             int64_t element_size = ASRUtils::get_expr_element_byte_size(arg);
-            if (element_size > 0) {
+            if (element_size >= 0) {
                 element_value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
                     al, x.base.base.loc, element_size, size_type));
             }
@@ -31647,7 +31659,7 @@ public:
         }
         ASR::expr_t *value = nullptr;
         int64_t type_size = ASRUtils::get_expr_byte_size(arg);
-        if (type_size > 0) {
+        if (type_size >= 0) {
             value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
                 al, x.base.base.loc, type_size, size_type));
         }
@@ -31761,6 +31773,7 @@ public:
         std::vector<std::string> kwarg_names = {"X"};
         handle_intrinsic_node_args(x, args, kwarg_names, 1, 1, std::string("sizeof"));
         ASR::expr_t *arg = args[0];
+        reject_assumed_size_array(arg, "sizeof");
         ASR::ttype_t *arg_type = ASRUtils::expr_type(arg);
         ASR::ttype_t *size_type = ASRUtils::TYPE(
             ASR::make_Integer_t(al, x.base.base.loc, 8));
@@ -31769,7 +31782,7 @@ public:
             ASR::ttype_t *element_type = ASRUtils::extract_type(arg_type);
             ASR::expr_t *element_value = nullptr;
             int64_t element_size = ASRUtils::get_expr_element_byte_size(arg);
-            if (element_size > 0) {
+            if (element_size >= 0) {
                 element_value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
                     al, x.base.base.loc, element_size, size_type));
             }
@@ -31782,7 +31795,7 @@ public:
         }
         ASR::expr_t *value = nullptr;
         int64_t type_size = ASRUtils::get_expr_byte_size(arg);
-        if (type_size > 0) {
+        if (type_size >= 0) {
             value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
                 al, x.base.base.loc, type_size, size_type));
         }
