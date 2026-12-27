@@ -31634,7 +31634,7 @@ public:
             ASR::ttype_t *element_type = ASRUtils::extract_type(arg_type);
             ASR::expr_t *element_value = nullptr;
             int64_t element_size = ASRUtils::get_expr_element_byte_size(arg);
-            if (element_size > 0) {
+            if (element_size >= 0) {
                 element_value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
                     al, x.base.base.loc, element_size, size_type));
             }
@@ -31647,7 +31647,7 @@ public:
         }
         ASR::expr_t *value = nullptr;
         int64_t type_size = ASRUtils::get_expr_byte_size(arg);
-        if (type_size > 0) {
+        if (type_size >= 0) {
             value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
                 al, x.base.base.loc, type_size, size_type));
         }
@@ -31769,7 +31769,7 @@ public:
             ASR::ttype_t *element_type = ASRUtils::extract_type(arg_type);
             ASR::expr_t *element_value = nullptr;
             int64_t element_size = ASRUtils::get_expr_element_byte_size(arg);
-            if (element_size > 0) {
+            if (element_size >= 0) {
                 element_value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
                     al, x.base.base.loc, element_size, size_type));
             }
@@ -31782,7 +31782,7 @@ public:
         }
         ASR::expr_t *value = nullptr;
         int64_t type_size = ASRUtils::get_expr_byte_size(arg);
-        if (type_size > 0) {
+        if (type_size >= 0) {
             value = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
                 al, x.base.base.loc, type_size, size_type));
         }
