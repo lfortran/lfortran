@@ -6548,6 +6548,8 @@ RUN(NAME dtio_read_01 LABELS gfortran llvm) # defined input from an internal fil
 RUN(NAME dtio_read_02 LABELS gfortran llvm) # list-directed defined input skips leading blanks and blank records
 RUN(NAME dtio_read_03 LABELS gfortran llvm) # DTIO read/write with non-default integer kind iostat=
 RUN(NAME dtio_read_04 LABELS gfortran llvm) # defined read(unformatted) with multiple child READs on sequential/stream records
+RUN(NAME dtio_read_05 LABELS gfortran llvm) # defined read(formatted) nonadvancing child READs on internal/external files
+RUN(NAME mvbits_01 LABELS gfortran llvm) # mvbits and ibits boundary cases (len=0, topos=bit_size, full-width)
 RUN(NAME dtio_unformatted_01 LABELS gfortran llvm) # defined unformatted I/O with multiple items (stream/sequential, mixed items, single-record framing)
 RUN(NAME dtio_unformatted_02 LABELS llvm) # defined unformatted I/O short-circuiting on nonzero DTIO iostat
 

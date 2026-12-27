@@ -441,6 +441,8 @@ LFORTRAN_API void _lfortran_set_child_io(int32_t unit_num, int32_t is_child);
 LFORTRAN_API void _lfortran_dtio_internal_read_connect(int32_t* unit);
 LFORTRAN_API void _lfortran_dtio_internal_read_rewind(int32_t* unit);
 LFORTRAN_API void _lfortran_dtio_list_directed_skip_blanks(int32_t* unit, int32_t* iostat, int32_t* report_flags);
+LFORTRAN_API void _lfortran_dtio_formatted_read_begin(int32_t* unit);
+LFORTRAN_API void _lfortran_dtio_formatted_read_end(int32_t* unit, int32_t* advance_no);
 LFORTRAN_API void _lfortran_dtio_unformatted_read_begin(int32_t* unit);
 LFORTRAN_API void _lfortran_dtio_unformatted_read_end(int32_t* unit, int32_t* iostat, int32_t* has_iostat);
 LFORTRAN_API void _lfortran_dtio_unformatted_write_begin(int32_t* unit);
