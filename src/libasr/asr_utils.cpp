@@ -4747,27 +4747,19 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
         right_struct = ASR::down_cast<ASR::Struct_t>(ASRUtils::symbol_get_past_external(ASRUtils::get_struct_sym_from_struct_expr(right)));
     }
     bool found = false;
-    // Try left_struct first; if not found, try right_struct (for pass(rhs) operators)
-    ASR::Struct_t* active_struct = left_struct;
-    bool pass_right = false;
-    bool op_overloaded_found = is_op_overloaded(op, intrinsic_op_name, curr_scope, left_struct);
-    if (!op_overloaded_found && right_struct != nullptr) {
-        op_overloaded_found = is_op_overloaded(op, intrinsic_op_name, curr_scope, right_struct);
-        if (op_overloaded_found) {
-            active_struct = right_struct;
-            pass_right = true;
-        }
-    }
-    if (op_overloaded_found) {
+    bool left_has_op = is_op_overloaded(op, intrinsic_op_name, curr_scope, left_struct);
+    bool right_has_op = right_struct != nullptr &&
+                        is_op_overloaded(op, intrinsic_op_name, curr_scope, right_struct);
+    if (left_has_op || right_has_op) {
         ASR::symbol_t* sym = generic != nullptr ? generic
             : curr_scope->resolve_symbol(intrinsic_op_name);
         ASR::symbol_t* orig_sym = ASRUtils::symbol_get_past_external(sym);
-        ASR::symbol_t* orig_sym2 = nullptr;
-        if ( active_struct != nullptr) {
-            ASR::Struct_t* temp_struct = active_struct;
+        auto find_struct_op_sym = [&](ASR::Struct_t* s) -> ASR::symbol_t* {
+            ASR::symbol_t* result = nullptr;
+            ASR::Struct_t* temp_struct = s;
             while (temp_struct) {
                 if (temp_struct->m_symtab->get_symbol(intrinsic_op_name) != nullptr) {
-                    orig_sym2 = temp_struct->m_symtab->get_symbol(intrinsic_op_name);
+                    result = temp_struct->m_symtab->get_symbol(intrinsic_op_name);
                     break;
                 } else if (temp_struct->m_parent) {
                     temp_struct = ASR::down_cast<ASR::Struct_t>(ASRUtils::symbol_get_past_external(temp_struct->m_parent));
@@ -4775,6 +4767,15 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
                     temp_struct = nullptr;
                 }
             }
+            return result;
+        };
+        ASR::symbol_t* orig_sym2 = nullptr;
+        ASR::symbol_t* orig_sym2_right = nullptr;
+        if (left_has_op && left_struct != nullptr) {
+            orig_sym2 = find_struct_op_sym(left_struct);
+        }
+        if (right_has_op && right_struct != nullptr && right_struct != left_struct) {
+            orig_sym2_right = find_struct_op_sym(right_struct);
         }
         // We need to compare all functions available (Class Procedures + interface declared)
         Vec<ASR::symbol_t*> op_overloading_procs; op_overloading_procs.reserve(al, 1);
@@ -4787,14 +4788,24 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
             }
             n_interface_proc = gen_proc->n_procs;
         }
-        // functions that are class procedure
+        // functions that are type-bound on the left operand's type
         if (orig_sym2) {
             ASR::CustomOperator_t* gen_proc = ASR::down_cast<ASR::CustomOperator_t>(orig_sym2);
             for( size_t i = 0; i < gen_proc->n_procs; i++ ) {
                 op_overloading_procs.push_back(al, gen_proc->m_procs[i]);
             }
         }
+        size_t n_left_struct_end = op_overloading_procs.size();
+        // functions that are type-bound on the right operand's type
+        if (orig_sym2_right) {
+            ASR::CustomOperator_t* gen_proc = ASR::down_cast<ASR::CustomOperator_t>(orig_sym2_right);
+            for( size_t i = 0; i < gen_proc->n_procs; i++ ) {
+                op_overloading_procs.push_back(al, gen_proc->m_procs[i]);
+            }
+        }
         for( size_t i = 0; i < op_overloading_procs.size() && !found; i++ ) {
+            bool proc_from_right_struct = (i >= n_left_struct_end);
+            ASR::Struct_t* active_struct = proc_from_right_struct ? right_struct : left_struct;
             ASR::symbol_t* proc;
             ASR::symbol_t* orig_proc = ASRUtils::symbol_get_past_external(op_overloading_procs[i]);
             // It may be overridden in the derived class
@@ -4806,6 +4817,8 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
             } else {
                 proc = ASRUtils::symbol_get_past_external(op_overloading_procs[i]);
             }
+            bool pass_right = proc_from_right_struct ||
+                (cp != nullptr && get_pass_arg_index(&cp->base) == 1);
             switch(proc->type) {
                 case ASR::symbolType::Function: {
                     ASR::Function_t* func = ASR::down_cast<ASR::Function_t>(proc);
