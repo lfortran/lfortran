@@ -7402,11 +7402,8 @@ public:
                         for (int64_t idx = 0; idx < size_of_array; idx++) {
                             body.push_back(al, expression_value);
                         }
-                        ASR::expr_t* arr_const = ASRUtils::EXPR(
-                            ASRUtils::make_ArrayConstructor_t_util(al, x.base.base.loc,
-                                body.p, body.size(),
-                                ASRUtils::duplicate_type(al, array_ttype),
-                                ASR::arraystorageType::ColMajor));
+                        ASR::expr_t* arr_const = data_array_constant(body,
+                            array_ttype, x.base.base.loc);
                         if (try_set_data_component_element_value(
                                 object, arr_const, x.base.base.loc)) {
                             return;
@@ -7706,10 +7703,8 @@ public:
                 } else {
                     val_type = ASRUtils::duplicate_type(al, array_ttype);
                 }
-                ASR::expr_t* val_const = ASRUtils::EXPR(
-                    ASRUtils::make_ArrayConstructor_t_util(al, x.base.base.loc,
-                        body.p, body.size(), val_type,
-                        ASR::arraystorageType::ColMajor));
+                ASR::expr_t* val_const = data_array_constant(body, val_type,
+                    x.base.base.loc);
                 if (try_set_data_component_element_value(
                         target_expr, val_const, x.base.base.loc)) {
                     return;
@@ -8773,6 +8768,23 @@ public:
         }
     }
 
+    // The array constant of the fixed size type `array_type` with `elements`
+    // in array element order, or nullptr if an element is not a constant.
+    // Unlike an array constructor, it has the rank of `array_type`.
+    ASR::expr_t* data_array_constant(const Vec<ASR::expr_t*>& elements,
+            ASR::ttype_t* array_type, const Location& loc) {
+        ASR::expr_t* result = ASRUtils::EXPR(
+            ASRUtils::make_ArrayConstructor_t_util(al, loc, elements.p,
+                elements.size(), array_type,
+                ASR::arraystorageType::ColMajor));
+        if (!ASR::is_a<ASR::ArrayConstant_t>(*result)) {
+            return nullptr;
+        }
+        ASR::down_cast<ASR::ArrayConstant_t>(result)->m_type =
+            ASRUtils::duplicate_type(al, array_type);
+        return result;
+    }
+
     // The default initial value of an object of the derived type `dt_sym`
     // whose type is `type`: its components have their default initial
     // values or are zero. Returns nullptr when a default initial value is
@@ -8841,14 +8853,11 @@ public:
                                 for (int64_t i = 0; i < total_size; i++) {
                                     elems.push_back(al, elem_val);
                                 }
-                                ASR::expr_t* arr_val = ASRUtils::EXPR(
-                                    ASRUtils::make_ArrayConstructor_t_util(
-                                        al, loc, elems.p, elems.size(), v->m_type,
-                                        ASR::arraystorageType::ColMajor));
-                                if (!ASR::is_a<ASR::ArrayConstant_t>(*arr_val)) {
+                                arg.m_value = data_array_constant(elems,
+                                    v->m_type, loc);
+                                if (arg.m_value == nullptr) {
                                     return nullptr;
                                 }
-                                arg.m_value = arr_val;
                             }
                         }
                     }
@@ -9040,10 +9049,7 @@ public:
                     }
                 }
             }
-            ASR::expr_t* result = ASRUtils::EXPR(ASRUtils::make_ArrayConstructor_t_util(
-                al, loc, elements.p, elements.size(), array_type,
-                ASR::arraystorageType::ColMajor));
-            return ASR::is_a<ASR::ArrayConstant_t>(*result) ? result : nullptr;
+            return data_array_constant(elements, array_type, loc);
         }
         // The values of each element, by its column-major position
         std::map<int64_t, std::vector<const DataComponentValue*>> array_elements;
@@ -9076,10 +9082,7 @@ public:
             }
             elements.p[array_element.first] = element;
         }
-        ASR::expr_t* result = ASRUtils::EXPR(ASRUtils::make_ArrayConstructor_t_util(
-            al, loc, elements.p, elements.size(), array_type,
-            ASR::arraystorageType::ColMajor));
-        return ASR::is_a<ASR::ArrayConstant_t>(*result) ? result : nullptr;
+        return data_array_constant(elements, array_type, loc);
     }
 
     // Gives the structure component `object` of the element `element` of an
