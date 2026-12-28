@@ -2734,8 +2734,13 @@ class PRIFInterface {
                     // bound by the ALLOCATE statement rather than at startup.
                     bool procedure_local = scope->asr_owner != nullptr
                         && ASR::is_a<ASR::symbol_t>(*scope->asr_owner)
-                        && ASR::is_a<ASR::Function_t>(
-                            *ASR::down_cast<ASR::symbol_t>(scope->asr_owner))
+                        && (ASR::is_a<ASR::Function_t>(
+                                *ASR::down_cast<ASR::symbol_t>(scope->asr_owner))
+                            // A BLOCK construct is nested in a procedure or in
+                            // a program, and its saved coarray is out of reach
+                            // of the initializer, like a procedure's.
+                            || ASR::is_a<ASR::Block_t>(
+                                *ASR::down_cast<ASR::symbol_t>(scope->asr_owner)))
                         && !ASRUtils::is_allocatable(var->m_type);
                     if (module_owned) {
                         // Deterministic, so a unit that only uses the module
@@ -6752,15 +6757,16 @@ class CoarrayCompanionVisitor : public ASR::BaseWalkVisitor<CoarrayCompanionVisi
 
         // An allocatable coarray declared in a BLOCK construct needs its
         // companions like one declared in a procedure: it is deallocated when
-        // the construct is left (F2023 9.7.3.2).
+        // the construct is left (F2023 9.7.3.2). So does a saved coarray, for
+        // its coindexed references.
         void visit_Block(const ASR::Block_t &x) {
             bool needs_companions = false;
             for (auto &item : x.m_symtab->get_scope()) {
                 if (!ASR::is_a<ASR::Variable_t>(*item.second)) continue;
                 ASR::Variable_t *var = ASR::down_cast<ASR::Variable_t>(item.second);
                 if (var->n_codims > 0 && var->m_intent == ASR::intentType::Local
-                        && var->m_storage != ASR::storage_typeType::Save
-                        && ASRUtils::is_allocatable(var->m_type)) {
+                        && (var->m_storage == ASR::storage_typeType::Save
+                            || ASRUtils::is_allocatable(var->m_type))) {
                     needs_companions = true;
                 }
             }
