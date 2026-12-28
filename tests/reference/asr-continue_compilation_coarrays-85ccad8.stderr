@@ -398,28 +398,34 @@ semantic error: a coindexed reference to this associate name of a coarray is not
    --> tests/errors/continue_compilation_coarrays.f90:199:22
     |
 199 |             print *, k[1] ! error, the subscript `i` is not constant, which is not supported yet
-    |                      ^^^^ `k` is associated with a selector that contains a coarray and a vector subscript or a non-constant subscript, which is not supported yet
+    |                      ^^^^ `k` is associated with a selector that contains a coarray and a non-constant subscript, which is not supported yet
 
 semantic error: a coindexed reference to this associate name of a coarray is not supported yet
    --> tests/errors/continue_compilation_coarrays.f90:206:22
     |
 206 |             print *, r(1)[1]
-    |                      ^^^^^^^ `r` is associated with a selector that contains a coarray and a vector subscript or a non-constant subscript, which is not supported yet
+    |                      ^^^^^^^ `r` is associated with a selector that contains a coarray and a non-constant subscript, which is not supported yet
 
-semantic error: a coindexed reference to this associate name of a coarray is not supported yet
+semantic error: Variable 'r' is not a coarray; coindex notation [..] requires a codimension attribute
    --> tests/errors/continue_compilation_coarrays.f90:213:22
     |
 213 |             print *, r(1)[1]
-    |                      ^^^^^^^ `r` is associated with a selector that contains a coarray and a vector subscript or a non-constant subscript, which is not supported yet
+    |                      ^^^^^^^ 
+
+semantic error: Variable 'r' is not a coarray; coindex notation [..] requires a codimension attribute
+   --> tests/errors/continue_compilation_coarrays.f90:221:22
+    |
+221 |             print *, r(1, 1)[1] ! error, r has a vector subscript, so it is not a coarray
+    |                      ^^^^^^^^^^ 
 
 semantic error: a coindexed reference to a section of an associate name of a coarray section is not supported yet; only a single element is
-   --> tests/errors/continue_compilation_coarrays.f90:220:22
+   --> tests/errors/continue_compilation_coarrays.f90:228:22
     |
-220 |             print *, r(1:2)[1]
+228 |             print *, r(1:2)[1]
     |                      ^^^^^^^^^ 
 
 semantic error: a coindexed reference to a section of an associate name of a coarray section is not supported yet; only a single element is
-   --> tests/errors/continue_compilation_coarrays.f90:227:22
+   --> tests/errors/continue_compilation_coarrays.f90:235:22
     |
-227 |             print *, n(1:2)[1]
+235 |             print *, n(1:2)[1]
     |                      ^^^^^^^^^ 

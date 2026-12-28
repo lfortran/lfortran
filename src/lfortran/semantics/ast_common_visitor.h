@@ -36505,7 +36505,7 @@ public:
                         "a coindexed reference to this associate name of a coarray is not supported yet",
                         Level::Error, Stage::Semantic,
                         {Label("`" + var_name + "` is associated with a selector that contains a coarray "
-                            "and a vector subscript or a non-constant subscript, which is not supported yet", {loc})}));
+                            "and a non-constant subscript, which is not supported yet", {loc})}));
                     throw SemanticAbort();
                 }
             }
@@ -36659,22 +36659,14 @@ public:
             section = ASR::down_cast<ASR::ArraySection_t>(selector);
             root = section->m_v;
         }
-        if (ASR::is_a<ASR::ArrayItem_t>(*selector)) {
-            // A vector subscript, as in s([1, 3]), of a coarray or of the
-            // associate name of one is not supported yet.
-            ASR::ArrayItem_t *item = ASR::down_cast<ASR::ArrayItem_t>(selector);
-            if (ASR::is_a<ASR::Var_t>(*item->m_v)) {
-                ASR::symbol_t *base_sym = ASRUtils::symbol_get_past_external(
-                    ASR::down_cast<ASR::Var_t>(item->m_v)->m_v);
-                if (ASRUtils::is_coarray(base_sym) || associate_coarray_selector.count(base_sym)) {
-                    for (size_t d = 0; d < item->n_args; d++) {
-                        ASR::expr_t *index = item->m_args[d].m_right;
-                        if (index && ASRUtils::is_array(ASRUtils::expr_type(index))) {
-                            associate_coarray_unsupported.insert(associate_sym);
-                            return;
-                        }
-                    }
-                }
+        // A vector subscript makes the associate name a non-coarray (F2023
+        // 5.4.7), so it is left unregistered: a coindexed reference to it is
+        // reported as a reference to a name that is not a coarray.
+        if (section) {
+            for (size_t d = 0; d < section->n_args; d++) {
+                const auto &index = section->m_args[d];
+                if (!index.m_left && !index.m_step && index.m_right
+                        && ASRUtils::is_array(ASRUtils::expr_type(index.m_right))) return;
             }
         }
         if (ASR::is_a<ASR::StructInstanceMember_t>(*root)) {

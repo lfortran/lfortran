@@ -213,6 +213,14 @@ contains
             print *, r(1)[1]
         end associate
     end subroutine
+
+    subroutine cc_coarray_associate_vector_subscript_section()
+        integer, allocatable :: s(:, :)[:]
+        allocate(s(5, 5)[*])
+        associate (r => s([1, 3], 2:3))
+            print *, r(1, 1)[1] ! error, r has a vector subscript, so it is not a coarray
+        end associate
+    end subroutine
     subroutine cc_coarray_associate_section_reference()
         integer, allocatable :: s(:)[:]
         allocate(s(5)[*])
