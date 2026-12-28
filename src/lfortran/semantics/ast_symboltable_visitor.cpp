@@ -1810,7 +1810,10 @@ public:
         parent_scope->add_symbol(sym_name, ASR::down_cast<ASR::symbol_t>(tmp));
         current_scope = parent_scope;
         initialize_has_submodules(m);
+        // The accessibility given in this module does not apply to an
+        // external procedure of the same name that follows it.
         dflt_access = ASR::Public;
+        assgnd_access.clear();
     }
 
     size_t count_errors() const {

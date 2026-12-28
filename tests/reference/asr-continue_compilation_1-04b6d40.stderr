@@ -9396,6 +9396,42 @@ semantic error: argument `get` of random_seed must be of type default integer(4)
 7722 |     call random_seed(get=cc1_rs_v)  ! {Error} argument `get` of random_seed must be of type default integer(4), found integer(8)
      |                          ^^^^^^^^ 
 
+warning: `sizeof` is an LFortran extension
+    --> tests/errors/continue_compilation_1.f90:7822:14
+     |
+7822 |     print *, sizeof(x)  ! {Error} argument of `sizeof` must not be an assumed-size array
+     |              ^^^^^^^^^ use the `storage_size` intrinsic function. Alternatively, use `c_sizeof` from `iso_c_binding` for `bind(c)` types
+
+semantic error: argument of `sizeof` must not be an assumed-size array
+    --> tests/errors/continue_compilation_1.f90:7822:21
+     |
+7822 |     print *, sizeof(x)  ! {Error} argument of `sizeof` must not be an assumed-size array
+     |                     ^ 
+
+semantic error: argument of `c_sizeof` must not be an assumed-size array
+    --> tests/errors/continue_compilation_1.f90:7823:23
+     |
+7823 |     print *, c_sizeof(x)  ! {Error} argument of `c_sizeof` must not be an assumed-size array
+     |                       ^ 
+
+warning: `sizeof` is an LFortran extension
+    --> tests/errors/continue_compilation_1.f90:7824:14
+     |
+7824 |     print *, sizeof(x(1:2)), c_sizeof(x(1))
+     |              ^^^^^^^^^^^^^^ use the `storage_size` intrinsic function. Alternatively, use `c_sizeof` from `iso_c_binding` for `bind(c)` types
+
+semantic error: an allocate-object must be a declared variable or a structure component
+    --> tests/errors/continue_compilation_1.f90:7832:14
+     |
+7832 |     allocate(cc1_af(3), stat=ierr)  ! {Error} an allocate-object must be a declared variable or a structure component
+     |              ^^^^^^^^^ 
+
+semantic error: an allocate-object must be a declared variable or a structure component
+    --> tests/errors/continue_compilation_1.f90:7833:14
+     |
+7833 |     allocate(size(z))  ! {Error} an allocate-object must be a declared variable or a structure component
+     |              ^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

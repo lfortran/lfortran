@@ -10708,40 +10708,30 @@ LFORTRAN_API void _lfortran_arena_restore(const lfortran_arena_mark_t *mark) {
 
 LFORTRAN_API int32_t _lfortran_mvbits32(int32_t from, int32_t frompos,
                                         int32_t len, int32_t to, int32_t topos) {
-    uint32_t all_ones = ~0;
-    uint32_t ufrom = from;
-    uint32_t uto = to;
-    all_ones <<= (BITS_32 - frompos - len);
-    all_ones >>= (BITS_32 - len);
-    all_ones <<= topos;
-    ufrom <<= (BITS_32 - frompos - len);
-    ufrom >>= (BITS_32 - len);
-    ufrom <<= topos;
-    return (~all_ones & uto) | ufrom;
+    if (len == 0) return to;
+    uint32_t mask = (~(uint32_t)0) >> (BITS_32 - len);
+    uint32_t bits = ((uint32_t)from >> frompos) & mask;
+    return (int32_t)(((uint32_t)to & ~(mask << topos)) | (bits << topos));
 }
 
 LFORTRAN_API int64_t _lfortran_mvbits64(int64_t from, int32_t frompos,
                                         int32_t len, int64_t to, int32_t topos) {
-    uint64_t all_ones = ~0;
-    uint64_t ufrom = from;
-    uint64_t uto = to;
-    all_ones <<= (BITS_64 - frompos - len);
-    all_ones >>= (BITS_64 - len);
-    all_ones <<= topos;
-    ufrom <<= (BITS_64 - frompos - len);
-    ufrom >>= (BITS_64 - len);
-    ufrom <<= topos;
-    return (~all_ones & uto) | ufrom;
+    if (len == 0) return to;
+    uint64_t mask = (~(uint64_t)0) >> (BITS_64 - len);
+    uint64_t bits = ((uint64_t)from >> frompos) & mask;
+    return (int64_t)(((uint64_t)to & ~(mask << topos)) | (bits << topos));
 }
 
 LFORTRAN_API int32_t _lfortran_ibits32(int32_t i, int32_t pos, int32_t len) {
-    uint32_t ui = i;
-    return ((ui << (BITS_32 - pos - len)) >> (BITS_32 - len));
+    if (len == 0) return 0;
+    uint32_t ui = (uint32_t)i;
+    return (int32_t)((ui >> pos) & ((~(uint32_t)0) >> (BITS_32 - len)));
 }
 
 LFORTRAN_API int64_t _lfortran_ibits64(int64_t i, int32_t pos, int32_t len) {
-    uint64_t ui = i;
-    return ((ui << (BITS_64 - pos - len)) >> (BITS_64 - len));
+    if (len == 0) return 0;
+    uint64_t ui = (uint64_t)i;
+    return (int64_t)((ui >> pos) & ((~(uint64_t)0) >> (BITS_64 - len)));
 }
 
 // cpu_time  -------------------------------------------------------------------
@@ -11283,8 +11273,10 @@ struct UNIT_FILE {
     char* unf_write_pending;
     size_t unf_write_pending_len;
     size_t unf_write_pending_cap;
-    // Child I/O mode (for DTIO: suppress record terminators in child writes).
+    // Child I/O mode (for DTIO: suppress record terminators in child writes
+    // and treat child formatted reads as nonadvancing).
     int32_t lf_child_io_mode;
+    bool lf_child_consumed_newline;
     // See file_is_rereadable.
     bool rereadable;
     // Set by a CONVERT= that differs from the host byte order: unformatted
@@ -11738,6 +11730,7 @@ static void store_unit_file(int32_t unit_num, char* filename, FILE* filep, bool 
             unit_to_file[i].pending_spaces = 0;
             unit_to_file[i].may_have_trailing_data = true;
             unit_to_file[i].lf_child_io_mode = 0;
+            unit_to_file[i].lf_child_consumed_newline = false;
             unf_write_pending_free(&unit_to_file[i]);
             seq_unf_state_reset(&unit_to_file[i]);
             list_dir_state_reset(&unit_to_file[i]);
@@ -11775,6 +11768,7 @@ static void store_unit_file(int32_t unit_num, char* filename, FILE* filep, bool 
     unit_to_file[last_index_used].unf_write_pending_len = 0;
     unit_to_file[last_index_used].unf_write_pending_cap = 0;
     unit_to_file[last_index_used].lf_child_io_mode = 0;
+    unit_to_file[last_index_used].lf_child_consumed_newline = false;
     seq_unf_state_reset(&unit_to_file[last_index_used]);
     list_dir_state_reset(&unit_to_file[last_index_used]);
     pos_nl_reset(&unit_to_file[last_index_used]);
@@ -18992,7 +18986,6 @@ static bool read_field(InputSource *inputSource, int read_width, bool advance_no
                 fprintf(stderr, "Runtime Error: End of file\n");
                 error_exit();
             }
-            if (chunk) *chunk = 0;
             internal_free(*buffer);
             *buffer = NULL;
             *field_len = 0;
@@ -19009,7 +19002,6 @@ static bool read_field(InputSource *inputSource, int read_width, bool advance_no
         *consumed_newline = true;
     }
 
-    if (chunk && !record_ended) *chunk = (int32_t)(*field_len);
     record_ended = *consumed_newline || past_record || (*field_len < read_width
         && !ended_by_comma && in_unterminated_record(inputSource)
         && input_eof(inputSource->file));
@@ -19027,13 +19019,14 @@ static bool read_field(InputSource *inputSource, int read_width, bool advance_no
                 : "Runtime Error: End of file\n");
             error_exit();
         }
-        if (chunk) *chunk = 0;
         internal_free(*buffer);
         *buffer = NULL;
         *field_len = 0;
         return false;
     }
 
+    // SIZE= counts the characters of all the fields, without the padding
+    if (chunk) *chunk += *field_len;
     return true;
 }
 
@@ -20151,7 +20144,7 @@ static void handle_read_slash(InputSource *inputSource, int32_t *iostat, bool *c
 }
 
 
-static void common_formatted_read(InputSource *inputSource,
+static bool common_formatted_read(InputSource *inputSource,
     int32_t* iostat, int32_t* chunk,
     fchar* advance, int64_t advance_length,
     fchar* fmt, int64_t fmt_len,
@@ -20173,7 +20166,7 @@ LFORTRAN_API void _lfortran_string_formatted_read(
     va_start(args, pad_len);
     
     bool pad_no = false;
-    if (pad && pad_len > 0 && _lfortran_is_streql_NCS(pad, pad_len, "no", 2)) {
+    if (pad && pad_len > 0 && fortran_str_eq(pad, pad_len, "no")) {
         pad_no = true;
     }
     // Internal files have no connection, so only a DECIMAL= specifier on the
@@ -20216,7 +20209,7 @@ LFORTRAN_API void _lfortran_string_array_formatted_read(
     va_start(args, pad_len);
 
     bool pad_no = false;
-    if (pad && pad_len > 0 && _lfortran_is_streql_NCS(pad, pad_len, "no", 2)) {
+    if (pad && pad_len > 0 && fortran_str_eq(pad, pad_len, "no")) {
         pad_no = true;
     }
     int decimal_mode = _lfortran_get_decimal_mode(-1);
@@ -20317,7 +20310,7 @@ LFORTRAN_API void _lfortran_formatted_read(
 
     bool pad_no = false;
     if (pad && pad_len > 0) {
-        if (_lfortran_is_streql_NCS(pad, pad_len, "no", 2)) {
+        if (fortran_str_eq(pad, pad_len, "no")) {
             pad_no = true;
         }
     } else if (unit_num != -1) {
@@ -20328,16 +20321,27 @@ LFORTRAN_API void _lfortran_formatted_read(
     }
 
     int decimal_mode = 0;
+    bool is_child_io = false;
+    struct UNIT_FILE *uf = NULL;
     if (unit_num != -1) {
         decimal_mode = _lfortran_get_decimal_mode(unit_num);
+        uf = find_unit(unit_num);
+        if (uf && uf->lf_child_io_mode > 0) {
+            is_child_io = true;
+        }
     }
     
-    common_formatted_read(&inputSource, iostat, chunk,
-        advance, advance_length, fmt, fmt_len,
+    bool child_consumed_nl = common_formatted_read(&inputSource, iostat, chunk,
+        is_child_io ? (fchar*)"no" : advance,
+        is_child_io ? 2 : advance_length,
+        fmt, fmt_len,
         no_of_args, &args, blank_zero, pad_no, decimal_mode);
 
+    if (is_child_io && uf) {
+        uf->lf_child_consumed_newline = child_consumed_nl;
+    }
+
     if (unit_num != -1 && inputSource.access_id == 0 && iostat && *iostat == -1) {
-        struct UNIT_FILE *uf = find_unit(unit_num);
         if (uf) uf->after_endfile = true;
     }
     
@@ -20688,7 +20692,7 @@ static void process_fmt_items_read(InputSource *inputSource,
     }
 }
 
-static void common_formatted_read(InputSource *inputSource,
+static bool common_formatted_read(InputSource *inputSource,
     int32_t* iostat, int32_t* chunk,
     fchar* advance, int64_t advance_length,
     fchar* fmt, int64_t fmt_len,
@@ -20831,6 +20835,7 @@ static void common_formatted_read(InputSource *inputSource,
             c = read_character(inputSource);
             read_any = read_any || (c != EOF);
         } while (c != '\n' && c != EOF);
+        if (c == '\n') consumed_newline = true;
         // A slash edit in a direct access file only selects the next record
         bool needs_record = inputSource->access_id == 2
             ? !has_items && !control.slash_after_items
@@ -20847,6 +20852,7 @@ static void common_formatted_read(InputSource *inputSource,
     }
     if (inputSource->keep_record_text) release_record_text(inputSource);
     internal_free(cleaned_fmt);
+    return consumed_newline;
 }
 
 LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_t no_values) {
@@ -20893,6 +20899,11 @@ LFORTRAN_API void _lfortran_empty_read(int32_t unit_num, int32_t* iostat, int32_
         // transferred to the next one.
         struct UNIT_FILE *uf = find_unit(unit_num);
         list_dir_state_reset(uf);
+        if (uf && uf->lf_child_io_mode > 0) {
+            // Child READ inside a defined READ(formatted) procedure must not
+            // advance past the parent's current record.
+            return;
+        }
         int c = input_getc_record(fp);
         bool read_any = (c != EOF);
         while (c != '\n' && c != EOF) {
@@ -20977,6 +20988,31 @@ LFORTRAN_API void _lfortran_finish_failed_read(int32_t unit_num) {
     }
     int32_t ignored_iostat = 0;
     _lfortran_empty_read(unit_num, &ignored_iostat, 0);
+}
+
+LFORTRAN_API void _lfortran_dtio_formatted_read_begin(int32_t* unit) {
+    int32_t unit_num = *unit;
+    _lfortran_init_standard_units();
+    struct UNIT_FILE *uf = find_unit(unit_num);
+    if (uf && uf->lf_child_io_mode == 0) {
+        uf->lf_child_consumed_newline = false;
+    }
+    _lfortran_set_child_io(unit_num, 1);
+}
+
+LFORTRAN_API void _lfortran_dtio_formatted_read_end(
+        int32_t* unit, int32_t* advance_no) {
+    int32_t unit_num = *unit;
+    _lfortran_set_child_io(unit_num, 0);
+    struct UNIT_FILE *uf = find_unit(unit_num);
+    if (uf && uf->lf_child_io_mode == 0) {
+        bool consumed = uf->lf_child_consumed_newline;
+        uf->lf_child_consumed_newline = false;
+        if (*advance_no == 0 && !consumed) {
+            int32_t ignored_iostat = 0;
+            _lfortran_empty_read(unit_num, &ignored_iostat, 0);
+        }
+    }
 }
 
 LFORTRAN_API void _lfortran_dtio_unformatted_read_begin(int32_t* unit) {
@@ -25949,6 +25985,36 @@ LFORTRAN_API void _lfortran_ieee_fma10(const void *a, const void *b,
     memcpy(&lb, b, sizeof(lb));
     memcpy(&lc, c, sizeof(lc));
     lr = fmal(la, lb, lc);
+    memcpy(r, &lr, sizeof(lr));
+#endif
+}
+
+LFORTRAN_API void _lfortran_ieee_next_afterq(const void *x, const void *y,
+                                             void *r)
+{
+    lf_float128 qx, qy, qr;
+    memcpy(&qx, x, 16);
+    memcpy(&qy, y, 16);
+    qr = _lfortran_f128_nextafter(qx, qy);
+    memcpy(r, &qr, 16);
+}
+
+LFORTRAN_API void _lfortran_ieee_next_after10(const void *x, const void *y,
+                                              void *r)
+{
+#if defined(__APPLE__) && defined(__aarch64__)
+    _lfortran_ieee_next_afterq(x, y, r);
+#elif defined(__APPLE__)
+    double dx, dy, dr;
+    memcpy(&dx, x, sizeof(dx));
+    memcpy(&dy, y, sizeof(dy));
+    dr = nextafter(dx, dy);
+    memcpy(r, &dr, sizeof(dr));
+#else
+    long double lx, ly, lr;
+    memcpy(&lx, x, sizeof(lx));
+    memcpy(&ly, y, sizeof(ly));
+    lr = nextafterl(lx, ly);
     memcpy(r, &lr, sizeof(lr));
 #endif
 }

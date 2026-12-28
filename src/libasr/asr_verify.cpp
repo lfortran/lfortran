@@ -113,6 +113,9 @@ private:
 
     std::set<std::pair<uint64_t, std::string>> const_assigned;
     std::unordered_map<const SymbolTable*, std::unordered_set<const StructType_t*>> visited_struct_types;
+    // The answers of declares_frame_type. The verifier does not change the
+    // ASR, so they hold for the whole verification.
+    std::unordered_map<const SymbolTable*, bool> scope_declares_frame_type;
 
     // checks whether we've visited any `Var`, which isn't a global `Variable`
     bool non_global_symbol_visited;
@@ -3074,23 +3077,28 @@ public:
 
     // Whether `scope`, or a scope nested in it, declares the type of a frame,
     // which only the nested_vars pass makes (see ASRVerifyOptions::nested_vars).
-    static bool declares_frame_type(SymbolTable *scope) {
+    // The answer is kept for each scope: this is asked for every variable.
+    bool declares_frame_type(SymbolTable *scope) {
         if (scope == nullptr) {
             return false;
         }
+        auto known = scope_declares_frame_type.find(scope);
+        if (known != scope_declares_frame_type.end()) {
+            return known->second;
+        }
+        bool found = false;
         for (auto &item: scope->get_scope()) {
             if (ASR::is_a<ASR::ExternalSymbol_t>(*item.second)) {
                 continue;
             }
-            if (ASRUtils::is_frame_type(item.second)) {
-                return true;
-            }
-            SymbolTable *nested = ASRUtils::symbol_symtab(item.second);
-            if (nested != nullptr && declares_frame_type(nested)) {
-                return true;
+            if (ASRUtils::is_frame_type(item.second) ||
+                    declares_frame_type(ASRUtils::symbol_symtab(item.second))) {
+                found = true;
+                break;
             }
         }
-        return false;
+        scope_declares_frame_type[scope] = found;
+        return found;
     }
 
     // The procedure or main program whose scope `scope` is, or is nested in
@@ -5524,16 +5532,19 @@ public:
         if (x.n_args != 1) return;
         ASR::ttype_t* arg_type = ASRUtils::extract_type(
             ASRUtils::expr_type(x.m_args[0]));
-        require_id(ASR::is_a<ASR::String_t>(*arg_type),
+        bool is_poly = ASRUtils::is_class_type(arg_type);
+        require_id(ASR::is_a<ASR::String_t>(*arg_type) || is_poly,
             "asr.verify.storage_size.character_argument",
             "StorageSize without a compile-time value must have a character "
             "argument; any other storage_size is a TypeInquiry");
         require_id(ASR::is_a<ASR::Integer_t>(*x.m_type),
             "asr.verify.storage_size.scalar_integer_result",
             "StorageSize must have a scalar integer type");
-        require_id(!check_intrinsic_function,
-            "asr.verify.storage_size.lowered",
-            "StorageSize must be lowered by the intrinsic_function pass");
+        if (!is_poly) {
+            require_id(!check_intrinsic_function,
+                "asr.verify.storage_size.lowered",
+                "StorageSize must be lowered by the intrinsic_function pass");
+        }
     }
 
     void visit_IntrinsicElementalFunction(const ASR::IntrinsicElementalFunction_t& x) {

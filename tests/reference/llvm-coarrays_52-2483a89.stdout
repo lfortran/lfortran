@@ -641,13 +641,6 @@ define i32 @main(i32 %0, i8** %1) {
   %__libasr_created_variable_12 = alloca %string_descriptor, align 8
   %__libasr_created_variable_11 = alloca %string_descriptor, align 8
   call void @_lpython_call_initial_functions(i32 %0, i8** %1)
-  store i64 1, i64* getelementptr inbounds (%array.1, %array.1* @__module_13_coarrays_52_m_coarrays_52_mod_sub_m__coarray_ptr, i32 0, i32 9, i32 0, i32 0), align 8
-  store i64 1, i64* getelementptr inbounds (%array.1, %array.1* @__module_13_coarrays_52_m_coarrays_52_mod_sub_m__coarray_ptr, i32 0, i32 9, i32 0, i32 1), align 8
-  store i64 0, i64* getelementptr inbounds (%array.1, %array.1* @__module_13_coarrays_52_m_coarrays_52_mod_sub_m__coarray_ptr, i32 0, i32 9, i32 0, i32 2), align 8
-  store i8 1, i8* getelementptr inbounds (%array.1, %array.1* @__module_13_coarrays_52_m_coarrays_52_mod_sub_m__coarray_ptr, i32 0, i32 3), align 1
-  store i64 0, i64* getelementptr inbounds (%array.1, %array.1* @__module_13_coarrays_52_m_coarrays_52_mod_sub_m__coarray_ptr, i32 0, i32 8), align 8
-  store i64 0, i64* getelementptr inbounds (%array.1, %array.1* @__module_13_coarrays_52_m_coarrays_52_mod_sub_m__coarray_ptr, i32 0, i32 7), align 8
-  store i32* null, i32** getelementptr inbounds (%array.1, %array.1* @__module_13_coarrays_52_m_coarrays_52_mod_sub_m__coarray_ptr, i32 0, i32 0), align 8
   %__caf_buffer = alloca i32, align 4
   %__caf_buffer1 = alloca i32, align 4
   %__caf_image = alloca i32, align 4

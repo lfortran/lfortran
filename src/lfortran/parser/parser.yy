@@ -965,6 +965,8 @@ procedure_list
 final_procedure_stmt
     : KW_FINAL "::" id_list sep {
         $$ = FINAL_SUBROUTINE_NAMES($3, TRIVIA_AFTER($4, @$), @$); }
+    | KW_FINAL id_list sep {
+        $$ = FINAL_SUBROUTINE_NAMES($2, TRIVIA_AFTER($3, @$), @$); }
     ;
 
 procedure_decl

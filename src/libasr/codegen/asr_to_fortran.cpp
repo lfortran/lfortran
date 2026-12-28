@@ -3850,6 +3850,8 @@ public:
             visit_expr(*x.m_dim);
             r += src;
         }
+        int kind = ASRUtils::extract_kind_from_ttype_t(x.m_type);
+        if (kind != 4) r += ", kind=" + std::to_string(kind);
         r += ")";
         src = r;
     }
@@ -3871,6 +3873,8 @@ public:
         r += ", ";
         visit_expr(*x.m_dim);
         r += src;
+        int kind = ASRUtils::extract_kind_from_ttype_t(x.m_type);
+        if (kind != 4) r += ", kind=" + std::to_string(kind);
         r += ")";
         src = r;
     }

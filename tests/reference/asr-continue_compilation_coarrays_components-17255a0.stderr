@@ -1,0 +1,29 @@
+semantic error: a coarray of a type with the allocatable or pointer component `a` is not supported yet
+  --> tests/errors/continue_compilation_coarrays_components.f90:16:23
+   |
+16 |     type(ta), save :: x[*]
+   |                       ^^^^ `x` is a coarray of such a type
+
+semantic error: a coarray of a type with the allocatable or pointer component `a` is not supported yet
+  --> tests/errors/continue_compilation_coarrays_components.f90:18:30
+   |
+18 |     type(ta), allocatable :: y[:]
+   |                              ^^^^ `y` is a coarray of such a type
+
+semantic error: a coarray of a type with the allocatable or pointer component `p` is not supported yet
+  --> tests/errors/continue_compilation_coarrays_components.f90:20:23
+   |
+20 |     type(tp), save :: p[*]
+   |                       ^^^^ `p` is a coarray of such a type
+
+semantic error: a coarray of a type with the allocatable or pointer component `inner%a` is not supported yet
+  --> tests/errors/continue_compilation_coarrays_components.f90:22:23
+   |
+22 |     type(tn), save :: n[*]
+   |                       ^^^^ `n` is a coarray of such a type
+
+semantic error: a coarray of a type with the allocatable or pointer component `a` is not supported yet
+  --> tests/errors/continue_compilation_coarrays_components.f90:24:27
+   |
+24 |     type(tchild), save :: ch[*]
+   |                           ^^^^^ `ch` is a coarray of such a type
