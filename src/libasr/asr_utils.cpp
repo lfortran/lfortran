@@ -15283,9 +15283,10 @@ void* set_ArrayConstant_data(ASR::expr_t** a_args, size_t n_args, ASR::ttype_t* 
             return (void*) data;
         }
         case ASR::ttypeType::String: {
-            int len = -1;
-            ASRUtils::extract_value(
+            int64_t len = -1;
+            [[maybe_unused]] bool ok = ASRUtils::extract_value(
                 ASR::down_cast<ASR::String_t>(a_type)->m_len, len);
+            LCOMPILERS_ASSERT(ok && len >= 0);
             char* data = new char[len*kind*n_args + 1];
             for (size_t i = 0; i < n_args; i++) {
                 std::string storage = string_constant_storage(
@@ -15542,6 +15543,13 @@ ASR::asr_t* make_ArrayConstructor_t_util(Allocator &al, const Location &a_loc,
             ASRUtils::extract_kind_from_ttype_t(elt_type) == 10) {
             all_expr_evaluated = false;
         }
+        if (is_character(*elt_type)) {
+            int64_t len = 0;
+            if (!ASRUtils::extract_value(
+                    ASR::down_cast<ASR::String_t>(elt_type)->m_len, len) || len < 0) {
+                all_expr_evaluated = false;
+            }
+        }
     }
     bool is_array_item_constant = n_args > 0 && (ASR::is_a<ASR::IntegerConstant_t>(*a_args[0]) ||
                                 ASR::is_a<ASR::UnsignedIntegerConstant_t>(*a_args[0]) ||
@@ -15560,16 +15568,6 @@ ASR::asr_t* make_ArrayConstructor_t_util(Allocator &al, const Location &a_loc,
         ASR::expr_t* a_value = ASRUtils::expr_value(a_args[i]);
         if (!is_value_constant(a_value)) {
             all_expr_evaluated = false;
-        }
-    }
-    if (all_expr_evaluated && n_args == 0) {
-        ASR::ttype_t* array_type = ASRUtils::type_get_past_pointer(a_type);
-        ASR::Array_t* array = ASR::down_cast<ASR::Array_t>(array_type);
-        if (is_character(*array->m_type)) {
-            int len = 0;
-            if (!ASRUtils::extract_value(ASR::down_cast<ASR::String_t>(array->m_type)->m_len, len)) {
-                all_expr_evaluated = false;
-            }
         }
     }
     if (all_expr_evaluated) {

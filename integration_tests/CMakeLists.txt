@@ -10376,3 +10376,5 @@ RUN(NAME derived_types_ptr_array_comp_01 LABELS gfortran llvm)
 RUN(NAME pointer_array_comp_desc_inline_01 LABELS gfortran llvm)
 RUN(NAME pointer_array_comp_desc_inline_02 LABELS gfortran llvm)
 RUN(NAME read_format_expr_01 LABELS gfortran llvm)
+# no gfortran: gfortran 15.3 rejects [character(len=n) :: ...] with "Error: size of variable 'A.1' is too large"
+RUN(NAME array_constructor_char_nonconst_len_01 LABELS llvm EXTRA_ARGS --realloc-lhs-arrays)
