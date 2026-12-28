@@ -2915,6 +2915,114 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
         reallocate_target(alloc_arg, underlying_target, value, loc);
     }
 
+    // F2018 10.2.1.3: assigning a scalar character expression to an allocated
+    // deferred-length allocatable character array preserves the array's bounds
+    // while reallocating it if its character length differs from the RHS.
+    // Returns a temporary scalar string to deallocate after the loop, or
+    // nullptr when no temporary was needed.
+    ASR::expr_t* insert_realloc_for_scalar_char_target(
+            ASR::Assignment_t& xx, const Location& loc) {
+        if (xx.m_overloaded != nullptr || xx.m_move_allocation) {
+            return nullptr;
+        }
+        if (!ASRUtils::is_array(ASRUtils::expr_type(xx.m_target))) {
+            return nullptr;
+        }
+        ASR::expr_t* scalar_value = ASRUtils::get_past_array_broadcast(xx.m_value);
+        if (ASRUtils::is_array(ASRUtils::expr_type(scalar_value)) ||
+                !ASRUtils::is_character(*ASRUtils::expr_type(scalar_value))) {
+            return nullptr;
+        }
+        ASR::expr_t* underlying_target =
+            ASRUtils::get_past_array_physical_cast(xx.m_target);
+        if (!ASR::is_a<ASR::Var_t>(*underlying_target) &&
+                !ASR::is_a<ASR::StructInstanceMember_t>(*underlying_target)) {
+            return nullptr;
+        }
+        ASR::ttype_t* underlying_target_type = ASRUtils::expr_type(underlying_target);
+        if (!ASRUtils::is_allocatable(underlying_target_type) ||
+                !ASRUtils::is_array(underlying_target_type) ||
+                !ASRUtils::is_character(*underlying_target_type)) {
+            return nullptr;
+        }
+        ASR::String_t* target_str = ASR::down_cast<ASR::String_t>(
+            ASRUtils::extract_type(underlying_target_type));
+        if (target_str->m_len_kind != ASR::string_length_kindType::DeferredLength) {
+            return nullptr;
+        }
+        bool per_assign_realloc = xx.m_realloc_lhs ||
+            should_auto_realloc_component_assignment(underlying_target);
+        if (!realloc_lhs && !per_assign_realloc) {
+            return nullptr;
+        }
+        size_t target_rank = ASRUtils::extract_n_dims_from_ttype(underlying_target_type);
+        if (target_rank == 0) {
+            return nullptr;
+        }
+
+        ASRUtils::ExprStmtDuplicator d(al);
+        ASRUtils::ASRBuilder builder(al, loc);
+        ASR::expr_t* temp_str = nullptr;
+        ASR::expr_t* realloc_str_len = nullptr;
+        if (ASR::is_a<ASR::StringConstant_t>(*scalar_value)) {
+            ASR::String_t* value_str = ASRUtils::get_string_type(
+                ASRUtils::expr_type(scalar_value));
+            if (value_str->m_len != nullptr) {
+                realloc_str_len = d.duplicate_expr(value_str->m_len);
+            } else {
+                realloc_str_len = ASRUtils::EXPR(ASR::make_StringLen_t(
+                    al, loc, d.duplicate_expr(scalar_value), int32, nullptr));
+            }
+        } else {
+            // Evaluate non-constant scalar RHS into a temporary before
+            // reallocating the target, so expressions aliasing the target
+            // (e.g. `p = p(1)(1:3)` or `p = trim(p(1))`) or having side
+            // effects are evaluated once against the pre-reallocation value.
+            ASR::ttype_t* tmp_str_type = builder.allocatable(builder.String(
+                nullptr, ASR::string_length_kindType::DeferredLength,
+                ASR::string_physical_typeType::DescriptorString,
+                target_str->m_kind));
+            temp_str = builder.Variable(current_scope,
+                current_scope->get_unique_name("__libasr_scalar_str_rhs_"),
+                tmp_str_type, ASR::intentType::Local);
+            pass_result.push_back(al, ASRUtils::STMT(
+                ASRUtils::make_Assignment_t_util(
+                    al, loc, temp_str, scalar_value, nullptr, true, false)));
+            xx.m_value = d.duplicate_expr(temp_str);
+            realloc_str_len = ASRUtils::EXPR(ASR::make_StringLen_t(
+                al, loc, d.duplicate_expr(temp_str), int32, nullptr));
+        }
+
+        ASR::ttype_t* idx_type = get_index_type(loc);
+        int idx_kind = get_index_kind();
+        Vec<ASR::dimension_t> realloc_dims;
+        realloc_dims.reserve(al, target_rank);
+        for (size_t i = 0; i < target_rank; i++) {
+            ASR::dimension_t realloc_dim;
+            realloc_dim.loc = loc;
+            realloc_dim.m_start = PassUtils::get_bound(
+                d.duplicate_expr(underlying_target), i + 1, "lbound", al, idx_kind);
+            ASR::expr_t* dim_expr = make_ConstantWithKind(
+                make_IntegerConstant_t, make_Integer_t, i + 1, idx_kind, loc);
+            realloc_dim.m_length = ASRUtils::EXPR(ASR::make_ArraySize_t(
+                al, loc, d.duplicate_expr(underlying_target), dim_expr, idx_type, nullptr));
+            realloc_dims.push_back(al, realloc_dim);
+        }
+
+        ASR::alloc_arg_t alloc_arg;
+        alloc_arg.loc = loc;
+        alloc_arg.m_a = d.duplicate_expr(underlying_target);
+        alloc_arg.m_dims = realloc_dims.p;
+        alloc_arg.n_dims = realloc_dims.size();
+        alloc_arg.m_len_expr = realloc_str_len;
+        alloc_arg.m_type = nullptr;
+        alloc_arg.m_sym_subclass = nullptr;
+        alloc_arg.m_codims = nullptr;
+        alloc_arg.n_codims = 0;
+        reallocate_target(alloc_arg, underlying_target, xx.m_value, loc);
+        return temp_str;
+    }
+
     // Reallocates the target of `alloc_arg` for the assignment of `value`.
     // A polymorphic target takes the dynamic type of the value: a value
     // that is not polymorphic gives it statically, and a polymorphic one
@@ -5256,6 +5364,9 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             }
         }
 
+        ASR::expr_t* temp_str_to_dealloc =
+            insert_realloc_for_scalar_char_target(xx, loc);
+
         // Don't generate a loop for a move assignment
         // The assignment should be handled in the backend
         if (x.m_move_allocation) {
@@ -5539,6 +5650,14 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             ASRUtils::is_array(ASRUtils::expr_type(xx.m_value));
         generate_loop(x, vars, fix_type_args, loc, nullptr, &conforming_operands,
             false, nullptr, nullptr, is_bitcast);
+        if (temp_str_to_dealloc != nullptr) {
+            ASRUtils::ExprStmtDuplicator d(al);
+            Vec<ASR::expr_t*> dealloc_vars;
+            dealloc_vars.reserve(al, 1);
+            dealloc_vars.push_back(al, d.duplicate_expr(temp_str_to_dealloc));
+            pass_result.push_back(al, ASRUtils::STMT(ASR::make_ImplicitDeallocate_t(
+                al, loc, dealloc_vars.p, dealloc_vars.size())));
+        }
     }
 
     void visit_IntrinsicImpureSubroutine(const ASR::IntrinsicImpureSubroutine_t &x) {
