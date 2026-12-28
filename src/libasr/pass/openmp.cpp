@@ -1684,8 +1684,7 @@ class InvolvedSymbolsCollector:
                 return false;
             }
             ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(target);
-            if (v->m_storage != ASR::storage_typeType::Parameter || v->m_value == nullptr
-                    || ASRUtils::is_struct(*ASRUtils::extract_type(v->m_type))) {
+            if (v->m_storage != ASR::storage_typeType::Parameter || v->m_value == nullptr) {
                 return false;
             }
             named_constants[ASRUtils::symbol_name(sym)] = sym;
@@ -2167,17 +2166,46 @@ class ParallelRegionVisitor :
                         current_scope, s2c(al, name), ext->m_external, ext->m_module_name,
                         ext->m_scope_names, ext->n_scope_names, ext->m_original_name,
                         ASR::accessType::Public));
+                } else if (ASR::symbol_t* owner = ASRUtils::get_asr_owner(sym);
+                        owner != nullptr && ASR::is_a<ASR::Module_t>(*owner)) {
+                    ASR::Module_t* mod = ASR::down_cast<ASR::Module_t>(owner);
+                    decl = ASR::down_cast<ASR::symbol_t>(ASR::make_ExternalSymbol_t(al, loc,
+                        current_scope, s2c(al, name), sym, mod->m_name,
+                        nullptr, 0, ASRUtils::symbol_name(sym),
+                        ASR::accessType::Public));
                 } else {
                     ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(sym);
+                    ASR::symbol_t* type_decl = nullptr;
+                    if (v->m_type_declaration != nullptr) {
+                        type_decl = outline_type_declaration(v->m_type_declaration, current_scope);
+                        if (failed()) return;
+                    }
                     // The value is a constant, unlike the symbolic value, which
                     // can refer to other variables of the enclosing scope.
                     ASRUtils::ExprStmtDuplicator duplicator(al);
+                    ASR::expr_t* sym_val = duplicator.duplicate_expr(v->m_value);
+                    ASR::expr_t* val = duplicator.duplicate_expr(v->m_value);
+                    if (v->m_type_declaration != nullptr ||
+                            ASRUtils::is_struct(*ASRUtils::extract_type(v->m_type))) {
+                        ReplaceExpression struct_replacer(al, program_procedure_copies);
+                        struct_replacer.current_scope = current_scope;
+                        struct_replacer.outermost_scope = current_scope;
+                        if (sym_val != nullptr) {
+                            struct_replacer.current_expr = &sym_val;
+                            struct_replacer.replace_expr(sym_val);
+                            if (failed()) return;
+                        }
+                        if (val != nullptr) {
+                            struct_replacer.current_expr = &val;
+                            struct_replacer.replace_expr(val);
+                            if (failed()) return;
+                        }
+                    }
                     decl = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(al,
                         loc, current_scope, s2c(al, name), nullptr, 0, ASR::intentType::Local,
-                        duplicator.duplicate_expr(v->m_value),
-                        duplicator.duplicate_expr(v->m_value),
+                        sym_val, val,
                         ASR::storage_typeType::Parameter,
-                        ASRUtils::duplicate_type(al, v->m_type), nullptr, v->m_abi,
+                        ASRUtils::duplicate_type(al, v->m_type), type_decl, v->m_abi,
                         ASR::accessType::Public, ASR::presenceType::Required, false));
                 }
                 current_scope->add_symbol(name, decl);
@@ -3241,9 +3269,18 @@ class ParallelRegionVisitor :
             for (size_t i = 0; i < array_type->n_dims; i++) {
                 dims.push_back(al, empty_dim);
             }
+            ASR::ttype_t* elem_type = array_type->m_type;
+            if (ASR::is_a<ASR::String_t>(*elem_type) && has_nonconstant_string_length(elem_type)) {
+                ASR::String_t* str_type = ASR::down_cast<ASR::String_t>(elem_type);
+                if (str_type->m_physical_type == ASR::string_physical_typeType::DescriptorString) {
+                    elem_type = ASRUtils::TYPE(ASR::make_String_t(al, str_type->base.base.loc,
+                        str_type->m_kind, nullptr, ASR::string_length_kindType::DeferredLength,
+                        ASR::string_physical_typeType::DescriptorString));
+                }
+            }
             return ASRUtils::TYPE(ASR::make_Pointer_t(al, array_type->base.base.loc,
                 ASRUtils::TYPE(ASR::make_Array_t(al, array_type->base.base.loc,
-                array_type->m_type, dims.p, dims.n, ASR::array_physical_typeType::DescriptorArray, ASR::memory_spaceType::Global))));
+                elem_type, dims.p, dims.n, ASR::array_physical_typeType::DescriptorArray, ASR::memory_spaceType::Global))));
         }
 
         ASR::ttype_t* build_outlined_assumed_size_type(const Location &loc,
@@ -3400,15 +3437,21 @@ class ParallelRegionVisitor :
             }
             if (ASR::is_a<ASR::String_t>(*element_type)) {
                 ASR::String_t* string_type = ASR::down_cast<ASR::String_t>(element_type);
-                if (string_type->m_len == nullptr || ASRUtils::expr_value(string_type->m_len) == nullptr) {
+                if (has_nonconstant_string_length(element_type)
+                        && string_type->m_physical_type != ASR::string_physical_typeType::DescriptorString) {
                     return false;
                 }
             }
             return true;
         }
 
-        bool can_pass_allocatable_by_reference(ASR::Variable_t* var) {
-            if (!ASR::is_a<ASR::Allocatable_t>(*var->m_type)) {
+        bool can_pass_by_reference(ASR::Variable_t* var) {
+            bool is_allocatable = ASR::is_a<ASR::Allocatable_t>(*var->m_type);
+            bool is_polymorphic_descriptor_array = ASRUtils::is_array(var->m_type)
+                && ASRUtils::extract_physical_type(var->m_type)
+                    == ASR::array_physical_typeType::DescriptorArray
+                && ASRUtils::is_class_type(ASRUtils::extract_type(var->m_type));
+            if (!is_allocatable && !is_polymorphic_descriptor_array) {
                 return false;
             }
             ASR::ttype_t* elem = ASRUtils::extract_type(var->m_type);
@@ -3500,6 +3543,9 @@ class ParallelRegionVisitor :
             ASR::symbol_t* type_decl = nullptr;
             if (member_var->m_type_declaration != nullptr) {
                 type_decl = import_struct_to_scope(loc, scope, member_var->m_type_declaration);
+                if (type_decl == nullptr) {
+                    type_decl = outline_type_declaration(member_var->m_type_declaration, scope);
+                }
             }
 
             bool target = false, is_volatile = false, is_asynchronous = false;
@@ -3790,7 +3836,7 @@ class ParallelRegionVisitor :
                     && is_shared
                     && !c->private_clause_vars.count(it.first)
                     && c->private_arrays.count(it.first) == 0
-                    && can_pass_allocatable_by_reference(var);
+                    && can_pass_by_reference(var);
                 bool noncontiguous = is_array && may_be_noncontiguous_array(current_scope_copy, it.first);
                 // A shared allocatable passed by reference already shares its
                 // descriptor, including allocations made inside the region.
@@ -3808,8 +3854,14 @@ class ParallelRegionVisitor :
                     && can_store_descriptor_in_thread_data(var)
                     && (is_program_pointer_array(current_scope_copy, it.first)
                         || is_local_allocatable_array(current_scope_copy, it.first));
+                bool has_nonconstant_string_elem = is_array
+                    && ASR::is_a<ASR::String_t>(*ASRUtils::extract_type(var->m_type))
+                    && ASRUtils::get_string_type(ASRUtils::extract_type(var->m_type))->m_physical_type
+                        == ASR::string_physical_typeType::DescriptorString
+                    && has_nonconstant_string_length(ASRUtils::extract_type(var->m_type));
                 bool shares_descriptor = (noncontiguous && share_descriptors)
-                    || is_shared_mutated_array || shared_desc_array;
+                    || is_shared_mutated_array || shared_desc_array
+                    || (share_descriptors && !is_reference_allocatable && has_nonconstant_string_elem);
                 if (is_shared_mutated_array || shared_desc_array) {
                     c->shared_descriptor_arrays.insert(it.first);
                 }
@@ -3860,6 +3912,16 @@ class ParallelRegionVisitor :
                     c->reference_allocatables.insert(it.first);
                     ASRUtils::ExprStmtDuplicator duplicator(al);
                     ASR::ttype_t* dup_type = duplicator.duplicate_ttype(var->m_type);
+                    ASR::ttype_t* arr_past = ASRUtils::type_get_past_allocatable_pointer(dup_type);
+                    if (ASR::is_a<ASR::Array_t>(*arr_past)
+                            && ASR::down_cast<ASR::Array_t>(arr_past)->m_physical_type
+                                == ASR::array_physical_typeType::DescriptorArray) {
+                        ASR::Array_t* arr = ASR::down_cast<ASR::Array_t>(arr_past);
+                        for (size_t i = 0; i < arr->n_dims; i++) {
+                            arr->m_dims[i].m_start = nullptr;
+                            arr->m_dims[i].m_length = nullptr;
+                        }
+                    }
                     ASR::ttype_t* elem = ASRUtils::extract_type(dup_type);
                     if (ASR::is_a<ASR::StructType_t>(*elem)) {
                         if (ASRUtils::is_unlimited_polymorphic_type(elem)) {
@@ -4127,7 +4189,13 @@ class ParallelRegionVisitor :
                         dim.m_length = b.ArraySize(original, b.i32(i + 1), ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)));
                         dims.push_back(al, dim);
                     }
-                    std::vector<ASR::stmt_t*> allocate_copy = {b.Allocate(copy, dims.p, dims.n)};
+                    ASR::expr_t* str_len = nullptr;
+                    ASR::ttype_t* copy_elem = ASRUtils::extract_type(ASRUtils::expr_type(copy));
+                    if (ASR::is_a<ASR::String_t>(*copy_elem) && has_nonconstant_string_length(copy_elem)) {
+                        str_len = ASRUtils::EXPR(ASR::make_StringLen_t(
+                            al, loc, original, ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)), nullptr));
+                    }
+                    std::vector<ASR::stmt_t*> allocate_copy = {b.Allocate(copy, dims.p, dims.n, str_len)};
                     if (private_array->second == ASR::omp_clauseType::OMPFirstPrivate) {
                         allocate_copy.push_back(b.Assignment(copy, original));
                     } else if (private_array->second == ASR::omp_clauseType::OMPReduction) {
@@ -4208,12 +4276,42 @@ class ParallelRegionVisitor :
                     auto private_array = c->private_arrays.find(it.first);
                     if (private_array == c->private_arrays.end()) {
                         ASR::symbol_t* arr_sym = current_scope->get_symbol(it.first);
-                        ASR::stmt_t* cfp = b.CPtrToPointer(
-                            original_data,
-                            b.Var(arr_sym),
-                            shape,
-                            lbounds_constructor
-                        );
+                        std::vector<ASR::stmt_t*> unpack_arr;
+                        if (ASRUtils::is_class_type(ASRUtils::extract_type(sym_type))) {
+                            // A polymorphic array pointer owns its {vptr, data*}
+                            // wrapper, so aliasing tdata%<sym> directly via
+                            // c_f_pointer would free the caller's wrapper on
+                            // scope exit. Associate through a temporary pointer
+                            // and clear it without freeing.
+                            ASR::expr_t* arr_var = b.Var(arr_sym);
+                            ASR::symbol_t* declaration = ASRUtils::get_struct_sym_from_struct_expr(arr_var);
+                            ASR::expr_t* original = b.Variable(current_scope,
+                                current_scope->get_unique_name("original_" + it.first),
+                                ASRUtils::duplicate_type(al, ASRUtils::symbol_type(arr_sym)),
+                                ASR::intentType::Local, declaration, ASR::abiType::BindC);
+                            ASR::symbol_t* original_sym = ASR::down_cast<ASR::Var_t>(original)->m_v;
+                            ASRUtils::ExprStmtDuplicator dup(al);
+                            ASR::expr_t* shape_copy = dup.duplicate_expr(shape);
+                            ASR::expr_t* lbounds_copy = lbounds_constructor
+                                ? dup.duplicate_expr(lbounds_constructor) : nullptr;
+                            unpack_arr.push_back(b.CPtrToPointer(
+                                original_data, b.Var(original_sym), shape, lbounds_constructor));
+                            unpack_arr.push_back(ASRUtils::STMT(ASR::make_Associate_t(
+                                al, loc, b.Var(arr_sym), b.Var(original_sym),
+                                ASR::pointer_bounds_formType::NoPointerBounds)));
+                            unpack_arr.push_back(b.CPtrToPointer(
+                                ASRUtils::EXPR(ASR::make_PointerNullConstant_t(
+                                    al, loc, b.CPtr(), nullptr)),
+                                b.Var(original_sym), shape_copy, lbounds_copy));
+                        } else {
+                            // call c_f_pointer(tdata%<sym>, <sym>, [ubound-lbound+1])
+                            unpack_arr.push_back(b.CPtrToPointer(
+                                original_data,
+                                b.Var(arr_sym),
+                                shape,
+                                lbounds_constructor
+                            ));
+                        }
                         if (c->optional_vars.count(it.first)) {
                             ASR::expr_t* assoc_arg = ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, tdata_expr,
                                 sym, ASRUtils::symbol_type(sym), nullptr));
@@ -4221,12 +4319,13 @@ class ParallelRegionVisitor :
                                 assoc_arg, nullptr, ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
                             ASR::expr_t* null_arr = ASRUtils::EXPR(ASR::make_PointerNullConstant_t(
                                 al, loc, ASRUtils::symbol_type(arr_sym), b.Var(arr_sym)));
-                            body.push_back(al, b.If(is_present_ptr, {cfp}, {
+                            body.push_back(al, b.If(is_present_ptr, unpack_arr, {
                                 ASRUtils::STMT(ASRUtils::make_Associate_t_util(al, loc, b.Var(arr_sym), null_arr))
                             }));
                         } else {
-                            // call c_f_pointer(tdata%<sym>, <sym>, [ubound-lbound+1])
-                            body.push_back(al, cfp);
+                            for (ASR::stmt_t* s : unpack_arr) {
+                                body.push_back(al, s);
+                            }
                         }
                         continue;
                     }
@@ -4774,6 +4873,11 @@ class ParallelRegionVisitor :
                 case ASR::reduction_opType::ReduceOR:
                 case ASR::reduction_opType::ReduceNEQV:
                     return b.Assignment(target, b.bool_t(false, red_type));
+                case ASR::reduction_opType::ReduceIOR:
+                case ASR::reduction_opType::ReduceIEOR:
+                    return b.Assignment(target, b.i_t(0, red_type));
+                case ASR::reduction_opType::ReduceIAND:
+                    return b.Assignment(target, b.i_t(-1, red_type));
                 default:
                     throw LCompilersException("Unsupported reduction operation");
             }
@@ -4820,6 +4924,12 @@ class ParallelRegionVisitor :
                     return b.Assignment(target, ASRUtils::EXPR(ASR::make_LogicalBinOp_t(al,
                         loc, target, ASR::logicalbinopType::NEqv, value,
                         ASRUtils::expr_type(target), nullptr)));
+                case ASR::reduction_opType::ReduceIAND:
+                    return b.Assignment(target, b.And(target, value));
+                case ASR::reduction_opType::ReduceIOR:
+                    return b.Assignment(target, b.Or(target, value));
+                case ASR::reduction_opType::ReduceIEOR:
+                    return b.Assignment(target, b.Xor(target, value));
                 default:
                     throw LCompilersException("Unsupported reduction operation");
             }
@@ -4989,6 +5099,7 @@ class ParallelRegionVisitor :
             }
 
             declare_named_constants(x.base.base.loc, x, c);
+            if (failed()) return nullptr;
             unpack_data_from_thread_data_omp(x.base.base.loc, thread_data_module_name, tdata_expr, fn_body, c);
             if (failed()) return nullptr;
 
@@ -7133,6 +7244,7 @@ class ParallelRegionVisitor :
             }
             
             declare_named_constants(loc, x, c);
+            if (failed()) return nullptr;
             unpack_data_from_thread_data_omp(loc, thread_data_module_name, tdata_expr, fn_body, c, "task_data_struct");
             if (failed()) return nullptr;
 
@@ -8164,6 +8276,7 @@ class ParallelRegionVisitor :
             
             // Unpack data
             declare_named_constants(x.base.base.loc, x, c);
+            if (failed()) return nullptr;
             unpack_data_from_thread_data_omp(x.base.base.loc, thread_data_module_name, tdata_expr, fn_body, c, "teams_thread_data");
             if (failed()) return nullptr;
             

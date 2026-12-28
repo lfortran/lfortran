@@ -1886,6 +1886,11 @@ namespace StorageSize {
             
         } else if (ASR::is_a<ASR::StructType_t>(*type) ||
                    ASR::is_a<ASR::CPtr_t>(*type)) {
+            if (ASRUtils::is_class_type(type)) {
+                // Polymorphic entity: storage size depends on the dynamic type
+                // and must be evaluated at run time.
+                return nullptr;
+            }
             int64_t size_bytes = -1;
             if (ASR::is_a<ASR::StructType_t>(*type)) {
                 // The type alone lists only the components the derived type
@@ -1949,7 +1954,13 @@ namespace StorageSize {
             Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/,
             int /*index_kind*/) {
         ASR::expr_t* arg = new_args[0].m_value;
-        LCOMPILERS_ASSERT(is_character(*ASRUtils::extract_type(expr_type(arg))));
+        ASR::ttype_t* arg_elem = ASRUtils::extract_type(expr_type(arg));
+        if (ASRUtils::is_class_type(arg_elem)) {
+            // Polymorphic storage_size is lowered by the backend from the
+            // runtime type info, like SameTypeAs and ExtendsTypeOf.
+            return nullptr;
+        }
+        LCOMPILERS_ASSERT(is_character(*arg_elem));
         ASR::expr_t* len = EXPR(ASR::make_StringLen_t(al, loc,
             get_string_length_source(arg), return_type, nullptr));
         ASR::expr_t* bits_per_char = ASRUtils::make_IntegerConstant_util(al, loc,
@@ -4514,6 +4525,8 @@ namespace Ibits {
         * r = ibits(x, y, z)
         * if (z == bit_size(x)) then   ! y is 0; a shift by z is not defined
         *     r = x
+        * else if (z == 0) then        ! y may be bit_size(x); a shift by y is not defined
+        *     r = 0
         * else
         *     r = ( x >> y ) & ~( -1 << z )   ! ( 1 << z ) - 1 overflows for z = bit_size(x) - 1
         * end if
@@ -4522,9 +4535,13 @@ namespace Ibits {
         body.push_back(al, b.If(b.Eq(args[2], b.i_t(bit_size, arg_types[2])), {
             b.Assignment(result, args[0])
         }, {
-            b.Assignment(result, b.And(
-                b.BitRshift(args[0], b.i2i_t(args[1], arg_types[0]), return_type),
-                b.Not(b.BitLshift(b.i_t(-1, arg_types[0]), b.i2i_t(args[2], arg_types[0]), return_type))))
+            b.If(b.Eq(args[2], b.i_t(0, arg_types[2])), {
+                b.Assignment(result, b.i_t(0, return_type))
+            }, {
+                b.Assignment(result, b.And(
+                    b.BitRshift(args[0], b.i2i_t(args[1], arg_types[0]), return_type),
+                    b.Not(b.BitLshift(b.i_t(-1, arg_types[0]), b.i2i_t(args[2], arg_types[0]), return_type))))
+            })
         }));
 
         ASR::symbol_t *f_sym = make_ASR_Function_t(fn_name, fn_symtab, dep, args,

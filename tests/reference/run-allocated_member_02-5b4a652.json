@@ -1,0 +1,13 @@
+{
+    "basename": "run-allocated_member_02-5b4a652",
+    "cmd": "lfortran --no-color {infile}",
+    "infile": "tests/errors/allocated_member_02.f90",
+    "infile_hash": "3d900e361e77795e3510ab5eaf518e3a8bac80be523bba9d896a7592",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "run-allocated_member_02-5b4a652.stderr",
+    "stderr_hash": "7cf30c2ac29fa89b3554ffc8fdc9600e1f8b1cade5b90c1620fcebcc",
+    "returncode": 1
+}

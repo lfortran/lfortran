@@ -1725,6 +1725,38 @@ public:
             current_function_dependencies);
     }
 
+    ASR::asr_t* make_dtio_formatted_read_begin_call(ASR::expr_t* unit,
+            const Location& loc) {
+        ASR::symbol_t *proc = import_custom_dtio_procedure(
+            "dtio_formatted_read_begin", loc);
+        Vec<ASR::call_arg_t> args;
+        args.reserve(al, 1);
+        ASR::call_arg_t arg;
+        arg.loc = loc;
+        arg.m_value = unit;
+        args.push_back(al, arg);
+        return ASRUtils::make_SubroutineCall_t_util(al, loc, proc, nullptr,
+            args.p, args.size(), nullptr, nullptr, false, current_scope,
+            current_function_dependencies);
+    }
+
+    ASR::asr_t* make_dtio_formatted_read_end_call(ASR::expr_t* unit,
+            ASR::expr_t* advance_no, const Location& loc) {
+        ASR::symbol_t *proc = import_custom_dtio_procedure(
+            "dtio_formatted_read_end", loc);
+        Vec<ASR::call_arg_t> args;
+        args.reserve(al, 2);
+        ASR::call_arg_t arg;
+        arg.loc = loc;
+        arg.m_value = unit;
+        args.push_back(al, arg);
+        arg.m_value = advance_no;
+        args.push_back(al, arg);
+        return ASRUtils::make_SubroutineCall_t_util(al, loc, proc, nullptr,
+            args.p, args.size(), nullptr, nullptr, false, current_scope,
+            current_function_dependencies);
+    }
+
     ASR::asr_t* make_dtio_unformatted_read_begin_call(ASR::expr_t* unit,
             const Location& loc) {
         ASR::symbol_t *proc = import_custom_dtio_procedure(
@@ -5327,8 +5359,13 @@ public:
         auto make_dtio_i32_unit = [&]() -> ASR::expr_t* {
             ASR::ttype_t* i32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
             ASR::expr_t* u = nullptr;
-            if (dtio_hoisted_unit_sym != nullptr) {
+            if (dtio_internal_unit != nullptr) {
+                u = ASRUtils::EXPR(ASR::make_Var_t(
+                    al, loc, ASR::down_cast<ASR::Var_t>(dtio_internal_unit)->m_v));
+            } else if (dtio_hoisted_unit_sym != nullptr) {
                 u = ASRUtils::EXPR(ASR::make_Var_t(al, loc, dtio_hoisted_unit_sym));
+            } else if (a_unit == nullptr) {
+                u = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 5, i32_type));
             } else if (ASR::is_a<ASR::Var_t>(*a_unit)) {
                 u = ASRUtils::EXPR(ASR::make_Var_t(
                     al, loc, ASR::down_cast<ASR::Var_t>(a_unit)->m_v));
@@ -5348,6 +5385,22 @@ public:
                     i32_type, nullptr, nullptr));
             }
             return u;
+        };
+        auto make_dtio_formatted_advance_no = [&]() -> ASR::expr_t* {
+            ASR::ttype_t* i32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+            int64_t adv_no = 0;
+            if (dtio_internal_unit != nullptr) {
+                adv_no = 1;
+            } else if (a_advance != nullptr &&
+                    ASR::is_a<ASR::StringConstant_t>(*a_advance)) {
+                std::string s = ASR::down_cast<ASR::StringConstant_t>(a_advance)->m_s;
+                std::string low;
+                for (char c : s) {
+                    if (c != ' ') low.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+                }
+                if (low == "no") adv_no = 1;
+            }
+            return ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, adv_no, i32_type));
         };
         auto emit_dtio_unformatted_read_end = [&](bool report_iostat) {
             ASR::ttype_t* i32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
@@ -5658,35 +5711,13 @@ public:
             && a_nml == nullptr && a_unit != nullptr
             && ASRUtils::is_integer(*ASRUtils::type_get_past_allocatable_pointer(
                 ASRUtils::expr_type(a_unit)));
-        bool is_list_directed_dtio_read = _type == AST::decl_stmtType::Read
-            && overloaded_stmt != nullptr && formatted
-            && a_fmt == nullptr && a_nml == nullptr;
+        bool is_formatted_dtio_read = _type == AST::decl_stmtType::Read
+            && overloaded_stmt != nullptr && formatted && a_nml == nullptr;
+        bool is_list_directed_dtio_read = is_formatted_dtio_read
+            && a_fmt == nullptr;
         if (is_list_directed_dtio_read) {
             ASR::ttype_t* i32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
-            ASR::expr_t* skip_unit = nullptr;
-            if (dtio_internal_unit != nullptr) {
-                skip_unit = ASRUtils::EXPR(ASR::make_Var_t(
-                    al, loc, ASR::down_cast<ASR::Var_t>(dtio_internal_unit)->m_v));
-            } else if (dtio_hoisted_unit_sym != nullptr) {
-                skip_unit = ASRUtils::EXPR(ASR::make_Var_t(al, loc, dtio_hoisted_unit_sym));
-            } else if (a_unit != nullptr) {
-                if (ASR::is_a<ASR::Var_t>(*a_unit)) {
-                    skip_unit = ASRUtils::EXPR(ASR::make_Var_t(
-                        al, loc, ASR::down_cast<ASR::Var_t>(a_unit)->m_v));
-                } else if (ASR::is_a<ASR::IntegerConstant_t>(*a_unit)) {
-                    ASR::IntegerConstant_t* ic = ASR::down_cast<ASR::IntegerConstant_t>(a_unit);
-                    skip_unit = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                        al, loc, ic->m_n, ic->m_type));
-                } else {
-                    skip_unit = a_unit;
-                }
-            } else {
-                skip_unit = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 5, i32_type));
-            }
-            if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(skip_unit)) != 4) {
-                skip_unit = ASRUtils::EXPR(ASR::make_Cast_t(
-                    al, loc, skip_unit, ASR::cast_kindType::IntegerToInteger, i32_type, nullptr, nullptr));
-            }
+            ASR::expr_t* skip_unit = make_dtio_i32_unit();
             std::string skip_iostat_name =
                 current_scope->get_unique_name("__lfortran_dtio_skip_iostat");
             ASR::symbol_t* skip_iostat_sym = declare_implicit_variable2(
@@ -5706,8 +5737,12 @@ public:
             ASR::expr_t* ok_test = ASRUtils::EXPR(ASR::make_IntegerCompare_t(
                 al, loc, skip_iostat, ASR::cmpopType::Eq, zero, cmp_type, nullptr));
             Vec<ASR::stmt_t*> then_body;
-            then_body.reserve(al, dtio_iostat_copyback ? 2 : 1);
+            then_body.reserve(al, dtio_iostat_copyback ? 4 : 3);
+            then_body.push_back(al, ASRUtils::STMT(make_dtio_formatted_read_begin_call(
+                make_dtio_i32_unit(), loc)));
             then_body.push_back(al, ASRUtils::STMT(tmp));
+            then_body.push_back(al, ASRUtils::STMT(make_dtio_formatted_read_end_call(
+                make_dtio_i32_unit(), make_dtio_formatted_advance_no(), loc)));
             if (dtio_iostat_copyback) {
                 then_body.push_back(al, make_dtio_iostat_copyback());
             }
@@ -5734,6 +5769,15 @@ public:
                 make_dtio_i32_unit(), loc));
             tmp_vec.push_back(tmp);
             emit_dtio_unformatted_read_end(iostat_explicit || has_read_labels);
+            if (dtio_iostat_copyback) {
+                tmp_vec.push_back((ASR::asr_t*)make_dtio_iostat_copyback());
+            }
+        } else if (is_formatted_dtio_read) {
+            tmp_vec.push_back(make_dtio_formatted_read_begin_call(
+                make_dtio_i32_unit(), loc));
+            tmp_vec.push_back(tmp);
+            tmp_vec.push_back(make_dtio_formatted_read_end_call(
+                make_dtio_i32_unit(), make_dtio_formatted_advance_no(), loc));
             if (dtio_iostat_copyback) {
                 tmp_vec.push_back((ASR::asr_t*)make_dtio_iostat_copyback());
             }
@@ -7829,6 +7873,15 @@ public:
                 new_arg.m_a = array_stmt;
                 new_arg.m_dims = nullptr;
                 new_arg.n_dims = 0;
+            } else {
+                // A constant, an expression or a function reference; with implicit
+                // interfaces an undeclared array is a function reference as well
+                diag.add(Diagnostic(
+                    "an allocate-object must be a declared variable or a structure component",
+                    Level::Error, Stage::Semantic, {
+                        Label("", {array_stmt->base.loc})
+                    }));
+                throw SemanticAbort();
             }
             if( new_arg.m_a ) {
                 check_not_associate_name(new_arg.m_a, "allocated");
@@ -17353,6 +17406,12 @@ public:
                         op = ASR::reduction_opType::ReduceEQV;
                     } else if ( reduction_op == ".neqv." ) {
                         op = ASR::reduction_opType::ReduceNEQV;
+                    } else if ( reduction_op == "iand" ) {
+                        op = ASR::reduction_opType::ReduceIAND;
+                    } else if ( reduction_op == "ior" ) {
+                        op = ASR::reduction_opType::ReduceIOR;
+                    } else if ( reduction_op == "ieor" ) {
+                        op = ASR::reduction_opType::ReduceIEOR;
                     } else {
                         diag.add(Diagnostic(
                             "The reduction operator "+ reduction_op
@@ -17504,6 +17563,22 @@ public:
                             if (!ASRUtils::is_logical(*var_type)) {
                                 diag.add(Diagnostic(
                                     "reduction variable must be of type logical, found "
+                                    + ASRUtils::type_to_str_with_kind(var_type, vars[k]),
+                                    Level::Error, Stage::Semantic, {
+                                        Label("", {loc})
+                                    }));
+                                throw SemanticAbort();
+                            }
+                        }
+                    } else if (op == ASR::reduction_opType::ReduceIAND
+                            || op == ASR::reduction_opType::ReduceIOR
+                            || op == ASR::reduction_opType::ReduceIEOR) {
+                        for (size_t k = 0; k < vars.size(); k++) {
+                            ASR::ttype_t* var_type = ASRUtils::type_get_past_allocatable_pointer(
+                                ASRUtils::expr_type(vars[k]));
+                            if (!ASRUtils::is_integer(*var_type)) {
+                                diag.add(Diagnostic(
+                                    "reduction variable must be of type integer, found "
                                     + ASRUtils::type_to_str_with_kind(var_type, vars[k]),
                                     Level::Error, Stage::Semantic, {
                                         Label("", {loc})

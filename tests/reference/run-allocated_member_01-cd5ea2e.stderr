@@ -1,0 +1,5 @@
+runtime error: Attempting to allocate already allocated variable 'shelf%books'
+ --> tests/errors/allocated_member_01.f90:9:14
+  |
+9 |     allocate(shelf%books(5))  ! Error: double allocation of an array component
+  |              ^^^^^^^^^^^^^^ Cannot allocate 'shelf%books' because it is already allocated

@@ -1943,22 +1943,10 @@ bool set_allocation_size(
             ASR::ttype_t* bc_source_type = ASRUtils::expr_type(bit_cast->m_source);
             ASR::ttype_t* bc_source_elem = ASRUtils::extract_type(bc_source_type);
             ASR::ttype_t* bc_result_elem = ASRUtils::extract_type(bit_cast->m_type);
-            int64_t source_elem_bytes = ASRUtils::get_type_byte_size(bc_source_elem);
-            if (ASR::is_a<ASR::StructType_t>(*bc_source_elem)) {
-                int64_t struct_bytes =
-                    ASRUtils::get_struct_expr_byte_size(bit_cast->m_source);
-                if (struct_bytes > 0) {
-                    source_elem_bytes = struct_bytes;
-                }
-            }
-            int64_t result_elem_bytes = ASRUtils::get_type_byte_size(bc_result_elem);
-            if (ASR::is_a<ASR::StructType_t>(*bc_result_elem)) {
-                int64_t struct_bytes =
-                    ASRUtils::get_struct_expr_byte_size(bit_cast->m_mold);
-                if (struct_bytes > 0) {
-                    result_elem_bytes = struct_bytes;
-                }
-            }
+            int64_t source_elem_bytes =
+                ASRUtils::get_expr_element_byte_size(bit_cast->m_source);
+            int64_t result_elem_bytes =
+                ASRUtils::get_expr_element_byte_size(bit_cast->m_mold);
             ASR::expr_t* source_elem_bytes_expr = nullptr;
             if (source_elem_bytes >= 0) {
                 source_elem_bytes_expr = b.i32(source_elem_bytes);
@@ -2009,7 +1997,8 @@ bool set_allocation_size(
                 allocate_dims.push_back(al, allocate_dim);
             } else if (type_n_dims == 1 && type_dims[0].m_length) {
                 // The extent computed from the size of the source
-                allocate_dim.m_length = type_dims[0].m_length;
+                allocate_dim.m_length = ASRUtils::ExprStmtDuplicator(al)
+                    .duplicate_expr(type_dims[0].m_length);
                 allocate_dims.push_back(al, allocate_dim);
             } else {
                 ASR::dimension_t* bc_dims = nullptr;

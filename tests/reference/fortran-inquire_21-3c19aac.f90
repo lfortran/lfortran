@@ -7,6 +7,32 @@ end interface newunit
 
 contains
 
+subroutine dtio_formatted_read_begin(unit)
+    use, intrinsic :: iso_c_binding, only: c_int32_t
+    integer(4), intent(in) :: unit
+    interface
+        subroutine c_dtio_formatted_read_begin(unit) bind(c, name = "_lfortran_dtio_formatted_read_begin")
+            integer(4), intent(in) :: unit
+        end subroutine c_dtio_formatted_read_begin
+
+    end interface
+    call c_dtio_formatted_read_begin(unit)
+end subroutine dtio_formatted_read_begin
+
+subroutine dtio_formatted_read_end(unit, advance_no)
+    use, intrinsic :: iso_c_binding, only: c_int32_t
+    integer(4), intent(in) :: advance_no
+    integer(4), intent(in) :: unit
+    interface
+        subroutine c_dtio_formatted_read_end(unit, advance_no) bind(c, name = "_lfortran_dtio_formatted_read_end")
+            integer(4), intent(in) :: advance_no
+            integer(4), intent(in) :: unit
+        end subroutine c_dtio_formatted_read_end
+
+    end interface
+    call c_dtio_formatted_read_end(unit, advance_no)
+end subroutine dtio_formatted_read_end
+
 subroutine dtio_internal_read_begin_array(unit, records)
     integer(4) :: i
     character(len=0, kind=1) :: lfortran_iomsg
