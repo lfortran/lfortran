@@ -24,7 +24,7 @@ symbol
     | Block(symbol_table symtab, identifier name, stmt* body)
     | Requirement(symbol_table symtab, identifier name, identifier* args, require_instantiation* requires)
     | Template(symbol_table symtab, identifier name, identifier* args, require_instantiation* requires)
-    | Namelist(symbol_table parent_symtab, identifier group_name, symbol* var_list)
+    | Namelist(symbol_table parent_symtab, identifier group_name, symbol* var_list, access access)
     | BlockData(symbol_table symtab, identifier name, identifier? block_data_name, identifier* dependencies, location start_name, location end_name)
     | CommonBlock(symbol_table parent_symtab, identifier name, identifier? block_name, identifier link_name, symbol* members, common_association* associations, abi abi, storage_type storage, common_block_role role)
 ```

@@ -1389,29 +1389,38 @@ class UpdateProcedureEntityTypes:
             ASR::down_cast<ASR::PointerNullConstant_t>(expr)->m_type = type;
         }
 
-        void visit_Variable(const ASR::Variable_t& x) {
-            ASR::Variable_t& xx = const_cast<ASR::Variable_t&>(x);
-            if( xx.m_type_declaration == nullptr ) {
-                return;
+        ASR::ttype_t* updated_procedure_type(ASR::Variable_t* var,
+                ASR::ttype_t* current_type, const Location& loc) {
+            if( var == nullptr || var->m_type_declaration == nullptr ||
+                current_type == nullptr ) {
+                return nullptr;
             }
             ASR::symbol_t* decl = ASRUtils::symbol_get_past_external(
-                xx.m_type_declaration);
+                var->m_type_declaration);
             if( decl == nullptr || !ASR::is_a<ASR::Function_t>(*decl) ||
                 transformed.find(decl) == transformed.end() ) {
-                return;
+                return nullptr;
             }
             if( !ASR::is_a<ASR::FunctionType_t>(
-                    *ASRUtils::type_get_past_pointer(xx.m_type)) ) {
-                return;
+                    *ASRUtils::type_get_past_pointer(current_type)) ) {
+                return nullptr;
             }
             ASR::ttype_t* signature = ASR::down_cast<ASR::Function_t>(
                 decl)->m_function_signature;
-            if( ASRUtils::is_pointer(xx.m_type) ) {
-                xx.m_type = ASRUtils::TYPE(ASR::make_Pointer_t(
-                    al, xx.base.base.loc, signature));
-            } else {
-                xx.m_type = signature;
+            if( ASRUtils::is_pointer(current_type) ) {
+                return ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, signature));
             }
+            return signature;
+        }
+
+        void visit_Variable(const ASR::Variable_t& x) {
+            ASR::Variable_t& xx = const_cast<ASR::Variable_t&>(x);
+            ASR::ttype_t* new_type = updated_procedure_type(
+                &xx, xx.m_type, xx.base.base.loc);
+            if( new_type == nullptr ) {
+                return;
+            }
+            xx.m_type = new_type;
             // `=> null()` on the declaration stores its own copy of the type.
             adopt_null_type(xx.m_value, xx.m_type);
             adopt_null_type(xx.m_symbolic_value, xx.m_type);
@@ -1473,48 +1482,85 @@ class UpdateProcedureEntityTypes:
             if( member == nullptr || !ASR::is_a<ASR::Variable_t>(*member) ) {
                 return;
             }
-            ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(member);
-            if( var->m_type_declaration == nullptr ) {
+            ASR::ttype_t* new_type = updated_procedure_type(
+                ASR::down_cast<ASR::Variable_t>(member),
+                x.m_type, x.base.base.loc);
+            if( new_type != nullptr ) {
+                const_cast<ASR::StructInstanceMember_t&>(x).m_type = new_type;
+            }
+        }
+
+        // A call to a function returning a procedure pointer stores its own
+        // copy of the return type. After reloading a module, transforming the
+        // returned procedure's interface leaves the call expression on the old
+        // argument list.
+        void visit_FunctionCall(const ASR::FunctionCall_t& x) {
+            ASR::BaseWalkVisitor<UpdateProcedureEntityTypes>::visit_FunctionCall(x);
+            if( x.m_type == nullptr || !ASR::is_a<ASR::FunctionType_t>(
+                    *ASRUtils::type_get_past_pointer(x.m_type)) ) {
                 return;
             }
-            ASR::symbol_t* decl = ASRUtils::symbol_get_past_external(
-                var->m_type_declaration);
-            if( decl == nullptr || !ASR::is_a<ASR::Function_t>(*decl) ||
-                transformed.find(decl) == transformed.end() ) {
+            ASR::symbol_t* func_sym = ASRUtils::symbol_get_past_external(x.m_name);
+            if( func_sym != nullptr && ASR::is_a<ASR::Variable_t>(*func_sym) ) {
+                ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(func_sym);
+                func_sym = v->m_type_declaration != nullptr
+                    ? ASRUtils::symbol_get_past_external(v->m_type_declaration)
+                    : nullptr;
+            }
+            if( func_sym != nullptr &&
+                ASR::is_a<ASR::StructMethodDeclaration_t>(*func_sym) ) {
+                func_sym = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::StructMethodDeclaration_t>(func_sym)->m_proc);
+            }
+            if( func_sym == nullptr || !ASR::is_a<ASR::Function_t>(*func_sym) ) {
                 return;
             }
-            ASR::ttype_t* signature = ASR::down_cast<ASR::Function_t>(
-                decl)->m_function_signature;
-            ASR::StructInstanceMember_t& xx =
-                const_cast<ASR::StructInstanceMember_t&>(x);
-            if( ASRUtils::is_pointer(xx.m_type) ) {
-                xx.m_type = ASRUtils::TYPE(ASR::make_Pointer_t(
-                    al, xx.base.base.loc, signature));
-            } else {
-                xx.m_type = signature;
+            ASR::Function_t* func = ASR::down_cast<ASR::Function_t>(func_sym);
+            if( func->m_return_var == nullptr ||
+                !ASR::is_a<ASR::Var_t>(*func->m_return_var) ) {
+                return;
+            }
+            ASR::symbol_t* ret_sym = ASR::down_cast<ASR::Var_t>(
+                func->m_return_var)->m_v;
+            if( ret_sym == nullptr || !ASR::is_a<ASR::Variable_t>(*ret_sym) ) {
+                return;
+            }
+            ASR::ttype_t* new_type = updated_procedure_type(
+                ASR::down_cast<ASR::Variable_t>(ret_sym),
+                x.m_type, x.base.base.loc);
+            if( new_type != nullptr ) {
+                const_cast<ASR::FunctionCall_t&>(x).m_type = new_type;
             }
         }
 
         void visit_Function(const ASR::Function_t& x) {
             ASR::BaseWalkVisitor<UpdateProcedureEntityTypes>::visit_Function(x);
-            // The signature repeats each dummy's type, so a dummy whose type
-            // just changed leaves the two disagreeing. Only those dummies:
-            // every other argument type belongs to the signature as it is.
+            // The signature repeats each dummy's type and the return variable's
+            // type, so any that just changed leave the two disagreeing. Only
+            // those: every other type belongs to the signature as it is.
             ASR::FunctionType_t* ft = ASRUtils::get_FunctionType(x);
-            if( ft->n_arg_types != x.n_args ) {
-                return;
+            if( ft->n_arg_types == x.n_args ) {
+                for( size_t i = 0; i < x.n_args; i++ ) {
+                    if( !ASR::is_a<ASR::Var_t>(*x.m_args[i]) ) {
+                        continue;
+                    }
+                    ASR::symbol_t* arg = ASR::down_cast<ASR::Var_t>(
+                        x.m_args[i])->m_v;
+                    if( arg == nullptr || retyped.find(arg) == retyped.end() ) {
+                        continue;
+                    }
+                    ft->m_arg_types[i] = ASR::down_cast<ASR::Variable_t>(
+                        arg)->m_type;
+                }
             }
-            for( size_t i = 0; i < x.n_args; i++ ) {
-                if( !ASR::is_a<ASR::Var_t>(*x.m_args[i]) ) {
-                    continue;
+            if( x.m_return_var != nullptr &&
+                ASR::is_a<ASR::Var_t>(*x.m_return_var) ) {
+                ASR::symbol_t* ret = ASR::down_cast<ASR::Var_t>(
+                    x.m_return_var)->m_v;
+                if( ret != nullptr && retyped.find(ret) != retyped.end() ) {
+                    ft->m_return_var_type = ASR::down_cast<ASR::Variable_t>(
+                        ret)->m_type;
                 }
-                ASR::symbol_t* arg = ASR::down_cast<ASR::Var_t>(
-                    x.m_args[i])->m_v;
-                if( arg == nullptr || retyped.find(arg) == retyped.end() ) {
-                    continue;
-                }
-                ft->m_arg_types[i] = ASR::down_cast<ASR::Variable_t>(
-                    arg)->m_type;
             }
         }
 };

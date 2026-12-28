@@ -441,6 +441,8 @@ LFORTRAN_API void _lfortran_set_child_io(int32_t unit_num, int32_t is_child);
 LFORTRAN_API void _lfortran_dtio_internal_read_connect(int32_t* unit);
 LFORTRAN_API void _lfortran_dtio_internal_read_rewind(int32_t* unit);
 LFORTRAN_API void _lfortran_dtio_list_directed_skip_blanks(int32_t* unit, int32_t* iostat, int32_t* report_flags);
+LFORTRAN_API void _lfortran_dtio_formatted_read_begin(int32_t* unit);
+LFORTRAN_API void _lfortran_dtio_formatted_read_end(int32_t* unit, int32_t* advance_no);
 LFORTRAN_API void _lfortran_dtio_unformatted_read_begin(int32_t* unit);
 LFORTRAN_API void _lfortran_dtio_unformatted_read_end(int32_t* unit, int32_t* iostat, int32_t* has_iostat);
 LFORTRAN_API void _lfortran_dtio_unformatted_write_begin(int32_t* unit);
@@ -526,7 +528,8 @@ typedef enum {
     LFORTRAN_NML_COMPLEX8,
     LFORTRAN_NML_CHAR,
     LFORTRAN_NML_INT16,
-    LFORTRAN_NML_CHAR_DESC
+    LFORTRAN_NML_CHAR_DESC,
+    LFORTRAN_NML_CHAR_ARRAY_DESC
 } lfortran_nml_type_t;
 
 // An array of a derived type that encloses a namelist item
@@ -710,6 +713,10 @@ LFORTRAN_API void _lfortran_ieee_fmaq(const void *a, const void *b,
                                       const void *c, void *r);
 LFORTRAN_API void _lfortran_ieee_fma10(const void *a, const void *b,
                                        const void *c, void *r);
+LFORTRAN_API void _lfortran_ieee_next_afterq(const void *x, const void *y,
+                                             void *r);
+LFORTRAN_API void _lfortran_ieee_next_after10(const void *x, const void *y,
+                                              void *r);
 
 // Copy-in/copy-out helpers for passing a non-contiguous assumed-type
 // (type(*)) array descriptor to an assumed-size type(*) buf(*) dummy.

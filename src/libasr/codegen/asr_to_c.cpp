@@ -2465,6 +2465,12 @@ R"(    // Initialise Numpy
                     op += "&&";
                 } else if(c->m_operator == ASR::reduction_opType::ReduceOR) {
                     op += "||";
+                } else if(c->m_operator == ASR::reduction_opType::ReduceIAND) {
+                    op += "&";
+                } else if(c->m_operator == ASR::reduction_opType::ReduceIOR) {
+                    op += "|";
+                } else if(c->m_operator == ASR::reduction_opType::ReduceIEOR) {
+                    op += "^";
                 } else {
                     throw CodeGenError("Unsupported OpenMP reduction operator: " +
                         std::to_string((int)c->m_operator));

@@ -186,6 +186,11 @@ public:
     // element types; an allocatable integer array is still an integer array.
     ASR::ttype_t *source_type2 = ASRUtils::extract_type(source_type);
     ASR::ttype_t *dest_type2 = ASRUtils::extract_type(dest_type);
+    if (source_type2->type >= num_types || dest_type2->type >= num_types) {
+      // No implicit cast rules exist for non-intrinsic types (e.g., StructType,
+      // FunctionType, CPtr, EnumType, UnionType, TypeParameter).
+      return;
+    }
     if (source_type2->type == dest_type2->type ||
         ASRUtils::is_same_type_pointer(source_type, dest_type)) {
       int source_kind = ASRUtils::extract_kind_from_ttype_t(source_type2);

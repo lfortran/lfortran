@@ -1946,20 +1946,23 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
         }
 
         void visit_Assignment(const ASR::Assignment_t &x) {
-            if(is_function_call_returning_aggregate_type(x.m_value)) {
-                if (x.m_overloaded) {
-                    // User-defined assignment(=) where the RHS is a function
-                    // call returning an aggregate type.  Visit the overloaded
-                    // SubroutineCall so that any FunctionCall nodes in its
-                    // arguments are replaced with SubroutineCall + temp var
-                    // (the function was already converted to a subroutine in
-                    // Phase 1).  Then emit the overloaded call and drop the
-                    // Assignment.
-                    this->visit_stmt(*x.m_overloaded);
+            if (x.m_overloaded) {
+                // User-defined assignment(=): both target and value are
+                // already arguments of x.m_overloaded.  Visit only
+                // x.m_overloaded so that any FunctionCall nodes in its
+                // arguments (e.g. returning an allocatable string, struct,
+                // or array) are converted to SubroutineCall + temp var once,
+                // rather than being duplicated by also visiting x.m_value
+                // and x.m_target.  Then emit the overloaded call and drop
+                // the Assignment.
+                this->visit_stmt(*x.m_overloaded);
+                if (!remove_original_statement) {
                     pass_result.push_back(al, x.m_overloaded);
-                    remove_original_statement = true;
-                    return;
                 }
+                remove_original_statement = true;
+                return;
+            }
+            if(is_function_call_returning_aggregate_type(x.m_value)) {
                 ASR::Assignment_t& xx = const_cast<ASR::Assignment_t&>(x);
                 if (subroutine_call_from_function(x.base.base.loc, (ASR::stmt_t &)xx)) {
                     return;

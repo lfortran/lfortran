@@ -1725,6 +1725,38 @@ public:
             current_function_dependencies);
     }
 
+    ASR::asr_t* make_dtio_formatted_read_begin_call(ASR::expr_t* unit,
+            const Location& loc) {
+        ASR::symbol_t *proc = import_custom_dtio_procedure(
+            "dtio_formatted_read_begin", loc);
+        Vec<ASR::call_arg_t> args;
+        args.reserve(al, 1);
+        ASR::call_arg_t arg;
+        arg.loc = loc;
+        arg.m_value = unit;
+        args.push_back(al, arg);
+        return ASRUtils::make_SubroutineCall_t_util(al, loc, proc, nullptr,
+            args.p, args.size(), nullptr, nullptr, false, current_scope,
+            current_function_dependencies);
+    }
+
+    ASR::asr_t* make_dtio_formatted_read_end_call(ASR::expr_t* unit,
+            ASR::expr_t* advance_no, const Location& loc) {
+        ASR::symbol_t *proc = import_custom_dtio_procedure(
+            "dtio_formatted_read_end", loc);
+        Vec<ASR::call_arg_t> args;
+        args.reserve(al, 2);
+        ASR::call_arg_t arg;
+        arg.loc = loc;
+        arg.m_value = unit;
+        args.push_back(al, arg);
+        arg.m_value = advance_no;
+        args.push_back(al, arg);
+        return ASRUtils::make_SubroutineCall_t_util(al, loc, proc, nullptr,
+            args.p, args.size(), nullptr, nullptr, false, current_scope,
+            current_function_dependencies);
+    }
+
     ASR::asr_t* make_dtio_unformatted_read_begin_call(ASR::expr_t* unit,
             const Location& loc) {
         ASR::symbol_t *proc = import_custom_dtio_procedure(
@@ -5327,8 +5359,13 @@ public:
         auto make_dtio_i32_unit = [&]() -> ASR::expr_t* {
             ASR::ttype_t* i32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
             ASR::expr_t* u = nullptr;
-            if (dtio_hoisted_unit_sym != nullptr) {
+            if (dtio_internal_unit != nullptr) {
+                u = ASRUtils::EXPR(ASR::make_Var_t(
+                    al, loc, ASR::down_cast<ASR::Var_t>(dtio_internal_unit)->m_v));
+            } else if (dtio_hoisted_unit_sym != nullptr) {
                 u = ASRUtils::EXPR(ASR::make_Var_t(al, loc, dtio_hoisted_unit_sym));
+            } else if (a_unit == nullptr) {
+                u = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 5, i32_type));
             } else if (ASR::is_a<ASR::Var_t>(*a_unit)) {
                 u = ASRUtils::EXPR(ASR::make_Var_t(
                     al, loc, ASR::down_cast<ASR::Var_t>(a_unit)->m_v));
@@ -5348,6 +5385,22 @@ public:
                     i32_type, nullptr, nullptr));
             }
             return u;
+        };
+        auto make_dtio_formatted_advance_no = [&]() -> ASR::expr_t* {
+            ASR::ttype_t* i32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+            int64_t adv_no = 0;
+            if (dtio_internal_unit != nullptr) {
+                adv_no = 1;
+            } else if (a_advance != nullptr &&
+                    ASR::is_a<ASR::StringConstant_t>(*a_advance)) {
+                std::string s = ASR::down_cast<ASR::StringConstant_t>(a_advance)->m_s;
+                std::string low;
+                for (char c : s) {
+                    if (c != ' ') low.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+                }
+                if (low == "no") adv_no = 1;
+            }
+            return ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, adv_no, i32_type));
         };
         auto emit_dtio_unformatted_read_end = [&](bool report_iostat) {
             ASR::ttype_t* i32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
@@ -5658,35 +5711,13 @@ public:
             && a_nml == nullptr && a_unit != nullptr
             && ASRUtils::is_integer(*ASRUtils::type_get_past_allocatable_pointer(
                 ASRUtils::expr_type(a_unit)));
-        bool is_list_directed_dtio_read = _type == AST::decl_stmtType::Read
-            && overloaded_stmt != nullptr && formatted
-            && a_fmt == nullptr && a_nml == nullptr;
+        bool is_formatted_dtio_read = _type == AST::decl_stmtType::Read
+            && overloaded_stmt != nullptr && formatted && a_nml == nullptr;
+        bool is_list_directed_dtio_read = is_formatted_dtio_read
+            && a_fmt == nullptr;
         if (is_list_directed_dtio_read) {
             ASR::ttype_t* i32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
-            ASR::expr_t* skip_unit = nullptr;
-            if (dtio_internal_unit != nullptr) {
-                skip_unit = ASRUtils::EXPR(ASR::make_Var_t(
-                    al, loc, ASR::down_cast<ASR::Var_t>(dtio_internal_unit)->m_v));
-            } else if (dtio_hoisted_unit_sym != nullptr) {
-                skip_unit = ASRUtils::EXPR(ASR::make_Var_t(al, loc, dtio_hoisted_unit_sym));
-            } else if (a_unit != nullptr) {
-                if (ASR::is_a<ASR::Var_t>(*a_unit)) {
-                    skip_unit = ASRUtils::EXPR(ASR::make_Var_t(
-                        al, loc, ASR::down_cast<ASR::Var_t>(a_unit)->m_v));
-                } else if (ASR::is_a<ASR::IntegerConstant_t>(*a_unit)) {
-                    ASR::IntegerConstant_t* ic = ASR::down_cast<ASR::IntegerConstant_t>(a_unit);
-                    skip_unit = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                        al, loc, ic->m_n, ic->m_type));
-                } else {
-                    skip_unit = a_unit;
-                }
-            } else {
-                skip_unit = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 5, i32_type));
-            }
-            if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(skip_unit)) != 4) {
-                skip_unit = ASRUtils::EXPR(ASR::make_Cast_t(
-                    al, loc, skip_unit, ASR::cast_kindType::IntegerToInteger, i32_type, nullptr, nullptr));
-            }
+            ASR::expr_t* skip_unit = make_dtio_i32_unit();
             std::string skip_iostat_name =
                 current_scope->get_unique_name("__lfortran_dtio_skip_iostat");
             ASR::symbol_t* skip_iostat_sym = declare_implicit_variable2(
@@ -5706,8 +5737,12 @@ public:
             ASR::expr_t* ok_test = ASRUtils::EXPR(ASR::make_IntegerCompare_t(
                 al, loc, skip_iostat, ASR::cmpopType::Eq, zero, cmp_type, nullptr));
             Vec<ASR::stmt_t*> then_body;
-            then_body.reserve(al, dtio_iostat_copyback ? 2 : 1);
+            then_body.reserve(al, dtio_iostat_copyback ? 4 : 3);
+            then_body.push_back(al, ASRUtils::STMT(make_dtio_formatted_read_begin_call(
+                make_dtio_i32_unit(), loc)));
             then_body.push_back(al, ASRUtils::STMT(tmp));
+            then_body.push_back(al, ASRUtils::STMT(make_dtio_formatted_read_end_call(
+                make_dtio_i32_unit(), make_dtio_formatted_advance_no(), loc)));
             if (dtio_iostat_copyback) {
                 then_body.push_back(al, make_dtio_iostat_copyback());
             }
@@ -5734,6 +5769,15 @@ public:
                 make_dtio_i32_unit(), loc));
             tmp_vec.push_back(tmp);
             emit_dtio_unformatted_read_end(iostat_explicit || has_read_labels);
+            if (dtio_iostat_copyback) {
+                tmp_vec.push_back((ASR::asr_t*)make_dtio_iostat_copyback());
+            }
+        } else if (is_formatted_dtio_read) {
+            tmp_vec.push_back(make_dtio_formatted_read_begin_call(
+                make_dtio_i32_unit(), loc));
+            tmp_vec.push_back(tmp);
+            tmp_vec.push_back(make_dtio_formatted_read_end_call(
+                make_dtio_i32_unit(), make_dtio_formatted_advance_no(), loc));
             if (dtio_iostat_copyback) {
                 tmp_vec.push_back((ASR::asr_t*)make_dtio_iostat_copyback());
             }
@@ -7829,6 +7873,15 @@ public:
                 new_arg.m_a = array_stmt;
                 new_arg.m_dims = nullptr;
                 new_arg.n_dims = 0;
+            } else {
+                // A constant, an expression or a function reference; with implicit
+                // interfaces an undeclared array is a function reference as well
+                diag.add(Diagnostic(
+                    "an allocate-object must be a declared variable or a structure component",
+                    Level::Error, Stage::Semantic, {
+                        Label("", {array_stmt->base.loc})
+                    }));
+                throw SemanticAbort();
             }
             if( new_arg.m_a ) {
                 check_not_associate_name(new_arg.m_a, "allocated");
@@ -10217,19 +10270,59 @@ public:
         }
     }
 
-    // Whether the array bounds or the character length of a variable of
-    // `function` refer to the variable `variable`.
-    static bool is_used_in_declared_types(const ASR::Function_t &function,
+    // Whether `e` is a chain of non-allocatable, non-pointer, non-polymorphic
+    // struct member accesses rooted at `variable`.
+    static bool is_safe_struct_member_chain(const ASR::expr_t *e,
             const ASR::symbol_t *variable) {
+        if (ASR::is_a<ASR::Var_t>(*e)) {
+            return ASR::down_cast<ASR::Var_t>(e)->m_v == variable;
+        }
+        if (ASR::is_a<ASR::StructInstanceMember_t>(*e)) {
+            const ASR::StructInstanceMember_t *sim =
+                ASR::down_cast<ASR::StructInstanceMember_t>(e);
+            ASR::ttype_t *m_type = sim->m_type;
+            ASR::ttype_t *decl_type = ASRUtils::symbol_type(sim->m_m);
+            if (ASRUtils::is_allocatable(m_type) || ASRUtils::is_pointer(m_type)
+                    || ASRUtils::is_allocatable(decl_type) || ASRUtils::is_pointer(decl_type)
+                    || ASRUtils::is_class_type(
+                        ASRUtils::type_get_past_allocatable_pointer(m_type))
+                    || ASRUtils::is_class_type(
+                        ASRUtils::type_get_past_allocatable_pointer(decl_type))) {
+                return false;
+            }
+            return is_safe_struct_member_chain(sim->m_v, variable);
+        }
+        return false;
+    }
+
+    // Whether the array bounds or the character length of a variable of
+    // `function` refer to `variable` in a way that cannot be evaluated safely
+    // on a local placeholder. For a plain (non-allocatable, non-pointer)
+    // SAVE derived-type placeholder, reading non-allocatable, non-pointer,
+    // non-polymorphic intrinsic components (e.g. `s%n`) is well-defined since
+    // the SAVE placeholder is zero-/default-initialized.
+    static bool is_used_in_declared_types(const ASR::Function_t &function,
+            const ASR::symbol_t *variable, bool is_plain_saved_struct = false) {
         struct FindVariable : public ASR::BaseWalkVisitor<FindVariable> {
             const ASR::symbol_t *variable;
+            bool is_plain_saved_struct;
             bool found = false;
-            FindVariable(const ASR::symbol_t *variable) : variable(variable) {}
+            FindVariable(const ASR::symbol_t *variable, bool is_plain_saved_struct)
+                : variable(variable), is_plain_saved_struct(is_plain_saved_struct) {}
+            void visit_StructInstanceMember(const ASR::StructInstanceMember_t &x) {
+                if (is_plain_saved_struct
+                        && !ASR::is_a<ASR::StructType_t>(
+                            *ASRUtils::extract_type(x.m_type))
+                        && is_safe_struct_member_chain(&x.base, variable)) {
+                    return;
+                }
+                ASR::BaseWalkVisitor<FindVariable>::visit_StructInstanceMember(x);
+            }
             void visit_Var(const ASR::Var_t &x) {
                 found = found || x.m_v == variable;
             }
         };
-        FindVariable finder(variable);
+        FindVariable finder(variable, is_plain_saved_struct);
         for (auto &item : function.m_symtab->get_scope()) {
             if (ASR::is_a<ASR::Variable_t>(*item.second)) {
                 finder.visit_ttype(*ASR::down_cast<ASR::Variable_t>(item.second)->m_type);
@@ -10489,9 +10582,10 @@ public:
                             && !(ASR::is_a<ASR::StructType_t>(*raw_type)
                                 && ASRUtils::struct_needs_finalization(
                                     ASRUtils::get_struct_sym_from_struct_expr(master_function_arg)))
-                            // The master would read the undefined placeholder.
+                            // The master would read an undefined or null placeholder.
                             && !is_used_in_declared_types(*master_function,
-                                ASR::down_cast<ASR::Var_t>(master_function_arg)->m_v)) {
+                                ASR::down_cast<ASR::Var_t>(master_function_arg)->m_v,
+                                ASR::is_a<ASR::StructType_t>(*raw_type))) {
                         // The entry point does not have this dummy argument and does not reference it:
                         // pass a local variable of its type.
                         ASR::Variable_t* master_var = ASR::down_cast<ASR::Variable_t>(
@@ -16528,43 +16622,59 @@ public:
         tmp = ASR::make_FormTeam_t(al, x.base.base.loc, team_number, team, new_index, stat, errmsg);
     }
 
-    // The checks shared by EVENT POST and EVENT WAIT: the event variable
-    // is a scalar of type event_type from iso_fortran_env that is a coarray,
-    // an element of one, or, only if `allow_coindexed`, coindexed.
-    ASR::expr_t* resolve_event_variable(AST::expr_t *ast_event_var,
-            const Location &loc, const std::string &stmt_name, bool allow_coindexed) {
+    // The checks shared by EVENT POST, EVENT WAIT and NOTIFY WAIT: the
+    // variable is a scalar of type event_type (or notify_type, as given by
+    // `type_name`) from iso_fortran_env that is a coarray, a subobject of one
+    // (an element, a component) or, only if `allow_coindexed`, coindexed.
+    ASR::expr_t* resolve_event_notify_variable(AST::expr_t *ast_var,
+            const Location &loc, const std::string &stmt_name, bool allow_coindexed,
+            const std::string &type_name = "event_type") {
+        const std::string var_kind = (type_name == "notify_type") ? "notify" : "event";
         if (!compiler_options.po.coarray) {
             diag.add(Diagnostic(
                 "`" + stmt_name + "` is only supported with --coarray=true",
                 Level::Error, Stage::Semantic, {Label("", {loc})}));
             throw SemanticAbort();
         }
-        visit_expr(*ast_event_var);
-        ASR::expr_t *event_var = ASRUtils::EXPR(tmp);
-        ASR::ttype_t *event_type = ASRUtils::expr_type(event_var);
-        if (ASRUtils::is_array(event_type)
-                || !is_intrinsic_iso_fortran_env_type(event_var, "event_type")) {
+        visit_expr(*ast_var);
+        ASR::expr_t *var = ASRUtils::EXPR(tmp);
+        ASR::ttype_t *type = ASRUtils::expr_type(var);
+        if (ASRUtils::is_array(type)) {
             diag.add(Diagnostic(
-                "event variable of `" + stmt_name + "` must be a scalar of type "
-                "`event_type` from `iso_fortran_env`, found "
-                + ASRUtils::type_to_str_fortran_expr(event_type, event_var),
+                var_kind + " variable of `" + stmt_name + "` must be a scalar, "
+                "found an array",
                 Level::Error, Stage::Semantic,
-                {Label("", {ast_event_var->base.loc})}));
+                {Label("", {ast_var->base.loc})}));
             throw SemanticAbort();
         }
-        ASR::expr_t *base = event_var;
-        if (ASR::is_a<ASR::CoarrayRef_t>(*base)) {
-            if (!allow_coindexed) {
-                diag.add(Diagnostic(
-                    "event variable of `" + stmt_name + "` must not be coindexed",
-                    Level::Error, Stage::Semantic,
-                    {Label("", {ast_event_var->base.loc})}));
-                throw SemanticAbort();
-            }
-            base = ASR::down_cast<ASR::CoarrayRef_t>(base)->m_var;
+        if (!is_intrinsic_iso_fortran_env_type(var, type_name)) {
+            diag.add(Diagnostic(
+                var_kind + " variable of `" + stmt_name + "` must be a scalar of type "
+                "`" + type_name + "` from `iso_fortran_env`, found "
+                + ASRUtils::type_to_str_fortran_expr(type, var),
+                Level::Error, Stage::Semantic,
+                {Label("", {ast_var->base.loc})}));
+            throw SemanticAbort();
         }
-        if (ASR::is_a<ASR::ArrayItem_t>(*base)) {
-            base = ASR::down_cast<ASR::ArrayItem_t>(base)->m_v;
+        // Walk down to the variable that the reference starts from.
+        ASR::expr_t *base = var;
+        while (true) {
+            if (ASR::is_a<ASR::CoarrayRef_t>(*base)) {
+                if (!allow_coindexed) {
+                    diag.add(Diagnostic(
+                        var_kind + " variable of `" + stmt_name + "` must not be coindexed",
+                        Level::Error, Stage::Semantic,
+                        {Label("", {ast_var->base.loc})}));
+                    throw SemanticAbort();
+                }
+                base = ASR::down_cast<ASR::CoarrayRef_t>(base)->m_var;
+            } else if (ASR::is_a<ASR::ArrayItem_t>(*base)) {
+                base = ASR::down_cast<ASR::ArrayItem_t>(base)->m_v;
+            } else if (ASR::is_a<ASR::StructInstanceMember_t>(*base)) {
+                base = ASR::down_cast<ASR::StructInstanceMember_t>(base)->m_v;
+            } else {
+                break;
+            }
         }
         bool is_coarray = false;
         if (ASR::is_a<ASR::Var_t>(*base)) {
@@ -16575,17 +16685,18 @@ public:
         }
         if (!is_coarray) {
             diag.add(Diagnostic(
-                "event variable of `" + stmt_name + "` that is not a coarray "
-                "or an element of one is not supported yet",
+                var_kind + " variable of `" + stmt_name + "` that is not a coarray "
+                "or a part of one is not supported yet",
                 Level::Error, Stage::Semantic,
-                {Label("", {ast_event_var->base.loc})}));
+                {Label("", {ast_var->base.loc})}));
             throw SemanticAbort();
         }
-        return event_var;
+        return var;
     }
 
     // Resolves the STAT= and ERRMSG= of EVENT POST and the STAT=, ERRMSG=
-    // and, if `until_count` is not null, UNTIL_COUNT= of EVENT WAIT.
+    // and, if `until_count` is not null, UNTIL_COUNT= of EVENT WAIT and
+    // NOTIFY WAIT (the grammar gives both the same event-wait-spec-list).
     void resolve_event_specifiers(AST::event_attribute_t **attrs, size_t n_attrs,
             const std::string &stmt_name, ASR::expr_t *&stat, ASR::expr_t *&errmsg,
             ASR::expr_t **until_count) {
@@ -16639,7 +16750,7 @@ public:
     }
 
     void visit_EventPost(const AST::EventPost_t &x) {
-        ASR::expr_t *event_var = resolve_event_variable(x.m_variable,
+        ASR::expr_t *event_var = resolve_event_notify_variable(x.m_variable,
             x.base.base.loc, "event post", true);
         ASR::expr_t *stat = nullptr;
         ASR::expr_t *errmsg = nullptr;
@@ -16648,13 +16759,23 @@ public:
     }
 
     void visit_EventWait(const AST::EventWait_t &x) {
-        ASR::expr_t *event_var = resolve_event_variable(x.m_variable,
+        ASR::expr_t *event_var = resolve_event_notify_variable(x.m_variable,
             x.base.base.loc, "event wait", false);
         ASR::expr_t *until_count = nullptr;
         ASR::expr_t *stat = nullptr;
         ASR::expr_t *errmsg = nullptr;
         resolve_event_specifiers(x.m_spec, x.n_spec, "event wait", stat, errmsg, &until_count);
         tmp = ASR::make_EventWait_t(al, x.base.base.loc, event_var, until_count, stat, errmsg);
+    }
+
+    void visit_NotifyWait(const AST::NotifyWait_t &x) {
+        ASR::expr_t *notify_var = resolve_event_notify_variable(x.m_variable,
+            x.base.base.loc, "notify wait", false, "notify_type");
+        ASR::expr_t *until_count = nullptr;
+        ASR::expr_t *stat = nullptr;
+        ASR::expr_t *errmsg = nullptr;
+        resolve_event_specifiers(x.m_spec, x.n_spec, "notify wait", stat, errmsg, &until_count);
+        tmp = ASR::make_NotifyWait_t(al, x.base.base.loc, notify_var, until_count, stat, errmsg);
     }
 
     void visit_Nullify(const AST::Nullify_t &x) {
@@ -17285,6 +17406,12 @@ public:
                         op = ASR::reduction_opType::ReduceEQV;
                     } else if ( reduction_op == ".neqv." ) {
                         op = ASR::reduction_opType::ReduceNEQV;
+                    } else if ( reduction_op == "iand" ) {
+                        op = ASR::reduction_opType::ReduceIAND;
+                    } else if ( reduction_op == "ior" ) {
+                        op = ASR::reduction_opType::ReduceIOR;
+                    } else if ( reduction_op == "ieor" ) {
+                        op = ASR::reduction_opType::ReduceIEOR;
                     } else {
                         diag.add(Diagnostic(
                             "The reduction operator "+ reduction_op
@@ -17436,6 +17563,22 @@ public:
                             if (!ASRUtils::is_logical(*var_type)) {
                                 diag.add(Diagnostic(
                                     "reduction variable must be of type logical, found "
+                                    + ASRUtils::type_to_str_with_kind(var_type, vars[k]),
+                                    Level::Error, Stage::Semantic, {
+                                        Label("", {loc})
+                                    }));
+                                throw SemanticAbort();
+                            }
+                        }
+                    } else if (op == ASR::reduction_opType::ReduceIAND
+                            || op == ASR::reduction_opType::ReduceIOR
+                            || op == ASR::reduction_opType::ReduceIEOR) {
+                        for (size_t k = 0; k < vars.size(); k++) {
+                            ASR::ttype_t* var_type = ASRUtils::type_get_past_allocatable_pointer(
+                                ASRUtils::expr_type(vars[k]));
+                            if (!ASRUtils::is_integer(*var_type)) {
+                                diag.add(Diagnostic(
+                                    "reduction variable must be of type integer, found "
                                     + ASRUtils::type_to_str_with_kind(var_type, vars[k]),
                                     Level::Error, Stage::Semantic, {
                                         Label("", {loc})

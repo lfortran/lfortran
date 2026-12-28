@@ -11228,7 +11228,10 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
             llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), (int) ttype->type + kind),
             llvm_utils->i8_ptr));
 
-        llvm::Type* llvm_type = llvm_utils->get_type_from_ttype_t_util(nullptr, ttype, module);
+        ASR::ttype_t* extracted = ASRUtils::extract_type(ttype);
+        llvm::Type* llvm_type = ASRUtils::is_character(*extracted)
+            ? llvm_utils->string_descriptor
+            : llvm_utils->get_type_from_ttype_t_util(nullptr, ttype, module);
         uint64_t type_size = llvm::DataLayout(module->getDataLayout()).getTypeAllocSize(llvm_type);
         type_info_member_values.push_back(
             llvm::ConstantExpr::getIntToPtr(
@@ -11259,6 +11262,20 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
 
     void LLVMStruct::create_vtab_for_intrinsic_type(ASR::ttype_t* ttype, int kind, llvm::Module* module)
     {
+        // Unlimited polymorphic character values always use DescriptorString
+        // storage in their shared vtable, type-info, copy, allocate, and
+        // finalize helpers, even when vtable creation is first triggered by a
+        // CChar string (e.g. from StringArraySinglePointer).
+        ASR::String_t normalized_str;
+        ASR::ttype_t* extracted = ASRUtils::extract_type(ttype);
+        if (ASR::is_a<ASR::String_t>(*extracted) &&
+                ASR::down_cast<ASR::String_t>(extracted)->m_physical_type !=
+                    ASR::string_physical_typeType::DescriptorString) {
+            normalized_str = *ASR::down_cast<ASR::String_t>(extracted);
+            normalized_str.m_physical_type = ASR::string_physical_typeType::DescriptorString;
+            ttype = &normalized_str.base;
+        }
+
         create_type_info_for_intrinsic_type(ttype, kind, module);
 
         std::vector<llvm::Constant*> slots;
@@ -11706,7 +11723,9 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
             argsVec.push_back(&arg);
         }
         type = ASRUtils::extract_type(type);
-        llvm::Type *llvm_type = llvm_utils->get_type_from_ttype_t_util(type, nullptr, module);
+        llvm::Type *llvm_type = ASRUtils::is_character(*type)
+            ? llvm_utils->string_descriptor
+            : llvm_utils->get_type_from_ttype_t_util(type, nullptr, module);
         llvm::Value *src = builder->CreateBitCast(argsVec[0], llvm_type->getPointerTo());
         llvm::Value *dst = builder->CreateBitCast(argsVec[1], llvm_type->getPointerTo());
         if (ASRUtils::is_character(*type)) {
@@ -11789,7 +11808,9 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
         store_intrinsic_type_vptr(ttype, kind, wrapper_typed, module);
 
         // Allocate data buffer for the intrinsic type
-        llvm::Type* data_type = llvm_utils->get_type_from_ttype_t_util(ttype, nullptr, module);
+        llvm::Type* data_type = ASRUtils::is_character(*ttype)
+            ? llvm_utils->string_descriptor
+            : llvm_utils->get_type_from_ttype_t_util(ttype, nullptr, module);
         int64_t data_size = data_layout.getTypeAllocSize(data_type);
         int64_t data_alloc_size = data_size ? data_size : 1;
         llvm::Value* data_malloc_size = llvm::ConstantInt::get(

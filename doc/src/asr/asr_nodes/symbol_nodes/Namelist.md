@@ -8,7 +8,7 @@ A namelist group.
 
 ```text
 Namelist(symbol_table parent_symtab, identifier group_name,
-    symbol* var_list)
+    symbol* var_list, access access)
 ```
 
 ### Arguments
@@ -18,6 +18,7 @@ Namelist(symbol_table parent_symtab, identifier group_name,
 | `parent_symtab` | the symbol table this group is stored in. |
 | `group_name` | the name of the group, the name written in `nml=name`. |
 | `var_list` | the variables of the group, in declaration order. |
+| `access` | whether the group is `Public` or `Private` in its module. |
 
 ### Return values
 
@@ -45,6 +46,7 @@ run time.
     (SymbolRef 1 "x")
     (SymbolRef 1 "y")
   ]
+  :access :Public
 )
 ```
 

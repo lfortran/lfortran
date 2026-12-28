@@ -2290,6 +2290,14 @@ filename = "errors/allocated_05.f90"
 run = true
 
 [[test]]
+filename = "errors/allocated_member_01.f90"
+run = true
+
+[[test]]
+filename = "errors/allocated_member_02.f90"
+run = true
+
+[[test]]
 filename = "finalize_01.f90"
 pass = "intent_out_deallocate"
 llvm = true
@@ -4256,9 +4264,14 @@ filename = "errors/continue_compilation_coarrays.f90"
 semantics_only_cc = true
 
 [[test]]
-filename = "errors/continue_compilation_coarrays_atomic.f90"
-options = "--coarray=true --continue-compilation"
-asr = true
+filename = "errors/continue_compilation_coarrays_semantics.f90"
+options = "--coarray=true"
+semantics_only_cc = true
+
+[[test]]
+filename = "errors/continue_compilation_coarrays_components.f90"
+options = "--coarray=true"
+semantics_only_cc = true
 
 [[test]]
 filename = "errors/continue_compilation_ff_1.f"
@@ -7265,43 +7278,8 @@ filename = "errors/coarray_02.f90"
 asr = true
 
 [[test]]
-filename = "errors/coarray_event_01.f90"
-asr = true
-options = "--coarray=true"
-
-[[test]]
-filename = "errors/coarray_event_02.f90"
-asr = true
-options = "--coarray=true"
-
-[[test]]
 filename = "errors/coarray_event_03.f90"
 asr = true
-
-[[test]]
-filename = "errors/coarray_event_04.f90"
-asr = true
-options = "--coarray=true"
-
-[[test]]
-filename = "errors/get_team_01.f90"
-asr = true
-options = "--coarray=true"
-
-[[test]]
-filename = "errors/get_team_02.f90"
-asr = true
-options = "--coarray=true"
-
-[[test]]
-filename = "errors/get_team_03.f90"
-asr = true
-options = "--coarray=true"
-
-[[test]]
-filename = "errors/get_team_04.f90"
-asr = true
-options = "--coarray=true"
 
 [[test]]
 filename = "errors/atomic_01.f90"
@@ -8256,6 +8234,13 @@ options = "--coarray=true"
 
 [[test]]
 filename = "coarray_events_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+[[test]]
+filename = "coarray_notify_01.f90"
+fmt = true
 fortran = true
 pass = "coarray"
 options = "--coarray=true"
@@ -9476,3 +9461,8 @@ asr = true
 filename = "errors/format_l_width_f23_01.f90"
 semantics_only_cc = true
 options = "--std=f23"
+
+[[test]]
+filename = "errors/c_ptr_assign_mismatch.f90"
+semantics_only_cc = true
+

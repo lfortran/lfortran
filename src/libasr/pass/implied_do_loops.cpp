@@ -2845,10 +2845,12 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
         // One variable, and the components selected from it. An empty
         // `members` is the whole variable. `pointer_component` is set when a
         // selected component has the POINTER attribute: that component's
-        // target may be any object, or any component of this one.
+        // target may be any compatible target object, or any compatible
+        // component of this one. `type` is the type of the designated object.
         struct StorageRef {
             ASR::symbol_t *root = nullptr;
             std::vector<ASR::symbol_t*> members;
+            ASR::ttype_t *type = nullptr;
             bool pointer_component = false;
         };
 
@@ -2879,6 +2881,7 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
         // element, section, component or substring, or has a vector subscript.
         static bool decode_data_designator(ASR::expr_t *e, StorageRef &ref,
                 std::vector<ASR::expr_t*> &indices) {
+            ASR::ttype_t *orig_type = e ? ASRUtils::expr_type(e) : nullptr;
             std::vector<ASR::symbol_t*> members;
             bool pointer_component = false;
             while (e) {
@@ -2887,6 +2890,7 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                         down_cast<ASR::Var_t>(e)->m_v);
                     std::reverse(members.begin(), members.end());
                     ref.members = members;
+                    ref.type = orig_type;
                     ref.pointer_component = pointer_component;
                     return true;
                 } else if (is_a<ASR::ArrayItem_t>(*e)) {
@@ -2949,21 +2953,108 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 (uc != vc || !is_member(uc, a) || !is_member(vc, b));
         }
 
+        // Whether two types are distinct intrinsic types (or distinct kinds
+        // of the same intrinsic type) that cannot alias through Fortran
+        // pointer association. Real(k) and Complex(k) of the same kind can
+        // alias via %re / %im.
+        static bool intrinsic_types_disjoint(ASR::ttype_t *a, ASR::ttype_t *b) {
+            if (!a || !b) return false;
+            ASR::ttype_t *ta = ASRUtils::extract_type(a);
+            ASR::ttype_t *tb = ASRUtils::extract_type(b);
+            auto is_intrinsic = [](ASR::ttype_t *t) {
+                return is_a<ASR::Integer_t>(*t) || is_a<ASR::Real_t>(*t) ||
+                    is_a<ASR::Complex_t>(*t) || is_a<ASR::Logical_t>(*t) ||
+                    is_a<ASR::String_t>(*t);
+            };
+            if (!is_intrinsic(ta) || !is_intrinsic(tb)) return false;
+            if (ta->type == tb->type) {
+                return ASRUtils::extract_kind_from_ttype_t(ta) !=
+                    ASRUtils::extract_kind_from_ttype_t(tb);
+            }
+            if ((is_a<ASR::Real_t>(*ta) && is_a<ASR::Complex_t>(*tb)) ||
+                    (is_a<ASR::Complex_t>(*ta) && is_a<ASR::Real_t>(*tb))) {
+                return ASRUtils::extract_kind_from_ttype_t(ta) !=
+                    ASRUtils::extract_kind_from_ttype_t(tb);
+            }
+            return true;
+        }
+
+        // Whether `ref` could be the target of a Fortran POINTER component.
+        // A local non-TARGET, non-POINTER variable not in a COMMON block
+        // cannot be pointed to by any Fortran pointer component.
+        static bool may_be_pointer_target(const StorageRef &ref) {
+            if (ref.pointer_component) return true;
+            if (!ref.root || !is_a<ASR::Variable_t>(*ref.root)) return true;
+            ASR::Variable_t *v = down_cast<ASR::Variable_t>(ref.root);
+            if (is_a<ASR::Pointer_t>(*v->m_type) || v->m_target_attr ||
+                    ASRUtils::get_common_block(v) != nullptr) {
+                return true;
+            }
+            if (v->m_intent != ASR::intentType::Local) {
+                return true;
+            }
+            SymbolTable *scope = v->m_parent_symtab;
+            if (scope == nullptr || scope->asr_owner == nullptr ||
+                    is_a<ASR::unit_t>(*scope->asr_owner)) {
+                return true;
+            }
+            if (is_a<ASR::symbol_t>(*scope->asr_owner) &&
+                    is_a<ASR::Module_t>(*down_cast<ASR::symbol_t>(scope->asr_owner))) {
+                return true;
+            }
+            return false;
+        }
+
+        // Whether a reference `ptr_ref` that traverses a Fortran POINTER
+        // component may alias `other` through that pointer's target.
+        // Unlike root pointer variables (which also represent ASSOCIATE and
+        // EQUIVALENCE in ASR), a derived-type POINTER component is always a
+        // Fortran pointer and can only associate with a compatible target.
+        static bool pointer_component_may_alias(const StorageRef &ptr_ref,
+                const StorageRef &other) {
+            if (!may_be_pointer_target(other)) return false;
+            bool other_may_type_pun = false;
+            if (other.root && is_a<ASR::Variable_t>(*other.root)) {
+                ASR::Variable_t *v = down_cast<ASR::Variable_t>(other.root);
+                if (ASRUtils::get_common_block(v) != nullptr ||
+                        (other.members.empty() && is_a<ASR::Pointer_t>(*v->m_type))) {
+                    other_may_type_pun = true;
+                }
+            }
+            if (!other_may_type_pun &&
+                    intrinsic_types_disjoint(ptr_ref.type, other.type)) {
+                return false;
+            }
+            return true;
+        }
+
         // Whether defining `item` can change a value `use` reads. The same
         // variable overlaps when one component path is a prefix of the other.
-        // A pointer component may target any component of its parent, and any
-        // other variable. A different variable overlaps when the variables
-        // themselves may share storage, or when a component of the item may
-        // (a pointer or target component, compared with that variable).
+        // A pointer component may target any compatible target object. A
+        // different variable overlaps when the variables themselves may share
+        // storage, or when a non-pointer component of the item may (a target
+        // component, compared with that variable).
         static bool storage_refs_conflict(const StorageRef &item, const StorageRef &use) {
-            if (item.pointer_component) return true;
+            if (item.root == use.root &&
+                    component_paths_overlap(item.members, use.members)) {
+                return true;
+            }
+            if (item.pointer_component && pointer_component_may_alias(item, use)) {
+                return true;
+            }
+            if (use.pointer_component && pointer_component_may_alias(use, item)) {
+                return true;
+            }
             if (item.root == use.root) {
-                if (use.pointer_component) return true;
-                return component_paths_overlap(item.members, use.members);
+                return false;
             }
             if (may_share_storage(item.root, use.root)) return true;
             for (ASR::symbol_t *m : item.members) {
-                if (may_share_storage(m, use.root)) return true;
+                if (is_a<ASR::Variable_t>(*m) &&
+                        !is_a<ASR::Pointer_t>(*down_cast<ASR::Variable_t>(m)->m_type) &&
+                        may_share_storage(m, use.root)) {
+                    return true;
+                }
             }
             return false;
         }

@@ -112,7 +112,11 @@ __device__ inline int _lcompilers_ibits_i32_gpu_55(int x, int y, int z) {
     if ((z == 32)) {
         _lcompilers_ibits_i32 = x;
     } else {
-        _lcompilers_ibits_i32 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+        if ((z == 0)) {
+            _lcompilers_ibits_i32 = 0;
+        } else {
+            _lcompilers_ibits_i32 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+        }
     }
     return _lcompilers_ibits_i32;
 }
@@ -310,7 +314,11 @@ __device__ inline int _lcompilers_ibits_i321_gpu_60(int x, int y, int z) {
     if ((z == 32)) {
         _lcompilers_ibits_i321 = x;
     } else {
-        _lcompilers_ibits_i321 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+        if ((z == 0)) {
+            _lcompilers_ibits_i321 = 0;
+        } else {
+            _lcompilers_ibits_i321 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+        }
     }
     return _lcompilers_ibits_i321;
 }
@@ -591,7 +599,11 @@ __device__ inline int _lcompilers_ibits_i322_gpu_65(int x, int y, int z) {
     if ((z == 32)) {
         _lcompilers_ibits_i322 = x;
     } else {
-        _lcompilers_ibits_i322 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+        if ((z == 0)) {
+            _lcompilers_ibits_i322 = 0;
+        } else {
+            _lcompilers_ibits_i322 = ((x >> ((int)y)) & (~((-1 << ((int)z)))));
+        }
     }
     return _lcompilers_ibits_i322;
 }

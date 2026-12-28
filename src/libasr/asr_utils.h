@@ -2987,6 +2987,11 @@ static inline std::pair<int64_t, int64_t> compute_struct_member_size_align(
                 return {40 + 24 * n_dims, 8};
             }
         }
+        if (ASR::is_a<ASR::String_t>(*inner) &&
+                ASR::down_cast<ASR::String_t>(inner)->m_physical_type ==
+                    ASR::string_physical_typeType::DescriptorString) {
+            return {16, 8};
+        }
         return {8, 8};
     }
     return compute_type_size_align(member_type);
@@ -3023,6 +3028,10 @@ int64_t get_type_byte_size(ASR::ttype_t* type);
 // declared type symbol (see get_struct_expr_byte_size): its type alone does
 // not say whether its character components are stored inline.
 int64_t get_expr_element_byte_size(ASR::expr_t* expr);
+
+// Byte size of `expr` (element size * element count for a fixed-size array,
+// or the element size for a scalar), or -1 when not known at compile time.
+int64_t get_expr_byte_size(ASR::expr_t* expr);
 
 inline int extract_n_dims_from_ttype(ASR::ttype_t *x) {
     ASR::dimension_t* m_dims_temp = nullptr;
@@ -5012,6 +5021,11 @@ class SymbolDuplicator {
             for (size_t i = 0; i < x.n_procs; i++) {
                 x.m_procs[i] = remap(x.m_procs[i]);
             }
+        }
+
+        void visit_StructMethodDeclaration(const ASR::StructMethodDeclaration_t &x) {
+            const_cast<ASR::StructMethodDeclaration_t&>(x).m_proc =
+                remap(x.m_proc);
         }
     };
 

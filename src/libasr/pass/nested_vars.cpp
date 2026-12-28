@@ -804,7 +804,7 @@ public:
             ASRUtils::symbol_name(nml), false);
         ASR::symbol_t *copy = ASR::down_cast<ASR::symbol_t>(ASR::make_Namelist_t(
             al, nml->base.loc, scope, group->m_group_name, var_list.p,
-            var_list.size()));
+            var_list.size(), group->m_access));
         scope->add_symbol(name, copy);
         child.namelists[nml] = copy;
         nml = copy;

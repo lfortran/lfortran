@@ -7344,13 +7344,13 @@ contains
     end subroutine
 end module
 
-! The bounds of `w` depend on `p`, which the procedure itself does not have.
+! The bounds of `w` depend on allocatable `p`, which the procedure itself does not have.
 subroutine cc1_entry_bounds(k)  ! {Error} Argument type not supported yet
     type :: t
         integer :: n
     end type
     integer :: k
-    type(t) :: p
+    type(t), allocatable :: p
     integer :: w(p%n)
     k = 1
     return
@@ -7756,4 +7756,85 @@ subroutine cc1_equivalence_substring_common()
     common /cc1_eq_sub/ s
     equivalence (s(2:9), a)  ! {Error} Substring end index exceeds the string length
     equivalence (s(:n), b)  ! {Error} the bounds of a substring in EQUIVALENCE must be constant
+end subroutine
+
+! Private namelists cannot be imported by USE ONLY (direct or re-exported).
+module cc1_priv_nml_direct_m
+    implicit none
+    integer :: a = 1, b = 2
+    private :: nml_before
+    namelist /nml_before/ a
+    namelist /nml_after/ b
+    private :: nml_after
+end module
+
+module cc1_priv_nml_default_m
+    implicit none
+    private
+    integer :: a = 1
+    namelist /nml_dflt/ a
+end module
+
+module cc1_priv_nml_pub_m
+    implicit none
+    integer :: a = 1, b = 2
+    namelist /nml_pub/ a
+    namelist /nml_pub2/ b
+end module
+
+module cc1_priv_nml_reexport_named
+    use cc1_priv_nml_pub_m, only: nml_pub, nml_alias => nml_pub2
+    private :: nml_pub, nml_alias
+end module
+
+module cc1_priv_nml_reexport_default
+    use cc1_priv_nml_pub_m, only: nml_pub
+    private
+end module
+
+subroutine cc1_priv_nml_use_direct_before()
+    use cc1_priv_nml_direct_m, only: nml_before  ! {Error} Private namelist `nml_before` cannot be imported
+end subroutine
+
+subroutine cc1_priv_nml_use_direct_after()
+    use cc1_priv_nml_direct_m, only: nml_after  ! {Error} Private namelist `nml_after` cannot be imported
+end subroutine
+
+subroutine cc1_priv_nml_use_default()
+    use cc1_priv_nml_default_m, only: nml_dflt  ! {Error} Private namelist `nml_dflt` cannot be imported
+end subroutine
+
+subroutine cc1_priv_nml_use_reexport_named()
+    use cc1_priv_nml_reexport_named, only: nml_pub  ! {Error} Private namelist `nml_pub` cannot be imported
+end subroutine
+
+subroutine cc1_priv_nml_use_reexport_renamed()
+    use cc1_priv_nml_reexport_named, only: nml_alias  ! {Error} Private namelist `nml_alias` cannot be imported
+end subroutine
+
+subroutine cc1_priv_nml_use_reexport_default()
+    use cc1_priv_nml_reexport_default, only: nml_pub  ! {Error} Private namelist `nml_pub` cannot be imported
+end subroutine
+
+subroutine cc1_sizeof_assumed_size(x)
+    use iso_c_binding, only: c_int, c_sizeof
+    integer(c_int), intent(in) :: x(*)
+    print *, sizeof(x)  ! {Error} argument of `sizeof` must not be an assumed-size array
+    print *, c_sizeof(x)  ! {Error} argument of `c_sizeof` must not be an assumed-size array
+    print *, sizeof(x(1:2)), c_sizeof(x(1))
+end subroutine cc1_sizeof_assumed_size
+
+! An allocate-object that is not a variable
+subroutine cc1_allocate_object()
+    implicit none
+    integer :: ierr
+    real :: z(3)
+    allocate(cc1_af(3), stat=ierr)  ! {Error} an allocate-object must be a declared variable or a structure component
+    allocate(size(z))  ! {Error} an allocate-object must be a declared variable or a structure component
+contains
+    function cc1_af(n) result(r)
+        integer, intent(in) :: n
+        real, allocatable :: r(:)
+        allocate(r(n))
+    end function
 end subroutine

@@ -269,6 +269,7 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 %token <string> KW_ERRMSG
 %token <string> KW_ERROR
 %token <string> KW_EVENT
+%token <string> KW_NOTIFY
 %token <string> KW_EXIT
 %token <string> KW_EXTENDS
 %token <string> KW_EXTENSIBLE
@@ -398,6 +399,7 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 
 %type <ast> designator
 %type <ast> file_unit_expr
+%type <ast> read_format_expr
 %type <ast> signed_numeric_constant
 %type <ast> expr
 %type <ast> array_ctor_type_spec
@@ -556,6 +558,7 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 %type <ast> error_stop_statement
 %type <ast> event_post_statement
 %type <ast> event_wait_statement
+%type <ast> notify_wait_statement
 %type <ast> sync_all_statement
 %type <ast> sync_images_statement
 %type <ast> sync_memory_statement
@@ -962,6 +965,8 @@ procedure_list
 final_procedure_stmt
     : KW_FINAL "::" id_list sep {
         $$ = FINAL_SUBROUTINE_NAMES($3, TRIVIA_AFTER($4, @$), @$); }
+    | KW_FINAL id_list sep {
+        $$ = FINAL_SUBROUTINE_NAMES($2, TRIVIA_AFTER($3, @$), @$); }
     ;
 
 procedure_decl
@@ -1954,6 +1959,7 @@ other_single_line_statement
     | error_stop_statement
     | event_post_statement
     | event_wait_statement
+    | notify_wait_statement
     | exit_statement
     | forall_statement_single
     | format_statement
@@ -2103,15 +2109,38 @@ write_statement
     | KW_WRITE "(" write_arg_list ")" { $$ = WRITE0($3, @$); }
     ;
 
+read_format_expr
+    : designator { $$ = $1; }
+    | TK_INTEGER { $$ = INTEGER($1, @$); }
+    | TK_STRING { $$ = STRING($1, @$); }
+    | read_format_expr "+" expr { $$ = ADD($1, $3, @$); }
+    | read_format_expr "-" expr { $$ = SUB($1, $3, @$); }
+    | read_format_expr "*" expr { $$ = MUL($1, $3, @$); }
+    | read_format_expr "/" expr { $$ = DIV($1, $3, @$); }
+    | read_format_expr "**" expr { $$ = POW($1, $3, @$); }
+    | read_format_expr "//" expr { $$ = STRCONCAT($1, $3, @$); }
+    | read_format_expr "==" expr { $$ = EQ($1, $3, @$); }
+    | read_format_expr "/=" expr { $$ = NE($1, $3, @$); }
+    | read_format_expr "<" expr { $$ = LT($1, $3, @$); }
+    | read_format_expr "<=" expr { $$ = LE($1, $3, @$); }
+    | read_format_expr ">" expr { $$ = GT($1, $3, @$); }
+    | read_format_expr ">=" expr { $$ = GE($1, $3, @$); }
+    | read_format_expr ".and." expr { $$ = AND($1, $3, @$); }
+    | read_format_expr ".or." expr { $$ = OR($1, $3, @$); }
+    | read_format_expr ".xor." expr { $$ = XOR($1, $3, @$); }
+    | read_format_expr ".eqv." expr { $$ = EQV($1, $3, @$); }
+    | read_format_expr ".neqv." expr { $$ = NEQV($1, $3, @$); }
+    | read_format_expr TK_DEF_OP expr { $$ = DEFOP($1, $2, $3, @$); }
+    ;
+
 read_statement
     : KW_READ "(" write_arg_list ")" expr_list { $$ = READ($3, $5, @$); }
     | KW_READ "(" write_arg_list ")" "," expr_list { $$ = READ($3, $6, @$); }
     | KW_READ "(" write_arg_list ")" { $$ = READ0($3, @$); }
-    | KW_READ TK_INTEGER "," expr_list { $$ = READ2($2, $4, @$); }
     | KW_READ "*" "," expr_list_opt { $$ = READ3($4, @$); }
     | KW_READ "*" { $$ = READ6(@$); }
-    | KW_READ TK_INTEGER { $$ = READ4($2, @$); }
-    | KW_READ TK_STRING "," expr_list { $$ = READ5($2, $4, @$); }
+    | KW_READ read_format_expr "," expr_list { $$ = READ2($2, $4, @$); }
+    | KW_READ read_format_expr { $$ = READ4($2, @$); }
     ;
 
 nullify_statement
@@ -2619,6 +2648,13 @@ event_post_statement
             $$ = EVENT_POST1($4, $6, @$); }
     ;
 
+notify_wait_statement
+    : KW_NOTIFY KW_WAIT "(" expr ")" {
+            $$ = NOTIFY_WAIT($4, @$); }
+    | KW_NOTIFY KW_WAIT "(" expr "," event_wait_spec_list ")" {
+            $$ = NOTIFY_WAIT1($4, $6, @$); }
+    ;
+
 event_wait_statement
     : KW_EVENT KW_WAIT "(" expr ")" {
             $$ = EVENT_WAIT($4, @$); }
@@ -3047,6 +3083,7 @@ id
     | KW_ERRMSG { $$ = SYMBOL($1, @$); }
     | KW_ERROR { $$ = SYMBOL($1, @$); }
     | KW_EVENT { $$ = SYMBOL($1, @$); }
+    | KW_NOTIFY { $$ = SYMBOL($1, @$); }
     | KW_EXIT { $$ = SYMBOL($1, @$); }
     | KW_EXTENDS { $$ = SYMBOL($1, @$); }
     | KW_EXTENSIBLE { $$ = SYMBOL($1, @$); }
