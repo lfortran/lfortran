@@ -123,3 +123,15 @@ semantic error: `until_count` argument of `notify wait` must be a scalar integer
    |
 59 |     notify wait(n, until_count=1.5)
    |                    ^^^^^^^^^^^^^^^ 
+
+semantic error: variable `not_coarray_e` of type `event_type` must be a coarray
+  --> tests/errors/continue_compilation_coarrays_semantics.f90:63:29
+   |
+63 |         type(event_type) :: not_coarray_e
+   |                             ^^^^^^^^^^^^^ 
+
+semantic error: variable `not_coarray_n` of type `notify_type` must be a coarray
+  --> tests/errors/continue_compilation_coarrays_semantics.f90:64:30
+   |
+64 |         type(notify_type) :: not_coarray_n
+   |                              ^^^^^^^^^^^^^ 

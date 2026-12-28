@@ -57,4 +57,10 @@ program continue_compilation_coarrays_semantics
     notify wait(n, count=1)
     ! until_count is not an integer
     notify wait(n, until_count=1.5)
+
+    ! not coarrays (F2023 C1604 and C1612)
+    block
+        type(event_type) :: not_coarray_e
+        type(notify_type) :: not_coarray_n
+    end block
 end program

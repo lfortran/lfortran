@@ -17170,14 +17170,14 @@ public:
                             Label("", {pass_attribute->base.loc})
                         }));
                 }
-                // F2023 C1604 and C1612: a named variable of type EVENT_TYPE or
-                // NOTIFY_TYPE shall be a coarray. Only the variables of a
+                // F2023 C1604/C1608/C1612: a named variable with declared type
+                // {EVENT,LOCK,NOTIFY}_TYPE must be a coarray. Only the variables of a
                 // scoping unit are checked, not the components, the dummy
                 // arguments and the function results.
                 if (!is_derived_type && !is_argument && corank == 0
                         && s_intent == ASRUtils::intent_local
                         && type_declaration != nullptr) {
-                    for (const char *tn : {"event_type", "notify_type"}) {
+                    for (const char *tn : {"event_type", "notify_type", "lock_type"}) {
                         if (ASRUtils::is_iso_fortran_env_type_symbol(
                                 current_scope, type_declaration, tn)) {
                             diag.add(Diagnostic(
