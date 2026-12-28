@@ -10275,6 +10275,7 @@ RUN(NAME bindc_source_value_01 LABELS gfortran llvm c fortran)
 RUN(NAME bindc_value_param_component_01 LABELS gfortran llvm)
 
 RUN(NAME derived_types_array_const_item_01 LABELS gfortran llvm)
+RUN(NAME derived_types_array_const_item_02 LABELS gfortran llvm)
 RUN(NAME derived_types_array_const_mod_01 LABELS gfortran llvm
     EXTRAFILES derived_types_array_const_mod_01_m1.f90 derived_types_array_const_mod_01_m2.f90
     EXTRA_ARGS --separate-compilation)
