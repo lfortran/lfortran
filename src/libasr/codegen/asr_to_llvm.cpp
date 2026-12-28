@@ -7762,7 +7762,13 @@ public:
                                                     false, check_for_bounds, array_name, infile);
             } else {
                 llvm::Type* type;
-                bool is_array_const_ptr = ASR::is_a<ASR::ArrayConstant_t>(*x.m_v) &&
+                ASR::expr_t* mv_val = (!ASR::is_a<ASR::Var_t>(*x.m_v) &&
+                    !ASR::is_a<ASR::ArrayPhysicalCast_t>(*x.m_v))
+                    ? ASRUtils::expr_value(x.m_v) : nullptr;
+                bool is_array_const_ptr = (ASR::is_a<ASR::ArrayConstant_t>(*x.m_v) ||
+                    (array_t->m_physical_type == ASR::array_physical_typeType::FixedSizeArray &&
+                     (ASR::is_a<ASR::ArrayConstructor_t>(*x.m_v) ||
+                      (mv_val && ASR::is_a<ASR::ArrayConstant_t>(*mv_val))))) &&
                     !ASRUtils::is_character(*x_mv_type);
                 bool is_fixed_size = !is_array_const_ptr && (
                     array_t->m_physical_type == ASR::array_physical_typeType::FixedSizeArray ||
