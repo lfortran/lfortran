@@ -42,7 +42,7 @@ jobs:
       # as `pixi run -e llvm<N> ...` does locally. Activating it puts its
       # tools (Clang, fpm, CMake, sccache) on PATH for ccache-action and the
       # test scripts.
-      - uses: prefix-dev/setup-pixi@v0.11.3
+      - uses: prefix-dev/setup-pixi@v0.11.4
         with:
           pixi-version: v0.83.0
           environments: llvm${{ matrix.llvm-version }}
