@@ -7491,6 +7491,11 @@ RUN(NAME cpp_pre_185 LABELS gfortran llvm_omp
     EXTRA_ARGS --cpp
     GFORTRAN_ARGS -cpp -fopenmp)
 
+# No gfortran label: gfortran -cpp runs in traditional mode where character
+# constants in #if expressions are not reliably supported
+RUN(NAME cpp_pre_186 LABELS llvm
+    EXTRA_ARGS --cpp)
+
 RUN(NAME cpp_pre_175 LABELS gfortran llvm
     EXTRA_ARGS --cpp
     INCLUDE_PATH cpp_pre_175_include

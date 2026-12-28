@@ -115,6 +115,7 @@ enum class PPTokenKind {
     Eof,
     Name,
     Integer,
+    Char,
     String,
     Space,
     Newline,
