@@ -36504,8 +36504,7 @@ public:
                     diag.add(Diagnostic(
                         "a coindexed reference to this associate name of a coarray is not supported yet",
                         Level::Error, Stage::Semantic,
-                        {Label("`" + var_name + "` is associated with a selector that contains a coarray "
-                            "and a non-constant subscript, which is not supported yet", {loc})}));
+                        {Label("`" + var_name + "` is associated with a coarray selector using unsupported array subscripts", {loc})}));
                     throw SemanticAbort();
                 }
             }

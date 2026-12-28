@@ -398,13 +398,13 @@ semantic error: a coindexed reference to this associate name of a coarray is not
    --> tests/errors/continue_compilation_coarrays.f90:199:22
     |
 199 |             print *, k[1] ! error, the subscript `i` is not constant, which is not supported yet
-    |                      ^^^^ `k` is associated with a selector that contains a coarray and a non-constant subscript, which is not supported yet
+    |                      ^^^^ `k` is associated with a coarray selector using unsupported array subscripts
 
 semantic error: a coindexed reference to this associate name of a coarray is not supported yet
    --> tests/errors/continue_compilation_coarrays.f90:206:22
     |
 206 |             print *, r(1)[1]
-    |                      ^^^^^^^ `r` is associated with a selector that contains a coarray and a non-constant subscript, which is not supported yet
+    |                      ^^^^^^^ `r` is associated with a coarray selector using unsupported array subscripts
 
 semantic error: Variable 'r' is not a coarray; coindex notation [..] requires a codimension attribute
    --> tests/errors/continue_compilation_coarrays.f90:213:22
