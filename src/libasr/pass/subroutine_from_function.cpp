@@ -732,6 +732,23 @@ private :
 public :
 
     // Whether `fc` calls a function turned into a subroutine whose result is
+    // an allocatable scalar derived/polymorphic type finalized after the
+    // statement that references it (F2018 7.5.6.3 p5).
+    bool is_call_with_finalizable_allocatable_result(ASR::FunctionCall_t* fc) {
+        ASR::Function_t* func = ASRUtils::get_function(fc->m_name);
+        if (func == nullptr ||
+                Function__TO__ReturnType_MAP_.find(func) ==
+                    Function__TO__ReturnType_MAP_.end()) {
+            return false;
+        }
+        LCOMPILERS_ASSERT(func->n_args > 0);
+        ASR::Variable_t* result = ASRUtils::EXPR2VAR(
+            func->m_args[func->n_args - 1]);
+        return ASRUtils::is_finalizable_allocatable_function_result(fc->m_type,
+            result->m_type_declaration);
+    }
+
+    // Whether `fc` calls a function turned into a subroutine whose result is
     // finalized after the statement that references it (F2018 7.5.6.3 p5).
     bool is_call_with_finalizable_result(ASR::FunctionCall_t* fc) {
         ASR::Function_t* func = ASRUtils::get_function(fc->m_name);
@@ -843,8 +860,11 @@ public :
             // Otherwise it reuses the variable, whose previous value is
             // finalized before the call (see finalize_result_argument).
             bool finalizable_result = is_call_with_finalizable_result(x);
+            bool finalizable_allocatable_result = !finalizable_result &&
+                is_call_with_finalizable_allocatable_result(x);
             ASR::expr_t* result_var = nullptr;
-            if (finalizable_result && statement_can_be_block) {
+            if ((finalizable_result || finalizable_allocatable_result) &&
+                    statement_can_be_block) {
                 result_var = create_finalizable_result_var(x);
                 statement_results.push_back(
                     ASR::down_cast<ASR::Var_t>(result_var)->m_v);
@@ -1692,6 +1712,7 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
             }
 
             if (ASR::is_a<ASR::Assignment_t>(xx) &&
+                    !ASR::down_cast<ASR::Assignment_t>(&xx)->m_new_target &&
                     callee_may_access_target(fc, target)) {
                 use_temp_var_for_return = true;
             }
