@@ -982,6 +982,9 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
         PassArrayByDataProcedureVisitor& v;
         std::set<ASR::symbol_t*>& not_to_be_erased;
         const LCompilers::PassOptions& pass_options;
+        // Visiting the declaration of a variable or the signature of a
+        // procedure, rather than a statement
+        bool in_declaration = false;
 
     public:
 
@@ -1940,6 +1943,34 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
             return true;
         }
         
+        // Whether an argument is an array that may have a stride, such as an
+        // assumed-shape dummy.
+        bool has_strided_argument(ASR::call_arg_t* args, size_t n_args) {
+            for( size_t i = 0; i < n_args; i++ ) {
+                if( args[i].m_value == nullptr ) {
+                    continue;
+                }
+                ASR::expr_t* val = ASRUtils::get_past_array_physical_cast(args[i].m_value);
+                ASR::ttype_t* type = ASRUtils::expr_type(val);
+                if( type == nullptr || !ASRUtils::is_array(type) ||
+                        ASRUtils::is_allocatable(type) ||
+                        ASRUtils::extract_physical_type(type) !=
+                            ASR::array_physical_typeType::DescriptorArray ) {
+                    continue;
+                }
+                if( ASR::is_a<ASR::Var_t>(*val) ) {
+                    ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
+                        ASR::down_cast<ASR::Var_t>(val)->m_v);
+                    if( ASR::is_a<ASR::Variable_t>(*sym) &&
+                            ASR::down_cast<ASR::Variable_t>(sym)->m_contiguous_attr ) {
+                        continue;
+                    }
+                }
+                return true;
+            }
+            return false;
+        }
+
         static bool is_struct_method_declaration(ASR::symbol_t* const sym){
             return ASR::is_a<ASR::StructMethodDeclaration_t>(*ASRUtils::symbol_get_past_external(sym));
         }
@@ -1966,6 +1997,14 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
                 cast_descriptor_actual_to_data_pointer(xx);
                 not_to_be_erased.insert(subrout_sym);
                 return ;
+            }
+            // In a statement, an argument with a stride is copied to contiguous
+            // storage before the call. A declaration has no place for that
+            // copy, as in `character(len=total(x)) :: s` with an assumed-shape
+            // `x`, so the call keeps passing the descriptor.
+            if( in_declaration && has_strided_argument(x.m_args, x.n_args) ) {
+                not_to_be_erased.insert(subrout_sym);
+                return;
             }
             // A call through a procedure pointer, a dummy procedure or an
             // interface body uses the descriptor ABI.
@@ -2187,7 +2226,17 @@ class EditProcedureCallsVisitor : public ASR::ASRPassBaseWalkVisitor<EditProcedu
             if (x.m_type_declaration) {
                 keep(x.m_type_declaration);
             }
+            bool in_declaration_copy = in_declaration;
+            in_declaration = true;
             ASR::ASRPassBaseWalkVisitor<EditProcedureCallsVisitor>::visit_Variable(x);
+            in_declaration = in_declaration_copy;
+        }
+
+        void visit_FunctionType(const ASR::FunctionType_t &x) {
+            bool in_declaration_copy = in_declaration;
+            in_declaration = true;
+            ASR::ASRPassBaseWalkVisitor<EditProcedureCallsVisitor>::visit_FunctionType(x);
+            in_declaration = in_declaration_copy;
         }
 
         void keep(ASR::symbol_t* sym) {
