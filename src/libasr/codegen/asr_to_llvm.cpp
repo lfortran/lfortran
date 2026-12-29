@@ -17186,8 +17186,10 @@ public:
                 }
                 arr_descr->reset_array_details(
                     desc_array_type, array_desc, arg_array_desc, lbs.p, lengths.p, n_dims);
-                if (n_dims > 1 && m_dims[0].m_length != nullptr &&
-                        m_dims[n_dims - 1].m_length == nullptr &&
+                // An assumed-shape dummy of rank 1 looks like an assumed-size
+                // one here. Its actual has rank 1 too, so nothing is changed.
+                if (m_dims[n_dims - 1].m_length == nullptr &&
+                        (n_dims == 1 || m_dims[0].m_length != nullptr) &&
                         ASRUtils::is_unlimited_polymorphic_type(symbol_type) &&
                         !ASRUtils::is_assumed_type_dummy(v)) {
                     set_assumed_size_strides(desc_array_type, array_desc,
@@ -17217,7 +17219,7 @@ public:
     }
 
     // `desc` is the local descriptor of an assumed-size CLASS(*) dummy of rank
-    // `n_dims` > 1, with the declared extents and the strides of the actual,
+    // `n_dims`, with the declared extents and the strides of the actual,
     // whose descriptor is `actual`. If the rank or a leading extent of the
     // actual differs from the declared one, those strides do not belong to
     // the dummy: its elements follow each other in array element order
