@@ -10138,12 +10138,6 @@ public:
                 }
                 llvm::Constant* address = llvm::dyn_cast<llvm::Constant>(
                     llvm_symtab[target_h]);
-                // An alias is another name for the address it aliases rather
-                // than storage of its own.
-                while (address != nullptr
-                        && llvm::isa<llvm::GlobalAlias>(address)) {
-                    address = llvm::cast<llvm::GlobalAlias>(address)->getAliasee();
-                }
                 // Only a global of the variable's own type is storage the
                 // pointer can be given the address of. Anything else -- a
                 // descriptor, or a field of a larger object -- is not the
@@ -10540,11 +10534,6 @@ public:
                         if (llvm_symtab.find(target_h) != llvm_symtab.end()) {
                             alias_target = llvm::dyn_cast<llvm::Constant>(llvm_symtab[target_h]);
                             
-                            // Flatten chained aliases so we don't alias an alias
-                            while (alias_target && llvm::isa<llvm::GlobalAlias>(alias_target)) {
-                                alias_target = llvm::cast<llvm::GlobalAlias>(alias_target)->getAliasee();
-                            }
-                            
                             if (ASR::is_a<ASR::ArrayItem_t>(*get_ptr->m_arg)) {
                                 ASR::ArrayItem_t* arr_item = ASR::down_cast<ASR::ArrayItem_t>(get_ptr->m_arg);
                                 int64_t linear_offset = 0;
@@ -10648,16 +10637,16 @@ public:
             if (alias_target->getType() != type->getPointerTo()) {
                 alias_target = llvm::ConstantExpr::getBitCast(alias_target, type->getPointerTo());
             }
-            if (external) {
-                // The alias is defined in the translation unit that owns the
-                // variable, and an alias cannot point to a declaration. Address
-                // the shared storage directly, so that LLVM sees both names
-                // access the same object.
-                llvm_symtab[h] = alias_target;
-                return;
+            // Address the shared storage directly: LLVM's instruction selection
+            // takes accesses through an alias and through the variable that it
+            // aliases for accesses of different objects.
+            llvm_symtab[h] = alias_target;
+            if (!external) {
+                // The name for other translation units. The one that owns the
+                // variable defines it: an alias cannot point to a declaration.
+                llvm::GlobalAlias::create(type, 0, llvm::GlobalValue::ExternalLinkage,
+                    llvm_var_name, alias_target, module.get());
             }
-            llvm::GlobalAlias* alias = llvm::GlobalAlias::create(type, 0, llvm::GlobalValue::ExternalLinkage, llvm_var_name, alias_target, module.get());
-            llvm_symtab[h] = alias;
             return;
         }
 

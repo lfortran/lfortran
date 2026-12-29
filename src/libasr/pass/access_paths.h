@@ -155,8 +155,60 @@ inline bool reachable_elsewhere(ASR::symbol_t *s, SymbolTable *routine) {
         ASR::down_cast<ASR::Variable_t>(s)->m_parent_symtab) != routine;
 }
 
+// The variable a designator names part of, past its subscripts and
+// components; nullptr for anything else.
+inline ASR::symbol_t *designator_base(ASR::expr_t *e) {
+    while (true) {
+        switch (e->type) {
+            case ASR::exprType::Var:
+                return ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(e)->m_v);
+            case ASR::exprType::StructInstanceMember:
+                e = ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_v;
+                break;
+            case ASR::exprType::ArrayItem:
+                e = ASR::down_cast<ASR::ArrayItem_t>(e)->m_v;
+                break;
+            case ASR::exprType::ArraySection:
+                e = ASR::down_cast<ASR::ArraySection_t>(e)->m_v;
+                break;
+            case ASR::exprType::ArrayPhysicalCast:
+                e = ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg;
+                break;
+            case ASR::exprType::BufferCast:
+                e = ASR::down_cast<ASR::BufferCast_t>(e)->m_arg;
+                break;
+            default:
+                return nullptr;
+        }
+    }
+}
+
+// The variable that holds the storage of `s`: `s` itself, unless `s` is a
+// module variable that EQUIVALENCE associates with another one. The initial
+// value of such a variable is the address of the storage.
+inline ASR::symbol_t *storage_variable(ASR::symbol_t *s) {
+    while (s != nullptr && ASR::is_a<ASR::Variable_t>(*s)) {
+        ASR::expr_t *init = ASR::down_cast<ASR::Variable_t>(s)->m_symbolic_value;
+        if (init != nullptr && ASR::is_a<ASR::BitCast_t>(*init)) {
+            init = ASR::down_cast<ASR::BitCast_t>(init)->m_source;
+        }
+        if (is_pointer_variable(s) || init == nullptr
+                || !ASR::is_a<ASR::GetPointer_t>(*init)) {
+            break;
+        }
+        ASR::symbol_t *storage = designator_base(
+            ASR::down_cast<ASR::GetPointer_t>(init)->m_arg);
+        if (storage == nullptr) break;
+        s = storage;
+    }
+    return s;
+}
+
+// Whether variables may share storage. Two variables of an EQUIVALENCE set
+// do, but an access of one does not access all of the other.
 inline bool same_storage_root(ASR::symbol_t *a, ASR::symbol_t *b) {
-    if (a == b) return true;
+    if (a == b || storage_variable(a) == storage_variable(b)) return true;
     return (may_point_anywhere(a) && aliasable(b))
         || (may_point_anywhere(b) && aliasable(a));
 }
@@ -340,35 +392,6 @@ inline bool path_of(const PointerTargets &pointers, ASR::expr_t *e, Path &path,
                 subscripts, depth + 1);
         default:
             return false;
-    }
-}
-
-// The variable a designator names part of, past its subscripts and
-// components; nullptr for anything else.
-inline ASR::symbol_t *designator_base(ASR::expr_t *e) {
-    while (true) {
-        switch (e->type) {
-            case ASR::exprType::Var:
-                return ASRUtils::symbol_get_past_external(
-                    ASR::down_cast<ASR::Var_t>(e)->m_v);
-            case ASR::exprType::StructInstanceMember:
-                e = ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_v;
-                break;
-            case ASR::exprType::ArrayItem:
-                e = ASR::down_cast<ASR::ArrayItem_t>(e)->m_v;
-                break;
-            case ASR::exprType::ArraySection:
-                e = ASR::down_cast<ASR::ArraySection_t>(e)->m_v;
-                break;
-            case ASR::exprType::ArrayPhysicalCast:
-                e = ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg;
-                break;
-            case ASR::exprType::BufferCast:
-                e = ASR::down_cast<ASR::BufferCast_t>(e)->m_arg;
-                break;
-            default:
-                return nullptr;
-        }
     }
 }
 

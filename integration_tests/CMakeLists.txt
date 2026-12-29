@@ -10193,6 +10193,7 @@ RUN(NAME equivalence_52 LABELS gfortran llvm EXTRAFILES equivalence_52_mod.f90 E
 RUN(NAME equivalence_data_char_01 LABELS gfortran llvm)
 RUN(NAME equivalence_common_two_members_01 LABELS gfortran llvm)
 RUN(NAME equivalence_53 LABELS gfortran llvm c)
+RUN(NAME equivalence_module_01 LABELS gfortran llvm)
 RUN(NAME equivalence_54 LABELS gfortran llvm EXTRA_ARGS --implicit-typing)
 RUN(NAME equivalence_58 LABELS gfortran llvm) # array assignments that read the target through another EQUIVALENCE object (#21524)
 RUN(NAME equivalence_55 LABELS gfortran llvm)
