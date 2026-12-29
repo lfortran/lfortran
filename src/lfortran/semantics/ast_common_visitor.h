@@ -18,6 +18,7 @@
 #include <libasr/pass/instantiate_template.h>
 #include <libasr/pass/pass_utils.h>
 #include <libasr/runtime/lfortran_float128_quadmath.h>
+#include <algorithm>
 #include <complex>
 #include <string>
 #include <sstream>
@@ -3928,19 +3929,41 @@ public:
 
     void suggest_not_to_use_do_variable(const ASR::DoLoop_t &loop,
             const Location &loc) {
-        // Whether the loop body leaves the loop with an EXIT: one without a
+        // Whether the loop body leaves the loop with an EXIT (one without a
         // construct name that is not in a nested loop, or one that names
-        // the loop.
+        // the loop) or with a branch to a label outside the loop.
         class ExitsLoop : public ASR::BaseWalkVisitor<ExitsLoop> {
             const char *loop_name;
             int nested_loops = 0;
+            bool exit_found = false;
+            std::set<int64_t> branches, labels;
         public:
-            bool found = false;
             explicit ExitsLoop(const char *loop_name_) : loop_name{loop_name_} {}
+            bool found() const {
+                return exit_found || !std::includes(labels.begin(), labels.end(),
+                    branches.begin(), branches.end());
+            }
+            void visit_GoTo(const ASR::GoTo_t &x) {
+                branches.insert(x.m_target_id);
+            }
+            void visit_GoToTarget(const ASR::GoToTarget_t &x) {
+                labels.insert(x.m_id);
+            }
+            // The body of a BLOCK, an ASSOCIATE or a branch of a SELECT TYPE
+            // or SELECT RANK is in the symbol
+            void visit_BlockCall(const ASR::BlockCall_t &x) {
+                const ASR::Block_t *b = ASR::down_cast<ASR::Block_t>(x.m_m);
+                for (size_t i = 0; i < b->n_body; i++) this->visit_stmt(*b->m_body[i]);
+            }
+            void visit_AssociateBlockCall(const ASR::AssociateBlockCall_t &x) {
+                const ASR::AssociateBlock_t *b =
+                    ASR::down_cast<ASR::AssociateBlock_t>(x.m_m);
+                for (size_t i = 0; i < b->n_body; i++) this->visit_stmt(*b->m_body[i]);
+            }
             void visit_Exit(const ASR::Exit_t &x) {
                 if (x.m_stmt_name == nullptr ? nested_loops == 0
                         : (loop_name && std::string(x.m_stmt_name) == loop_name)) {
-                    found = true;
+                    exit_found = true;
                 }
             }
             void visit_DoLoop(const ASR::DoLoop_t &x) {
@@ -3964,7 +3987,7 @@ public:
         std::string name = ASRUtils::symbol_name(
             ASR::down_cast<ASR::Var_t>(loop.m_head.m_v)->m_v);
         std::string value;
-        if (exits.found) {
+        if (exits.found()) {
             value = "'" + name + "' has the value it had at the exit, or one step "
                 "past the last iteration if the loop ends normally";
         } else {

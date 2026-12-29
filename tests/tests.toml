@@ -9120,6 +9120,10 @@ semantics_only_cc = true
 filename = "../integration_tests/do_variable_after_loop_01.f90"
 semantics_only_cc = true
 
+[[test]]
+filename = "../integration_tests/do_variable_after_loop_02.f90"
+semantics_only_cc = true
+
 # With --fast, a procedure that an internal procedure is passed to is copied
 # into the host, and the recursive call in the copy calls the copy.
 [[test]]
