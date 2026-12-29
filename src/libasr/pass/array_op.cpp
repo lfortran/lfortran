@@ -3073,7 +3073,7 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
             other_type_body.reserve(al, 1);
             other_type_body.push_back(al, deallocate_if_other_type);
             deallocate_if_other_type = ASRUtils::STMT(ASR::make_SelectType_t(
-                al, loc, target, nullptr, type_guards.p, type_guards.size(),
+                al, loc, nullptr, target, nullptr, type_guards.p, type_guards.size(),
                 other_type_body.p, other_type_body.size()));
         }
         ASR::expr_t* is_allocated = make_allocated(target, loc);
