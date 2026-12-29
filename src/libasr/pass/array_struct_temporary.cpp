@@ -8924,6 +8924,8 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
     bool reading_target_in_place = false;
     // Per-assignment reallocation flag (`Assignment_t::m_realloc_lhs`).
     bool assignment_realloc_lhs = false;
+    // `Assignment_t::m_new_target`: the value does not refer to the target.
+    bool assignment_new_target = false;
     // The array with a vector subscript below the components of the
     // assignment target being replaced, as `w(idx)` in `w(idx)%u(2) = ...`.
     ASR::expr_t* assignment_target_vector_base = nullptr;
@@ -9623,7 +9625,8 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
             ASR::expr_t* target = exprs_with_target[*current_expr].first;
             ASR::array_index_t* m_args = nullptr; size_t n_args = 0;
             ASRUtils::extract_indices(target, m_args, n_args);
-            if( (target_Type == targetType::OriginalTarget && (realloc_lhs || assignment_realloc_lhs ||
+            if( (target_Type == targetType::OriginalTarget &&
+                 ((realloc_lhs && !assignment_new_target) || assignment_realloc_lhs ||
                  ASRUtils::is_array_indexed_with_array_indices(m_args, n_args) ||
                  is_strided_struct_designator(target) ||
                  ((ASRUtils::is_array(ASRUtils::expr_type(target)) ||
@@ -11159,6 +11162,8 @@ class ReplaceExprWithTemporaryVisitor:
         bool evaluate_once_copy = replacer.evaluate_function_references_once;
         replacer.evaluate_function_references_once =
             evaluate_once_copy && x.m_overloaded == nullptr;
+        bool assignment_new_target_copy = replacer.assignment_new_target;
+        replacer.assignment_new_target = x.m_new_target;
         bool reading_in_place_copy = replacer.reading_target_in_place;
         replacer.reading_target_in_place = reads_target_in_place;
         call_replacer();
@@ -11232,6 +11237,7 @@ class ReplaceExprWithTemporaryVisitor:
             pass_evaluated_value_to_defined_assignment(x, value_before_replacement);
         }
         replacer.assignment_realloc_lhs = assignment_realloc_lhs_copy;
+        replacer.assignment_new_target = assignment_new_target_copy;
         current_expr = current_expr_copy_9;
         replacer.is_simd_expression = is_simd_expr_copy;
         replacer.simd_type = simd_type_copy;

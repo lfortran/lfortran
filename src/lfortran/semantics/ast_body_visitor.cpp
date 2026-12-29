@@ -7934,7 +7934,6 @@ public:
             } else if ( is_mold ) {
                 mold_cond = true;
                 mold = visit_allocate_source(*(x.m_keywords[i].m_value));
-                set_string_len_if_needed(x, alloc_args_vec, mold_cond, mold);
             }
         }
 
@@ -7948,6 +7947,11 @@ public:
         // finalize the undefined temporary, and the result and the temporary
         // would both be finalized. The array_op pass copies the source into
         // an array object separately, so the temporary is kept for it.
+        // The bounds of a mold are also taken from a temporary if only the
+        // evaluated result has them.
+        ASR::expr_t*& source_or_mold = source_cond ? source : mold;
+        ASR::expr_t* allocated_tmp = nullptr;
+        bool is_function_result = false;
         bool source_used_once = source_cond && source != nullptr &&
             ASRUtils::is_finalizable_function_reference(source);
         for (size_t i = 0; source_used_once && i < alloc_args_vec.size(); i++) {
@@ -7956,8 +7960,10 @@ public:
                 source_used_once = false;
             }
         }
-        if (source_cond && source != nullptr &&
-                ASR::is_a<ASR::FunctionCall_t>(*source) && !source_used_once) {
+        if (source_or_mold != nullptr &&
+                ASR::is_a<ASR::FunctionCall_t>(*source_or_mold) && !source_used_once &&
+                (source_cond || (ASRUtils::is_array(ASRUtils::expr_type(source_or_mold)) &&
+                    ASRUtils::is_dimension_empty(ASRUtils::expr_type(source_or_mold))))) {
             // The length and the bounds of the result can refer to the
             // actual arguments, which may only be defined when the ALLOCATE
             // statement executes (and may change across executions). Defer
@@ -7965,7 +7971,7 @@ public:
             // temporary so the declaration at scoping-unit entry does not
             // evaluate uninitialized extents or lengths.
             ASR::ttype_t* source_type = ASRUtils::ExprStmtDuplicator(al)
-                .duplicate_ttype(ASRUtils::expr_type(source));
+                .duplicate_ttype(ASRUtils::expr_type(source_or_mold));
             if (!ASRUtils::is_pointer(source_type)) {
                 ASR::ttype_t* inner = ASRUtils::type_get_past_allocatable(source_type);
                 if (ASRUtils::is_array(inner)) {
@@ -8008,7 +8014,7 @@ public:
             variable_dependencies_vec.reserve(al, 1);
             ASRUtils::collect_variable_dependencies(
                 al, variable_dependencies_vec, source_type);
-            ASR::symbol_t* type_decl = ASRUtils::get_struct_sym_from_struct_expr(source);
+            ASR::symbol_t* type_decl = ASRUtils::get_struct_sym_from_struct_expr(source_or_mold);
             if (type_decl != nullptr) {
                 type_decl = ASRUtils::import_struct_type(al, type_decl, current_scope);
             }
@@ -8025,19 +8031,41 @@ public:
                 al, x.base.base.loc, ASR::down_cast<ASR::symbol_t>(tmp_sym)));
             // A pointer result is associated with the temporary, which then
             // refers to the target like the function reference itself.
+            // The assignment only defines an allocated temporary: the result
+            // is returned into it and finalized once, with the temporary.
+            bool is_allocated_array = ASRUtils::is_allocatable(source_type) &&
+                ASRUtils::is_array(source_type);
             ASR::stmt_t* assign_source = ASRUtils::is_pointer(source_type)
                 ? ASRUtils::STMT(ASRUtils::make_Associate_t_util(
-                    al, x.base.base.loc, tmp_var, source))
+                    al, x.base.base.loc, tmp_var, source_or_mold))
                 : ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
-                    al, x.base.base.loc, tmp_var, source, nullptr,
-                    ASRUtils::is_allocatable(source_type) ||
-                        compiler_options.po.realloc_lhs_arrays, false));
+                    al, x.base.base.loc, tmp_var, source_or_mold, nullptr,
+                    is_allocated_array || compiler_options.po.realloc_lhs_arrays, false,
+                    is_allocated_array));
             current_body->push_back(al, assign_source);
-            source = tmp_var;
+            if (is_allocated_array) allocated_tmp = tmp_var;
+            source_or_mold = tmp_var;
+            is_function_result = true;
         }
-        if (source_cond && source != nullptr) {
-            set_string_len_if_needed(x, alloc_args_vec, source_cond, source);
+        if (source_or_mold != nullptr) {
+            set_string_len_if_needed(x, alloc_args_vec, true, source_or_mold);
         }
+
+        // The lower bound of dimension `dim` that an object gets from the
+        // source or mold `array`. A function reference is not a whole array:
+        // its lower bounds are 1, whatever those of the result variable are
+        // (F2018 16.9.109), which the temporary may have.
+        auto get_lower_bound = [&](ASR::expr_t* array, int dim) {
+            ASR::ttype_t* integer_type = ASRUtils::TYPE(
+                ASR::make_Integer_t(al, x.base.base.loc, 4));
+            auto constant = [&](int64_t n) {
+                return ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                    al, x.base.base.loc, n, integer_type));
+            };
+            return is_function_result ? constant(1) : ASRUtils::EXPR(
+                ASR::make_ArrayBound_t(al, x.base.base.loc, array, constant(dim),
+                    integer_type, ASR::arrayboundType::LBound, nullptr));
+        };
 
         if ( mold_cond || source_cond ) {
             Vec<ASR::alloc_arg_t> new_alloc_args_vec;
@@ -8103,11 +8131,7 @@ public:
                                     for(int i=0; i<n_dims; i++) {
                                         ASR::dimension_t dim;
                                         dim.loc = x.base.base.loc;
-                                        dim.m_start = ASRUtils::EXPR(ASR::make_ArrayBound_t(
-                                            al, x.base.base.loc, mold_for_bounds,
-                                            ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                                                al, x.base.base.loc, i+1, integer_type)),
-                                            integer_type, ASR::arrayboundType::LBound, nullptr));
+                                        dim.m_start = get_lower_bound(mold_for_bounds, i + 1);
                                         dim.m_length = ASRUtils::EXPR(ASR::make_ArraySize_t(
                                 al, x.base.base.loc, mold_for_bounds, ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, x.base.base.loc, i+1, integer_type)), integer_type, nullptr));
                                         mold_dims_vec.push_back(al, dim);
@@ -8220,11 +8244,7 @@ public:
                             for(int i=0; i<n_dims; i++) {
                                 ASR::dimension_t dim;
                                 dim.loc = x.base.base.loc;
-                                dim.m_start = ASRUtils::EXPR(ASR::make_ArrayBound_t(
-                                    al, x.base.base.loc, source,
-                                    ASRUtils::EXPR(ASR::make_IntegerConstant_t(
-                                        al, x.base.base.loc, i+1, integer_type)),
-                                    integer_type, ASR::arrayboundType::LBound, nullptr));
+                                dim.m_start = get_lower_bound(source, i + 1);
                                 dim.m_length = ASRUtils::EXPR(ASR::make_ArraySize_t(
                                     al, x.base.base.loc, source, ASRUtils::EXPR(ASR::make_IntegerConstant_t(
                                         al, x.base.base.loc, i+1, integer_type)), integer_type, nullptr));
@@ -8438,6 +8458,19 @@ public:
                     throw SemanticAbort();
                 }
             }
+        }
+
+        if (allocated_tmp != nullptr) {
+            // The result of the function exists until the end of the
+            // statement, where it is also finalized (F2018 7.5.6.3 p5).
+            if (tmp != nullptr) {
+                current_body->push_back(al, ASRUtils::STMT(tmp));
+            }
+            Vec<ASR::expr_t*> tmp_vars;
+            tmp_vars.reserve(al, 1);
+            tmp_vars.push_back(al, allocated_tmp);
+            tmp = ASR::make_ImplicitDeallocate_t(al, x.base.base.loc,
+                tmp_vars.p, tmp_vars.size());
         }
     }
 

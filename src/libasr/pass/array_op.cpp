@@ -2782,9 +2782,10 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
     }
 
     // Whether the target is a temporary of intrinsic type that
-    // array_struct_temporary allocated with the shape of the value
+    // array_struct_temporary allocated with the shape of the value. A new
+    // target that the assignment reallocates may not be allocated yet.
     static bool is_allocated_with_shape_of_value(const ASR::Assignment_t& x) {
-        return x.m_new_target &&
+        return x.m_new_target && !x.m_realloc_lhs &&
             ASRUtils::ElementwiseReduction::has_elementwise_element_type(x.m_target);
     }
 
@@ -3407,7 +3408,7 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                 // The source is copied into the new elements, which are
                 // defined by the copy and not finalized (F2018 7.5.6.3).
                 ASR::stmt_t* assign = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
-                    al, xx.m_args[i].m_a->base.loc, xx.m_args[i].m_a, source_copy, nullptr, realloc_lhs, false, true));
+                    al, xx.m_args[i].m_a->base.loc, xx.m_args[i].m_a, source_copy, nullptr, false, false, true));
                 ASR::Assignment_t* assignment_t = ASR::down_cast<ASR::Assignment_t>(assign);
                 if (source_is_indexed) {
                     if (xx.m_args[i].n_dims == 0) {
