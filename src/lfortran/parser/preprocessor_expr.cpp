@@ -256,6 +256,85 @@ CPPValue integer_constant_value(const PPToken &t) {
     return {value, is_unsigned};
 }
 
+CPPValue char_constant_value(const PPToken &t) {
+    const std::string &s = t.text;
+    if (s.size() <= 2) {
+        throw PreprocessorError("empty character constant", t.loc);
+    }
+    size_t i = 1;
+    size_t end = s.size() - 1;
+    uintmax_t value = 0;
+    size_t count = 0;
+    while (i < end) {
+        unsigned char ch = 0;
+        if (s[i] == '\\') {
+            i++;
+            LCOMPILERS_ASSERT(i < end);
+            char esc = s[i++];
+            switch (esc) {
+                case '\'': ch = '\''; break;
+                case '"':  ch = '"';  break;
+                case '?':  ch = '?';  break;
+                case '\\': ch = '\\'; break;
+                case 'a':  ch = '\a'; break;
+                case 'b':  ch = '\b'; break;
+                case 'f':  ch = '\f'; break;
+                case 'n':  ch = '\n'; break;
+                case 'r':  ch = '\r'; break;
+                case 't':  ch = '\t'; break;
+                case 'v':  ch = '\v'; break;
+                case 'x': {
+                    if (i >= end || !std::isxdigit(static_cast<unsigned char>(s[i]))) {
+                        throw PreprocessorError(
+                            "\\x used with no following hex digits", t.loc);
+                    }
+                    unsigned hex_val = 0;
+                    while (i < end && std::isxdigit(static_cast<unsigned char>(s[i]))) {
+                        unsigned digit = std::isdigit(static_cast<unsigned char>(s[i]))
+                            ? s[i] - '0'
+                            : std::tolower(static_cast<unsigned char>(s[i])) - 'a' + 10;
+                        hex_val = hex_val * 16 + digit;
+                        if (hex_val > 0xFF) {
+                            throw PreprocessorError(
+                                "hex escape sequence out of range", t.loc);
+                        }
+                        i++;
+                    }
+                    ch = static_cast<unsigned char>(hex_val);
+                    break;
+                }
+                default:
+                    if (esc >= '0' && esc <= '7') {
+                        unsigned oct_val = esc - '0';
+                        for (int k = 0; k < 2 && i < end
+                                && s[i] >= '0' && s[i] <= '7'; k++, i++) {
+                            oct_val = oct_val * 8 + (s[i] - '0');
+                        }
+                        if (oct_val > 0xFF) {
+                            throw PreprocessorError(
+                                "octal escape sequence out of range", t.loc);
+                        }
+                        ch = static_cast<unsigned char>(oct_val);
+                    } else {
+                        throw PreprocessorError(
+                            std::string("unknown escape sequence '\\") + esc + "'",
+                            t.loc);
+                    }
+                    break;
+            }
+        } else {
+            ch = static_cast<unsigned char>(s[i++]);
+        }
+        if (count >= sizeof(intmax_t)) {
+            throw PreprocessorError(
+                "character constant too long for its type", t.loc);
+        }
+        value = (value << 8) | ch;
+        count++;
+    }
+    return signed_value(static_cast<intmax_t>(value));
+}
+
 [[noreturn]] void missing_operand_error(const std::vector<PPToken> &tokens,
         size_t start, const PPToken &t, const Location &loc) {
     bool is_operator = binary_op_precedence(t.kind) > 0
@@ -306,6 +385,8 @@ CPPValue parse_factor(const std::vector<PPToken> &tokens, size_t &pos,
         return signed_value(0);
     } else if (t.kind == PPTokenKind::Integer) {
         return integer_constant_value(t);
+    } else if (t.kind == PPTokenKind::Char) {
+        return char_constant_value(t);
     } else if (t.kind == PPTokenKind::Minus) {
         CPPValue result = parse_factor(tokens, pos, macro_definitions, evaluate);
         return {0 - result.bits, result.is_unsigned};
