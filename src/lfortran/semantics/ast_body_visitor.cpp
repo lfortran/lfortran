@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <string>
 #include <cmath>
 #include <cstring>
@@ -25,6 +26,240 @@
 #include <libasr/pass/pass_utils.h>
 
 namespace LCompilers::LFortran {
+
+// Whether the statements visited may change the variable `var`: it appears
+// in them other than where only its value is used. In doubt, they may.
+class MayChangeVariable :
+        public ASR::BaseWalkVisitor<MayChangeVariable> {
+    using Base = ASR::BaseWalkVisitor<MayChangeVariable>;
+
+    const ASR::symbol_t *var;
+    // Whether only the value of the expression being visited is used
+    bool only_value = false;
+
+    void visit(const ASR::expr_t *x, bool only_value_) {
+        if (x == nullptr) return;
+        bool saved = only_value;
+        only_value = only_value_;
+        visit_expr(*x);
+        only_value = saved;
+    }
+
+    void visit_call(ASR::symbol_t *name, const ASR::call_arg_t *args,
+            size_t n_args, const ASR::expr_t *dt) {
+        ASR::symbol_t *s = ASRUtils::symbol_get_past_external(name);
+        ASR::Function_t *f = ASR::is_a<ASR::Function_t>(*s)
+            ? ASR::down_cast<ASR::Function_t>(s) : nullptr;
+        if (dt != nullptr || (f && f->n_args != n_args)) f = nullptr;
+        for (size_t i = 0; i < n_args; i++) {
+            ASR::symbol_t *dummy = f
+                ? ASR::down_cast<ASR::Var_t>(f->m_args[i])->m_v : nullptr;
+            ASR::Variable_t *v = dummy && ASR::is_a<ASR::Variable_t>(*dummy)
+                ? ASR::down_cast<ASR::Variable_t>(dummy) : nullptr;
+            // The procedure can keep a pointer to a target
+            visit(args[i].m_value, v && (v->m_value_attr
+                || (v->m_intent == ASR::intentType::In && !v->m_target_attr
+                    && !ASRUtils::is_pointer(v->m_type))));
+        }
+        visit(dt, false);
+    }
+
+public:
+    bool found = false;
+
+    MayChangeVariable(const ASR::symbol_t *var) : var{var} {}
+
+    void visit_stmt(const ASR::stmt_t &x) {
+        bool saved = only_value;
+        only_value = ASR::is_a<ASR::If_t>(x) || ASR::is_a<ASR::Select_t>(x)
+            || ASR::is_a<ASR::DoLoop_t>(x) || ASR::is_a<ASR::WhileLoop_t>(x)
+            || ASR::is_a<ASR::Print_t>(x) || ASR::is_a<ASR::Stop_t>(x)
+            || ASR::is_a<ASR::ErrorStop_t>(x);
+        Base::visit_stmt(x);
+        only_value = saved;
+    }
+
+    void visit_expr(const ASR::expr_t &x) {
+        bool saved = only_value;
+        if (ASR::is_a<ASR::IntrinsicImpureFunction_t>(x)
+                || ASR::is_a<ASR::PointerToCPtr_t>(x)
+                || ASR::is_a<ASR::GetPointer_t>(x)) only_value = false;
+        Base::visit_expr(x);
+        only_value = saved;
+    }
+
+    void visit_Assignment(const ASR::Assignment_t &x) {
+        visit(x.m_target, false);
+        visit(x.m_value, !x.m_move_allocation);
+        if (x.m_overloaded) visit_stmt(*x.m_overloaded);
+    }
+
+    void visit_FileWrite(const ASR::FileWrite_t &x) {
+        for (ASR::expr_t *e : {x.m_unit, x.m_iomsg, x.m_iostat, x.m_id}) {
+            visit(e, false);
+        }
+        only_value = true;
+        Base::visit_FileWrite(x);
+    }
+
+    void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
+        visit_call(x.m_name, x.m_args, x.n_args, x.m_dt);
+    }
+
+    void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+        visit_call(x.m_name, x.m_args, x.n_args, x.m_dt);
+    }
+
+    void visit_array_index(const ASR::array_index_t &x) {
+        for (ASR::expr_t *e : {x.m_left, x.m_right, x.m_step}) visit(e, true);
+    }
+
+    void visit_BlockCall(const ASR::BlockCall_t &x) {
+        ASR::Block_t *block = ASR::down_cast<ASR::Block_t>(x.m_m);
+        for (size_t i = 0; i < block->n_body; i++) {
+            visit_stmt(*block->m_body[i]);
+        }
+    }
+
+    void visit_AssociateBlockCall(const ASR::AssociateBlockCall_t &x) {
+        ASR::AssociateBlock_t *block = ASR::down_cast<ASR::AssociateBlock_t>(
+            x.m_m);
+        for (size_t i = 0; i < block->n_body; i++) {
+            visit_stmt(*block->m_body[i]);
+        }
+    }
+
+    void visit_Var(const ASR::Var_t &x) {
+        if (x.m_v == var && !only_value) found = true;
+    }
+
+    void visit_ttype(const ASR::ttype_t & /*x*/) {}
+};
+
+// Inserts `copy_back`, the statements at the end of an ASSOCIATE construct
+// that copy associate names to their selectors, before each RETURN, CYCLE,
+// EXIT and GO TO in the construct that leaves it.
+class CopyBackBeforeExits :
+        public ASR::ASRPassBaseWalkVisitor<CopyBackBeforeExits> {
+    using Base = ASR::ASRPassBaseWalkVisitor<CopyBackBeforeExits>;
+
+    Allocator &al;
+    const Vec<ASR::stmt_t*> &copy_back;
+    // The labels in the construct. A branch to another one leaves it.
+    std::map<uint64_t, std::vector<const ASR::stmt_t*>> labels;
+    // The constructs nested in the ASSOCIATE construct that contain the
+    // statement being visited: their names (empty if they have none)
+    std::vector<std::string> nested;
+    size_t nested_loops = 0;
+
+    template <typename Visit>
+    void visit_nested(const char *name, bool is_loop, Visit visit) {
+        nested.push_back(name ? to_lower(name) : "");
+        nested_loops += is_loop;
+        visit();
+        nested_loops -= is_loop;
+        nested.pop_back();
+    }
+
+    // Whether a CYCLE or EXIT with this construct name (or none) leaves
+    bool leaves(const char *name) const {
+        if (name == nullptr) return nested_loops == 0;
+        return std::find(nested.begin(), nested.end(), to_lower(name))
+            == nested.end();
+    }
+
+    bool leaves(const ASR::stmt_t &x) const {
+        switch (x.type) {
+            case ASR::stmtType::Return:
+                return true;
+            case ASR::stmtType::Cycle:
+                return leaves(ASR::down_cast<ASR::Cycle_t>(&x)->m_stmt_name);
+            case ASR::stmtType::Exit:
+                return leaves(ASR::down_cast<ASR::Exit_t>(&x)->m_stmt_name);
+            case ASR::stmtType::GoTo:
+                return labels.count(
+                    ASR::down_cast<ASR::GoTo_t>(&x)->m_target_id) == 0;
+            default:
+                return false;
+        }
+    }
+
+public:
+    CopyBackBeforeExits(Allocator &al, const Vec<ASR::stmt_t*> &copy_back)
+        : al{al}, copy_back{copy_back} {}
+
+    void insert(Vec<ASR::stmt_t*> &body) {
+        ASRUtils::GoToTargetScopes label_scopes(labels);
+        for (size_t i = 0; i < body.size(); i++) {
+            label_scopes.visit_stmt(*body[i]);
+        }
+        transform_stmts(body.p, body.n);
+        body.max = std::max(body.max, body.n);
+    }
+
+    void transform_stmts(ASR::stmt_t **&m_body, size_t &n_body) {
+        Vec<ASR::stmt_t*> body;
+        body.reserve(al, n_body);
+        for (size_t i = 0; i < n_body; i++) {
+            if (leaves(*m_body[i])) {
+                ASRUtils::ExprStmtDuplicator duplicator(al);
+                for (size_t j = 0; j < copy_back.size(); j++) {
+                    body.push_back(al, duplicator.duplicate_stmt(copy_back[j]));
+                }
+            }
+            visit_stmt(*m_body[i]);
+            body.push_back(al, m_body[i]);
+        }
+        if (body.size() != n_body) {
+            m_body = body.p;
+            n_body = body.size();
+        }
+    }
+
+    void visit_DoLoop(const ASR::DoLoop_t &x) {
+        visit_nested(x.m_name, true, [&]() { Base::visit_DoLoop(x); });
+    }
+
+    void visit_WhileLoop(const ASR::WhileLoop_t &x) {
+        visit_nested(x.m_name, true, [&]() { Base::visit_WhileLoop(x); });
+    }
+
+    void visit_DoConcurrentLoop(const ASR::DoConcurrentLoop_t &x) {
+        visit_nested(nullptr, true,
+            [&]() { Base::visit_DoConcurrentLoop(x); });
+    }
+
+    void visit_If(const ASR::If_t &x) {
+        visit_nested(x.m_name, false, [&]() { Base::visit_If(x); });
+    }
+
+    void visit_Select(const ASR::Select_t &x) {
+        visit_nested(x.m_name, false, [&]() { Base::visit_Select(x); });
+    }
+
+    void visit_SelectRank(const ASR::SelectRank_t &x) {
+        visit_nested(x.m_name, false, [&]() { Base::visit_SelectRank(x); });
+    }
+
+    void visit_ChangeTeam(const ASR::ChangeTeam_t &x) {
+        visit_nested(x.m_name, false, [&]() { Base::visit_ChangeTeam(x); });
+    }
+
+    void visit_BlockCall(const ASR::BlockCall_t &x) {
+        ASR::Block_t *block = ASR::down_cast<ASR::Block_t>(x.m_m);
+        visit_nested(block->m_name, false,
+            [&]() { transform_stmts(block->m_body, block->n_body); });
+    }
+
+    void visit_AssociateBlockCall(const ASR::AssociateBlockCall_t &x) {
+        ASR::AssociateBlock_t *block = ASR::down_cast<ASR::AssociateBlock_t>(
+            x.m_m);
+        transform_stmts(block->m_body, block->n_body);
+    }
+
+    void visit_expr(const ASR::expr_t & /*x*/) {}
+    void visit_ttype(const ASR::ttype_t & /*x*/) {}
+};
 
 class BodyVisitor : public CommonVisitor<BodyVisitor> {
 private:
@@ -6776,6 +7011,7 @@ public:
         // Copies the values of associate names back to their selectors
         Vec<ASR::stmt_t*> copy_back_stmts;
         copy_back_stmts.reserve(al, 0);
+        std::vector<ASR::symbol_t*> copied_names;
         for( size_t i = 0; i < x.n_syms; i++ ) {
             if (AST::is_a<AST::BOZ_t>(*x.m_syms[i].m_initializer)) {
                 diag.add(Diagnostic(
@@ -6827,8 +7063,7 @@ public:
                         // a component of an array of derived-type objects,
                         // are not an array that a descriptor can describe.
                         // The associate name holds a copy of them, which is
-                        // copied back at the end of the construct (but not
-                        // when a branch leaves the construct early).
+                        // copied back where execution leaves the construct.
                         copy_back = !selector_is_constant;
                     } else {
                         create_associate_stmt = !selector_is_constant;
@@ -7077,6 +7312,7 @@ public:
                 // overwrite what the construct assigned to the selector.
                 if (copy_back && selector_is_definable) {
                     ASRUtils::ExprStmtDuplicator duplicator(al);
+                    copied_names.push_back(ASR::down_cast<ASR::symbol_t>(v));
                     copy_back_stmts.push_back(al, ASRUtils::STMT(
                         ASRUtils::make_Assignment_t_util(al, tmp_expr->base.loc,
                             duplicator.duplicate_expr(tmp_expr),
@@ -7088,8 +7324,26 @@ public:
         }
         SymbolTable* current_scope_copy = current_scope;
         current_scope = new_scope;
+        size_t n_setup = body.size();
         transform_stmts(body, x.n_body, x.m_body);
         current_scope = current_scope_copy;
+        // The copy of an associate name that the construct does not change is
+        // not copied back: it would overwrite changes of the selector, or go
+        // elsewhere if the selector now designates something else.
+        size_t n_copy_back = 0;
+        for (size_t i = 0; i < copy_back_stmts.size(); i++) {
+            MayChangeVariable changes(copied_names[i]);
+            for (size_t j = n_setup; j < body.size() && !changes.found; j++) {
+                changes.visit_stmt(*body[j]);
+            }
+            if (changes.found) {
+                copy_back_stmts.p[n_copy_back++] = copy_back_stmts[i];
+            }
+        }
+        copy_back_stmts.n = n_copy_back;
+        if (copy_back_stmts.size() > 0) {
+            CopyBackBeforeExits(al, copy_back_stmts).insert(body);
+        }
         for (size_t i = 0; i < copy_back_stmts.size(); i++) {
             body.push_back(al, copy_back_stmts[i]);
         }
