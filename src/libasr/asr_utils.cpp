@@ -10500,7 +10500,7 @@ bool is_value_equal(ASR::expr_t* test_expr, ASR::expr_t* desired_expr) {
         case ASR::exprType::StringConstant: {
             ASR::StringConstant_t* test_str = ASR::down_cast<ASR::StringConstant_t>(test_value);
             ASR::StringConstant_t* desired_str = ASR::down_cast<ASR::StringConstant_t>(desired_value);
-            return std::string(test_str->m_s) == std::string(desired_str->m_s);
+            return compare_string_values(test_str, desired_str) == 0;
         }
         default: {
             return false;
@@ -10628,7 +10628,7 @@ bool extract_string_value(ASR::expr_t* value_expr,
     {
         case ASR::exprType::StringConstant: {
             ASR::StringConstant_t* const_string = ASR::down_cast<ASR::StringConstant_t>(value_expr);
-            value = std::string(const_string->m_s);
+            value = string_value(const_string);
             break;
         }
         case ASR::exprType::Var: {
@@ -11463,27 +11463,38 @@ bool procedure_types_identical(ASR::FunctionType_t *a,
     return true;
 }
 
+std::string string_value(const ASR::StringConstant_t* s) {
+    ASR::String_t* str_type = get_string_type(s->m_type);
+    int64_t len = -1;
+    if (str_type->m_kind == 1 && str_type->m_len
+            && extract_value(str_type->m_len, len) && len >= 0) {
+        return std::string(s->m_s, len);
+    }
+    return std::string(s->m_s);
+}
+
+int compare_string_values(const ASR::StringConstant_t* a,
+        const ASR::StringConstant_t* b) {
+    std::string x = string_value(a), y = string_value(b);
+    if (get_string_type(a->m_type)->m_kind > 1) {
+        return utf8_compare_blank_padded(x, y);
+    }
+    size_t len = std::max(x.size(), y.size());
+    x.resize(len, ' ');
+    y.resize(len, ' ');
+    return x.compare(y);
+}
+
 std::vector<std::string> string_value_characters(
         const ASR::StringConstant_t* s) {
-    ASR::String_t* str_type = get_string_type(s->m_type);
-    int64_t kind = str_type->m_kind;
-    if (kind == 1) {
-        int64_t len = -1;
-        if (str_type->m_len && extract_value(str_type->m_len, len) && len >= 0) {
-            std::vector<std::string> characters;
-            characters.reserve(len);
-            for (int64_t i = 0; i < len; i++) {
-                characters.push_back(std::string(1, s->m_s[i]));
-            }
-            return characters;
-        }
-        std::string str(s->m_s);
+    std::string str = string_value(s);
+    if (get_string_type(s->m_type)->m_kind == 1) {
         std::vector<std::string> characters;
         characters.reserve(str.size());
         for (char c : str) characters.push_back(std::string(1, c));
         return characters;
     }
-    return utf8_split(std::string(s->m_s));
+    return utf8_split(str);
 }
 
 bool is_type_parameter(ASR::ttype_t &x) {

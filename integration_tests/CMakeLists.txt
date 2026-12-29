@@ -2819,6 +2819,9 @@ RUN(NAME intrinsics_511 LABELS gfortran llvm) # any(isnan()) of a component of a
 RUN(NAME intrinsics_512 LABELS gfortran llvm) # maxloc with mask of a component of an array of derived types (#11639)
 RUN(NAME findloc_dim_01 LABELS gfortran llvm) # findloc with dim uses mask and works for rank 3
 RUN(NAME findloc_dim_02 LABELS gfortran llvm) # findloc with dim of an allocatable array (#14454)
+RUN(NAME findloc_mask_01 LABELS gfortran llvm)
+RUN(NAME findloc_back_01 LABELS gfortran llvm)
+RUN(NAME findloc_logical_parameter_01 LABELS gfortran llvm)
 RUN(NAME findloc_string_value_01 LABELS gfortran llvm) # findloc with a string VALUE that is not a variable, e.g. trim(s)
 RUN(NAME findloc_rank_01 LABELS gfortran llvm) # findloc without dim for arbitrary rank and mask (#17907)
 RUN(NAME maxloc_runtime_dim_01 LABELS gfortran llvm) # maxloc, minloc and findloc with a non-constant dim (#17228)
@@ -4862,6 +4865,7 @@ RUN(NAME string_127 LABELS gfortran llvm) # negative character length in functio
 RUN(NAME string_128 LABELS gfortran llvm) # negative character length in automatic variables clamps to zero (#15234)
 RUN(NAME string_compare_01 LABELS gfortran llvm)
 RUN(NAME string_compare_equal_len_01 LABELS gfortran llvm)
+RUN(NAME string_null_char_01 LABELS gfortran llvm)
 RUN(NAME string_array_concat_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME string_array_concat_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME string_array_element_overlap_01 LABELS gfortran llvm)

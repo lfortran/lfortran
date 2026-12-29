@@ -3966,40 +3966,19 @@ namespace Ble {
 
 } // namespace Ble
 
-//     Character arguments are compared by the comparing sequence after the shorter
-//     is blank-padded on the right to the length of the longer. Pad compile-time
-//     strings before comparing so they compare by the collating sequence..
-//     Used by MAX/MIN eval_* and LGT/LLT/LGE/LLE eval_*.
-
-static inline std::vector<std::string> blank_pad_string_args(Vec<ASR::expr_t*>& args) {
-    std::vector<std::string> values;
-    size_t max_len = 0;
-    for (size_t i = 0; i < args.size(); i++) {
-        values.push_back(ASR::down_cast<ASR::StringConstant_t>(args[i])->m_s);
-        max_len = std::max(max_len, values.back().size());
-    }
-    for (size_t i = 0; i < values.size(); i++) {
-        values[i].resize(max_len, ' ');
-    }
-    return values;
-}
-
-// Compares two values returned by `blank_pad_string_args`; `arg` has their kind.
-static inline int compare_string_values(ASR::expr_t* arg,
-        const std::string& a, const std::string& b) {
-    if (extract_kind_from_ttype_t(expr_type(arg)) > 1) {
-        return utf8_compare_blank_padded(a, b);
-    }
-    return a.compare(b);
+// Compares the compile-time character arguments of LGT/LLT/LGE/LLE
+static inline int compare_string_args(const Vec<ASR::expr_t*>& args) {
+    return compare_string_values(
+        ASR::down_cast<ASR::StringConstant_t>(args[0]),
+        ASR::down_cast<ASR::StringConstant_t>(args[1]));
 }
 
 namespace Lgt {
 
     static ASR::expr_t *eval_Lgt(Allocator &al, const Location &loc,
         ASR::ttype_t* t1, Vec<ASR::expr_t*> &args, diag::Diagnostics& /*diag*/) {
-        std::vector<std::string> values = blank_pad_string_args(args);
         return make_ConstantWithType(make_LogicalConstant_t,
-            compare_string_values(args[0], values[0], values[1]) > 0, t1, loc);
+            compare_string_args(args) > 0, t1, loc);
     }
 
     static inline ASR::expr_t* instantiate_Lgt(Allocator &al, const Location &loc,
@@ -4023,9 +4002,8 @@ namespace Llt {
 
     static ASR::expr_t *eval_Llt(Allocator &al, const Location &loc,
         ASR::ttype_t* t1, Vec<ASR::expr_t*> &args, diag::Diagnostics& /*diag*/) {
-        std::vector<std::string> values = blank_pad_string_args(args);
         return make_ConstantWithType(make_LogicalConstant_t,
-            compare_string_values(args[0], values[0], values[1]) < 0, t1, loc);
+            compare_string_args(args) < 0, t1, loc);
     }
 
     static inline ASR::expr_t* instantiate_Llt(Allocator &al, const Location &loc,
@@ -4049,9 +4027,8 @@ namespace Lge {
 
     static ASR::expr_t *eval_Lge(Allocator &al, const Location &loc,
         ASR::ttype_t* t1, Vec<ASR::expr_t*> &args, diag::Diagnostics& /*diag*/) {
-        std::vector<std::string> values = blank_pad_string_args(args);
         return make_ConstantWithType(make_LogicalConstant_t,
-            compare_string_values(args[0], values[0], values[1]) >= 0, t1, loc);
+            compare_string_args(args) >= 0, t1, loc);
     }
 
     static inline ASR::expr_t* instantiate_Lge(Allocator &al, const Location &loc,
@@ -4075,9 +4052,8 @@ namespace Lle {
 
     static ASR::expr_t *eval_Lle(Allocator &al, const Location &loc,
         ASR::ttype_t* t1, Vec<ASR::expr_t*> &args, diag::Diagnostics& /*diag*/) {
-        std::vector<std::string> values = blank_pad_string_args(args);
         return make_ConstantWithType(make_LogicalConstant_t,
-            compare_string_values(args[0], values[0], values[1]) <= 0, t1, loc);
+            compare_string_args(args) <= 0, t1, loc);
     }
 
     static inline ASR::expr_t* instantiate_Lle(Allocator &al, const Location &loc,
@@ -6457,10 +6433,10 @@ namespace Merge {
         bool is_char1 = is_character(*ASRUtils::expr_type(args[0]));
         bool is_char2 = is_character(*ASRUtils::expr_type(args[1]));
         if (is_char1 && is_char2) {
-            char* str1 = ASR::down_cast<ASR::StringConstant_t>(args[0])->m_s;
-            size_t len1 = std::strlen(str1);
-            char* str2 = ASR::down_cast<ASR::StringConstant_t>(args[1])->m_s;
-            size_t len2 = std::strlen(str2);
+            size_t len1 = string_value_characters(
+                ASR::down_cast<ASR::StringConstant_t>(args[0])).size();
+            size_t len2 = string_value_characters(
+                ASR::down_cast<ASR::StringConstant_t>(args[1])).size();
             if (len1 != len2) {
                 append_error(diag, "Unequal character lengths in MERGE intrinsic", loc);
                 return nullptr;
@@ -7975,9 +7951,9 @@ namespace ToLowerCase {
     static ASR::expr_t *eval_ToLowerCase(Allocator &al, const Location &loc,
             ASR::ttype_t* t1, Vec<ASR::expr_t*> &args, diag::Diagnostics& /*diag*/) {
 
-        char* str = ASR::down_cast<ASR::StringConstant_t>(args[0])->m_s;
-        std::transform(str, str + std::strlen(str), str, [](unsigned char c) { return std::tolower(c); });
-        return make_ConstantWithType(make_StringConstant_t, str, t1, loc);
+        std::string str = string_value(ASR::down_cast<ASR::StringConstant_t>(args[0]));
+        std::transform(str.begin(), str.end(), str.begin(), [](unsigned char c) { return std::tolower(c); });
+        return make_ConstantWithType(make_StringConstant_t, s2c(al, str), t1, loc);
     }
 
     static inline ASR::expr_t* instantiate_ToLowerCase(Allocator &al, const Location &loc,
@@ -8249,8 +8225,8 @@ namespace SelectedCharKind {
             ASR::ttype_t* /*t1*/, Vec<ASR::expr_t*> &args, diag::Diagnostics& /*diag*/) {
         int64_t kind;
         ASRUtils::ASRBuilder b(al, loc);
-        char* name = ASR::down_cast<ASR::StringConstant_t>(args[0])->m_s;
-        std::string lowercase_name = to_lower(name);
+        std::string lowercase_name = to_lower(string_value(
+            ASR::down_cast<ASR::StringConstant_t>(args[0])));
         if (lowercase_name == "ascii" || lowercase_name == "default") {
             kind = 1;
         } else if (lowercase_name == "iso_10646") {
@@ -10539,11 +10515,29 @@ static inline ASR::asr_t* create_SetRemove(Allocator& al, const Location& loc,
 /*
     The standard requires the result of MAX/MIN with character arguments to
     have the length of the longest argument, with a shorter selected argument
-    blank-padded on the right. The helpers below build that length, and pad the
-    compile-time argument values so they compare by the collating sequence. 
-    The helper `blank_pad_string_args` as defined above is used to pad the compile-time
-    argument values.
+    blank-padded on the right. The helpers below build that length, and select
+    and pad the value of compile-time arguments.
 */
+
+static inline ASR::expr_t* select_string_arg(Allocator& al, const Location& loc,
+        ASR::ttype_t* type, const Vec<ASR::expr_t*>& args, bool is_max) {
+    ASR::StringConstant_t* selected = nullptr;
+    int64_t selected_len = 0, max_len = 0;
+    for (size_t i = 0; i < args.size(); i++) {
+        ASR::StringConstant_t* arg = ASR::down_cast<ASR::StringConstant_t>(args[i]);
+        int64_t len = string_value_characters(arg).size();
+        max_len = std::max(max_len, len);
+        int order = selected ? compare_string_values(arg, selected) : 0;
+        if (!selected || (is_max ? order > 0 : order < 0)) {
+            selected = arg;
+            selected_len = len;
+        }
+    }
+    ASR::expr_t* value = adjust_character_length(&selected->base, max_len,
+        selected_len, loc, al);
+    return EXPR(ASR::make_StringConstant_t(al, loc,
+        ASR::down_cast<ASR::StringConstant_t>(value)->m_s, type));
+}
 
 static inline ASR::expr_t* get_string_length_expr(Allocator& al,
     const Location& loc, ASR::expr_t* arg) {
@@ -10667,15 +10661,7 @@ namespace Max {
             }
             return ASR::down_cast<ASR::expr_t>(ASR::make_IntegerConstant_t(al, loc, max_val, arg_type));
         } else if (ASR::is_a<ASR::String_t>(*arg_type)) {
-            std::vector<std::string> values = blank_pad_string_args(args);
-            std::string max_val = values[0];
-            for (size_t i = 1; i < values.size(); i++) {
-                if (compare_string_values(args[0], values[i], max_val) > 0) {
-                    max_val = values[i];
-                }
-            }
-            return ASR::down_cast<ASR::expr_t>(ASR::make_StringConstant_t(al, loc,
-                s2c(al, max_val), arg_type));
+            return select_string_arg(al, loc, arg_type, args, true);
         } else {
             return nullptr;
         }
@@ -10967,15 +10953,7 @@ namespace Min {
             }
             return ASR::down_cast<ASR::expr_t>(ASR::make_IntegerConstant_t(al, loc, min_val, arg_type));
         } else if (ASR::is_a<ASR::String_t>(*arg_type)) {
-            std::vector<std::string> values = blank_pad_string_args(args);
-            std::string min_val = values[0];
-            for (size_t i = 1; i < values.size(); i++) {
-                if (compare_string_values(args[0], values[i], min_val) < 0) {
-                    min_val = values[i];
-                }
-            }
-            return ASR::down_cast<ASR::expr_t>(ASR::make_StringConstant_t(al, loc,
-                s2c(al, min_val), arg_type));
+            return select_string_arg(al, loc, arg_type, args, false);
         } else {
             return nullptr;
         }
@@ -11191,8 +11169,8 @@ namespace Partition {
         ASR::expr_t *value = nullptr;
         if (ASR::is_a<ASR::StringConstant_t>(*s_var)
          && ASR::is_a<ASR::StringConstant_t>(*arg)) {
-            std::string s_sep = ASR::down_cast<ASR::StringConstant_t>(arg)->m_s;
-            std::string s_str = ASR::down_cast<ASR::StringConstant_t>(s_var)->m_s;
+            std::string s_sep = string_value(ASR::down_cast<ASR::StringConstant_t>(arg));
+            std::string s_str = string_value(ASR::down_cast<ASR::StringConstant_t>(s_var));
             if (s_sep.size() == 0) {
                 append_error(diag, "Separator cannot be an empty string", arg->base.loc);
                 return nullptr;

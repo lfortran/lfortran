@@ -1942,13 +1942,25 @@ static inline bool is_value_constant(ASR::expr_t *a_value, bool& const_value) {
 
 bool is_value_constant(ASR::expr_t *a_value, double& const_value);
 
+// The characters of a compile time string value as `StringConstant::m_s`
+// stores them. A kind 1 value has as many bytes as its type says, and null
+// characters count like all others. A kind > 1 value is UTF-8, with a null
+// character as `utf8_encode_constant_character` stores it.
+std::string string_value(const ASR::StringConstant_t* s);
+
+// Compares two compile time string values of the same kind character by
+// character, a kind > 1 value by its code points. The shorter one is padded
+// with blanks. The result is negative, zero or positive.
+int compare_string_values(const ASR::StringConstant_t* a,
+    const ASR::StringConstant_t* b);
+
 static inline bool is_value_constant(ASR::expr_t *a_value, std::string& const_value) {
     if( a_value == nullptr ) {
         return false;
     }
     if (ASR::is_a<ASR::StringConstant_t>(*a_value)) {
         ASR::StringConstant_t* const_string = ASR::down_cast<ASR::StringConstant_t>(a_value);
-        const_value = std::string(const_string->m_s);
+        const_value = string_value(const_string);
     } else {
         return false;
     }
@@ -4004,14 +4016,6 @@ static inline ASR::asr_t* make_Allocatable_t_util(Allocator& al, const Location&
     }
     return ASR::make_Allocatable_t(
         al, loc, duplicate_type_with_empty_dims(al, type));
-}
-
-inline std::string remove_trailing_white_spaces(std::string str) {
-    size_t end = str.size();
-    while (end > 0 && str[end - 1] == ' ') {
-        end--;
-    }
-    return str.substr(0, end);
 }
 
 bool is_same_type_pointer(ASR::ttype_t* source, ASR::ttype_t* dest);

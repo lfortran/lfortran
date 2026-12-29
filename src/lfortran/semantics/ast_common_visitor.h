@@ -937,16 +937,9 @@ static inline ASR::expr_t* compare_helper(Allocator &al, ASR::expr_t* left_value
             !ASR::is_a<ASR::StringConstant_t>(*right_value)) {
             return nullptr;
         }
-        char* left_val = ASR::down_cast<ASR::StringConstant_t>(
-                                left_value)->m_s;
-        char* right_val = ASR::down_cast<ASR::StringConstant_t>(
-                                right_value)->m_s;
-        std::string left_str = ASRUtils::remove_trailing_white_spaces(std::string(left_val));
-        std::string right_str = ASRUtils::remove_trailing_white_spaces(std::string(right_val));
-        int strcmp_result = ASRUtils::extract_kind_from_ttype_t(
-                ASRUtils::expr_type(left_value)) > 1
-            ? utf8_compare_blank_padded(left_str, right_str)
-            : left_str.compare(right_str);
+        int strcmp_result = ASRUtils::compare_string_values(
+            ASR::down_cast<ASR::StringConstant_t>(left_value),
+            ASR::down_cast<ASR::StringConstant_t>(right_value));
         bool result = true;
         switch (asr_op) {
             case (ASR::cmpopType::Eq) : {
@@ -6858,7 +6851,7 @@ public:
                         expression_value);
                     ASR::StringConstant_t* rhs = ASR::down_cast<ASR::StringConstant_t>(
                         expression_value_);
-                    if (std::string(lhs->m_s) != std::string(rhs->m_s)) {
+                    if (ASRUtils::string_value(lhs) != ASRUtils::string_value(rhs)) {
                         return false;
                     }
                     break;
@@ -29652,8 +29645,9 @@ public:
         }
 
         if (ASRUtils::expr_value(argument) != nullptr) {
-            char* c = ASR::down_cast<ASR::StringConstant_t>(ASRUtils::expr_value(argument))->m_s;
-            if (std::string(c).size() != 1) {
+            std::string c = ASRUtils::string_value(
+                ASR::down_cast<ASR::StringConstant_t>(ASRUtils::expr_value(argument)));
+            if (c.size() != 1) {
                 diag.add(Diagnostic("_lfortran_ord is only supported for `str` of length 1",
                                     Level::Error, Stage::Semantic, {}));
                 throw SemanticAbort();
