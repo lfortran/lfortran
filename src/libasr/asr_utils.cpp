@@ -4355,6 +4355,32 @@ bool is_finalizable_function_reference(ASR::expr_t* expr) {
         ASRUtils::get_struct_sym_from_struct_expr(expr));
 }
 
+bool is_finalizable_allocatable_function_result(ASR::ttype_t* type,
+        ASR::symbol_t* struct_sym) {
+    if (type == nullptr || !ASRUtils::is_allocatable(type) ||
+            ASRUtils::is_array(type) || ASRUtils::is_pointer(type)) {
+        return false;
+    }
+    ASR::ttype_t* elem = ASRUtils::extract_type(type);
+    if (!ASR::is_a<ASR::StructType_t>(*elem)) {
+        return false;
+    }
+    return ASRUtils::is_class_type(elem) ||
+        struct_needs_finalization(struct_sym);
+}
+
+bool is_finalizable_allocatable_function_reference(ASR::expr_t* expr) {
+    if (expr == nullptr) {
+        return false;
+    }
+    expr = ASRUtils::get_past_array_physical_cast(expr);
+    if (!ASR::is_a<ASR::FunctionCall_t>(*expr)) {
+        return false;
+    }
+    return is_finalizable_allocatable_function_result(ASRUtils::expr_type(expr),
+        ASRUtils::get_struct_sym_from_struct_expr(expr));
+}
+
 class ContainsFinalizableFunctionReference:
     public ASR::BaseWalkVisitor<ContainsFinalizableFunctionReference> {
 public:

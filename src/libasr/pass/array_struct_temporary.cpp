@@ -1025,10 +1025,28 @@ ASR::expr_t* create_temporary_variable_for_struct(Allocator& al,
     ASR::ttype_t* value_type = ASRUtils::expr_type(value);
     LCOMPILERS_ASSERT(ASRUtils::is_struct(*value_type));
 
+    // A structure constructor is a value, not a Fortran variable, so its
+    // compiler temporary must not invoke user FINAL subroutines at scope exit
+    // (F2018 7.5.6.3).
+    ASR::storage_typeType storage = ASR::storage_typeType::Default;
+    if (ASR::is_a<ASR::StructConstructor_t>(*value)) {
+        ASR::asr_t* owner = scope->asr_owner;
+        bool valid_temp_owner = owner != nullptr && (
+            owner->type == ASR::asrType::unit ||
+            (ASR::is_a<ASR::symbol_t>(*owner) && (
+                ASR::is_a<ASR::Function_t>(*ASR::down_cast<ASR::symbol_t>(owner)) ||
+                ASR::is_a<ASR::Program_t>(*ASR::down_cast<ASR::symbol_t>(owner)) ||
+                ASR::is_a<ASR::Block_t>(*ASR::down_cast<ASR::symbol_t>(owner)) ||
+                ASR::is_a<ASR::AssociateBlock_t>(*ASR::down_cast<ASR::symbol_t>(owner)))));
+        if (valid_temp_owner) {
+            storage = ASR::storage_typeType::TemporaryValue;
+        }
+    }
+
     std::string var_name = PassUtils::temporary_name(scope, name_hint);
     ASR::symbol_t* temporary_variable = ASR::down_cast<ASR::symbol_t>(ASRUtils::make_Variable_t_util(
         al, value->base.loc, scope, s2c(al, var_name), nullptr, 0, ASR::intentType::Local,
-        nullptr, nullptr, ASR::storage_typeType::Default, value_type, ASRUtils::get_struct_sym_from_struct_expr(value), ASR::abiType::Source,
+        nullptr, nullptr, storage, value_type, ASRUtils::get_struct_sym_from_struct_expr(value), ASR::abiType::Source,
         ASR::accessType::Public, ASR::presenceType::Required, false));
     scope->add_symbol(var_name, temporary_variable);
 

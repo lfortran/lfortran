@@ -1255,6 +1255,21 @@ namespace LCompilers {
                 replacer->result_var = PassUtils::create_auxiliary_variable(x->base.base.loc,
                                     result_var_name, replacer->al, replacer->current_scope, x->m_type,
                                     ASR::Local, x->m_dt_sym, nullptr);
+                if( !inside_symtab ) {
+                    ASR::asr_t* owner = replacer->current_scope->asr_owner;
+                    bool valid_temp_owner = owner != nullptr && (
+                        owner->type == ASR::asrType::unit ||
+                        (ASR::is_a<ASR::symbol_t>(*owner) && (
+                            ASR::is_a<ASR::Function_t>(*ASR::down_cast<ASR::symbol_t>(owner)) ||
+                            ASR::is_a<ASR::Program_t>(*ASR::down_cast<ASR::symbol_t>(owner)) ||
+                            ASR::is_a<ASR::Block_t>(*ASR::down_cast<ASR::symbol_t>(owner)) ||
+                            ASR::is_a<ASR::AssociateBlock_t>(*ASR::down_cast<ASR::symbol_t>(owner)))));
+                    if( valid_temp_owner ) {
+                        ASR::down_cast<ASR::Variable_t>(
+                            ASR::down_cast<ASR::Var_t>(replacer->result_var)->m_v)
+                            ->m_storage = ASR::storage_typeType::TemporaryValue;
+                    }
+                }
                 *replacer->current_expr = replacer->result_var;
             } else {
                 if( inside_symtab ) {

@@ -249,6 +249,17 @@ bool is_finalizable_function_result(ASR::ttype_t* type,
 // Whether `expr` is a function reference whose result is one of those.
 bool is_finalizable_function_reference(ASR::expr_t* expr);
 
+// Whether a function result of type `type`, declared by `struct_sym`, is an
+// allocatable scalar of derived/polymorphic type that F2018 7.5.6.3 p5
+// finalizes after the statement that references the function. A polymorphic
+// result may have a dynamic type with a final subroutine that its declared
+// type does not have.
+bool is_finalizable_allocatable_function_result(ASR::ttype_t* type,
+        ASR::symbol_t* struct_sym);
+
+// Whether `expr` is a function reference whose result is one of those.
+bool is_finalizable_allocatable_function_reference(ASR::expr_t* expr);
+
 // Whether `expr` or one of its subexpressions is such a reference.
 bool contains_finalizable_function_reference(ASR::expr_t* expr);
 
