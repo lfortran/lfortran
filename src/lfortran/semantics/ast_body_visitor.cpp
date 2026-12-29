@@ -9043,17 +9043,44 @@ public:
                                     auto it = assumed_rank_arrays.find(selector_variable->m_name);
                                     if (it != assumed_rank_arrays.end() && it->second == 0) {
                                         assoc_type = ASRUtils::extract_type(assoc_base);
+                                        assoc_base = assoc_type;
                                         if (was_ptr) {
                                             assoc_type = ASRUtils::TYPE(ASR::make_Pointer_t(al,
                                                 type_stmt_type->base.base.loc, assoc_type));
                                         }
                                     }
                                 }
-                                if (!ASR::is_a<ASR::Pointer_t>(*assoc_type)) {
-                                    assoc_type = ASRUtils::make_Pointer_t_util(al,
-                                        type_stmt_type->base.base.loc, assoc_type);
+                                ASR::ttype_t* raw_selector_type =
+                                    ASRUtils::type_get_past_allocatable_pointer(
+                                        selector_ttype ? selector_ttype
+                                                       : ASRUtils::expr_type(m_selector));
+                                auto is_var_or_member_chain = [](ASR::expr_t* expr) {
+                                    while (expr && ASR::is_a<ASR::StructInstanceMember_t>(*expr)) {
+                                        expr = ASR::down_cast<ASR::StructInstanceMember_t>(expr)->m_v;
+                                    }
+                                    return expr && ASR::is_a<ASR::Var_t>(*expr);
+                                };
+                                bool use_association =
+                                    !ASRUtils::is_array(raw_selector_type) &&
+                                    ASR::is_a<ASR::StructType_t>(*assoc_base) &&
+                                    ASRUtils::is_unlimited_polymorphic_type(assoc_base) &&
+                                    is_var_or_member_chain(m_selector) &&
+                                    (!assoc_variable->m_target_attr ||
+                                     ASRUtils::association_has_target(m_selector));
+                                if (use_association) {
+                                    assoc_variable->m_storage = ASR::storage_typeType::Association;
+                                    assoc_variable->m_intent =
+                                        ASRUtils::association_is_definable(m_selector)
+                                            ? ASR::intentType::Local
+                                            : ASR::intentType::In;
+                                    assoc_variable->m_type = assoc_base;
+                                } else {
+                                    if (!ASR::is_a<ASR::Pointer_t>(*assoc_type)) {
+                                        assoc_type = ASRUtils::make_Pointer_t_util(al,
+                                            type_stmt_type->base.base.loc, assoc_type);
+                                    }
+                                    assoc_variable->m_type = assoc_type;
                                 }
-                                assoc_variable->m_type = assoc_type;
                             }
                         }
                         // Dependencies are still computed from the guard type.
