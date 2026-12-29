@@ -1,6 +1,6 @@
 ! Semantic errors of coarray statements and intrinsics, compiled with --coarray=true
 program continue_compilation_coarrays_semantics
-    use iso_fortran_env, only: atomic_int_kind, event_type, notify_type, team_type
+    use iso_fortran_env, only: atomic_int_kind, event_type, lock_type, notify_type, team_type
     implicit none
     integer :: i[*], s, x, ia(2) = 1
     type(event_type) :: ev[*], e[*]
@@ -57,4 +57,11 @@ program continue_compilation_coarrays_semantics
     notify wait(n, count=1)
     ! until_count is not an integer
     notify wait(n, until_count=1.5)
+
+    ! not coarrays (F2023 C1604 and C1612)
+    block
+        type(event_type) :: not_coarray_e
+        type(notify_type) :: not_coarray_n
+        type(lock_type) :: not_coarray_l
+    end block
 end program

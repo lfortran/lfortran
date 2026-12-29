@@ -6,7 +6,7 @@
     "outfile": null,
     "outfile_hash": null,
     "stdout": "gpu_metal_kernel-gpu_residue_unroll_01-19a7efa.stdout",
-    "stdout_hash": "a749a5f6f738505f168c53eeb770184c9b31814b5b961fbba9cd1406",
+    "stdout_hash": "6a634ad9916b6ed7e1dc88346c6f64aabac6e60746712454d4cc1157",
     "stderr": "gpu_metal_kernel-gpu_residue_unroll_01-19a7efa.stderr",
     "stderr_hash": "462bbbdc2062a52298ced1d15269ce6ce565b59c7e2e05a28774ecf7",
     "returncode": 0
