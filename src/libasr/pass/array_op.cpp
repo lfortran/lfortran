@@ -1819,6 +1819,9 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
 
     void visit_Associate(const ASR::Associate_t& x) {
         ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisitor>::visit_Associate(x);
+        // Unlike an assignment, the association with an array of size zero
+        // has an effect: the pointer gets a target and bounds.
+        remove_original_stmt = false;
         ASR::expr_t* value = ASRUtils::get_past_array_physical_cast(x.m_value);
         if( ASR::is_a<ASR::ArraySection_t>(*value) ) {
             ASR::ArraySection_t* section = ASR::down_cast<ASR::ArraySection_t>(value);

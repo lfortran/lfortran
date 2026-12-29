@@ -7103,10 +7103,11 @@ public:
                         has_vector_subscript = has_vector_subscript || vector_subscript;
                     }
                     tmp_type = ASRUtils::duplicate_type(al, base_type, &tmp_dims);
-                    if (has_vector_subscript) {
+                    if (has_vector_subscript || selector_is_constant) {
                         // A vector subscript is not a regular strided section,
                         // so the associate name cannot share the base
-                        // descriptor. Copy the selected elements into an
+                        // descriptor, and a constant is not a variable to
+                        // associate with. Copy the selected elements into an
                         // allocatable of the section's rank. Its shape is
                         // fixed when the selector is evaluated.
                         create_associate_stmt = false;
