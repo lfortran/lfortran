@@ -1423,12 +1423,34 @@ static char* substring(const char* str, int start, int end) {
     return substr;
 }
 
+// Memory for `size` characters: `stack_buf` if they fit, otherwise the heap.
+// Release it with free_text_buffer().
+static char* get_text_buffer(char* stack_buf, size_t stack_size, size_t size) {
+    return size <= stack_size ? stack_buf : (char*)internal_malloc(size);
+}
+
+static void free_text_buffer(char* buf, const char* stack_buf) {
+    if (buf != stack_buf) internal_free(buf);
+}
+
 static char* append_to_string(char* str, const char* append) {
     size_t len1 = strlen(str);
     size_t len2 = strlen(append);
     str = (char*)internal_realloc(str, (len1 + len2 + 1) * sizeof(char));
     strcat(str, append);
     return str;
+}
+
+static void append_n_chars(char **result, char c, int n) {
+    char *s;
+    if (n <= 0) {
+        return;
+    }
+    s = (char*)internal_malloc((size_t)n + 1);
+    memset(s, c, (size_t)n);
+    s[n] = '\0';
+    *result = append_to_string(*result, s);
+    internal_free(s);
 }
 
 static void handle_integer(char* format, int64_t val, char** result, bool is_signed_plus) {
@@ -2070,7 +2092,6 @@ static void handle_en(char* format, fmt_real val, bool extended, int scale, char
 
     bool sign_plus_exist = (is_signed_plus && !signbit(val)); // SP specifier
 
-    char formatted_value[256];
     fmt_real abs_val = fmt_fabs(val);
     // Without Ee the exponent has at most three digits; only a real(10)
     // value can need more, and then it does not fit the field.
@@ -2099,15 +2120,11 @@ static void handle_en(char* format, fmt_real val, bool extended, int scale, char
         }
         if (width == 0 || special_len <= width) {
             if (width > special_len) {
-                for (int i = 0; i < width - special_len; i++) {
-                    *result = append_to_string(*result, " ");
-                }
+                append_n_chars(result, ' ', width - special_len);
             }
             *result = append_to_string(*result, special_str);
         } else {
-            for (int i = 0; i < width; i++) {
-                *result = append_to_string(*result, "*");
-            }
+            append_n_chars(result, '*', width);
         }
         return;
     }
@@ -2132,11 +2149,14 @@ static void handle_en(char* format, fmt_real val, bool extended, int scale, char
         before = remainder + 1;
     }
 
-    char val_str[128];
+    size_t text_size = (size_t)decimal_digits + exp_digits + 100;
+    char val_stack[256], formatted_stack[256];
+    char* val_str = get_text_buffer(val_stack, sizeof(val_stack), text_size);
+    char* formatted_value = get_text_buffer(formatted_stack, sizeof(formatted_stack), text_size);
     int n = 0;
     int n_digits = digits != NULL ? (int)strlen(digits) : 0;
     if (signbit(val)) val_str[n++] = '-';
-    for (int i = 0; i < before + decimal_digits && n < (int)sizeof(val_str) - 2; i++) {
+    for (int i = 0; i < before + decimal_digits; i++) {
         if (i == before) val_str[n++] = '.';
         val_str[n++] = i < n_digits ? digits[i] : '0';
     }
@@ -2145,7 +2165,7 @@ static void handle_en(char* format, fmt_real val, bool extended, int scale, char
     internal_free(digits);
 
     if (is_g0_like) {
-        snprintf(formatted_value, sizeof(formatted_value),
+        snprintf(formatted_value, text_size,
                 "%s%s%+d", val_str, c, exponent);  // no padding, plain exponent
     } else {
         // Adjust exp_digits dynamically if no explicit Ee was given
@@ -2168,9 +2188,11 @@ static void handle_en(char* format, fmt_real val, bool extended, int scale, char
         // Without Ee the exponent letter is dropped before three digits
         bool drop_letter = width > 0 && original_exp_digits < 0 && exp_digits == 3;
 
-        snprintf(formatted_value, sizeof(formatted_value),
+        snprintf(formatted_value, text_size,
                 "%s%s%+0*d", val_str, drop_letter ? "" : c, exp_digits + 1, exponent);
     }
+
+    free_text_buffer(val_str, val_stack);
 
     // Width == 0, no padding
     if (width == 0) {
@@ -2183,6 +2205,7 @@ static void handle_en(char* format, fmt_real val, bool extended, int scale, char
         } else {
             *result = append_to_string(*result, formatted_value);
         }
+        free_text_buffer(formatted_value, formatted_stack);
         return;
     }
 
@@ -2197,6 +2220,7 @@ static void handle_en(char* format, fmt_real val, bool extended, int scale, char
         final_result[width] = '\0';
         *result = append_to_string(*result, final_result);
         internal_free(final_result);
+        free_text_buffer(formatted_value, formatted_stack);
         return;
     }
 
@@ -2214,6 +2238,7 @@ static void handle_en(char* format, fmt_real val, bool extended, int scale, char
 
     *result = append_to_string(*result, final_result);
     internal_free(final_result);
+    free_text_buffer(formatted_value, formatted_stack);
 }
 
 // Whether the value whose exact digits are `digits` (any '.' is skipped)
@@ -2463,18 +2488,6 @@ static char *f128_format_exponent(int expv, int expw, int zero_width) {
         return NULL;
     }
     return buf;
-}
-
-static void append_n_chars(char **result, char c, int n) {
-    char *s;
-    if (n <= 0) {
-        return;
-    }
-    s = (char*)internal_malloc((size_t)n + 1);
-    memset(s, c, (size_t)n);
-    s[n] = '\0';
-    *result = append_to_string(*result, s);
-    internal_free(s);
 }
 
 static void emit_special(char **result, int width, int negative, int kind, int plus) {
@@ -3154,15 +3167,11 @@ static void handle_decimal(char* format, fmt_real val, bool extended, int scale,
         }
         if (width == 0 || special_len <= width) {
             if (width > special_len) {
-                for (int i = 0; i < width - special_len; i++) {
-                    *result = append_to_string(*result, " ");
-                }
+                append_n_chars(result, ' ', width - special_len);
             }
             *result = append_to_string(*result, special_str);
         } else {
-            for (int i = 0; i < width; i++) {
-                *result = append_to_string(*result, "*");
-            }
+            append_n_chars(result, '*', width);
         }
         return;
     }
@@ -3175,12 +3184,18 @@ static void handle_decimal(char* format, fmt_real val, bool extended, int scale,
     // sign_width = 0
     // width = 10, digits = 2
 
-    #define MAX_SIZE 512
     bool is_s_format = false;
     if (tolower(format[1]) == 's') {
         is_s_format = true;
         scale = 1;
     }
+    // Room for the field, and for a number that is wider than the field
+    size_t text_size = (size_t)width + digits + abs(scale) + 100;
+    char val_stack[256], formatted_stack[256];
+    char* val_str = get_text_buffer(val_stack, sizeof(val_stack), text_size);
+    char* formatted_value = get_text_buffer(formatted_stack, sizeof(formatted_stack), text_size);
+    val_str[0] = '\0';
+    formatted_value[0] = '\0';
     // Only -d < k < d + 2 leaves a digit to show (F2018 13.7.2.3.3)
     if (scale > digits + 1 || (scale < 0 && scale <= -digits)) {
         goto overflow;
@@ -3189,17 +3204,16 @@ static void handle_decimal(char* format, fmt_real val, bool extended, int scale,
     // under the rounding mode, and their decimal exponent. A rounding carry
     // moves into the exponent before it is formatted: 9.96E+99 in ES8.1 is
     // 1.0+100.
-    char val_str[MAX_SIZE] = "";
     int decimal_exponent = 0;
     int integer_length = 1;
     int exponent_value = 0;
     if (val == 0.0) {
-        memset(val_str, '0', digits + scale + 1); // +1 in case scale=0
-        val_str[digits + scale] = '\0';
+        int n_zeros = digits + scale > 0 ? digits + scale : 0;
+        memset(val_str, '0', n_zeros);
+        val_str[n_zeros] = '\0';
     } else {
         int sig = scale > 0 ? digits + 1 : digits + scale;
         if (sig < 1) sig = 1;
-        if (sig > MAX_SIZE - 8) sig = MAX_SIZE - 8;
         char* rounded = fmt_significant_digits(val, extended, sig, rounding_mode,
             &decimal_exponent);
         memcpy(val_str, rounded, (size_t)sig + 1);
@@ -3257,18 +3271,19 @@ static void handle_decimal(char* format, fmt_real val, bool extended, int scale,
     int val_str_len = (int)strlen(val_str);
     int zeroes_needed = digits - (val_str_len - integer_length);
     if (zeroes_needed < 0) zeroes_needed = 0;
-    if (zeroes_needed > MAX_SIZE - val_str_len - 2) zeroes_needed = MAX_SIZE - val_str_len - 2;
+    size_t max_zeroes = text_size - val_str_len - 1;
+    if ((size_t)zeroes_needed > max_zeroes) zeroes_needed = (int)max_zeroes;
 
-    for(int i = 0; i < zeroes_needed && val_str_len + i < MAX_SIZE - 1; i++) {
+    for(int i = 0; i < zeroes_needed; i++) {
         val_str[val_str_len + i] = '0';
     }
     val_str[val_str_len + zeroes_needed] = '\0';
 
-    char formatted_value[512] = "";
     int spaces = width - (sign_width + digits + FIXED_CHARS_LENGTH + exp_length + sign_plus_exist);
     // spaces = 2
-    for (int i = 0; i < spaces; i++) {
-        strcat(formatted_value, " ");
+    if (spaces > 0) {
+        memset(formatted_value, ' ', spaces);
+        formatted_value[spaces] = '\0';
     }
 
     if (scale > 1) {
@@ -3326,11 +3341,9 @@ static void handle_decimal(char* format, fmt_real val, bool extended, int scale,
         int length = (int)strlen(formatted_value);
         if (width_digits == 0) width = length;
         if (length > width) goto overflow;
-        for (int i = length; i < width; i++) {
-            *result = append_to_string(*result, " ");
-        }
+        append_n_chars(result, ' ', width - length);
         *result = append_to_string(*result, formatted_value);
-        return;
+        goto done;
     }
 
     if (strlen(formatted_value) > width) {
@@ -3339,27 +3352,28 @@ static void handle_decimal(char* format, fmt_real val, bool extended, int scale,
             if (formatted_value[0] == '0' && formatted_value[1] == '.') {
                 memmove(formatted_value, formatted_value + 1, formatted_len);
                 *result = append_to_string(*result, formatted_value);
-                return;
+                goto done;
             }
             if ((formatted_value[0] == '-' || formatted_value[0] == '+') &&
                 formatted_value[1] == '0' && formatted_value[2] == '.') {
                 memmove(formatted_value + 1, formatted_value + 2, formatted_len - 1);
                 *result = append_to_string(*result, formatted_value);
-                return;
+                goto done;
             }
         }
         goto overflow;
     } else {
         *result = append_to_string(*result, formatted_value);
-        return;
+        goto done;
         // result = "  1.12E+10"
     }
 
     overflow:
-    for (int i = 0; i < width; i++) {
-        *result = append_to_string(*result, "*");
-    }
-    return;
+    append_n_chars(result, '*', width);
+
+    done:
+    free_text_buffer(val_str, val_stack);
+    free_text_buffer(formatted_value, formatted_stack);
 }
 
 /*
@@ -4353,6 +4367,25 @@ static void handle_hexadecimal(const char* format, Primitive_Types type,
     *result = append_to_string(*result, formatted);
     internal_free(hex_full);
     internal_free(formatted);
+}
+
+// The field of Bw.m editing: the digits with leading zeros up to m digits, right
+// justified in w columns, or w asterisks if they do not fit; w = 0 is the least
+// width needed. The caller frees the result, which has no terminating null.
+static char* binary_field(const char* digits, int n_digits, int width, int min_digits,
+        int* field_len) {
+    int number_len = min_digits > n_digits ? min_digits : n_digits;
+    *field_len = width > 0 ? width : number_len;
+    char* field = (char*)internal_malloc((size_t)*field_len);
+    if (number_len > *field_len) {
+        memset(field, '*', (size_t)*field_len);
+    } else {
+        int blanks = *field_len - number_len;
+        memset(field, ' ', (size_t)blanks);
+        memset(field + blanks, '0', (size_t)(number_len - n_digits));
+        memcpy(field + *field_len - n_digits, digits, (size_t)n_digits);
+    }
+    return field;
 }
 
 static void handle_octal(const char* format, Primitive_Types type,
@@ -7141,25 +7174,11 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                     if (s_info.current_element_type == INTEGER_128_TYPE) {
                         char bin_buf[129];
                         int bin_len = lf_i128_to_bin(bin_buf, sizeof(bin_buf), int128_val);
-                        int output_len = (min_digit_cnt > bin_len) ? min_digit_cnt : bin_len;
-                        if (width > 0 && output_len > width) {
-                            char *stars = (char*)internal_malloc((size_t)width);
-                            memset(stars, '*', (size_t)width);
-                            result = write_to_result_at_pos(al, result, &result_extent, result_len, stars, width);
-                            result_len += width;
-                            internal_free(stars);
-                        } else {
-                            int space_pad = (width > output_len) ? (width - output_len) : 0;
-                            int zero_pad = (min_digit_cnt > bin_len) ? (min_digit_cnt - bin_len) : 0;
-                            int total_len = space_pad + zero_pad + bin_len;
-                            char *field = (char*)internal_malloc((size_t)total_len);
-                            if (space_pad > 0) memset(field, ' ', (size_t)space_pad);
-                            if (zero_pad > 0) memset(field + space_pad, '0', (size_t)zero_pad);
-                            memcpy(field + space_pad + zero_pad, bin_buf, (size_t)bin_len);
-                            result = write_to_result_at_pos(al, result, &result_extent, result_len, field, total_len);
-                            result_len += total_len;
-                            internal_free(field);
-                        }
+                        int field_len;
+                        char *field = binary_field(bin_buf, bin_len, width, min_digit_cnt, &field_len);
+                        result = write_to_result_at_pos(al, result, &result_extent, result_len, field, field_len);
+                        result_len += field_len;
+                        internal_free(field);
                         if (result_len > content_end) content_end = result_len;
                         continue;
                     }
@@ -7214,56 +7233,11 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                     }
                     binary_str[idx] = '\0';
 
-                    int bin_len = (int)strlen(binary_str);
-
-                    if (width == 0) {
-                        // Zero width: minimal field, but still at least
-                        // min_digit_cnt digits, zero-padded on the left
-                        if (min_digit_cnt > bin_len) {
-                            int zero_padding = min_digit_cnt - bin_len;
-                            char* zeros = (char*)internal_malloc((zero_padding + 1) * sizeof(char));
-                            memset(zeros, '0', zero_padding);
-                            zeros[zero_padding] = '\0';
-                            result = write_to_result_at_pos(al, result, &result_extent, result_len, zeros, zero_padding);
-                            result_len += zero_padding;
-                            internal_free(zeros);
-                        }
-                        result = write_to_result_at_pos(al, result, &result_extent, result_len, binary_str, bin_len);
-                        result_len += bin_len;
-                    } else if (bin_len > width) {
-                        // Output asterisks for overflow
-                        result = (char*)ALLOCATOR_REALLOC(al, result, result_len + width + 1);
-                        memset(result + result_len, '*', width);
-                        result_len += width;
-                        result[result_len] = '\0';
-                        result_extent = result_len;
-                    } else {
-                        int bin_len = (int)strlen(binary_str);
-                        // Step 1: Pad with zeros to meet min_digit_cnt
-                        if (min_digit_cnt > bin_len) {
-                            int zero_padding = min_digit_cnt - bin_len;
-                            char* zeros = (char*)internal_malloc((zero_padding + 1) * sizeof(char));
-                            memset(zeros, '0', zero_padding);
-                            zeros[zero_padding] = '\0';
-                            char* tmp = (char*)internal_malloc((min_digit_cnt + 1) * sizeof(char));
-                            strcpy(tmp, zeros);
-                            strcat(tmp, binary_str);
-                            strcpy(binary_str, tmp);
-                            internal_free(tmp);
-                            internal_free(zeros);
-                            bin_len = (int)strlen(binary_str);
-                        }
-                        // Step 2: Pad with spaces to meet width
-                        int padding_needed = width - bin_len;
-                        if (padding_needed > 0) {
-                            result = (char*)ALLOCATOR_REALLOC(al, result, result_len + padding_needed + 1);
-                            memset(result + result_len, ' ', padding_needed);
-                            result_len += padding_needed;
-                            result[result_len] = '\0';
-                        }
-                        result = write_to_result_at_pos(al, result, &result_extent, result_len, binary_str, bin_len);
-                        result_len += bin_len;
-                    }
+                    int field_len;
+                    char *field = binary_field(binary_str, idx, width, min_digit_cnt, &field_len);
+                    result = write_to_result_at_pos(al, result, &result_extent, result_len, field, field_len);
+                    result_len += field_len;
+                    internal_free(field);
                 } else if (tolower(value[0]) == 'z') {
                     char* temp_buf = (char*)internal_malloc(1); temp_buf[0] = '\0';
                     handle_hexadecimal(value, s_info.current_element_type,
@@ -7302,8 +7276,6 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                         if (exp_digits < 1) exp_digits = 1;
                         if (exp_digits > 8) exp_digits = 8;
                     }
-                    char buffer[100];
-                    char formatted[100];
                     if (s_info.current_element_type == FLOAT_128_TYPE) {
                         char* temp_buf = (char*)internal_malloc(1); temp_buf[0] = '\0';
                         handle_f128_g(value, real128_val, scale, &temp_buf, is_SP_specifier,
@@ -7362,29 +7334,36 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                             result_len += field_len;
                             internal_free(field);
                         } else {
+                        // Room for the field, and for the number: d digits, zeros or
+                        // digits from the scale factor, sign, point and exponent
+                        int digits = precision + abs(scale);
+                        size_t text_size = (size_t)(width > digits ? width : digits) + 100;
+                        char buffer_stack[256], text_stack[256];
+                        char* buffer = get_text_buffer(buffer_stack, sizeof(buffer_stack), text_size);
+                        char* text = get_text_buffer(text_stack, sizeof(text_stack), text_size);
                         if (isnan(real_val)) {
-                            snprintf(formatted, sizeof(formatted), "NaN");
+                            snprintf(text, text_size, "NaN");
                         } else if (isinf(real_val)) {
                             const char* inf_long = (real_val < 0) ? "-Infinity" : (is_SP_specifier ? "+Infinity" : "Infinity");
                             const char* inf_short = (real_val < 0) ? "-Inf" : (is_SP_specifier ? "+Inf" : "Inf");
                             if (width > 0 && (int)strlen(inf_long) > width) {
-                                snprintf(formatted, sizeof(formatted), "%s", inf_short);
+                                snprintf(text, text_size, "%s", inf_short);
                             } else {
-                                snprintf(formatted, sizeof(formatted), "%s", inf_long);
+                                snprintf(text, text_size, "%s", inf_long);
                             }
                         } else if (width == 0 && !has_dot) {
                             if (s_info.current_element_type == FLOAT_32_TYPE) {
-                                format_float_fortran(formatted, (float)real_val);
+                                format_float_fortran(text, (float)real_val);
                             } else if (s_info.current_element_type == FLOAT_64_TYPE) {
-                                format_double_fortran(formatted, (double)real_val);
+                                format_double_fortran(text, (double)real_val);
                             } else {
-                                format_long_double_fortran(formatted, real_val);
+                                format_long_double_fortran(text, real_val);
                             }
-                            if (leading_zero == LEADING_ZERO_SUPPRESS) suppress_leading_zero(formatted);
+                            if (leading_zero == LEADING_ZERO_SUPPRESS) suppress_leading_zero(text);
                             if (is_SP_specifier && !signbit(real_val) && isfinite(real_val) &&
-                                    strlen(formatted) + 1 < sizeof(formatted)) {
-                                memmove(formatted + 1, formatted, strlen(formatted) + 1);
-                                formatted[0] = '+';
+                                    strlen(text) + 1 < text_size) {
+                                memmove(text + 1, text, strlen(text) + 1);
+                                text[0] = '+';
                             }
                         } else if (real_val == 0.0 || (rounded_exp >= 0 && rounded_exp <= precision)) {
                             // G format F-mode: use F(w-n).(d-k) followed by n blanks
@@ -7399,18 +7378,17 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                             int dec_places = precision - k;
                             if (dec_places < 0) dec_places = 0;
                             char* number = fmt_fixed_digits(real_val, extended, 0, dec_places, rounding_mode);
-                            snprintf(formatted, sizeof(formatted), "%s%s",
+                            snprintf(text, text_size, "%s%s",
                                 signbit(real_val) ? "-" : (is_SP_specifier ? "+" : ""), number);
                             internal_free(number);
                             if (width > 0) {
                                 int field_width = width - g_fixed_form_blanks(value);
-                                if ((int)strlen(formatted) > field_width) {
-                                    suppress_leading_zero(formatted);
+                                if ((int)strlen(text) > field_width) {
+                                    suppress_leading_zero(text);
                                 }
-                                if ((int)strlen(formatted) > field_width) {
-                                    int stars = width < (int)sizeof(formatted) ? width : (int)sizeof(formatted) - 1;
-                                    memset(formatted, '*', stars);
-                                    formatted[stars] = '\0';
+                                if ((int)strlen(text) > field_width) {
+                                    memset(text, '*', width);
+                                    text[width] = '\0';
                                 }
                             }
                         } else {
@@ -7427,11 +7405,13 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                                 adjusted_precision = precision - scale + 1;
                             }
                             if (adjusted_precision < 0) adjusted_precision = 0;
-                            char mantissa[64], exponent[16];
-                            if (!fmt_g_e_mantissa(mantissa, sizeof(mantissa), real_val,
+                            char mantissa_stack[256];
+                            char* mantissa = get_text_buffer(mantissa_stack, sizeof(mantissa_stack), text_size);
+                            char exponent[16];
+                            if (!fmt_g_e_mantissa(mantissa, text_size, real_val,
                                     scale, adjusted_precision, extended, &exp, rounding_mode)) {
                                 fmt_real final_val = fmt_mul_pow10(real_val, -exp, extended);
-                                fmt_snprintf_f(mantissa, sizeof(mantissa), false, adjusted_precision, final_val, extended);
+                                fmt_snprintf_f(mantissa, text_size, false, adjusted_precision, final_val, extended);
                             }
                             if (exp_digits > 0) {
                                 int exp_width = exp_digits + 1;
@@ -7446,42 +7426,41 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                             } else {
                                 snprintf(exponent, sizeof(exponent), "E%+d", exp);
                             }
-                            snprintf(formatted, sizeof(formatted), "%s%s", mantissa, exponent);
-                            if (leading_zero == LEADING_ZERO_SUPPRESS) suppress_leading_zero(formatted);
+                            snprintf(text, text_size, "%s%s", mantissa, exponent);
+                            free_text_buffer(mantissa, mantissa_stack);
+                            if (leading_zero == LEADING_ZERO_SUPPRESS) suppress_leading_zero(text);
                             if (is_SP_specifier && !signbit(real_val) &&
-                                    strlen(formatted) + 1 < sizeof(formatted)) {
-                                memmove(formatted + 1, formatted, strlen(formatted) + 1);
-                                formatted[0] = '+';
+                                    strlen(text) + 1 < text_size) {
+                                memmove(text + 1, text, strlen(text) + 1);
+                                text[0] = '+';
                             }
                             int max_exp_digits = exp_digits > 0 ? exp_digits_limit : 3;
                             if (width > 0 && max_exp_digits > 0 &&
                                     fmt_exponent_digits(exp) > max_exp_digits) {
                                 // The exponent does not fit. Without Ee it has at most
                                 // three digits; only a real(10) value can need more.
-                                int stars = width < (int)sizeof(formatted) ? width : (int)sizeof(formatted) - 1;
-                                memset(formatted, '*', stars);
-                                formatted[stars] = '\0';
+                                memset(text, '*', width);
+                                text[width] = '\0';
                             }
                             // Strip leading zero if result overflows field width
                             // e.g., "0.85734E+08" (11 chars) -> ".85734E+08" (10 chars)
                             if (leading_zero == LEADING_ZERO_PROCESSOR_DEFINED &&
-                                    width > 0 && (int)strlen(formatted) > width) {
-                                if (formatted[0] == '0' && formatted[1] == '.') {
-                                    memmove(formatted, formatted + 1, strlen(formatted));
-                                } else if ((formatted[0] == '-' || formatted[0] == '+') && formatted[1] == '0' && formatted[2] == '.') {
-                                    memmove(formatted + 1, formatted + 2, strlen(formatted) - 1);
+                                    width > 0 && (int)strlen(text) > width) {
+                                if (text[0] == '0' && text[1] == '.') {
+                                    memmove(text, text + 1, strlen(text));
+                                } else if ((text[0] == '-' || text[0] == '+') && text[1] == '0' && text[2] == '.') {
+                                    memmove(text + 1, text + 2, strlen(text) - 1);
                                 }
                             }
-                            if (width > 0 && (int)strlen(formatted) > width) {
-                                int stars = width < (int)sizeof(formatted) ? width : (int)sizeof(formatted) - 1;
-                                memset(formatted, '*', stars);
-                                formatted[stars] = '\0';
+                            if (width > 0 && (int)strlen(text) > width) {
+                                memset(text, '*', width);
+                                text[width] = '\0';
                             }
                         }
-                        int len = (int)strlen(formatted);
+                        int len = (int)strlen(text);
                         int effective_width = width;
                         // For G format F-mode, reduce effective width by n blanks
-                        bool is_f_mode = (strchr(formatted, 'E') == NULL && strchr(formatted, 'e') == NULL) &&
+                        bool is_f_mode = (strchr(text, 'E') == NULL && strchr(text, 'e') == NULL) &&
                             (real_val == 0.0 || (rounded_exp >= 0 && rounded_exp <= precision));
                         if (is_f_mode && width > 0) {
                             int n_blanks = g_fixed_form_blanks(value);
@@ -7489,28 +7468,25 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                                 effective_width = width - n_blanks;
                             }
                         }
-                        if (exp_digits > 0 && strchr(formatted, 'E') == NULL && strchr(formatted, 'e') == NULL && width > 0) {
+                        if (exp_digits > 0 && strchr(text, 'E') == NULL && strchr(text, 'e') == NULL && width > 0) {
                             // For Gw.dEe fixed-style output, reserve the exponent field as
                             // trailing blanks (same visible layout as compilers like gfortran).
                             int core_width = width - g_fixed_form_blanks(value);
                             if (core_width > len) {
-                                snprintf(buffer, sizeof(buffer), "%*s", core_width, formatted);
+                                snprintf(buffer, text_size, "%*s", core_width, text);
                             } else {
-                                strcpy(buffer, formatted);
+                                strcpy(buffer, text);
                             }
                             int cur_len = (int)strlen(buffer);
                             int pad_len = width - cur_len;
                             if (pad_len > 0) {
-                                if (cur_len + pad_len >= (int)sizeof(buffer)) {
-                                    pad_len = (int)sizeof(buffer) - cur_len - 1;
-                                }
                                 memset(buffer + cur_len, ' ', pad_len);
                                 buffer[cur_len + pad_len] = '\0';
                             }
                         } else if (effective_width > len) {
-                            snprintf(buffer, sizeof(buffer), "%*s", effective_width, formatted);
+                            snprintf(buffer, text_size, "%*s", effective_width, text);
                         } else {
-                            strcpy(buffer, formatted);
+                            strcpy(buffer, text);
                         }
                         // Pad with trailing blanks to fill full field width
                         // (G format F-mode: number in width-4, then 4 blanks)
@@ -7525,6 +7501,8 @@ LFORTRAN_API char* _lcompilers_string_format_fortran(lfortran_allocator_t* al, c
                         }
                         result = write_to_result_at_pos(al, result, &result_extent, result_len, buffer, buf_len);
                         result_len += buf_len;
+                        free_text_buffer(buffer, buffer_stack);
+                        free_text_buffer(text, text_stack);
                         }
                     } else if (s_info.current_element_type == INTEGER_128_TYPE) {
                         char* temp_buf = (char*)internal_malloc(1); temp_buf[0] = '\0';

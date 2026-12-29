@@ -2077,6 +2077,8 @@ RUN(NAME format_g_width_01 LABELS gfortran llvm) # Gw.d with F editing: optional
 RUN(NAME format_g_width_02 LABELS gfortran llvm) # the same for Gw.dE0
 RUN(NAME format_dollar_01 LABELS gfortran llvm) # `$` edit descriptor in a run-time format
 RUN(NAME format_dollar_02 LABELS gfortran llvm EXTRAFILES format_dollar_02c.c) # `$` on standard output, also in defined output
+RUN(NAME format_wide_field_01 LABELS gfortran llvm) # numbers in wide fields and with many digits (#13957, #13954, #17958)
+RUN(NAME format_wide_field_02 LABELS llvm) # scale factors that leave no digit (GFortran reports a runtime error)
 RUN(NAME format_z_real16_leak_01 LABELS gfortran llvm) # Z editing of real(16) must not leak (#17861)
 # GFortran 16 lacks the F2023 LZ/LZP/LZS descriptors (13.8.5).
 RUN(NAME format_leading_zero LABELS llvm)
