@@ -457,21 +457,9 @@ public:
     }
 };
 
-// As ReferencedVariables, except a shape inquiry is not a read of the
-// array. A section colon is an ArrayBound of that array, not a value
-// this READ statement transfers.
-class ReferencedInputValues : public ASR::BaseWalkVisitor<ReferencedInputValues> {
-public:
-    std::vector<ASR::symbol_t*> variables;
-
-    void visit_Var(const ASR::Var_t &x) {
-        variables.push_back(ASRUtils::symbol_get_past_external(x.m_v));
-    }
-
-    void visit_ArrayBound(const ASR::ArrayBound_t &) {}
-
-    void visit_ArraySize(const ASR::ArraySize_t &) {}
-};
+// Reference to a variable, or a top-level component of a derived-type variable
+// (`member == nullptr` means the whole variable).
+using InputItemRef = std::pair<ASR::symbol_t*, ASR::symbol_t*>;
 
 static ASR::expr_t* skip_read_item_casts(ASR::expr_t* e) {
     while (e && (ASR::is_a<ASR::ArrayPhysicalCast_t>(*e) ||
@@ -485,33 +473,79 @@ static ASR::expr_t* skip_read_item_casts(ASR::expr_t* e) {
     return e;
 }
 
-// The variable an input item designates, or nullptr.
-static ASR::symbol_t* input_item_symbol(ASR::expr_t* e) {
+// The variable (and outermost component, if any) an input item designates.
+static InputItemRef input_item_ref(ASR::expr_t* e) {
     e = skip_read_item_casts(e);
+    ASR::symbol_t* member = nullptr;
     while (e) {
         if (ASR::is_a<ASR::Var_t>(*e)) {
-            return ASRUtils::symbol_get_past_external(
-                ASR::down_cast<ASR::Var_t>(e)->m_v);
+            return {ASRUtils::symbol_get_past_external(
+                ASR::down_cast<ASR::Var_t>(e)->m_v), member};
         } else if (ASR::is_a<ASR::ArrayItem_t>(*e)) {
             e = skip_read_item_casts(ASR::down_cast<ASR::ArrayItem_t>(e)->m_v);
         } else if (ASR::is_a<ASR::ArraySection_t>(*e)) {
             e = skip_read_item_casts(ASR::down_cast<ASR::ArraySection_t>(e)->m_v);
         } else if (ASR::is_a<ASR::StructInstanceMember_t>(*e)) {
-            e = skip_read_item_casts(
-                ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_v);
+            ASR::StructInstanceMember_t* m = ASR::down_cast<ASR::StructInstanceMember_t>(e);
+            member = ASRUtils::symbol_get_past_external(m->m_m);
+            e = skip_read_item_casts(m->m_v);
         } else if (ASR::is_a<ASR::StringItem_t>(*e)) {
             e = skip_read_item_casts(ASR::down_cast<ASR::StringItem_t>(e)->m_arg);
         } else if (ASR::is_a<ASR::StringSection_t>(*e)) {
             e = skip_read_item_casts(
                 ASR::down_cast<ASR::StringSection_t>(e)->m_arg);
         } else {
-            return nullptr;
+            return {nullptr, nullptr};
         }
     }
-    return nullptr;
+    return {nullptr, nullptr};
 }
 
-static void add_input_item_symbols(ASR::expr_t* e, std::set<ASR::symbol_t*>& syms) {
+// As ReferencedVariables, except a shape inquiry is not a read of the
+// array, and a StructInstanceMember records its component so distinct
+// components of the same derived type (e.g. this%a vs this%n1) do not
+// falsely conflict.
+class ReferencedInputValues : public ASR::BaseWalkVisitor<ReferencedInputValues> {
+public:
+    std::vector<InputItemRef> refs;
+
+    void visit_Var(const ASR::Var_t &x) {
+        refs.push_back({ASRUtils::symbol_get_past_external(x.m_v), nullptr});
+    }
+
+    void visit_StructInstanceMember(const ASR::StructInstanceMember_t &x) {
+        InputItemRef ref = input_item_ref(const_cast<ASR::expr_t*>(&x.base));
+        if (ref.first) {
+            refs.push_back(ref);
+            // Still walk subscripts inside the base designator (e.g. `k` in `t(k)%a`).
+            ASR::expr_t* base = skip_read_item_casts(x.m_v);
+            while (base) {
+                if (ASR::is_a<ASR::ArrayItem_t>(*base)) {
+                    ASR::ArrayItem_t* a = ASR::down_cast<ASR::ArrayItem_t>(base);
+                    for (size_t i = 0; i < a->n_args; i++) {
+                        if (a->m_args[i].m_left) visit_expr(*a->m_args[i].m_left);
+                        if (a->m_args[i].m_right) visit_expr(*a->m_args[i].m_right);
+                        if (a->m_args[i].m_step) visit_expr(*a->m_args[i].m_step);
+                    }
+                    base = skip_read_item_casts(a->m_v);
+                } else if (ASR::is_a<ASR::StructInstanceMember_t>(*base)) {
+                    base = skip_read_item_casts(
+                        ASR::down_cast<ASR::StructInstanceMember_t>(base)->m_v);
+                } else {
+                    break;
+                }
+            }
+            return;
+        }
+        BaseWalkVisitor::visit_StructInstanceMember(x);
+    }
+
+    void visit_ArrayBound(const ASR::ArrayBound_t &) {}
+
+    void visit_ArraySize(const ASR::ArraySize_t &) {}
+};
+
+static void add_input_item_symbols(ASR::expr_t* e, std::set<InputItemRef>& syms) {
     if (ASR::is_a<ASR::ImpliedDoLoop_t>(*e)) {
         ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(e);
         for (size_t i = 0; i < idl->n_values; i++) {
@@ -519,8 +553,9 @@ static void add_input_item_symbols(ASR::expr_t* e, std::set<ASR::symbol_t*>& sym
         }
         return;
     }
-    if (ASR::symbol_t* s = input_item_symbol(e)) {
-        syms.insert(s);
+    InputItemRef ref = input_item_ref(e);
+    if (ref.first) {
+        syms.insert(ref);
     }
 }
 
@@ -572,17 +607,23 @@ static void collect_read_subscript_exprs(ASR::expr_t* e,
     }
 }
 
-// Whether `e` references a symbol in `syms` other than `except_var`.
+// Whether `e` references a symbol/component overlapping `syms` other than `except_var`.
 static bool expr_references_input_symbol(ASR::expr_t* e,
-        const std::set<ASR::symbol_t*>& syms, ASR::symbol_t* except_var) {
+        const std::set<InputItemRef>& syms, ASR::symbol_t* except_var) {
     if (!e || syms.empty()) return false;
     ReferencedInputValues vars;
     vars.visit_expr(*e);
     ASR::symbol_t* except_past = except_var ?
         ASRUtils::symbol_get_past_external(except_var) : nullptr;
-    for (ASR::symbol_t* v : vars.variables) {
-        if (v == except_past) continue;
-        if (syms.find(v) != syms.end()) return true;
+    for (const InputItemRef& ref : vars.refs) {
+        if (ref.first == except_past && ref.second == nullptr) continue;
+        for (const InputItemRef& s : syms) {
+            if (ref.first == s.first &&
+                    (ref.second == nullptr || s.second == nullptr ||
+                     ref.second == s.second)) {
+                return true;
+            }
+        }
     }
     return false;
 }
@@ -592,7 +633,7 @@ static bool expr_references_input_symbol(ASR::expr_t* e,
 // known yet. Those loops are still read one item at a time.
 static bool implied_do_read_needs_sequential_items(ASR::expr_t** values,
         size_t n_values) {
-    std::set<ASR::symbol_t*> earlier;
+    std::set<InputItemRef> earlier;
     for (size_t i = 0; i < n_values; i++) {
         if (!ASR::is_a<ASR::ImpliedDoLoop_t>(*values[i])) {
             add_input_item_symbols(values[i], earlier);
@@ -605,7 +646,7 @@ static bool implied_do_read_needs_sequential_items(ASR::expr_t** values,
                 expr_references_input_symbol(idl->m_increment, earlier, loop_var)) {
             return true;
         }
-        std::set<ASR::symbol_t*> loop_items;
+        std::set<InputItemRef> loop_items;
         std::vector<ASR::expr_t*> subscripts;
         for (size_t j = 0; j < idl->n_values; j++) {
             add_input_item_symbols(idl->m_values[j], loop_items);
