@@ -124,20 +124,56 @@ semantic error: `until_count` argument of `notify wait` must be a scalar integer
 59 |     notify wait(n, until_count=1.5)
    |                    ^^^^^^^^^^^^^^^ 
 
-semantic error: variable `not_coarray_e` of type `event_type` must be a coarray
-  --> tests/errors/continue_compilation_coarrays_semantics.f90:63:29
+semantic error: NOTIFY= may appear only in the image selector of the variable of an intrinsic assignment statement
+  --> tests/errors/continue_compilation_coarrays_semantics.f90:62:14
    |
-63 |         type(event_type) :: not_coarray_e
+62 |     x = i[1, notify=n]
+   |              ^^^^^^^^ 
+
+semantic error: notify variable of `NOTIFY=` must be a scalar of type `notify_type` from `iso_fortran_env`, found event_type
+  --> tests/errors/continue_compilation_coarrays_semantics.f90:64:17
+   |
+64 |     i[1, notify=ev] = 1
+   |                 ^^ 
+
+semantic error: notify variable of `NOTIFY=` must not be coindexed
+  --> tests/errors/continue_compilation_coarrays_semantics.f90:66:17
+   |
+66 |     i[1, notify=n[2]] = 1
+   |                 ^^^^ 
+
+semantic error: notify variable of `NOTIFY=` must be a scalar, found an array
+  --> tests/errors/continue_compilation_coarrays_semantics.f90:68:17
+   |
+68 |     i[1, notify=ns] = 1
+   |                 ^^ 
+
+semantic error: the NOTIFY= specifier of an image selector is not supported yet
+  --> tests/errors/continue_compilation_coarrays_semantics.f90:70:10
+   |
+70 |     i[1, notify=n] = 1
+   |          ^^^^^^^^ 
+
+semantic error: the NOTIFY= specifier of an image selector is not supported yet
+  --> tests/errors/continue_compilation_coarrays_semantics.f90:71:10
+   |
+71 |     i[1, notify=ns(2)] = 1
+   |          ^^^^^^^^^^^^ 
+
+semantic error: variable `not_coarray_e` of type `event_type` must be a coarray
+  --> tests/errors/continue_compilation_coarrays_semantics.f90:75:29
+   |
+75 |         type(event_type) :: not_coarray_e
    |                             ^^^^^^^^^^^^^ 
 
 semantic error: variable `not_coarray_n` of type `notify_type` must be a coarray
-  --> tests/errors/continue_compilation_coarrays_semantics.f90:64:30
+  --> tests/errors/continue_compilation_coarrays_semantics.f90:76:30
    |
-64 |         type(notify_type) :: not_coarray_n
+76 |         type(notify_type) :: not_coarray_n
    |                              ^^^^^^^^^^^^^ 
 
 semantic error: variable `not_coarray_l` of type `lock_type` must be a coarray
-  --> tests/errors/continue_compilation_coarrays_semantics.f90:65:28
+  --> tests/errors/continue_compilation_coarrays_semantics.f90:77:28
    |
-65 |         type(lock_type) :: not_coarray_l
+77 |         type(lock_type) :: not_coarray_l
    |                            ^^^^^^^^^^^^^ 
