@@ -12431,13 +12431,24 @@ public:
                                 v->m_type, v->m_is_volatile);
                             continue;
                         }
-                        if (ASRUtils::has_static_pointer_target(*v)) {
+                        if (!init_sc && ASRUtils::has_static_pointer_target(*v)) {
                             LLVM::CreateStore(*builder,
                                 llvm::ConstantExpr::getPointerCast(
                                     get_static_pointer_target(*v),
                                     llvm_utils->get_type_from_ttype_t_util(
                                         v->m_type, v->m_type_declaration, module.get())),
                                 ptr_member);
+                            continue;
+                        }
+                        if (ASRUtils::is_pointer(v->m_type) &&
+                                ASRUtils::is_pointer_association_initializer(
+                                    member_init)) {
+                            ASR::expr_t* member_var = ASRUtils::EXPR(
+                                ASR::make_Var_t(al, v->base.base.loc, &v->base));
+                            ASR::Associate_t* assoc = ASR::down_cast<ASR::Associate_t>(
+                                ASRUtils::STMT(ASRUtils::make_Associate_t_util(
+                                    al, v->base.base.loc, member_var, member_init)));
+                            associate_pointer_to_target(*assoc, ptr_member);
                             continue;
                         }
                         visit_expr(*member_init);
@@ -12816,6 +12827,15 @@ public:
                     get_static_pointer_target(*var),
                     llvm_utils->get_type_from_ttype_t_util(
                         var->m_type, var->m_type_declaration, module.get())));
+            } else if (ASRUtils::is_pointer(var->m_type)
+                    && ASRUtils::is_pointer_association_initializer(
+                        var->m_symbolic_value)) {
+                // Non-static pointer target (e.g. an array, character, or
+                // polymorphic pointer component): leave zero-initialized here;
+                // runtime member setup associates the descriptor.
+                llvm::Type* member_type = llvm_utils->get_type_from_ttype_t_util(
+                    var->m_type, var->m_type_declaration, module.get());
+                field_values.push_back(llvm::Constant::getNullValue(member_type));
             } else if (var->m_value != nullptr || (var->m_symbolic_value != nullptr
                     && ASRUtils::is_value_constant(var->m_symbolic_value))) {
                 ASR::expr_t* init = var->m_value ? var->m_value : var->m_symbolic_value;
@@ -18702,7 +18722,8 @@ public:
     // e.g., associate(first => token%first)
     // This creates a descriptor with proper stride to access struct members.
     // A component array is not a whole array, so its lower bounds are 1.
-    void handle_component_array_association(const ASR::Associate_t& x) {
+    void handle_component_array_association(const ASR::Associate_t& x,
+            llvm::Value* precomputed_target = nullptr) {
         ASR::expr_t* value_expr = x.m_value;
         // Look past ArrayPhysicalCast
         if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*value_expr)) {
@@ -18738,10 +18759,13 @@ public:
 
         // Visit target (the pointer variable)
         int64_t ptr_loads_copy = ptr_loads;
-        ptr_loads = 0;
-        visit_expr(*x.m_target);
-        llvm::Value* target_ptr = tmp;
-        ptr_loads = ptr_loads_copy;
+        llvm::Value* target_ptr = precomputed_target;
+        if (target_ptr == nullptr) {
+            ptr_loads = 0;
+            visit_expr(*x.m_target);
+            target_ptr = tmp;
+            ptr_loads = ptr_loads_copy;
+        }
 
         // Visit the base struct array
         ptr_loads_copy = ptr_loads;
@@ -19431,7 +19455,8 @@ public:
                 v->m_parent_symtab->asr_owner)));
     }
 
-    void handle_array_section_association_to_pointer(const ASR::Associate_t& x) {
+    void handle_array_section_association_to_pointer(const ASR::Associate_t& x,
+            llvm::Value* precomputed_target = nullptr) {
         ASR::ttype_t* target_desc_type = ASRUtils::duplicate_type_with_empty_dims(al,
             ASRUtils::type_get_past_allocatable(
                 ASRUtils::type_get_past_pointer(ASRUtils::expr_type(x.m_target))),
@@ -19441,11 +19466,14 @@ public:
             target_type, "array_section_descriptor");
         fill_array_section_descriptor(x.m_value, target, target_type, target_desc_type);
 
-        int64_t ptr_loads_copy = ptr_loads;
-        ptr_loads = 0;
-        visit_expr(*x.m_target);
-        llvm::Value* target_desc = tmp;
-        ptr_loads = ptr_loads_copy;
+        llvm::Value* target_desc = precomputed_target;
+        if (target_desc == nullptr) {
+            int64_t ptr_loads_copy = ptr_loads;
+            ptr_loads = 0;
+            visit_expr(*x.m_target);
+            target_desc = tmp;
+            ptr_loads = ptr_loads_copy;
+        }
         // A polymorphic pointer array owns a heap wrapper, which is freed
         // when the pointer is finalized. A section of a class array gets its
         // own {vptr, data} wrapper on the stack, so it is copied below into
@@ -19599,10 +19627,17 @@ public:
         }
         if (x.m_form != ASR::pointer_bounds_formType::NoPointerBounds) {
             handle_pointer_section_target(x);
-        } else if( ASR::is_a<ASR::ArraySection_t>(*x.m_value) ) {
-            handle_array_section_association_to_pointer(x);
+        } else {
+            associate_pointer_to_target(x);
+        }
+    }
+
+    void associate_pointer_to_target(const ASR::Associate_t& x,
+            llvm::Value* precomputed_target = nullptr) {
+        if( ASR::is_a<ASR::ArraySection_t>(*x.m_value) ) {
+            handle_array_section_association_to_pointer(x, precomputed_target);
         } else if (is_component_array_expr(x.m_value)) {
-            handle_component_array_association(x);
+            handle_component_array_association(x, precomputed_target);
         } else if ((ASR::is_a<ASR::ComplexRe_t>(*x.m_value) ||
                     ASR::is_a<ASR::ComplexIm_t>(*x.m_value)) &&
                    !ASRUtils::is_array(ASRUtils::expr_type(x.m_value))) {
@@ -19611,18 +19646,24 @@ public:
             ptr_loads = 0;
             visit_expr(*x.m_value);
             llvm::Value* component_ptr = tmp;
-            visit_expr(*x.m_target);
-            llvm::Value* target_ptr = tmp;
+            llvm::Value* target_ptr = precomputed_target;
+            if (target_ptr == nullptr) {
+                visit_expr(*x.m_target);
+                target_ptr = tmp;
+            }
             ptr_loads = ptr_loads_copy;
             builder->CreateStore(component_ptr, target_ptr);
         } else {
             int64_t ptr_loads_copy = ptr_loads;
             bool skip_load_copy = skip_local_unbounded_array_load;
             ptr_loads = 0;
-            skip_local_unbounded_array_load = true;
-            visit_expr(*x.m_target);
-            skip_local_unbounded_array_load = skip_load_copy;
-            llvm::Value* llvm_target = tmp;
+            llvm::Value* llvm_target = precomputed_target;
+            if (llvm_target == nullptr) {
+                skip_local_unbounded_array_load = true;
+                visit_expr(*x.m_target);
+                skip_local_unbounded_array_load = skip_load_copy;
+                llvm_target = tmp;
+            }
             visit_expr(*x.m_value);
             llvm::Value* llvm_value = tmp;
             ptr_loads = ptr_loads_copy;
