@@ -9161,8 +9161,11 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
                     declared_string->m_len_kind == ASR::string_length_kindType::ExpressionLength &&
                     declared_string->m_len && !ASRUtils::is_value_constant(
                         ASRUtils::expr_value(declared_string->m_len))) {
-                string->m_len = replacer.replace_FunctionParam_with_arg(
-                    declared_string->m_len);
+                // The result has zero length if the expression is negative
+                // (F2018 7.4.4.2).
+                string->m_len = ASRUtils::Max::create_extent(al,
+                    replacer.replace_FunctionParam_with_arg(
+                        declared_string->m_len));
             }
         }
     }

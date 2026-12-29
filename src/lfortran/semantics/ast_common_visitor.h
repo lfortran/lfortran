@@ -25169,6 +25169,12 @@ public:
                 func_calls.push_back(t->m_len);
                 fix_exprs_ttype_t(func_calls, args, f);
                 ASR::expr_t* a_len = func_calls[0] ?  func_calls[0] : t->m_len;
+                if (a_len != nullptr &&
+                        t->m_len_kind == ASR::string_length_kindType::ExpressionLength) {
+                    // The result has zero length if the expression is
+                    // negative (F2018 7.4.4.2), as in the function itself.
+                    a_len = ASRUtils::Max::create_extent(al, a_len);
+                }
                 return ASRUtils::TYPE(ASR::make_String_t(
                     al, loc, t->m_kind, a_len,
                     t->m_len_kind,

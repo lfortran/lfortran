@@ -533,14 +533,21 @@
                                     )
                                     (Assignment
                                         (Var 5 __libasr_created__result_metadata_)
-                                        (IntegerBinOp
-                                            (StringLen
-                                                (Var 5 __libasr_created__array_section_)
+                                        (IntrinsicElementalFunction
+                                            Max
+                                            [(IntegerConstant 0 (Integer 4) Decimal)
+                                            (IntegerBinOp
+                                                (StringLen
+                                                    (Var 5 __libasr_created__array_section_)
+                                                    (Integer 4)
+                                                    ()
+                                                )
+                                                Add
+                                                (IntegerConstant 1 (Integer 4) Decimal)
                                                 (Integer 4)
                                                 ()
-                                            )
-                                            Add
-                                            (IntegerConstant 1 (Integer 4) Decimal)
+                                            )]
+                                            0
                                             (Integer 4)
                                             ()
                                         )
