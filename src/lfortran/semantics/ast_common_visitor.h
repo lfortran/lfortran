@@ -3377,18 +3377,28 @@ public:
     // USE statement for the same module in `scope`.
     std::map<std::pair<SymbolTable*, std::string>, std::set<std::string>>
         use_renamed_symbols;
-    // Per (scope, module name), symbol names that were brought into `scope`
-    // solely by a wildcard `import_all` for that module (not already present
-    // in `scope`). If a later USE statement for the same module renames one
-    // of these symbols (and it was not explicitly requested by name), it is
-    // removed from `scope`.
-    std::map<std::pair<SymbolTable*, std::string>, std::set<std::string>>
-        use_wildcard_imported_symbols;
-    // Per scope, local symbol names explicitly requested by a USE statement
-    // (as an `only-use-name` or a `local-name` in a rename). These must not
-    // be erased when another USE statement renames the same entity to a
-    // different local name.
-    std::map<SymbolTable*, std::set<std::string>> use_explicit_local_symbols;
+    // What the USE statements of a scope imported so far, in their order. If a
+    // later USE statement renames an entity, its original name is imported
+    // again without it, see hide_renamed_entity.
+    struct UseImport {
+        ASR::Module_t *module;
+        std::string module_name; // as in the key of `use_renamed_symbols`
+        std::string remote_name, local_name; // empty: a USE without ONLY
+        Location loc;
+        // The host association of a submodule, not a USE statement, without
+        // the module procedures that the submodule defines.
+        bool is_host;
+        std::set<std::string> defined_procedures;
+    };
+    std::map<SymbolTable*, std::vector<UseImport>> use_imports;
+    // Per (scope, local name), procedures that USE statements of `scope` make
+    // accessible by that name while it refers to a generic interface that
+    // does not include them. The name is ambiguous, which is valid as long as
+    // it is not used, until another USE statement adds a generic interface
+    // that includes them (F2018 14.2.2). See import_generic.
+    // The procedures are past any external symbol.
+    std::map<std::pair<SymbolTable*, std::string>, std::set<ASR::symbol_t*>>
+        use_unmerged_procedures;
     // Per (scope, module name), whether the USE statements of `scope` access
     // that module name as an intrinsic module (true) or a nonintrinsic module
     // (false) (F2018 14.2.2; see check_used_module).
@@ -41292,10 +41302,17 @@ public:
     // imports of the generic's specifics. If the scope has that generic
     // already, the specifics it lacks are added to it (F2018 C1515). See
     // doc/src/asr/asr_nodes/symbol_nodes/GenericProcedure.md.
+    //
+    // If this scope imported a procedure as `local_name` before, the name now
+    // refers to the generic. It designates the procedure too, once the generic
+    // includes it, also if it has another name in the module of the generic.
     void import_generic(ASR::symbol_t *generic, const std::string &local_name) {
         bool is_gp = ASR::is_a<ASR::GenericProcedure_t>(*generic);
         Vec<ASR::symbol_t*> procs;
         procs.reserve(al, 1);
+        replace_imported_procedure(local_name);
+        std::set<ASR::symbol_t*> &unmerged =
+            use_unmerged_procedures[{current_scope, local_name}];
         // `g` is this scope's node when `in_scope`, else a generic to import.
         auto add_specifics = [&](ASR::symbol_t *g, bool in_scope) {
             ASR::symbol_t **g_procs;
@@ -41311,8 +41328,9 @@ public:
             }
             for (size_t i = 0; i < n_g_procs; i++) {
                 ASR::symbol_t *target = ASRUtils::symbol_get_past_external(g_procs[i]);
-                bool named_like_generic = is_gp && has_name_of_generic(g_procs[i],
-                    *ASR::down_cast<ASR::GenericProcedure_t>(g));
+                bool named_like_generic = is_gp && (unmerged.count(target) > 0
+                    || has_name_of_generic(g_procs[i],
+                        *ASR::down_cast<ASR::GenericProcedure_t>(g)));
                 size_t j = 0;
                 while (j < procs.size()
                         && ASRUtils::symbol_get_past_external(procs[j]) != target) {
@@ -41338,6 +41356,9 @@ public:
             add_specifics(existing, true);
         }
         add_specifics(generic, false);
+        for (size_t i = 0; i < procs.size(); i++) {
+            unmerged.erase(ASRUtils::symbol_get_past_external(procs[i]));
+        }
         if (existing != nullptr) {
             if (is_gp) {
                 ASR::GenericProcedure_t *gp = ASR::down_cast<ASR::GenericProcedure_t>(existing);
@@ -41358,18 +41379,88 @@ public:
         current_scope->add_or_overwrite_symbol(local_name, ASR::down_cast<ASR::symbol_t>(node));
     }
 
+    // Whether `sym` is a procedure that this scope imported.
+    static bool is_imported_procedure(ASR::symbol_t *sym) {
+        return ASR::is_a<ASR::ExternalSymbol_t>(*sym)
+            && ASR::is_a<ASR::Function_t>(*ASRUtils::symbol_get_past_external(sym));
+    }
+
+    // A generic interface is imported as `name`. If the name refers to an
+    // imported procedure, keep that in use_unmerged_procedures instead.
+    void replace_imported_procedure(const std::string &name) {
+        ASR::symbol_t *sym = current_scope->get_symbol(name);
+        if (sym == nullptr || !is_imported_procedure(sym)) {
+            return;
+        }
+        use_unmerged_procedures[{current_scope, name}].insert(
+            ASRUtils::symbol_get_past_external(sym));
+        current_scope->erase_symbol(name);
+    }
+
+    // Whether `sym` is a generic interface that has the procedure `procedure`
+    // (past any external symbol) among its specific procedures.
+    static bool is_generic_of(ASR::symbol_t *sym, ASR::symbol_t *procedure) {
+        if (!ASR::is_a<ASR::GenericProcedure_t>(*sym)) {
+            return false;
+        }
+        ASR::GenericProcedure_t *gp = ASR::down_cast<ASR::GenericProcedure_t>(sym);
+        return std::any_of(gp->m_procs, gp->m_procs + gp->n_procs,
+            [&](ASR::symbol_t *p) {
+                return ASRUtils::symbol_get_past_external(p) == procedure;
+            });
+    }
+
+    // The procedure `procedure` is imported into this scope under the name of
+    // its generic interface `generic`, which was imported before. The name
+    // stays that of the generic interface and also designates the procedure.
+    void import_procedure_of_generic(ASR::GenericProcedure_t *generic,
+            ASR::symbol_t *procedure) {
+        for (size_t i = 0; i < generic->n_procs; i++) {
+            if (ASRUtils::symbol_get_past_external(generic->m_procs[i]) == procedure
+                    && !has_name_of_generic(generic->m_procs[i], *generic)) {
+                generic->m_procs[i] = import_generic_specific(
+                    generic->m_procs[i], generic->m_name, true);
+            }
+        }
+    }
+
+    // A USE statement makes `sym` accessible under the name
+    // of `existing` in this scope. Returns whether that is a procedure and a
+    // generic interface, respectively: the name stays that of the generic.
+    bool import_procedure_named_like_generic(ASR::symbol_t *existing,
+            ASR::symbol_t *sym) {
+        ASR::symbol_t *procedure = ASRUtils::symbol_get_past_external(sym);
+        if (procedure == nullptr || !ASR::is_a<ASR::Function_t>(*procedure)
+                || !ASR::is_a<ASR::GenericProcedure_t>(*existing)) {
+            return false;
+        }
+        if (is_generic_of(existing, procedure)) {
+            import_procedure_of_generic(
+                ASR::down_cast<ASR::GenericProcedure_t>(existing), procedure);
+        } else {
+            use_unmerged_procedures[{current_scope, ASRUtils::symbol_name(existing)}]
+                .insert(procedure);
+        }
+        return true;
+    }
+
     std::string import_all(const ASR::Module_t* m, bool to_submodule=false,
                            const std::set<std::string> &excluded_symbols = {},
                            std::set<std::string> submodule_proc_names = {},
-                           std::set<std::string> *imported_symbols = nullptr) {
+                           const std::string *only_name = nullptr) {
         // Import all symbols from the module, e.g.:
         //     use a
-        for (auto &item : m->m_symtab->get_scope()) {
+        // or only the one named `only_name`, if given.
+        const std::map<std::string, ASR::symbol_t*> &symbols = m->m_symtab->get_scope();
+        auto symbols_begin = only_name ? symbols.find(*only_name) : symbols.begin();
+        auto symbols_end = only_name && symbols_begin != symbols.end()
+            ? std::next(symbols_begin) : symbols.end();
+        for (auto it = symbols_begin; it != symbols_end; ++it) {
+            auto &item = *it;
             if ( excluded_symbols.count(item.first) > 0 ) {
                 continue;
             }
-            bool already_in_scope = (current_scope->get_symbol(item.first) != nullptr);
-            if( already_in_scope ) {
+            if( current_scope->get_symbol(item.first) != nullptr ) {
                 // If the existing symbol and the incoming symbol are both
                 // generic interfaces (GenericProcedure) or user-defined
                 // operators (CustomOperator), merge their specific procedures
@@ -41395,14 +41486,26 @@ public:
                 bool is_co_merge = existing_past != nullptr && incoming_past != nullptr &&
                     ASR::is_a<ASR::CustomOperator_t>(*incoming_past) &&
                     ASR::is_a<ASR::CustomOperator_t>(*existing_past);
-                if (!is_gp_merge && !is_co_merge) {
+                // A generic interface may have the name of one of its specific
+                // procedures. If a procedure was imported first, the name now
+                // refers to the generic interface, see import_generic.
+                bool is_host_symbol = is_submodule_host_symbol(current_scope, item.first);
+                bool is_accessible = is_symbol_accessible_for_use(item.second);
+                bool is_generic_after_procedure = is_accessible
+                    && (is_generic_of(item.second, existing_past)
+                        || (!is_host_symbol && is_imported_procedure(existing)
+                            && ASR::is_a<ASR::GenericProcedure_t>(*item.second)));
+                if (is_accessible && !is_host_symbol
+                        && import_procedure_named_like_generic(existing, item.second)) {
+                    continue;
+                }
+                if (!is_gp_merge && !is_co_merge && !is_generic_after_procedure) {
                     if (!to_submodule && is_submodule_host_symbol(current_scope, item.first)
                             && is_symbol_accessible_for_use(item.second)) {
                         // Per F2018 19.5.1.3/19.5.1.4, a USE-associated entity
                         // in a submodule shadows a host-associated entity from
                         // its ancestor module or parent submodule.
                         consume_submodule_host_symbol(current_scope, item.first);
-                        already_in_scope = false;
                     } else {
                         continue;
                     }
@@ -41586,10 +41689,6 @@ public:
             } else {
                 return item.first;
             }
-            if (imported_symbols != nullptr && !already_in_scope &&
-                current_scope->get_symbol(item.first) != nullptr) {
-                imported_symbols->insert(item.first);
-            }
         }
         return "";
     }
@@ -41614,6 +41713,11 @@ public:
             } else {
                 consume_submodule_host_symbol(current_scope, local_sym);
             }
+        }
+        ASR::symbol_t *existing_sym = current_scope->get_symbol(local_sym);
+        if (existing_sym != nullptr
+                && import_procedure_named_like_generic(existing_sym, t)) {
+            return;
         }
         if (ASR::is_a<ASR::Function_t>(*t) &&
             ASR::down_cast<ASR::Function_t>(t)->m_return_var == nullptr) {
@@ -41659,10 +41763,8 @@ public:
             bool is_already_defined = false;
             ASR::symbol_t* imported_func_sym = current_scope->get_symbol(local_sym);
             if (imported_func_sym != nullptr) {
-                ASR::ExternalSymbol_t* ext_sym = ASR::down_cast<ASR::ExternalSymbol_t>(imported_func_sym);
-                if( ext_sym->m_external != t ) {
-                    is_already_defined = true;
-                }
+                is_already_defined = !ASR::is_a<ASR::ExternalSymbol_t>(*imported_func_sym)
+                    || ASR::down_cast<ASR::ExternalSymbol_t>(imported_func_sym)->m_external != t;
             }
             if( is_already_defined ) {
                 diag.add(Diagnostic(
@@ -41874,21 +41976,67 @@ public:
             ASR::is_a<ASR::GenericProcedure_t>(*existing);
     }
 
-    void record_use_rename_or_explicit(const std::string &msym,
-            const std::string &remote_sym, const std::string &local_sym,
-            bool is_rename) {
-        use_explicit_local_symbols[current_scope].insert(local_sym);
-        if (is_rename && remote_sym != local_sym) {
-            auto key = std::make_pair(current_scope, msym);
-            use_renamed_symbols[key].insert(remote_sym);
-            auto wc_it = use_wildcard_imported_symbols.find(key);
-            if (wc_it != use_wildcard_imported_symbols.end() &&
-                wc_it->second.count(remote_sym) > 0 &&
-                use_explicit_local_symbols[current_scope].count(remote_sym) == 0) {
-                current_scope->erase_symbol(remote_sym);
-                wc_it->second.erase(remote_sym);
+    // A USE statement of the module `msym` renames the module's `remote_sym`.
+    // USE statements without ONLY for that module do not make it accessible by
+    // its original name then (F2018 14.2.2). If an earlier one did, import the
+    // name again: other modules may have an entity of that name, too.
+    void hide_renamed_entity(const std::string &msym, const std::string &remote_sym) {
+        if (!use_renamed_symbols[{current_scope, msym}].insert(remote_sym).second) {
+            return;
+        }
+        const std::vector<UseImport> &imports = use_imports[current_scope];
+        if (std::none_of(imports.begin(), imports.end(), [&](const UseImport &import) {
+                    return import.module_name == msym && import.local_name.empty()
+                        && !import.is_host;
+                })) {
+            return;
+        }
+        ASR::symbol_t *existing = current_scope->get_symbol(remote_sym);
+        if (existing == nullptr || is_submodule_host_symbol(current_scope, remote_sym)
+                || !(ASR::is_a<ASR::ExternalSymbol_t>(*existing)
+                    || ASR::is_a<ASR::GenericProcedure_t>(*existing)
+                    || ASR::is_a<ASR::CustomOperator_t>(*existing))) {
+            return;
+        }
+        current_scope->erase_symbol(remote_sym);
+        use_unmerged_procedures.erase({current_scope, remote_sym});
+        size_t n_diagnostics = diag.diagnostics.size();
+        for (const UseImport &import : imports) {
+            if (import.is_host) {
+                import_all(import.module, true, {}, import.defined_procedures, &remote_sym);
+                if (current_scope->get_symbol(remote_sym) != nullptr) {
+                    submodule_host_symbols.insert(remote_sym);
+                }
+            } else if (import.local_name.empty()) {
+                if (use_renamed_symbols[{current_scope, import.module_name}]
+                        .count(remote_sym) == 0) {
+                    import_all(import.module, false, {}, {}, &remote_sym);
+                }
+            } else if (import.local_name == remote_sym) {
+                std::string module_name = import.module_name;
+                std::string remote_name = import.remote_name;
+                std::string local_name = import.local_name;
+                // The generic interface of a type's constructor has an import
+                // of its own.
+                std::queue<std::pair<std::string, std::string>> constructors;
+                import_symbols_util(import.module, module_name, remote_name,
+                    local_name, constructors, import.loc);
             }
         }
+        // The first import of the name has given the same warnings.
+        diag.diagnostics.erase(diag.diagnostics.begin() + n_diagnostics,
+            diag.diagnostics.end());
+    }
+
+    // Import `remote_sym` of the module `m` as `local_sym`, as an item of a USE
+    // statement requests. See import_symbols_util.
+    void import_use_item(ASR::Module_t *m, const std::string &msym, std::string &written,
+            std::string &remote_sym, std::string &local_sym,
+            std::queue<std::pair<std::string, std::string>> &to_be_imported_later,
+            const Location &loc) {
+        import_symbols_util(m, written, remote_sym, local_sym, to_be_imported_later, loc);
+        use_imports[current_scope].push_back(
+            {m, msym, remote_sym, local_sym, loc, false, {}});
     }
 
     static bool is_prefixed_intrinsic_module(const std::string &name) {
@@ -42028,8 +42176,9 @@ public:
         auto scope_mod_key = std::make_pair(current_scope, msym);
         if (x.n_symbols == 0 && !x.m_only_present) {
             std::string unsupported_sym_name = import_all(
-                m, false, use_renamed_symbols[scope_mod_key], {},
-                &use_wildcard_imported_symbols[scope_mod_key]);
+                m, false, use_renamed_symbols[scope_mod_key]);
+            use_imports[current_scope].push_back(
+                {m, msym, "", "", x.base.base.loc, false, {}});
             if( !unsupported_sym_name.empty() ) {
                 throw LCompilersException("'" + unsupported_sym_name + "' is not supported yet for declaring with use.");
             }
@@ -42106,8 +42255,10 @@ public:
                 } else {
                     local_sym = remote_sym;
                 }
-                record_use_rename_or_explicit(msym, remote_sym, local_sym, is_rename);
-                import_symbols_util(m, written, remote_sym, local_sym,
+                if (is_rename && remote_sym != local_sym) {
+                    hide_renamed_entity(msym, remote_sym);
+                }
+                import_use_item(m, msym, written, remote_sym, local_sym,
                                     to_be_imported_with_renaming, x.m_symbols[i]->base.loc);
             }
             // Importing procedures defined for overloaded operators like assignment
@@ -42119,16 +42270,18 @@ public:
                 std::string remote_sym = to_lower(to_be_imported_with_renaming.front().first);
                 std::string local_sym = to_lower(to_be_imported_with_renaming.front().second);
                 to_be_imported_with_renaming.pop();
-                record_use_rename_or_explicit(msym, remote_sym, local_sym,
-                                              remote_sym != local_sym);
+                if (remote_sym != local_sym) {
+                    hide_renamed_entity(msym, remote_sym);
+                }
                 if( deferred_use_symbol_importable(local_sym) ) {
-                    import_symbols_util(m, written, remote_sym, local_sym,
+                    import_use_item(m, msym, written, remote_sym, local_sym,
                                         to_be_imported_with_renaming, x.base.base.loc);
                 }
             }
             std::string unsupported_sym_name = import_all(
-                m, false, use_renamed_symbols[scope_mod_key], {},
-                &use_wildcard_imported_symbols[scope_mod_key]);
+                m, false, use_renamed_symbols[scope_mod_key]);
+            use_imports[current_scope].push_back(
+                {m, msym, "", "", x.base.base.loc, false, {}});
             if( !unsupported_sym_name.empty() ) {
                 throw LCompilersException("'" + unsupported_sym_name + "' is not supported yet for declaring with use.");
             }
@@ -42204,8 +42357,10 @@ public:
                 } else {
                     local_sym = remote_sym;
                 }
-                record_use_rename_or_explicit(msym, remote_sym, local_sym, is_rename);
-                import_symbols_util(m, written, remote_sym, local_sym,
+                if (is_rename && remote_sym != local_sym) {
+                    hide_renamed_entity(msym, remote_sym);
+                }
+                import_use_item(m, msym, written, remote_sym, local_sym,
                                     to_be_imported_later, x.m_symbols[i]->base.loc);
             }
 
@@ -42218,10 +42373,11 @@ public:
                 std::string remote_sym = to_lower(to_be_imported_later.front().first);
                 std::string local_sym = to_lower(to_be_imported_later.front().second);
                 to_be_imported_later.pop();
-                record_use_rename_or_explicit(msym, remote_sym, local_sym,
-                                              remote_sym != local_sym);
+                if (remote_sym != local_sym) {
+                    hide_renamed_entity(msym, remote_sym);
+                }
                 if( deferred_use_symbol_importable(local_sym) ) {
-                    import_symbols_util(m, written, remote_sym, local_sym,
+                    import_use_item(m, msym, written, remote_sym, local_sym,
                                         to_be_imported_later, x.base.base.loc);
                 }
             }

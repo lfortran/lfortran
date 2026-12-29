@@ -82,6 +82,11 @@ generic of that name, from another `use` or from an interface block, the
 specifics it lacks are added to it (F2018 C1515). A module passes an imported
 generic on like its own one, unless the generic is private there.
 
+If `use` also makes a procedure accessible under the name of the generic, in
+any order, the name stays that of the generic. A procedure that is not among
+the specifics yet is not imported: a later `use` of a generic that includes it
+adds it. Without one the name is ambiguous, and the program must not use it.
+
 A type-bound generic comes with its type, not through `use`. A call through it
 imports the specific procedure at the call, under the same
 `<specific>@<generic>` name.

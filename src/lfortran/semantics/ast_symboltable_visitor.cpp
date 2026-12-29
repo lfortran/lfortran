@@ -953,7 +953,9 @@ public:
             const std::map<std::string, ASR::symbol_t*> &symbol_subs,
             const Location &loc) {
         for (SymbolTable *scope = current_scope; scope; scope = scope->parent) {
-            if (ASR::symbol_t *sym = scope->get_symbol(name)) return sym;
+            if (ASR::symbol_t *sym = scope->get_symbol(name)) {
+                return designated_procedure(loc, name, sym, current_scope);
+            }
             for (ContainedProcedureScope *procedures = contained_procedure_scope;
                     procedures; procedures = procedures->enclosing) {
                 if (procedures->scope != scope) continue;
@@ -1564,6 +1566,8 @@ public:
             if( !unsupported_sym_name.empty() ) {
                 throw LCompilersException("'" + unsupported_sym_name + "' is not supported yet for declaring with use.");
             }
+            use_imports[current_scope].push_back({m, m->m_name, "", "",
+                x.base.base.loc, true, submodule_proc_names});
             current_submodule_scope = current_scope;
             submodule_host_symbols.clear();
             for (const auto &item : current_scope->get_scope()) {
@@ -5667,6 +5671,34 @@ public:
         }
     }
 
+    // The procedure `name` of a generic, operator or assignment interface of
+    // the current scope, or nullptr if `name` is not accessible. The name may also
+    // be that of a generic interface, which is not the procedure meant here.
+    ASR::symbol_t *resolve_specific_procedure(const std::string &name,
+            const Location &loc) {
+        ASR::symbol_t *sym = current_scope->resolve_symbol(to_lower(name));
+        if (sym == nullptr) return nullptr;
+        return designated_procedure(loc, to_lower(name), sym, current_scope);
+    }
+
+    // Whether `specific`, named `name` in a generic, operator or assignment
+    // interface, is not a generic interface itself.
+    bool check_specific_not_generic(ASR::symbol_t *specific,
+            const std::string &name, const Location &loc) {
+        if (!ASR::is_a<ASR::GenericProcedure_t>(
+                *ASRUtils::symbol_get_past_external(specific))) {
+            return true;
+        }
+        diag.add(Diagnostic(
+            "'" + name + "' is a generic interface without a specific "
+            "procedure of that name",
+            Level::Error, Stage::Semantic, {
+                Label("a procedure is needed here", {loc})
+            }));
+        if (!compiler_options.continue_compilation) throw SemanticAbort();
+        return false;
+    }
+
     void add_custom_operator(
             std::pair<const std::string, std::vector<std::pair<std::string, Location>>> &proc,
             ASR::accessType access) {
@@ -5687,10 +5719,7 @@ public:
         for (auto &pname_loc : proc.second) {
             const std::string &pname = pname_loc.first;
             const Location &loc = pname_loc.second;
-            Str s;
-            s.from_str_view(pname);
-            char *name = s.c_str(al);
-            ASR::symbol_t *x = current_scope->resolve_symbol(to_lower(name));
+            ASR::symbol_t *x = resolve_specific_procedure(pname, loc);
             if (!x) {
                 diag.add(Diagnostic(
                     "Symbol '" + pname + "' not declared",
@@ -5700,6 +5729,7 @@ public:
                 if (!compiler_options.continue_compilation) throw SemanticAbort();
                 continue;
             }
+            if (!check_specific_not_generic(x, pname, loc)) continue;
             if (!check_specific_explicit_interface(x, pname, loc)) continue;
             symbols.push_back(al, x);
         }
@@ -5795,7 +5825,7 @@ public:
         std::vector<std::pair<std::string, Location>> assgn_proc_names;
         assgn_proc_names.reserve(assgn_proc_names_locations.size());
         for (const auto &name_loc : assgn_proc_names_locations) {
-            ASR::symbol_t *sym = current_scope->resolve_symbol(to_lower(name_loc.first));
+            ASR::symbol_t *sym = resolve_specific_procedure(name_loc.first, name_loc.second);
             if (!sym) {
                 diag.add(Diagnostic(
                     "Assignment procedure `" + name_loc.first + "` not found",
@@ -5804,6 +5834,11 @@ public:
                 ));
                 any_error = true;
                 if (!compiler_options.continue_compilation) throw SemanticAbort();
+                continue;
+            }
+            if (!check_specific_not_generic(sym, name_loc.first,
+                    name_loc.second)) {
+                any_error = true;
                 continue;
             }
             assgn_proc_names.push_back(name_loc);
@@ -6188,6 +6223,18 @@ public:
         current_scope->add_symbol(new_name, sym);
     }
 
+    // The access of the generic interface `name` declared in this scope. Only
+    // a module has PUBLIC and PRIVATE statements.
+    ASR::accessType generic_interface_access(const std::string &name) const {
+        ASR::asr_t *owner = current_scope->asr_owner;
+        if (owner == nullptr || !ASR::is_a<ASR::symbol_t>(*owner)
+                || !ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(owner))) {
+            return ASR::accessType::Public;
+        }
+        auto access = assgnd_access.find(name);
+        return access != assgnd_access.end() ? access->second : dflt_access;
+    }
+
     void add_generic_procedures() {
         // Interface blocks of the same name in different scopes declare
         // different generic interfaces: build one in each of those scopes.
@@ -6228,7 +6275,7 @@ public:
                     // Otherwise it keeps its plain name, e.g. it comes from
                     // another scope (it is use associated). The generic
                     // interface being built is not a candidate for itself.
-                    x = current_scope->resolve_symbol(name);
+                    x = resolve_specific_procedure(name, pname.loc);
                     if (name == proc.first && x &&
                             ASR::is_a<ASR::GenericProcedure_t>(
                                 *ASRUtils::symbol_get_past_external(x))) {
@@ -6245,7 +6292,8 @@ public:
                     any_error = true;
                     continue;
                 }
-                if (!check_specific_explicit_interface(x, pname.name, pname.loc)) {
+                if (!check_specific_not_generic(x, pname.name, pname.loc) ||
+                        !check_specific_explicit_interface(x, pname.name, pname.loc)) {
                     any_error = true;
                     continue;
                 }
@@ -6297,7 +6345,7 @@ public:
             }
             ASR::asr_t *v = ASR::make_GenericProcedure_t(al, loc,
                 current_scope, generic_name,
-                symbols.p, symbols.size(), ASR::Public);
+                symbols.p, symbols.size(), generic_interface_access(proc.first));
             keep_replaced_specific(sym_name_str, symbols);
             current_scope->add_or_overwrite_symbol(sym_name_str, ASR::down_cast<ASR::symbol_t>(v));
         }
@@ -7624,6 +7672,10 @@ public:
                     later_module_procedure_bindings.push_back(later);
                     continue;
                 }
+                if (proc_sym != nullptr) {
+                    proc_sym = designated_procedure(loc,
+                        pname.second["procedure"].name, proc_sym, proc_scope);
+                }
                 // A binding names a module procedure or an external procedure
                 // with an explicit interface, never an internal procedure.
                 if (proc_sym == nullptr || (!is_deferred
@@ -7958,6 +8010,8 @@ public:
                     diag::Label("", {x.base.base.loc})}));
             throw SemanticAbort();
         }
+        iface_sym = designated_procedure(x.base.base.loc, iface_name, iface_sym,
+            current_scope);
         ASR::symbol_t *iface = ASRUtils::symbol_get_past_external(iface_sym);
         if (!iface || !ASR::is_a<ASR::Function_t>(*iface)) {
             // A name that is not a procedure with an explicit interface, or

@@ -7838,3 +7838,30 @@ contains
         allocate(r(n))
     end function
 end subroutine
+
+! A generic interface and a procedure that it does not include are use
+! associated with one name: no generic interface that includes both follows.
+module cc1_unmerged_generic
+    interface cc1_unmerged
+        module procedure cc1_unmerged_logical
+    end interface
+contains
+    integer function cc1_unmerged_logical(x)
+        logical, intent(in) :: x
+        cc1_unmerged_logical = merge(1, 0, x)
+    end function cc1_unmerged_logical
+end module cc1_unmerged_generic
+
+module cc1_unmerged_procedure
+contains
+    integer function cc1_unmerged(x)
+        integer, intent(in) :: x
+        cc1_unmerged = x
+    end function cc1_unmerged
+end module cc1_unmerged_procedure
+
+subroutine cc1_unmerged_errors()
+    use cc1_unmerged_generic, only: cc1_unmerged
+    use cc1_unmerged_procedure, only: cc1_unmerged
+    print *, cc1_unmerged(1)  ! {Error} no specific procedure of the generic 'cc1_unmerged' matches the arguments
+end subroutine cc1_unmerged_errors
