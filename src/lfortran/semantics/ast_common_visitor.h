@@ -33569,6 +33569,11 @@ public:
     struct AssociateCoarray {
         ASR::symbol_t *selector;
         ASR::ArraySection_t *section;
+        // The selector is this coarray component of a derived type.
+        ASR::StructInstanceMember_t *component;
+        // When the selector is a section of the associate name of another
+        // section, that other section.
+        std::vector<ASR::ArraySection_t*> outer_sections;
     };
     std::map<ASR::symbol_t*, AssociateCoarray> associate_coarray_selector;
 
@@ -36498,19 +36503,25 @@ public:
             // reference to that coarray.
             ASR::symbol_t *associate_name = nullptr;
             const AssociateCoarray *associate = nullptr;
+            // The derived type object of the selector, when it is a coarray component.
+            ASR::expr_t *associate_component_base = nullptr;
             if (v) {
                 ASR::symbol_t *name_sym = ASRUtils::symbol_get_past_external(v);
                 auto selector = associate_coarray_selector.find(name_sym);
                 if (selector != associate_coarray_selector.end()) {
                     associate_name = v;
                     associate = &selector->second;
-                    v = selector->second.selector;
+                    if (associate->component) {
+                        associate_component_base = copy_component_base(associate->component->m_v, loc);
+                        v = associate->component->m_m;
+                    } else {
+                        v = associate->selector;
+                    }
                 } else if (associate_coarray_unsupported.count(name_sym)) {
                     diag.add(Diagnostic(
-                        "a coindexed reference to an associate name of a coarray component "
-                        "or of a section of an associate name is not supported yet",
+                        "a coindexed reference to this associate name of a coarray is not supported yet",
                         Level::Error, Stage::Semantic,
-                        {Label("`" + var_name + "` is associated with such a selector", {loc})}));
+                        {Label("`" + var_name + "` is associated with a coarray selector using unsupported array subscripts", {loc})}));
                     throw SemanticAbort();
                 }
             }
@@ -36558,7 +36569,14 @@ public:
                     base = ASRUtils::EXPR(create_ArrayRef(loc, x.m_args, x.n_args,
                         nullptr, 0, nullptr, associate_name,
                         ASRUtils::symbol_get_past_external(associate_name)));
-                    rebase_associate_section_element(base, *associate);
+                    ASR::expr_t *coarray = associate_component_base
+                        ? ASRUtils::EXPR(ASR::make_StructInstanceMember_t(
+                            al, loc, associate_component_base, v, ASRUtils::symbol_type(f2), nullptr))
+                        : ASRUtils::EXPR(ASR::make_Var_t(al, loc, v));
+                    rebase_associate_section_element(base, *associate, coarray);
+                } else if (associate_component_base) {
+                    base = ASRUtils::EXPR(create_ArrayRef(loc, x.m_args, x.n_args,
+                        nullptr, 0, associate_component_base, v, f2));
                 } else {
                     // Either a direct reference to a coarray variable (not an associate name),
                     // or an associate name that stands for the whole coarray, with the same
@@ -36572,23 +36590,84 @@ public:
             } else {
                 // x[k]
                 check_coindexed_array_has_subscripts(f2, var_name, loc);
-                ASR::expr_t *base = ASRUtils::EXPR(ASR::make_Var_t(al, loc, v));
-                // A coindexed object is not a pointer, even when the coarray
-                // is the associate name of a coarray association of CHANGE
-                // TEAM, which is a pointer to the selector's storage.
-                tmp = ASR::make_CoarrayRef_t(
-                    al, loc, base,
-                    coindices.p, coindices.n,
-                    ASRUtils::type_get_past_pointer(ASRUtils::expr_type(base)), nullptr);
+                if (associate_component_base) {
+                    // y[k] where y is the associate name of the component d%x
+                    ASR::expr_t *base = ASRUtils::EXPR(ASR::make_StructInstanceMember_t(
+                        al, loc, associate_component_base, v, ASRUtils::symbol_type(f2), nullptr));
+                    tmp = ASR::make_CoarrayRef_t(
+                        al, loc, base,
+                        coindices.p, coindices.n, ASRUtils::expr_type(base), nullptr);
+                } else {
+                    ASR::expr_t *base = ASRUtils::EXPR(ASR::make_Var_t(al, loc, v));
+                    // A coindexed object is not a pointer, even when the coarray
+                    // is the associate name of a coarray association of CHANGE
+                    // TEAM, which is a pointer to the selector's storage.
+                    tmp = ASR::make_CoarrayRef_t(
+                        al, loc, base,
+                        coindices.p, coindices.n,
+                        ASRUtils::type_get_past_pointer(ASRUtils::expr_type(base)), nullptr);
+                }
             }
         }
     }
 
+    // The object of a coarray component d%c, made of variables and components
+    // only, so that it can be written again.
+    bool is_copyable_component_base(ASR::expr_t *e) {
+        if (ASR::is_a<ASR::Var_t>(*e)) return true;
+        if (ASR::is_a<ASR::StructInstanceMember_t>(*e)) {
+            return is_copyable_component_base(
+                ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_v);
+        }
+        if (ASR::is_a<ASR::ArrayItem_t>(*e)) {
+            // An element of an array of derived type objects with constant
+            // subscripts, as in ta(2). The subscripts of the selector are
+            // evaluated once, so they must not be able to change.
+            ASR::ArrayItem_t *item = ASR::down_cast<ASR::ArrayItem_t>(e);
+            for (size_t d = 0; d < item->n_args; d++) {
+                const auto &index = item->m_args[d];
+                if (index.m_left || index.m_step || !index.m_right
+                        || !ASRUtils::expr_value(index.m_right)) return false;
+            }
+            return is_copyable_component_base(item->m_v);
+        }
+        return false;
+    }
+
+    ASR::expr_t *copy_component_base(ASR::expr_t *e, const Location &loc) {
+        if (ASR::is_a<ASR::Var_t>(*e)) {
+            return ASRUtils::EXPR(ASR::make_Var_t(al, loc,
+                ASR::down_cast<ASR::Var_t>(e)->m_v));
+        }
+        if (ASR::is_a<ASR::ArrayItem_t>(*e)) {
+            ASR::ArrayItem_t *item = ASR::down_cast<ASR::ArrayItem_t>(e);
+            return ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc,
+                copy_component_base(item->m_v, loc),
+            item->m_args, item->n_args,
+            item->m_type,
+            item->m_storage_format,
+            nullptr,
+            item->m_in_bounds));
+        }
+        ASR::StructInstanceMember_t *member = ASR::down_cast<ASR::StructInstanceMember_t>(e);
+        return ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc,
+            copy_component_base(member->m_v, loc), member->m_m, member->m_type, nullptr));
+    }
+
+    // The section is made of subscript triplets only.
+    bool is_section_of_triplets(ASR::ArraySection_t *section) {
+        for (size_t d = 0; d < section->n_args; d++) {
+            if (!section->m_args[d].m_left || !section->m_args[d].m_step) return false;
+        }
+        return true;
+    }
+
     // An associate name whose selector is a coarray is a coarray too (F2023
-    // 11.1.3.3). Only a whole coarray and a section of one made of subscript
-    // triplets are handled. The other selectors that contain a coarray are
-    // remembered, so that a coindexed reference to them is reported as not
-    // supported instead of as not being a coarray.
+    // 11.1.3.3). A whole coarray, a coarray component of a derived type and a
+    // section of a coarray made of subscript triplets are handled. The other
+    // selectors that contain a coarray are remembered, so that a coindexed
+    // reference to them is reported as not supported instead of as not being
+    // a coarray.
     void register_associate_coarray(ASR::symbol_t *associate_sym, ASR::expr_t *selector) {
         ASR::ArraySection_t *section = nullptr;
         ASR::expr_t *root = selector;
@@ -36596,46 +36675,65 @@ public:
             section = ASR::down_cast<ASR::ArraySection_t>(selector);
             root = section->m_v;
         }
-        if (ASR::is_a<ASR::StructInstanceMember_t>(*root)) {
-            ASR::symbol_t *member = ASRUtils::symbol_get_past_external(
-                ASR::down_cast<ASR::StructInstanceMember_t>(root)->m_m);
-            if (ASRUtils::is_coarray(member)) {
-                associate_coarray_unsupported.insert(associate_sym);
+        // A vector subscript makes the associate name a non-coarray (F2023
+        // 5.4.7), so it is left unregistered: a coindexed reference to it is
+        // reported as a reference to a name that is not a coarray.
+        if (section) {
+            for (size_t d = 0; d < section->n_args; d++) {
+                const auto &index = section->m_args[d];
+                if (!index.m_left && !index.m_step && index.m_right
+                        && ASRUtils::is_array(ASRUtils::expr_type(index.m_right))) return;
             }
+        }
+        if (ASR::is_a<ASR::StructInstanceMember_t>(*root)) {
+            ASR::StructInstanceMember_t *component = ASR::down_cast<ASR::StructInstanceMember_t>(root);
+            if (!ASRUtils::is_coarray(ASRUtils::symbol_get_past_external(component->m_m))) return;
+            if (!is_copyable_component_base(component->m_v)
+                    || (section && !is_section_of_triplets(section))) {
+                associate_coarray_unsupported.insert(associate_sym);
+                return;
+            }
+            AssociateCoarray entry = {nullptr, section, component, {}};
+            associate_coarray_selector[associate_sym] = entry;
             return;
         }
         if (!ASR::is_a<ASR::Var_t>(*root)) return;
         ASR::symbol_t *root_sym = ASRUtils::symbol_get_past_external(
             ASR::down_cast<ASR::Var_t>(root)->m_v);
-        AssociateCoarray entry = {nullptr, nullptr};
+        AssociateCoarray entry = {nullptr, nullptr, nullptr, {}};
         auto outer = associate_coarray_selector.find(root_sym);
         if (outer != associate_coarray_selector.end()) {
-            if (outer->second.section) {
-                associate_coarray_unsupported.insert(associate_sym);
-                return;
-            }
             entry = outer->second;
+            if (section) {
+                // A section of the section that the outer name stands for:
+                // the chain of sections, from the inner one to the outer one.
+                entry.outer_sections.clear();
+                if (outer->second.section) entry.outer_sections.push_back(outer->second.section);
+                entry.outer_sections.insert(entry.outer_sections.end(),
+                    outer->second.outer_sections.begin(), outer->second.outer_sections.end());
+            }
         } else if (ASRUtils::is_coarray(root_sym)) {
             entry.selector = root_sym;
         } else {
             return;
         }
         if (section) {
-            for (size_t d = 0; d < section->n_args; d++) {
-                if (!section->m_args[d].m_left || !section->m_args[d].m_step) {
-                    associate_coarray_unsupported.insert(associate_sym);
-                    return;
-                }
+            if (!is_section_of_triplets(section)) {
+                associate_coarray_unsupported.insert(associate_sym);
+                return;
             }
             entry.section = section;
         }
         associate_coarray_selector[associate_sym] = entry;
     }
 
-    // `base` is the element y(i,j) of the associate name y of a section of a
-    // coarray. The lower bounds of y are 1, so y(i) is the element
-    // left + (i - 1) * step of the coarray, in every dimension.
-    void rebase_associate_section_element(ASR::expr_t *base, const AssociateCoarray &associate) {
+    // `base` is the element y(i,j) of the associate name y of a section of the
+    // coarray `coarray`. The lower bounds of y are 1, so the subscript i of y
+    // is the subscript left + (i - 1) * step of the section, in every
+    // dimension. When the section is a section of the associate name of
+    // another section, the same is done again for that outer section.
+    void rebase_associate_section_element(ASR::expr_t *base,
+            const AssociateCoarray &associate, ASR::expr_t *coarray) {
         const Location &loc = base->base.loc;
         auto not_supported = [&]() {
             diag.add(Diagnostic(
@@ -36646,30 +36744,35 @@ public:
         };
         if (!ASR::is_a<ASR::ArrayItem_t>(*base)) not_supported();
         ASR::ArrayItem_t *item = ASR::down_cast<ASR::ArrayItem_t>(base);
-        ASR::ArraySection_t *section = associate.section;
-        if (item->n_args != section->n_args) not_supported();
-        for (size_t d = 0; d < item->n_args; d++) {
-            ASR::expr_t *index = item->m_args[d].m_right;
-            ASR::expr_t *left = section->m_args[d].m_left;
-            ASR::expr_t *step = section->m_args[d].m_step;
-            if (!index) not_supported();
-            ASR::ttype_t *type = ASRUtils::expr_type(index);
-            if (ASRUtils::is_array(type)
-                    || ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(left))
-                        != ASRUtils::extract_kind_from_ttype_t(type)
-                    || ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(step))
-                        != ASRUtils::extract_kind_from_ttype_t(type)) {
-                not_supported();
+        std::vector<ASR::ArraySection_t*> sections;
+        if (associate.section) sections.push_back(associate.section);
+        sections.insert(sections.end(), associate.outer_sections.begin(), associate.outer_sections.end());
+        for (ASR::ArraySection_t *section : sections) {
+            if (!section) continue;
+            if (item->n_args != section->n_args) not_supported();
+            for (size_t d = 0; d < item->n_args; d++) {
+                ASR::expr_t *index = item->m_args[d].m_right;
+                ASR::expr_t *left = section->m_args[d].m_left;
+                ASR::expr_t *step = section->m_args[d].m_step;
+                if (!index) not_supported();
+                ASR::ttype_t *type = ASRUtils::expr_type(index);
+                if (ASRUtils::is_array(type)
+                        || ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(left))
+                            != ASRUtils::extract_kind_from_ttype_t(type)
+                        || ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(step))
+                            != ASRUtils::extract_kind_from_ttype_t(type)) {
+                    not_supported();
+                }
+                ASR::expr_t *one = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, type));
+                ASR::expr_t *below = ASRUtils::EXPR(ASR::make_IntegerBinOp_t(
+                    al, loc, index, ASR::binopType::Sub, one, type, nullptr));
+                ASR::expr_t *scaled = ASRUtils::EXPR(ASR::make_IntegerBinOp_t(
+                    al, loc, below, ASR::binopType::Mul, step, type, nullptr));
+                item->m_args[d].m_right = ASRUtils::EXPR(ASR::make_IntegerBinOp_t(
+                    al, loc, left, ASR::binopType::Add, scaled, type, nullptr));
             }
-            ASR::expr_t *one = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, type));
-            ASR::expr_t *below = ASRUtils::EXPR(ASR::make_IntegerBinOp_t(
-                al, loc, index, ASR::binopType::Sub, one, type, nullptr));
-            ASR::expr_t *scaled = ASRUtils::EXPR(ASR::make_IntegerBinOp_t(
-                al, loc, below, ASR::binopType::Mul, step, type, nullptr));
-            item->m_args[d].m_right = ASRUtils::EXPR(ASR::make_IntegerBinOp_t(
-                al, loc, left, ASR::binopType::Add, scaled, type, nullptr));
         }
-        item->m_v = ASRUtils::EXPR(ASR::make_Var_t(al, loc, associate.selector));
+        item->m_v = coarray;
     }
 
     // A coindexed array needs a section subscript list, as in a(:)[k]

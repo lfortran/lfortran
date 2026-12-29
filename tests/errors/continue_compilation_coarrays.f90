@@ -166,6 +166,7 @@ module cc_coarray_associate_m
     implicit none
     type :: cc_coarray_associate_t
         integer, allocatable :: c[:]
+        integer, allocatable :: v(:)[:]
     end type
 contains
     subroutine cc_coarray_associate_allocate()
@@ -182,11 +183,20 @@ contains
             deallocate(y)
         end associate
     end subroutine
-    subroutine cc_coarray_associate_component()
+
+    subroutine cc_coarray_associate_component_allocate()
         type(cc_coarray_associate_t) :: d
-        allocate(d%c[*])
         associate (n => d%c)
-            print *, n[1]
+            allocate(n[*]) ! error, the associate name `n` is neither allocatable nor a pointer, so it cannot be allocated
+        end associate
+    end subroutine
+
+    subroutine cc_coarray_associate_variable_subscript()
+        type(cc_coarray_associate_t) :: da(2)
+        integer :: i
+        i = 2
+        associate (k => da(i)%c)
+            print *, k[1] ! error, the subscript `i` is not constant, which is not supported yet
         end associate
     end subroutine
     subroutine cc_coarray_associate_scalar_subscript()
@@ -203,11 +213,26 @@ contains
             print *, r(1)[1]
         end associate
     end subroutine
+
+    subroutine cc_coarray_associate_vector_subscript_section()
+        integer, allocatable :: s(:, :)[:]
+        allocate(s(5, 5)[*])
+        associate (r => s([1, 3], 2:3))
+            print *, r(1, 1)[1] ! error, r has a vector subscript, so it is not a coarray
+        end associate
+    end subroutine
     subroutine cc_coarray_associate_section_reference()
         integer, allocatable :: s(:)[:]
         allocate(s(5)[*])
         associate (r => s(2:4))
             print *, r(1:2)[1]
+        end associate
+    end subroutine
+    subroutine cc_coarray_associate_section_range()
+        type(cc_coarray_associate_t) :: d
+        allocate(d%v(3)[*])
+        associate (n => d%v(1:2))
+            print *, n(1:2)[1]
         end associate
     end subroutine
 end module
