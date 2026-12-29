@@ -6478,6 +6478,10 @@ RUN(NAME read_nonadvance_eor_03 FAIL LABELS gfortran llvm) # end of file with EO
 RUN(NAME read_nonadvance_eor_04 LABELS gfortran llvm) # end of the last record of a file without a final newline (#21682)
 RUN(NAME read_nonadvance_eor_05 LABELS gfortran llvm) # an end of record ends the READ, later items keep their values (#15083)
 RUN(NAME read_last_record_slash_01 FAIL LABELS gfortran llvm) # a slash after the last record of a file
+RUN(NAME read_nonadvance_eor_06 FAIL LABELS gfortran llvm) # an end of record without IOSTAT= and EOR= is an error (#15999)
+RUN(NAME read_nonadvance_eor_07 FAIL LABELS gfortran llvm) # ... also with END= and ERR=
+RUN(NAME read_pad_no_eor_01 FAIL LABELS gfortran llvm) # ... and with PAD='NO' in the OPEN statement and ERR=
+RUN(NAME read_pad_no_eor_02 FAIL LABELS gfortran llvm) # ... and with PAD='NO' in the READ statement and ERR=
 RUN(NAME read_last_record_pad_01 FAIL LABELS gfortran llvm) # PAD='NO' and a field after the last record
 RUN(NAME read_pad_no_group_01 LABELS gfortran llvm) # PAD='NO' in a group of a format (#21503)
 RUN(NAME iomsg_deferred_char_01 LABELS gfortran llvm)
