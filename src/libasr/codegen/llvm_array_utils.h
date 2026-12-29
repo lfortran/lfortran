@@ -435,6 +435,12 @@ namespace LCompilers {
                     llvm::Type* el_type, int n_dims, llvm::Value* elem_size,
                     int8_t type_code, int cfi_attr, bool assumed_rank) = 0;
 
+                // A local copy of the descriptor `source` of an assumed-rank
+                // array with the same data and lower bounds of 1.
+                virtual
+                llvm::Value* copy_assumed_rank_descriptor(
+                    llvm::Type* type, llvm::Value* source) = 0;
+
                 virtual
                 llvm::Value* cfi_to_internal(
                     llvm::Type* internal_type,
@@ -767,6 +773,9 @@ namespace LCompilers {
                     llvm::Type* internal_type, llvm::Value* internal_desc,
                     llvm::Type* el_type, int n_dims, llvm::Value* elem_size,
                     int8_t type_code, int cfi_attr, bool assumed_rank);
+
+                llvm::Value* copy_assumed_rank_descriptor(
+                    llvm::Type* type, llvm::Value* source);
 
                 // Convert a CFI descriptor to an internal descriptor:
                 // sets offset=0, converts byte strides to element strides.

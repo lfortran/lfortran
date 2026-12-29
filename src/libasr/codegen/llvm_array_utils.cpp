@@ -2383,6 +2383,50 @@ namespace LCompilers {
             return cfi;
         }
 
+        llvm::Value* SimpleCMODescriptor::copy_assumed_rank_descriptor(
+                llvm::Type* type, llvm::Value* source) {
+            llvm::Value* copy = create_descriptor_alloca(type,
+                "assumed_rank_descriptor_local");
+            for (int field = FIELD_BASE_ADDR; field < FIELD_DIMS; field++) {
+                builder->CreateStore(
+                    llvm_utils->CreateLoad2(type->getStructElementType(field),
+                        llvm_utils->create_gep2(type, source, field)),
+                    llvm_utils->create_gep2(type, copy, field));
+            }
+            llvm::Value* source_dims =
+                get_pointer_to_dimension_descriptor_array(type, source);
+            llvm::Value* copy_dims =
+                get_pointer_to_dimension_descriptor_array(type, copy);
+            // `source` can have fewer dimensions than the type: only those of
+            // the run-time rank exist
+            llvm::Type* i32 = llvm::Type::getInt32Ty(context);
+            llvm::Value* rank = get_rank(type, source);
+            llvm::Value* dim = llvm_utils->CreateAlloca(i32, nullptr, "dim");
+            builder->CreateStore(llvm::ConstantInt::get(i32, 0), dim);
+            llvm_utils->create_loop("assumed_rank_dims", [&]() {
+                return builder->CreateICmpSLT(
+                    llvm_utils->CreateLoad2(i32, dim), rank);
+            }, [&]() {
+                llvm::Value* r = llvm_utils->CreateLoad2(i32, dim);
+                llvm::Value* source_dim = llvm_utils->create_ptr_gep2(
+                    dim_des, source_dims, r);
+                llvm::Value* copy_dim = llvm_utils->create_ptr_gep2(
+                    dim_des, copy_dims, r);
+                builder->CreateStore(llvm::ConstantInt::get(index_type, 1),
+                    llvm_utils->create_gep2(dim_des, copy_dim, DIM_LOWER_BOUND));
+                for (int field : {DIM_EXTENT, DIM_STRIDE}) {
+                    builder->CreateStore(
+                        llvm_utils->CreateLoad2(index_type,
+                            llvm_utils->create_gep2(dim_des, source_dim, field)),
+                        llvm_utils->create_gep2(dim_des, copy_dim, field));
+                }
+                builder->CreateStore(builder->CreateAdd(r,
+                    llvm::ConstantInt::get(i32, 1)), dim);
+            });
+            update_folded_offset_dynamic(type, copy, rank);
+            return copy;
+        }
+
         llvm::Value* SimpleCMODescriptor::cfi_to_internal(
                 llvm::Type* internal_type,
                 llvm::Type* el_type, llvm::Value* cfi_desc,
