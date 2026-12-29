@@ -97,7 +97,8 @@ public:
                              ASR::abiType m_abi,
                              bool is_simd_array,
                              bool inline_pointer_member = false,
-                             const std::string &data_init = "") {
+                             const std::string &data_init = "",
+                             bool static_data = false) {
         std::string indent(indentation_level*indentation_spaces, ' ');
         std::string type_name_copy = type_name;
         std::string original_type_name = type_name;
@@ -128,7 +129,8 @@ public:
                         sub += ";\n";
                     }
                 } else {
-                    sub += indent + format_type_c(dims, type_name_copy, std::string(v_m_name) + "_data",
+                    sub += indent + (static_data ? "static " : "")
+                        + format_type_c(dims, type_name_copy, std::string(v_m_name) + "_data",
                                                 use_ref, dummy) + data_init + ";\n";
                 }
                 sub += indent + std::string(v_m_name) + "->data = " + std::string(v_m_name) + "_data;\n";
@@ -165,6 +167,22 @@ public:
         }
     }
 
+    // Whether `type` has an array component that is neither a pointer nor of
+    // fixed size.
+    static bool has_deferred_shape_member(ASR::Struct_t* type) {
+        for (size_t i = 0; i < type->n_members; i++) {
+            ASR::ttype_t* member_type = ASRUtils::symbol_type(
+                type->m_symtab->get_symbol(type->m_members[i]));
+            ASR::dimension_t* m_dims = nullptr;
+            size_t n_dims = ASRUtils::extract_dimensions_from_ttype(member_type, m_dims);
+            if (ASRUtils::is_array(member_type) && !ASRUtils::is_pointer(member_type)
+                    && !ASRUtils::is_fixed_size_array(m_dims, n_dims)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     void allocate_array_members_of_struct(ASR::Struct_t* der_type_t, std::string& sub,
         std::string indent, std::string name) {
         for (size_t i = 0; i < der_type_t->n_members; i++) {
@@ -198,6 +216,201 @@ public:
                 }
             }
         }
+    }
+
+    // Appends to `stmts` the assignments that give the structure `target` the
+    // values of the structure constant `value`, one per element of intrinsic
+    // type.
+    void assign_struct_constant(Allocator& al, ASR::expr_t* target,
+            const ASR::StructConstant_t& value, Vec<ASR::stmt_t*>& stmts) {
+        const Location& loc = value.base.base.loc;
+        std::vector<ASR::Struct_t*> types;
+        for (ASR::symbol_t* s = value.m_dt_sym; s != nullptr; s = types.back()->m_parent) {
+            types.push_back(ASR::down_cast<ASR::Struct_t>(
+                ASRUtils::symbol_get_past_external(s)));
+        }
+        size_t i = 0;
+        for (auto type = types.rbegin(); type != types.rend(); ++type) {
+            for (size_t j = 0; j < (*type)->n_members; j++, i++) {
+                ASR::expr_t* arg = value.m_args[i].m_value;
+                if (arg == nullptr || ASR::is_a<ASR::PointerNullConstant_t>(*arg)) {
+                    continue;
+                }
+                ASR::symbol_t* member = (*type)->m_symtab->get_symbol((*type)->m_members[j]);
+                ASR::ttype_t* member_type = ASRUtils::symbol_type(member);
+                ASR::expr_t* component = ASRUtils::EXPR(ASR::make_StructInstanceMember_t(
+                    al, loc, target, member, member_type, nullptr));
+                assign_constant(al, component, arg, stmts);
+            }
+        }
+    }
+
+    // Appends to `stmts` the assignments that give the array `target` of type
+    // `type` the values of `elements`.
+    void assign_array_constant(Allocator& al, ASR::expr_t* target, ASR::ttype_t* type,
+            const ASR::ArrayConstant_t& elements, Vec<ASR::stmt_t*>& stmts) {
+        const Location& loc = elements.base.base.loc;
+        ASR::dimension_t* dims = nullptr;
+        size_t n_dims = ASRUtils::extract_dimensions_from_ttype(type, dims);
+        int64_t n_elements = ASRUtils::get_fixed_size_of_array(elements.m_type);
+        ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+        for (int64_t k = 0; k < n_elements; k++) {
+            Vec<ASR::array_index_t> subscripts;
+            subscripts.reserve(al, n_dims);
+            int64_t position = k;
+            for (size_t d = 0; d < n_dims; d++) {
+                int64_t start = 1, length = 1;
+                ASRUtils::extract_value(ASRUtils::expr_value(dims[d].m_start), start);
+                ASRUtils::extract_value(ASRUtils::expr_value(dims[d].m_length), length);
+                ASR::array_index_t subscript;
+                subscript.loc = loc;
+                subscript.m_left = nullptr;
+                subscript.m_right = ASRUtils::EXPR(ASR::make_IntegerConstant_t(
+                    al, loc, start + position % length, int_type));
+                subscript.m_step = nullptr;
+                subscripts.push_back(al, subscript);
+                position /= length;
+            }
+            assign_constant(al, ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc,
+                target, subscripts.p, subscripts.size(),
+                ASRUtils::type_get_past_array(type),
+                ASR::arraystorageType::ColMajor, nullptr, false)),
+                ASRUtils::fetch_ArrayConstant_value(al, elements, k), stmts);
+        }
+    }
+
+    void assign_constant(Allocator& al, ASR::expr_t* target, ASR::expr_t* value,
+            Vec<ASR::stmt_t*>& stmts) {
+        if (ASR::is_a<ASR::StructConstant_t>(*value)) {
+            assign_struct_constant(al, target,
+                *ASR::down_cast<ASR::StructConstant_t>(value), stmts);
+        } else if (ASR::is_a<ASR::ArrayConstant_t>(*value)) {
+            assign_array_constant(al, target, ASRUtils::expr_type(target),
+                *ASR::down_cast<ASR::ArrayConstant_t>(value), stmts);
+        } else {
+            stmts.push_back(al, ASRUtils::STMT(ASRUtils::make_Assignment_t_util(al,
+                value->base.loc, target, value, nullptr, false, false)));
+        }
+    }
+
+    // The structure constant that `value` gives to every element of an array,
+    // or nullptr if it is not of this form.
+    static ASR::expr_t* broadcast_struct_constant(ASR::expr_t* value) {
+        if (!ASR::is_a<ASR::ArrayBroadcast_t>(*value)) {
+            return nullptr;
+        }
+        ASR::expr_t* element = ASRUtils::expr_value(
+            ASR::down_cast<ASR::ArrayBroadcast_t>(value)->m_array);
+        return element && ASR::is_a<ASR::StructConstant_t>(*element)
+            ? element : nullptr;
+    }
+
+    // The loops that give each element of the array `target` of fixed size,
+    // declared in `scope`, the value `element`.
+    std::string struct_broadcast_loops(ASR::expr_t* target, ASR::expr_t* element,
+            SymbolTable* scope) {
+        Allocator al(1024);
+        const Location& loc = element->base.loc;
+        ASR::ttype_t* type = ASRUtils::expr_type(target);
+        ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
+        ASR::dimension_t* dims = nullptr;
+        size_t n_dims = ASRUtils::extract_dimensions_from_ttype(type, dims);
+        Vec<ASR::array_index_t> subscripts;
+        subscripts.reserve(al, n_dims);
+        std::string out;
+        for (size_t d = 0; d < n_dims; d++) {
+            int64_t start = 1, length = 1;
+            ASRUtils::extract_value(ASRUtils::expr_value(dims[d].m_start), start);
+            ASRUtils::extract_value(ASRUtils::expr_value(dims[d].m_length), length);
+            std::string name = scope->get_unique_name("__i" + std::to_string(d + 1));
+            ASR::symbol_t* index = ASR::down_cast<ASR::symbol_t>(
+                ASRUtils::make_Variable_t_util(al, loc, scope, s2c(al, name),
+                    nullptr, 0, ASR::intentType::Local, nullptr, nullptr,
+                    ASR::storage_typeType::Default, int_type, nullptr,
+                    ASR::abiType::Source, ASR::accessType::Public,
+                    ASR::presenceType::Required, false));
+            out += std::string(indentation_level*indentation_spaces, ' ')
+                + "for (int64_t " + name + " = " + std::to_string(start) + "; "
+                + name + " < " + std::to_string(start + length) + "; "
+                + name + "++) {\n";
+            indentation_level += 1;
+            ASR::array_index_t subscript;
+            subscript.loc = loc;
+            subscript.m_left = nullptr;
+            subscript.m_right = ASRUtils::EXPR(ASR::make_Var_t(al, loc, index));
+            subscript.m_step = nullptr;
+            subscripts.push_back(al, subscript);
+        }
+        out += struct_constant_assignments(ASRUtils::EXPR(ASR::make_ArrayItem_t(
+            al, loc, target, subscripts.p, subscripts.size(),
+            ASRUtils::type_get_past_array(type),
+            ASR::arraystorageType::ColMajor, nullptr, false)), element);
+        for (size_t d = 0; d < n_dims; d++) {
+            indentation_level -= 1;
+            out += std::string(indentation_level*indentation_spaces, ' ') + "}\n";
+        }
+        return out;
+    }
+
+    // The statements that give `target` the value `value`, a structure constant
+    // or an array of them.
+    std::string struct_constant_assignments(ASR::expr_t* target, ASR::expr_t* value) {
+        Allocator al(1024);
+        Vec<ASR::stmt_t*> stmts;
+        stmts.reserve(al, 1);
+        assign_constant(al, target, value, stmts);
+        std::string out;
+        for (size_t i = 0; i < stmts.size(); i++) {
+            this->visit_stmt(*stmts[i]);
+            out += src;
+        }
+        return out;
+    }
+
+    // Appends to the declaration `sub` the setup of the local variable `v` of
+    // derived type: the array members of `type`, if it is given, and the
+    // initial value `value`, if there is one. A saved variable is set up on
+    // the first execution only.
+    void append_struct_setup(const ASR::Variable_t& v, ASR::Struct_t* type,
+            ASR::expr_t* value, bool saved, std::string& sub) {
+        std::string indent(indentation_level*indentation_spaces, ' ');
+        if (saved) {
+            std::string flag = v.m_parent_symtab->get_unique_name(
+                std::string(v.m_name) + "_is_set");
+            sub += indent + "static bool " + flag + " = false;\n";
+            sub += indent + "if (!" + flag + ") {\n";
+            indentation_level += 1;
+            indent = std::string(indentation_level*indentation_spaces, ' ');
+            sub += indent + flag + " = true;\n";
+        }
+        if (type) {
+            allocate_array_members_of_struct(type, sub, indent, std::string(v.m_name));
+        }
+        if (value) {
+            Allocator al(1024);
+            ASR::expr_t* target = ASRUtils::EXPR(ASR::make_Var_t(
+                al, v.base.base.loc, const_cast<ASR::symbol_t*>(&v.base)));
+            ASR::expr_t* element = broadcast_struct_constant(value);
+            sub += element
+                ? struct_broadcast_loops(target, element, v.m_parent_symtab)
+                : struct_constant_assignments(target, value);
+            // The caller ends the declaration
+            if (!saved && element) sub += ";\n";
+        }
+        if (saved) {
+            indentation_level -= 1;
+            sub += std::string(indentation_level*indentation_spaces, ' ') + "};\n";
+        }
+        sub.pop_back();
+        sub.pop_back();
+    }
+
+    void visit_Assignment(const ASR::Assignment_t &x) {
+        if (ASR::is_a<ASR::StructConstant_t>(*x.m_value)) {
+            src = struct_constant_assignments(x.m_target, x.m_value);
+            return;
+        }
+        BaseCCPPVisitor<ASRToCVisitor>::visit_Assignment(x);
     }
 
     void convert_variable_decl_util(const ASR::Variable_t &v,
@@ -548,7 +761,8 @@ public:
         } else {
             std::string dims;
             use_ref = use_ref && !is_array;
-            if (v.m_storage == ASR::storage_typeType::Parameter) {
+            if (v.m_storage == ASR::storage_typeType::Parameter
+                    && !ASR::is_a<ASR::StructType_t>(*v_m_type)) {
                 convert_variable_decl_util(v, is_array, declare_as_constant, use_ref, dummy,
                     force_declare, force_declare_name, n_dims, m_dims, v_m_type, dims, sub);
                 if (v.m_intent != ASR::intentType::ReturnVar) {
@@ -600,14 +814,30 @@ public:
                     dims = convert_dims_c(n_dims, m_dims, v_m_type, is_fixed_size, true);
                     std::string encoded_type_name = "x" + der_type_name;
                     std::string type_name = std::string("struct ") + der_type_name;
+                    bool declare_value = v.m_intent != ASRUtils::intent_in &&
+                        v.m_intent != ASRUtils::intent_inout &&
+                        v.m_intent != ASRUtils::intent_out &&
+                        v.m_intent != ASRUtils::intent_unspecified;
+                    bool initialize = declare_value && is_fixed_size && !do_not_initialize
+                        && !ASRUtils::is_module_variable(v) && v.m_symbolic_value;
+                    ASR::expr_t* value = v.m_value ? v.m_value : v.m_symbolic_value;
+                    bool constant = initialize
+                        && (ASR::is_a<ASR::ArrayConstant_t>(*value)
+                            || broadcast_struct_constant(value));
+                    if (initialize && !constant) {
+                        throw CodeGenError("this initial value of an array of a derived "
+                            "type is not supported by the C backend yet", v.base.base.loc);
+                    }
+                    bool saved = constant && v.m_storage == ASR::storage_typeType::Save;
                     generate_array_decl(sub, std::string(v.m_name), type_name, dims,
                                         encoded_type_name, m_dims, n_dims,
-                                        use_ref, dummy,
-                                        v.m_intent != ASRUtils::intent_in &&
-                                        v.m_intent != ASRUtils::intent_inout &&
-                                        v.m_intent != ASRUtils::intent_out &&
-                                        v.m_intent != ASRUtils::intent_unspecified,
-                                        is_fixed_size, false, ASR::abiType::Source, false);
+                                        use_ref, dummy, declare_value,
+                                        is_fixed_size, false, ASR::abiType::Source, false,
+                                        false, constant && !saved ? " = {0}" : "", saved);
+                    if (constant) {
+                        sub += ";\n";
+                        append_struct_setup(v, nullptr, value, saved, sub);
+                    }
                 } else if( v.m_intent == ASRUtils::intent_local &&
                         pre_initialise_derived_type &&
                         !ASRUtils::is_allocatable(v.m_type)) {
@@ -616,7 +846,20 @@ public:
                     std::string value_var_name = v.m_parent_symtab->get_unique_name(std::string(v.m_name) + "_value");
                     sub = format_type_c(dims, "struct " + der_type_name,
                                         value_var_name, use_ref, dummy);
-                    if (v.m_symbolic_value && !do_not_initialize) {
+                    bool constant = v.m_symbolic_value && !do_not_initialize
+                        && n_dims == 0 && !ASRUtils::is_module_variable(v)
+                        && ASR::is_a<ASR::StructConstant_t>(*v.m_symbolic_value);
+                    ASR::Struct_t* der_type_t = ASR::down_cast<ASR::Struct_t>(
+                        ASRUtils::symbol_get_past_external(v.m_type_declaration));
+                    // Set up on the first execution only. The storage of an
+                    // array component of deferred shape is not static.
+                    bool saved = constant
+                        && v.m_storage == ASR::storage_typeType::Save
+                        && !has_deferred_shape_member(der_type_t);
+                    if (saved) {
+                        sub = "static " + sub;
+                    }
+                    if (v.m_symbolic_value && !do_not_initialize && !constant) {
                         this->visit_expr(*v.m_symbolic_value);
                         std::string init = src;
                         sub += "=" + init;
@@ -633,11 +876,8 @@ public:
                         sub += " = " + value_var_name;
                     } else {
                         sub += " = &" + value_var_name + ";\n";
-                        ASR::Struct_t* der_type_t = ASR::down_cast<ASR::Struct_t>(
-                        ASRUtils::symbol_get_past_external(v.m_type_declaration));
-                        allocate_array_members_of_struct(der_type_t, sub, indent, std::string(v.m_name));
-                        sub.pop_back();
-                        sub.pop_back();
+                        append_struct_setup(v, der_type_t,
+                            constant ? v.m_symbolic_value : nullptr, saved, sub);
                     }
                     return sub;
                 } else {

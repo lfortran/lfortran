@@ -676,6 +676,9 @@ RUN(NAME print_logical_c_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvm2 
 RUN(NAME print_logical_cpp_01 LABELS gfortran llvm c cpp)
 RUN(NAME derived_type_c_program_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvm2 c fortran)
 RUN(NAME derived_type_c_procedure_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvm2 c fortran)
+RUN(NAME struct_constant_01 LABELS gfortran llvm c) # constant initial value of a structure in the C backend
+RUN(NAME struct_constant_02 LABELS gfortran llvm c) # saved structure with a constant initial value in the C backend, initialized once
+RUN(NAME struct_constant_04 LABELS gfortran llvm c) # arrays of structures with a constant initial value in the C backend
 RUN(NAME print_10 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvm2)
 RUN(NAME print_11 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvm2)
 RUN(NAME print_12 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc llvm2)
@@ -6880,7 +6883,7 @@ RUN(NAME data_implied_do_09 LABELS gfortran llvm)
 RUN(NAME data_implied_do_19 LABELS gfortran llvm) # intrinsic functions in the subscripts (#21653)
 RUN(NAME data_implied_do_20 LABELS llvm) # named constant arrays in the subscripts (#21653); GFortran 16 stores the values in wrong elements
 RUN(NAME data_implied_do_10 LABELS lean gfortran llvm)
-RUN(NAME data_implied_do_11 LABELS gfortran llvm)
+RUN(NAME data_implied_do_11 LABELS gfortran llvm c)
 RUN(NAME data_implied_do_12 LABELS gfortran llvm)
 RUN(NAME data_implied_do_13 LABELS gfortran llvm) # named-constant repeat count of a negative value in a DATA implied-do (#4680)
 RUN(NAME data_implied_do_14 LABELS gfortran llvm) # integer values for real, double precision and complex arrays in a DATA implied-do (#15694)
@@ -6923,8 +6926,8 @@ RUN(NAME save_26 LABELS llvm) # gfortran 13 at CI rejects procedure targets in i
 RUN(NAME save_27 LABELS gfortran llvm EXTRAFILES save_27_sub.f90)
 RUN(NAME save_28 LABELS llvm) # not gfortran: GFortran 15.2 at CI loses the length of a SAVE deferred-length character array between calls
 RUN(NAME save_29 LABELS gfortran llvm)
-RUN(NAME save_30 LABELS gfortran llvm)
-RUN(NAME save_31 LABELS gfortran llvm)
+RUN(NAME save_30 LABELS gfortran llvm c)
+RUN(NAME save_31 LABELS gfortran llvm c)
 RUN(NAME save_32 LABELS gfortran llvm)
 RUN(NAME save_33 LABELS gfortran llvm)
 RUN(NAME save_34 LABELS gfortran llvm)
