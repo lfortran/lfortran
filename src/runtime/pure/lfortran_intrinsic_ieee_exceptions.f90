@@ -25,7 +25,8 @@ module lfortran_intrinsic_ieee_exceptions
     ! IEEE modes type (for saving/restoring floating-point modes)
     type ieee_modes_type
         private
-        integer :: state(5)
+        integer(4) :: rounding
+        integer(4) :: halting(5)
     end type
 
     ! In IEEE_SUPPORT_FLAG, X is optional only in the single precision
@@ -110,11 +111,45 @@ contains
 
     subroutine ieee_get_modes(modes)
         type(ieee_modes_type), intent(out) :: modes
-        modes%state = 0
+        interface
+            integer(4) function c_ieee_get_rounding_mode() &
+                    bind(c, name="_lfortran_ieee_get_rounding_mode")
+            end function
+            pure integer(4) function c_ieee_get_halting_mode(flag_val) &
+                    bind(c, name="_lfortran_ieee_get_halting_mode")
+                integer(4), value, intent(in) :: flag_val
+            end function
+        end interface
+        integer(4) :: i
+        modes%rounding = c_ieee_get_rounding_mode()
+        do i = 1, 5
+            modes%halting(i) = c_ieee_get_halting_mode(i)
+        end do
     end subroutine
 
     subroutine ieee_set_modes(modes)
         type(ieee_modes_type), intent(in) :: modes
+        interface
+            subroutine c_ieee_set_rounding_mode(mode) &
+                    bind(c, name="_lfortran_ieee_set_rounding_mode")
+                integer(4), value, intent(in) :: mode
+            end subroutine
+            pure subroutine c_ieee_set_halting_mode(flag_val, halting_val) &
+                    bind(c, name="_lfortran_ieee_set_halting_mode")
+                integer(4), value, intent(in) :: flag_val, halting_val
+            end subroutine
+            pure integer(4) function c_ieee_support_halting(flag_val) &
+                    bind(c, name="_lfortran_ieee_support_halting")
+                integer(4), value, intent(in) :: flag_val
+            end function
+        end interface
+        integer(4) :: i
+        call c_ieee_set_rounding_mode(modes%rounding)
+        do i = 1, 5
+            if (c_ieee_support_halting(i) /= 0) then
+                call c_ieee_set_halting_mode(i, modes%halting(i))
+            end if
+        end do
     end subroutine
 
     pure function spieee_support_flag(flag, x) result(r)
