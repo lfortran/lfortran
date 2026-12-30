@@ -1207,6 +1207,10 @@ class ASRToLLVMVisitor;
                 start_new_block(elseBB); {
                     else_block();
                 }
+                if (name) {
+                    loop_or_block_end.pop_back();
+                    loop_or_block_end_names.pop_back();
+                }
                 start_new_block(mergeBB);
             }
 
