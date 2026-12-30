@@ -26075,6 +26075,76 @@ LFORTRAN_API void _lfortran_ieee_next_after10(const void *x, const void *y,
 #endif
 }
 
+// IEEE rounding mode codes matching lfortran_intrinsic_ieee_arithmetic:
+// 0 = ieee_nearest, 1 = ieee_to_zero, 2 = ieee_up, 3 = ieee_down, 4 = ieee_other
+LFORTRAN_API int32_t _lfortran_ieee_get_rounding_mode(void)
+{
+#if !defined(COMPILE_TO_WASM)
+    int mode = fegetround();
+#ifdef FE_TONEAREST
+    if (mode == FE_TONEAREST) return 0;
+#endif
+#ifdef FE_TOWARDZERO
+    if (mode == FE_TOWARDZERO) return 1;
+#endif
+#ifdef FE_UPWARD
+    if (mode == FE_UPWARD) return 2;
+#endif
+#ifdef FE_DOWNWARD
+    if (mode == FE_DOWNWARD) return 3;
+#endif
+    return 4;
+#else
+    return 0;
+#endif
+}
+
+LFORTRAN_API void _lfortran_ieee_set_rounding_mode(int32_t mode)
+{
+#if !defined(COMPILE_TO_WASM)
+    switch (mode) {
+#ifdef FE_TONEAREST
+        case 0: (void)fesetround(FE_TONEAREST); break;
+#endif
+#ifdef FE_TOWARDZERO
+        case 1: (void)fesetround(FE_TOWARDZERO); break;
+#endif
+#ifdef FE_UPWARD
+        case 2: (void)fesetround(FE_UPWARD); break;
+#endif
+#ifdef FE_DOWNWARD
+        case 3: (void)fesetround(FE_DOWNWARD); break;
+#endif
+        default: break;
+    }
+#else
+    (void)mode;
+#endif
+}
+
+LFORTRAN_API int32_t _lfortran_ieee_support_rounding(int32_t mode)
+{
+#if !defined(COMPILE_TO_WASM)
+    switch (mode) {
+#ifdef FE_TONEAREST
+        case 0: return 1;
+#endif
+#ifdef FE_TOWARDZERO
+        case 1: return 1;
+#endif
+#ifdef FE_UPWARD
+        case 2: return 1;
+#endif
+#ifdef FE_DOWNWARD
+        case 3: return 1;
+#endif
+        default: return 0;
+    }
+#else
+    return (mode >= 0 && mode <= 3) ? 1 : 0;
+#endif
+}
+
 LFORTRAN_API void* _lfortran_assumed_type_pack(
     void* raw_data, int64_t elem_len, int32_t rank,
     const int64_t* dims, int32_t* is_packed_out)

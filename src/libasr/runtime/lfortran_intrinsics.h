@@ -718,6 +718,9 @@ LFORTRAN_API void _lfortran_ieee_next_afterq(const void *x, const void *y,
                                              void *r);
 LFORTRAN_API void _lfortran_ieee_next_after10(const void *x, const void *y,
                                               void *r);
+LFORTRAN_API int32_t _lfortran_ieee_get_rounding_mode(void);
+LFORTRAN_API void _lfortran_ieee_set_rounding_mode(int32_t mode);
+LFORTRAN_API int32_t _lfortran_ieee_support_rounding(int32_t mode);
 
 // Copy-in/copy-out helpers for passing a non-contiguous assumed-type
 // (type(*)) array descriptor to an assumed-size type(*) buf(*) dummy.

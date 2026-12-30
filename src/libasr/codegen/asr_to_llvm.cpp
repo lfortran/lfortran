@@ -15374,6 +15374,16 @@ public:
         }
         for (llvm::Function &fn: *module) {
             if (fn.isDeclaration()) continue;
+            if (fn.hasFnAttribute(llvm::Attribute::OptimizeNone)) {
+                for (llvm::BasicBlock &bb : fn) {
+                    for (llvm::Instruction &inst : bb) {
+                        if (llvm::isa<llvm::FPMathOperator>(&inst)) {
+                            inst.setFastMathFlags(llvm::FastMathFlags());
+                        }
+                    }
+                }
+                continue;
+            }
             fn.addFnAttr("no-nans-fp-math", "true");
             fn.addFnAttr("no-infs-fp-math", "true");
             fn.addFnAttr("no-signed-zeros-fp-math", "true");
@@ -39941,6 +39951,25 @@ public:
     void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
         DeallocateStringsScope _scope(this);
         if (compiler_options.emit_debug_info) debug_emit_loc(x);
+        if (compiler_options.po.fast
+                || compiler_options.po.opt_level != OptLevel::O0) {
+            const ASR::symbol_t *callee_sym = ASRUtils::symbol_get_past_external(x.m_name);
+            if (callee_sym && ASRUtils::is_intrinsic_symbol(callee_sym)
+                    && ASR::is_a<ASR::Function_t>(*callee_sym)) {
+                const char *fn_name = ASR::down_cast<ASR::Function_t>(callee_sym)->m_name;
+                if (std::strcmp(fn_name, "ieee_set_rounding_mode") == 0) {
+                    if (llvm::BasicBlock *bb = builder->GetInsertBlock()) {
+                        if (llvm::Function *caller = bb->getParent()) {
+                            caller->removeFnAttr(llvm::Attribute::AlwaysInline);
+                            caller->removeFnAttr(llvm::Attribute::OptimizeForSize);
+                            caller->removeFnAttr(llvm::Attribute::MinSize);
+                            caller->addFnAttr(llvm::Attribute::NoInline);
+                            caller->addFnAttr(llvm::Attribute::OptimizeNone);
+                        }
+                    }
+                }
+            }
+        }
         if( ASRUtils::is_intrinsic_optimization(x.m_name) ) {
             ASR::Function_t* routine = ASR::down_cast<ASR::Function_t>(
                         ASRUtils::symbol_get_past_external(x.m_name));
