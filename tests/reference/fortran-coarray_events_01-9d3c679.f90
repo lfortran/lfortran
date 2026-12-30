@@ -22,7 +22,7 @@ integer(4) :: stat
 call __module_4_prif_prif_init()
 call __module_4_prif_prif_this_image_no_coarray(this_image=__lfortran_caf_initial_image_index)
 call __module_4_prif_prif_sync_all()
-call __module_4_prif_prif_event_post(__lfortran_caf_initial_image_index, __cac_ev__coarray_handle, 0_8)
+call __module_4_prif_prif_event_post_indirect(__lfortran_caf_initial_image_index, int(transfer(c_loc(ev), 0_8), kind=8))
 call __module_4_prif_prif_initial_team_index(__cac_ev__coarray_handle, [int(2, kind=8)], __caf_image)
 call __module_4_prif_prif_event_post(__caf_image, __cac_ev__coarray_handle, 0_8, stat, msg)
 call __module_4_prif_prif_initial_team_index(__cac_evs__coarray_handle, [int(1, kind=8)], __caf_image1)
@@ -92,6 +92,16 @@ interface
         integer(8), intent(in) :: offset
         integer(4), intent(out), optional :: stat
     end subroutine __module_4_prif_prif_event_post
+end interface
+
+interface
+    subroutine __module_4_prif_prif_event_post_indirect(image_num, event_var_ptr, stat, errmsg, errmsg_alloc)
+        character(len=*, kind=1), intent(inout), optional :: errmsg
+        character(len=:, kind=1), allocatable, intent(inout), optional :: errmsg_alloc
+        integer(8), intent(in) :: event_var_ptr
+        integer(4), intent(in) :: image_num
+        integer(4), intent(out), optional :: stat
+    end subroutine __module_4_prif_prif_event_post_indirect
 end interface
 
 interface
