@@ -5,6 +5,7 @@ program continue_compilation_coarrays_semantics
     integer :: i[*], s, x, ia(2) = 1
     type(event_type) :: ev[*], e[*]
     type(notify_type) :: n[*], ns(2)[*]
+    integer :: ia_arr(2)[*]
     type(team_type) :: t
     integer :: b[*]
     integer(atomic_int_kind) :: a[*], ca(3)[*], v
@@ -66,9 +67,8 @@ program continue_compilation_coarrays_semantics
     i[1, notify=n[2]] = 1
     ! the variable of NOTIFY= is an array
     i[1, notify=ns] = 1
-    ! a valid NOTIFY= is not supported yet
-    i[1, notify=n] = 1
-    i[1, notify=ns(2)] = 1
+    ! the variable of the assignment is an array, not supported yet
+    ia_arr(1:2)[1, notify=n] = 1
 
     ! not coarrays (F2023 C1604 and C1612)
     block

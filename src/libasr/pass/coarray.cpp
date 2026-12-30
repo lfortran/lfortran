@@ -144,15 +144,15 @@ class PRIFInterface {
             return ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym));
         }
 
-        ASR::symbol_t* get_or_create_prif_get_subroutine(const Location &loc, std::string symbol_name = "") {
+        // The subroutine `prif_get`, `prif_put` or `prif_put_with_notify`
+        // that transfers a contiguous block of bytes.
+        ASR::symbol_t* get_or_create_prif_transfer_subroutine(const Location &loc,
+                bool is_put, bool has_notify) {
+            // NOTIFY= is only for puts.
+            LCOMPILERS_ASSERT(!(has_notify && !is_put));
             SymbolTable *global_scope = unit.m_symtab;
-
-            if (symbol_name.empty()) {
-                symbol_name = get_mangled_name("prif", "prif_get");
-            }
-            else {
-                symbol_name = get_mangled_name("prif", symbol_name);
-            }
+            std::string symbol_name = get_mangled_name("prif",
+                std::string(is_put ? "prif_put" : "prif_get") + (has_notify ? "_with_notify" : ""));
 
             if (global_scope->get_symbol(symbol_name)) {
                 return global_scope->get_symbol(symbol_name);
@@ -187,6 +187,18 @@ class PRIFInterface {
             args.push_back(al, offset);
             args.push_back(al, current_image_buffer);
             args.push_back(al, size_in_bytes);
+            if (has_notify) {
+                // The variable of the NOTIFY=, a coarray of notify_type, as
+                // its handle and the offset of the element.
+                ASR::expr_t *notify_handle = make_struct_var(
+                    fn_symtab, loc, "notify_coarray_handle", handle_sym,
+                    ASR::intentType::In, ASR::presenceType::Required, false);
+                ASR::expr_t *notify_offset = b.Variable(fn_symtab, "notify_offset", int64_type,
+                                                        ASR::intentType::In, nullptr,
+                                                        ASR::abiType::Source, false);
+                args.push_back(al, notify_handle);
+                args.push_back(al, notify_offset);
+            }
             declare_prif_status_args(fn_symtab, loc, args);
 
             ASR::asr_t *fn = ASRUtils::make_Function_t_util(
@@ -462,7 +474,7 @@ class PRIFInterface {
 
             ASR::expr_t *size_in_bytes = get_size_in_bytes_expr(loc, return_type);
 
-            ASR::symbol_t *prif_get_sym = get_or_create_prif_get_subroutine(loc);
+            ASR::symbol_t *prif_get_sym = get_or_create_prif_transfer_subroutine(loc, false, false);
 
             ASR::symbol_t *image_num_sym = declare_variable(
                 fn_symtab, loc, "image_num", int32_type, ASR::intentType::Local, nullptr,
@@ -3855,6 +3867,10 @@ class PRIFInterface {
             ASR::ttype_t *elem_type = nullptr; // scalar type of an element
             std::vector<ASR::expr_t*> extents; // integer(8), one per transferred dim
             std::vector<ASR::expr_t*> strides; // integer(8) bytes
+            // The NOTIFY= of a put: the handle of the notify coarray and the
+            // offset, in bytes, of the element in it.
+            ASR::expr_t *notify_handle = nullptr;
+            ASR::expr_t *notify_offset = nullptr;
         };
 
         // The remote designator `designator`. Its subscripts are evaluated
@@ -4064,17 +4080,23 @@ class PRIFInterface {
             Vec<ASR::call_arg_t> args; args.reserve(al, 11);
             ASR::call_arg_t a; a.loc = loc;
             if (r.extents.empty()) {
-                ASR::symbol_t *sub = get_or_create_prif_get_subroutine(loc,
-                    is_put ? "prif_put" : "prif_get");
+                ASR::symbol_t *sub = get_or_create_prif_transfer_subroutine(loc,
+                    is_put, r.notify_handle != nullptr);
                 a.m_value = img; args.push_back(al, a);
                 a.m_value = r.handle; args.push_back(al, a);
                 a.m_value = r.offset; args.push_back(al, a);
                 a.m_value = buf; args.push_back(al, a);
                 a.m_value = r.elem_size; args.push_back(al, a);
+                if (r.notify_handle) {
+                    a.m_value = r.notify_handle; args.push_back(al, a);
+                    a.m_value = r.notify_offset; args.push_back(al, a);
+                }
                 for (int k = 0; k < 3; k++) { a.m_value = nullptr; args.push_back(al, a); }
                 return ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc, sub, nullptr,
                     args.p, args.n, nullptr, false));
             }
+            // prif_put_strided_with_notify is not used yet.
+            LCOMPILERS_ASSERT(!r.notify_handle);
             std::vector<ASR::expr_t*> local_strides;
             ASR::expr_t *ls = r.elem_size;
             for (size_t i = 0; i < r.extents.size(); i++) {
@@ -4144,6 +4166,12 @@ class PRIFInterface {
         void lower_coindexed_write(const Location &loc, ASR::CoarrayRef_t *x,
                 ASR::expr_t *value, SymbolTable *scope, Vec<ASR::stmt_t*> &out) {
             RemoteRef r = analyze_coindexed(loc, x->m_var, scope, out);
+            if (x->m_notify) {
+                // The notify coarray is on the image the cosubscripts select.
+                RemoteRef n = analyze_coindexed(loc, x->m_notify, scope, out);
+                r.notify_handle = n.handle;
+                r.notify_offset = n.offset;
+            }
             ASR::expr_t *img = emit_image_num(loc, r.handle, x->m_coindices,
                 x->n_coindices, scope, out);
             ASR::expr_t *buffer = make_transfer_buffer(loc, r, scope, out);

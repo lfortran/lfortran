@@ -3567,6 +3567,10 @@ public:
                 }
             }
         }
+        if (x.m_notify) {
+            require(!ASR::is_a<ASR::CoarrayRef_t>(*x.m_notify),
+                "The NOTIFY= variable of a CoarrayRef must not be coindexed");
+        }
         BaseWalkVisitor<VerifyVisitor>::visit_CoarrayRef(x);
     }
 

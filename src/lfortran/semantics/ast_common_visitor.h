@@ -3839,6 +3839,8 @@ public:
     bool array_constructor_has_type_spec = false;
     // The target of the assignment statement being visited
     const AST::expr_t* assignment_target = nullptr;
+    // The variable of the NOTIFY= in the image selector of that target.
+    ASR::expr_t* assignment_notify = nullptr;
     // The variables of the implied do loops whose values are being visited
     std::vector<std::string> implied_do_variables;
 
@@ -36509,11 +36511,9 @@ public:
                     Level::Error, Stage::Semantic, {Label("", {x.m_cokw[i].loc})}));
                 throw SemanticAbort();
             }
-            diag.add(Diagnostic(
-                "the NOTIFY= specifier of an image selector is not supported yet",
-                Level::Error, Stage::Semantic, {Label("", {x.m_cokw[i].loc})}));
-            throw SemanticAbort();
         }
+        // The variable of a NOTIFY= was resolved by the assignment.
+        ASR::expr_t *notify = (&x.base == assignment_target) ? assignment_notify : nullptr;
         Vec<ASR::coarray_index_t> coindices;
         coindices.reserve(al, x.n_coargs);
         for (size_t i = 0; i < x.n_coargs; i++) {
@@ -36608,7 +36608,7 @@ public:
 
             tmp = ASR::make_CoarrayRef_t(
                 al, loc, base,
-                coindices.p, coindices.n, ASRUtils::expr_type(base), nullptr);
+                coindices.p, coindices.n, notify, ASRUtils::expr_type(base), nullptr);
         } else {
             // Simple coarray access like x[i] or x(i,j)[k]
             ASR::symbol_t *v = current_scope->resolve_symbol(var_name);
@@ -36700,7 +36700,7 @@ public:
                 }
                 tmp = ASR::make_CoarrayRef_t(
                     al, loc, base,
-                    coindices.p, coindices.n, ASRUtils::expr_type(base), nullptr);
+                    coindices.p, coindices.n, notify, ASRUtils::expr_type(base), nullptr);
             } else {
                 // x[k]
                 check_coindexed_array_has_subscripts(f2, var_name, loc);
@@ -36710,7 +36710,7 @@ public:
                         al, loc, associate_component_base, v, ASRUtils::symbol_type(f2), nullptr));
                     tmp = ASR::make_CoarrayRef_t(
                         al, loc, base,
-                        coindices.p, coindices.n, ASRUtils::expr_type(base), nullptr);
+                        coindices.p, coindices.n, notify, ASRUtils::expr_type(base), nullptr);
                 } else {
                     ASR::expr_t *base = ASRUtils::EXPR(ASR::make_Var_t(al, loc, v));
                     // A coindexed object is not a pointer, even when the coarray
@@ -36718,7 +36718,7 @@ public:
                     // TEAM, which is a pointer to the selector's storage.
                     tmp = ASR::make_CoarrayRef_t(
                         al, loc, base,
-                        coindices.p, coindices.n,
+                        coindices.p, coindices.n, notify,
                         ASRUtils::type_get_past_pointer(ASRUtils::expr_type(base)), nullptr);
                 }
             }

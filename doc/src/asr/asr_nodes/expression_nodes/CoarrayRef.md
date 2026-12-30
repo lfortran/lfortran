@@ -7,7 +7,7 @@ A reference to a coarray on another image.
 ### Syntax
 
 ```text
-CoarrayRef(expr var, coarray_index* coindices, ttype type, expr? value)
+CoarrayRef(expr var, coarray_index* coindices, expr? notify, ttype type, expr? value)
 ```
 
 ### Arguments
@@ -16,6 +16,7 @@ CoarrayRef(expr var, coarray_index* coindices, ttype type, expr? value)
 |----------|-------------|
 | `var` | the coarray being referenced. |
 | `coindices` | one [coarray_index](../helper_nodes/coarray_index.md) per codimension, selecting the image. |
+| `notify` | the variable of the `NOTIFY=` in the image selector of the variable of an assignment, a scalar of type `notify_type` that is a coarray element; `nil` otherwise. |
 | `type` | the type of the expression. |
 | `value` | the compile time value of the expression, when the frontend could fold it; `nil` otherwise. |
 
@@ -51,6 +52,7 @@ A reference with no coindices is not a **CoarrayRef**: it is an ordinary
       :star :CodimensionExpr
     )
   ]
+  :notify nil
   :type (Integer
     :kind 4
   )
