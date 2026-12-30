@@ -5222,6 +5222,90 @@ r
     CHECK(r.result.f32 == 3);
 }
 
+// Which arrays keep their initial value as static data, and that the optimizer
+// does not turn the others into static data again
+TEST_CASE("Large constant arrays are stored at startup") {
+    const std::string source = R"(
+module large_constants_m
+    use iso_c_binding, only: c_int
+    implicit none
+    integer, parameter :: n = 400000
+    integer :: i
+    integer :: one(n), runs(n), small(1000), many(n)
+    data one(7) /3/
+    data runs /200000*3, 200000*4/
+    data small /1000*3/
+    data (many(i), i = 1, 2050) /1025*1, 1025*2/
+    data (many(i), i = 3001, 5100) /REPEATED/
+    integer(c_int), bind(c, name="large_c") :: large_c(n)
+    data large_c /n*3/
+    integer, save :: tp(n)
+    !$omp threadprivate(tp)
+    data tp /n*3/
+contains
+    integer function f(i)
+        integer, intent(in) :: i
+        integer :: local(n)
+        data local /n*3/
+        f = local(i) + one(i) + runs(i) + small(i) + many(i) + large_c(i) + tp(i)
+        local(i) = i
+    end function
+end module
+)";
+    std::string values;
+    for (int i = 0; i < 1050; i++) values += (i ? ", &\n1, 2" : "1, 2");
+    std::string code = source;
+    code.replace(code.find("REPEATED"), 8, values);
+
+    for (bool fast : {false, true}) {
+        CAPTURE(fast);
+        CompilerOptions cu;
+        cu.openmp = true;
+        cu.po.openmp = true;
+        cu.po.fast = fast;
+        cu.po.export_public_symbols = true;
+        cu.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        FortranEvaluator e(cu);
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "input";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(code.size()));
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::diag::Diagnostics diagnostics;
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res
+            = e.get_llvm2(code, lm, lpm, diagnostics);
+        REQUIRE(res.ok);
+        llvm::Module &m = *res.result->m_m;
+        if (fast) {
+            LCompilers::LLVMEvaluator(cu).opt(m);
+        }
+        std::map<std::string, bool> zero;
+        for (const llvm::GlobalVariable &g : m.globals()) {
+            if (!g.hasInitializer() || g.isConstant()
+                    || !g.getValueType()->isArrayTy()) continue;
+            const std::string global = g.getName().str();
+            for (const std::string name : {"one", "runs", "small", "many",
+                    "large_c", "tp", "local"}) {
+                if (global.size() >= name.size() && global.compare(
+                        global.size() - name.size(), name.size(), name) == 0) {
+                    zero[name] = g.getInitializer()->isNullValue();
+                }
+            }
+        }
+        CHECK(zero == std::map<std::string, bool>{{"one", true}, {"runs", true},
+            {"local", true}, {"small", false}, {"many", false},
+            {"large_c", false}, {"tp", false}});
+        const llvm::GlobalVariable *ctors = m.getNamedGlobal("llvm.global_ctors");
+        REQUIRE(ctors != nullptr);
+        const llvm::Constant *ctor = ctors->getInitializer()->getAggregateElement(0u);
+        REQUIRE(ctor != nullptr);
+        CHECK(llvm::cast<llvm::ConstantInt>(ctor->getAggregateElement(0u))
+            ->getSExtValue() == 101);
+    }
+}
+
 // No static constructors run for a cell, so the evaluator has to run the startup
 // initializer of its translation unit, and constants have to be static data.
 TEST_CASE("FortranEvaluator large initialized arrays") {

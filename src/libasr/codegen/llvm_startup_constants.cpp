@@ -110,7 +110,9 @@ void store_runs(llvm::IRBuilder<> &builder, llvm::GlobalVariable *array,
     builder.SetInsertPoint(run_block);
     llvm::PHINode *run = builder.CreatePHI(i64, 2);
     run->addIncoming(builder.getInt64(0), entry);
-    llvm::Value *run_first = builder.CreateLoad(i64, address(first, run));
+    // The optimizer can run a constructor that has no loop to go through and
+    // make the result the static data again. It does not run volatile loads.
+    llvm::Value *run_first = builder.CreateLoad(i64, address(first, run), true);
     llvm::Value *run_last = builder.CreateLoad(i64, address(last, run));
     llvm::Value *run_value = builder.CreateLoad(element, address(value, run));
     builder.CreateBr(store_block);

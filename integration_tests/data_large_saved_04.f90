@@ -1,6 +1,6 @@
 ! A large (> 1 MB) array of a procedure that one DATA statement initializes
-! with a few values, assigned at startup, and another one with too many values
-! for that, which become static data. Both orders have to keep all the values.
+! with a few values and another one with many. Both orders have to keep all the
+! values.
 subroutine ext_few_first(r)
     implicit none
     integer, intent(out) :: r(4)
