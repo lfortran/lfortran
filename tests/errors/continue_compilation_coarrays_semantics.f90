@@ -58,6 +58,18 @@ program continue_compilation_coarrays_semantics
     ! until_count is not an integer
     notify wait(n, until_count=1.5)
 
+    ! NOTIFY= is not in the image selector of the variable of an assignment
+    x = i[1, notify=n]
+    ! the variable of NOTIFY= is not of type notify_type
+    i[1, notify=ev] = 1
+    ! the variable of NOTIFY= is coindexed
+    i[1, notify=n[2]] = 1
+    ! the variable of NOTIFY= is an array
+    i[1, notify=ns] = 1
+    ! a valid NOTIFY= is not supported yet
+    i[1, notify=n] = 1
+    i[1, notify=ns(2)] = 1
+
     ! not coarrays (F2023 C1604 and C1612)
     block
         type(event_type) :: not_coarray_e

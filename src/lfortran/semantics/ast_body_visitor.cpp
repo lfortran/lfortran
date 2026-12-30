@@ -12297,6 +12297,16 @@ public:
             ? AST::down_cast<AST::Name_t>(x.m_target)->m_id : nullptr;
         const ASR::DoLoop_t *assigned_loop = assigned_name
             ? do_variable_assigned(assigned_name) : nullptr;
+        if (AST::is_a<AST::CoarrayRef_t>(*x.m_target)) {
+            // The variable of a NOTIFY= in the image selector of the target.
+            AST::CoarrayRef_t *target_ref = AST::down_cast<AST::CoarrayRef_t>(x.m_target);
+            for (size_t i = 0; i < target_ref->n_cokw; i++) {
+                if (to_lower(target_ref->m_cokw[i].m_arg) == "notify") {
+                    resolve_event_notify_variable(target_ref->m_cokw[i].m_value,
+                        target_ref->m_cokw[i].loc, "NOTIFY=", false, "notify_type");
+                }
+            }
+        }
         assignment_target = x.m_target;
         this->visit_expr(*x.m_target);
         assignment_target = nullptr;

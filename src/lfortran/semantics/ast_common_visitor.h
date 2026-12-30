@@ -36495,6 +36495,20 @@ public:
     void visit_CoarrayRef(const AST::CoarrayRef_t &x) {
         std::string var_name = to_lower(x.m_name);
         const Location &loc = x.base.base.loc;
+        for (size_t i = 0; i < x.n_cokw; i++) {
+            if (to_lower(x.m_cokw[i].m_arg) != "notify") continue;
+            if (&x.base != assignment_target) {
+                diag.add(Diagnostic(
+                    "NOTIFY= may appear only in the image selector of the variable "
+                    "of an intrinsic assignment statement",
+                    Level::Error, Stage::Semantic, {Label("", {x.m_cokw[i].loc})}));
+                throw SemanticAbort();
+            }
+            diag.add(Diagnostic(
+                "the NOTIFY= specifier of an image selector is not supported yet",
+                Level::Error, Stage::Semantic, {Label("", {x.m_cokw[i].loc})}));
+            throw SemanticAbort();
+        }
         Vec<ASR::coarray_index_t> coindices;
         coindices.reserve(al, x.n_coargs);
         for (size_t i = 0; i < x.n_coargs; i++) {
