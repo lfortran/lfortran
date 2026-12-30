@@ -3603,6 +3603,7 @@ namespace LCompilers {
             llvm::Value* array_of_strings = tmp;
             switch(ASRUtils::extract_physical_type(type)) {
                 case ASR::DescriptorArray:
+                case ASR::AssumedRankArray:
                     str = builder->CreateLoad(
                         get_StringType(ASRUtils::extract_type(type))->getPointerTo(),
                         arr_api->get_pointer_to_data(expr, type, array_of_strings, module));

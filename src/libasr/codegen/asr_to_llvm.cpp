@@ -6043,8 +6043,10 @@ public:
                         llvm_utils->string_descriptor->getPointerTo(), tmp);
                 }
                 if (ASRUtils::is_array(cur_type)
-                        && ASRUtils::extract_physical_type(cur_type)
-                            == ASR::array_physical_typeType::DescriptorArray) {
+                        && (ASRUtils::extract_physical_type(cur_type)
+                            == ASR::array_physical_typeType::DescriptorArray
+                            || ASRUtils::extract_physical_type(cur_type)
+                            == ASR::array_physical_typeType::AssumedRankArray)) {
                     // An unallocated array or a disassociated pointer has no data.
                     llvm::Value* desc = tmp;
                     llvm_utils->create_if_else(arr_descr->get_is_allocated_flag(desc, tmp_expr), [&]() {
