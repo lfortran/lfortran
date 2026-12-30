@@ -2240,7 +2240,27 @@ interface gen_iface
     module procedure exported_priv_fn
 end interface
 
+abstract interface
+    subroutine action()
+    end subroutine
+end interface
+
+type, public :: tool_t
+    procedure(), pointer, nopass :: run => default_action
+    procedure(action), pointer, nopass :: reset => reset_action
+end type
+
 contains
+    subroutine default_action()
+        call default_action_other()
+    end subroutine
+
+    subroutine default_action_other()
+    end subroutine
+
+    subroutine reset_action()
+    end subroutine
+
     integer function helper_priv_fn(x) result(y)
         integer, intent(in) :: x
         y = x * 2 + 1
@@ -2258,23 +2278,27 @@ contains
 end module
 )";
     std::vector<std::pair<std::string, std::string>> procedures = {
+        {"default_action", "_priv_linkage_m_default_action"},
+        {"default_action_other", "_priv_linkage_m_default_action_other"},
+        {"reset_action", "_priv_linkage_m_reset_action"},
         {"helper_priv_fn", "_priv_linkage_m_helper_priv_fn"},
         {"exported_priv_fn", "_priv_linkage_m_exported_priv_fn"},
         {"pub_fn", "_priv_linkage_m_pub_fn"}};
+    auto configure = [](CompilerOptions &co) { co.implicit_interface = true; };
     inspect_definitions(source, true, procedures,
         [&](const std::string &procedure, llvm::Function &fn) {
             CAPTURE(procedure);
-            if (procedure == "helper_priv_fn") {
+            if (procedure == "helper_priv_fn" || procedure == "default_action_other") {
                 CHECK(fn.hasInternalLinkage());
             } else {
                 CHECK(fn.hasExternalLinkage());
             }
-        });
+        }, false, false, false, configure);
     inspect_definitions(source, false, procedures,
         [&](const std::string &procedure, llvm::Function &fn) {
             CAPTURE(procedure);
             CHECK(fn.hasExternalLinkage());
-        });
+        }, false, false, false, configure);
 }
 
 TEST_CASE("LLVM rank-one SIZE avoids a runtime rank loop") {
