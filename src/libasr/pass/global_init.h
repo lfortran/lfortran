@@ -38,6 +38,13 @@ namespace LCompilers {
     // into the translation unit's startup hook so modules not `use`d by the
     // main program are still initialized, and module guards are kept so any
     // repeated call (across object files or from the program) is a no-op.
+    //
+    // The coarray runtime starts in main(), so an initializer that allocates
+    // saved coarrays cannot run from a startup hook. With `--coarray`, the
+    // initialization of a module that involves no coarray therefore gets an
+    // initializer of its own, which the module's initializer calls and which
+    // the startup hook calls when it cannot call the module's.
+    //
     // The guard at the top of a procedure or block body is a different thing —
     // it is the save attribute of an initialized local, so it decides
     // behaviour rather than repeating a call that cannot happen — and is kept
