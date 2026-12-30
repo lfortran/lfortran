@@ -4082,11 +4082,11 @@ public:
         }
 
         // Without a program, the target's startup sets the derived type
-        // globals up. Under separate compilation, an initializer that is
-        // called from another object file can need them before main() as well,
-        // so the program then calls the same function.
-        if (!compiler_options.interactive
-                && (compiler_options.separate_compilation || !has_program)) {
+        // globals up. A program calls the same function: an initializer that
+        // is called from another object file can need them before main(), and
+        // the branches of the setup do not belong in main(), where they would
+        // move the local variables out of the entry block.
+        if (!compiler_options.interactive) {
             emit_global_struct_members_ctor(x, has_program);
         }
 
@@ -4225,13 +4225,13 @@ public:
     }
 
     // Build the setup helper for derived type globals this translation unit
-    // defines, which sets each of them up once, and prepend calls to it at the entry of every
-    // locally defined initializer so member setup always precedes
-    // initialization without running twice. When the translation unit has no
-    // `Program_t`, also register the helper as a static constructor (running
-    // before the translation unit's own initializer at priority 65535); when a
-    // `Program_t` is present under separate compilation, `main()` calls the
-    // same helper directly.
+    // defines, which sets each of them up once, and prepend calls to it at the
+    // entry of every locally defined initializer so member setup always
+    // precedes initialization without running twice. When the translation unit
+    // has no `Program_t`, also register the helper as a static constructor
+    // (running before the translation unit's own initializer at priority
+    // 65535); when a `Program_t` is present, `main()` calls the same helper
+    // directly.
     void emit_global_struct_members_ctor(const ASR::TranslationUnit_t &x,
             bool has_program) {
         global_struct_members_setup_fn = nullptr;
@@ -4266,10 +4266,16 @@ public:
         llvm::Function *F = llvm::Function::Create(function_type,
             llvm::Function::InternalLinkage, "_lfortran_global_struct_members_setup",
             module.get());
-        global_struct_members_setup_fn = F;
         builder->SetInsertPoint(llvm::BasicBlock::Create(context, ".entry", F));
         builder->SetCurrentDebugLocation(nullptr);
         emit_global_struct_members_setup();
+        if (F->getEntryBlock().empty()) {
+            // The static initializers describe all the members
+            builder->ClearInsertionPoint();
+            F->eraseFromParent();
+            return;
+        }
+        global_struct_members_setup_fn = F;
         builder->CreateRetVoid();
         builder->ClearInsertionPoint();
         if (!has_program) {
@@ -12129,8 +12135,6 @@ public:
         }
         if (global_struct_members_setup_fn != nullptr) {
             builder->CreateCall(global_struct_members_setup_fn);
-        } else {
-            emit_global_struct_members_setup();
         }
         emit_threadprivate_setup_calls(x);
         declare_vars(x);
