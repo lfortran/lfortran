@@ -4232,8 +4232,10 @@ bool struct_needs_finalization(ASR::symbol_t* struct_sym) {
         visited);
 }
 
-bool struct_has_character_member(ASR::Struct_t* struct_type) {
-    std::set<ASR::Struct_t*> seen;
+// `seen` guards against a recursive type, and skips a type already found not
+// to have a character member.
+static bool struct_has_character_member_util(ASR::Struct_t* struct_type,
+        std::set<ASR::Struct_t*>& seen) {
     while (struct_type != nullptr) {
         if (!seen.insert(struct_type).second) {
             return false;
@@ -4255,7 +4257,7 @@ bool struct_has_character_member(ASR::Struct_t* struct_type) {
                     && var->m_type_declaration != nullptr) {
                 ASR::Struct_t* nested = ASR::down_cast<ASR::Struct_t>(
                     ASRUtils::symbol_get_past_external(var->m_type_declaration));
-                if (struct_has_character_member(nested)) {
+                if (struct_has_character_member_util(nested, seen)) {
                     return true;
                 }
             }
@@ -4266,6 +4268,11 @@ bool struct_has_character_member(ASR::Struct_t* struct_type) {
             : nullptr;
     }
     return false;
+}
+
+bool struct_has_character_member(ASR::Struct_t* struct_type) {
+    std::set<ASR::Struct_t*> seen;
+    return struct_has_character_member_util(struct_type, seen);
 }
 
 // `seen` guards against a malformed cyclic type or parent chain, and skips

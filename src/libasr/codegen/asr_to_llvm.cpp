@@ -10195,6 +10195,129 @@ public:
             create_llvm_constant_from_asr_expr(value, v->m_type));
     }
 
+    // Whether the structure constant `value` describes an object of its type
+    // completely as static data: it has no component that is allocated,
+    // polymorphic or an array descriptor, and every value is a constant.
+    // Each constant has character data of its own, which nothing may free.
+    bool is_static_struct_constant(const ASR::StructConstant_t& value,
+            bool allow_character_data) {
+        std::vector<ASR::Struct_t*> types;
+        for (ASR::symbol_t* s = value.m_dt_sym; s != nullptr; s = types.back()->m_parent) {
+            types.push_back(ASR::down_cast<ASR::Struct_t>(
+                ASRUtils::symbol_get_past_external(s)));
+        }
+        size_t i = 0;
+        for (auto type = types.rbegin(); type != types.rend(); ++type) {
+            for (size_t j = 0; j < (*type)->n_members; j++, i++) {
+                ASR::symbol_t* member = (*type)->m_symtab->get_symbol((*type)->m_members[j]);
+                if (i >= value.n_args || member == nullptr
+                        || !ASR::is_a<ASR::Variable_t>(*member)
+                        || !is_static_component_value(**type,
+                            *ASR::down_cast<ASR::Variable_t>(member),
+                            value.m_args[i].m_value, allow_character_data)) {
+                    return false;
+                }
+            }
+        }
+        return i == value.n_args;
+    }
+
+    bool is_static_component_value(ASR::Struct_t& type, const ASR::Variable_t& member,
+            ASR::expr_t* value, bool allow_character_data) {
+        ASR::ttype_t* element_type = ASRUtils::type_get_past_array(member.m_type);
+        if (value == nullptr && member.m_symbolic_value != nullptr) {
+            return false;
+        }
+        bool is_null = value == nullptr || ASR::is_a<ASR::PointerNullConstant_t>(*value);
+        if (ASRUtils::is_pointer(member.m_type)) {
+            return is_null && !ASRUtils::is_array(member.m_type)
+                && !ASRUtils::is_character(*member.m_type)
+                && !ASRUtils::is_class_type(ASRUtils::extract_type(member.m_type));
+        }
+        if (ASRUtils::is_array(member.m_type)
+                && ASRUtils::get_fixed_size_of_array(member.m_type) < 0) {
+            return false;
+        }
+        switch (element_type->type) {
+            case ASR::ttypeType::Integer:
+            case ASR::ttypeType::Real:
+            case ASR::ttypeType::Logical:
+            case ASR::ttypeType::Complex:
+            case ASR::ttypeType::String:
+                break;
+            case ASR::ttypeType::StructType:
+                if (ASRUtils::is_class_type(element_type)) {
+                    return false;
+                }
+                break;
+            default:
+                return false;
+        }
+        if (ASRUtils::is_array(member.m_type)
+                && ASRUtils::extract_physical_type(member.m_type)
+                    != ASR::array_physical_typeType::FixedSizeArray
+                && !ASR::is_a<ASR::String_t>(*element_type)) {
+            return false;
+        }
+        if (ASR::is_a<ASR::String_t>(*element_type)
+                && !ASRUtils::is_inline_character_struct_member(&type, member.m_type)
+                && (!allow_character_data || value == nullptr)) {
+            return false;
+        }
+        if (value == nullptr) {
+            return !ASR::is_a<ASR::StructType_t>(*element_type);
+        }
+        if (!ASRUtils::is_array(member.m_type)) {
+            return ASR::is_a<ASR::StructType_t>(*element_type)
+                ? ASR::is_a<ASR::StructConstant_t>(*value)
+                    && is_static_struct_constant(
+                        *ASR::down_cast<ASR::StructConstant_t>(value),
+                        allow_character_data)
+                : ASR::is_a<ASR::IntegerConstant_t>(*value)
+                    || ASR::is_a<ASR::RealConstant_t>(*value)
+                    || ASR::is_a<ASR::LogicalConstant_t>(*value)
+                    || ASR::is_a<ASR::ComplexConstant_t>(*value)
+                    || ASR::is_a<ASR::StringConstant_t>(*value);
+        }
+        if (!ASR::is_a<ASR::ArrayConstant_t>(*value)) {
+            return false;
+        }
+        if (ASR::is_a<ASR::StructType_t>(*element_type)) {
+            ASR::ArrayConstant_t* elements = ASR::down_cast<ASR::ArrayConstant_t>(value);
+            int64_t n_elements = ASRUtils::get_fixed_size_of_array(elements->m_type);
+            for (int64_t k = 0; k < n_elements; k++) {
+                ASR::expr_t* element = ASRUtils::fetch_ArrayConstant_value(al, elements, k);
+                if (!ASR::is_a<ASR::StructConstant_t>(*element)
+                        || !is_static_struct_constant(
+                            *ASR::down_cast<ASR::StructConstant_t>(element),
+                            allow_character_data)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    // The initial value of the scalar SAVE variable `v` of a derived type in
+    // the scope `owner`, if it can be the static initializer of its global,
+    // or nullptr. The variable then needs no initialization at run time,
+    // which several threads could enter at the same time. The character data
+    // of the components of a variable of the main program is freed when the
+    // program ends, so it cannot be static.
+    ASR::StructConstant_t* get_static_struct_value(const ASR::Variable_t& v,
+            ASR::symbolType owner) {
+        if (v.m_storage != ASR::storage_typeType::Save
+                || !ASR::is_a<ASR::StructType_t>(*v.m_type)
+                || ASRUtils::is_class_type(v.m_type)
+                || v.m_value == nullptr
+                || !ASR::is_a<ASR::StructConstant_t>(*v.m_value)) {
+            return nullptr;
+        }
+        ASR::StructConstant_t* value = ASR::down_cast<ASR::StructConstant_t>(v.m_value);
+        return is_static_struct_constant(*value, owner != ASR::symbolType::Program)
+            ? value : nullptr;
+    }
+
     // The default initialization of `v`, a fixed-size array of a derived
     // type without an initializer, as static data: every element holds the
     // component defaults of the type. Returns nullptr when no element member
@@ -12641,6 +12764,21 @@ public:
                             if (arr_init == nullptr) {
                                 arr_init = member_init;
                             }
+                            if (ASR::is_a<ASR::ArrayConstant_t>(*arr_init)
+                                    && ASR::is_a<ASR::StructType_t>(
+                                        *ASRUtils::type_get_past_array(v->m_type))
+                                    && ASRUtils::struct_has_character_member(
+                                        ASR::down_cast<ASR::Struct_t>(
+                                            ASRUtils::symbol_get_past_external(
+                                                v->m_type_declaration)))) {
+                                // The elements own the data of their
+                                // components, so it is copied.
+                                store_struct_array_constant_to_target(
+                                    ASR::down_cast<ASR::ArrayConstant_t>(arr_init),
+                                    ptr_member, v->m_type_declaration,
+                                    v->m_type, v->m_is_volatile);
+                                continue;
+                            }
                             llvm::Type* array_type = llvm_utils->get_type_from_ttype_t_util(
                                 arr_init, ASRUtils::expr_type(arr_init), module.get());
                             llvm::Value* arg_size = llvm::ConstantInt::get(llvm::Type::getInt32Ty(context),
@@ -13855,6 +13993,11 @@ public:
                     } else if (llvm::Constant* struct_arr_init =
                             get_static_struct_array_initializer(v, type)) {
                         init_value = struct_arr_init;
+                    } else if (ASR::StructConstant_t* struct_value =
+                            get_static_struct_value(*v, x.class_type)) {
+                        init_value = get_struct_constant(ASR::down_cast<ASR::Struct_t>(
+                            ASRUtils::symbol_get_past_external(struct_value->m_dt_sym)),
+                            struct_value->m_args, struct_value->n_args);
                     } else {
                         init_value = llvm::Constant::getNullValue(type);
                     }
@@ -14013,6 +14156,10 @@ public:
                     ASRUtils::struct_has_character_member(parameter_struct);
             }
             if( is_struct_variable &&
+                get_static_struct_value(*v, x.class_type) != nullptr ) {
+                // Already laid out as the global's static initializer.
+                save_struct_initialized = true;
+            } else if( is_struct_variable &&
                 (v->m_storage != ASR::storage_typeType::Parameter ||
                     parameter_needs_member_initialization) ) {
                 // For save variables of struct type, member initialization
