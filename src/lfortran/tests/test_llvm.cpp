@@ -5222,6 +5222,65 @@ r
     CHECK(r.result.f32 == 3);
 }
 
+// Large DATA arrays are assigned by the startup initializer of the translation
+// unit, which nothing but the evaluator can run for a cell.
+TEST_CASE("FortranEvaluator large DATA arrays") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+    FortranEvaluator e(cu);
+    LCompilers::Result<FortranEvaluator::EvalResult> r = e.evaluate2(R"(
+module large_data_m
+    integer, parameter :: n = 400000
+    integer :: g(n)
+    data g /n*3/
+contains
+    integer function h()
+        integer :: a(n)
+        data a /n*4/
+        h = a(n)
+        a(n) = a(n) + 1
+    end function
+end module
+)");
+    CHECK(r.ok);
+    r = e.evaluate2("use large_data_m");
+    CHECK(r.ok);
+    auto check_integer = [&](const std::string &code, int32_t expected) {
+        LCompilers::Result<FortranEvaluator::EvalResult> v = e.evaluate2(code);
+        REQUIRE(v.ok);
+        CHECK(v.result.type == FortranEvaluator::EvalResult::integer4);
+        CHECK(v.result.i32 == expected);
+    };
+    check_integer("g(n)", 3);
+    check_integer("h()", 4);
+    // A later cell does not initialize them again
+    r = e.evaluate2("g(n) = 7");
+    CHECK(r.ok);
+    check_integer("g(n)", 7);
+    check_integer("h()", 5);
+
+    r = e.evaluate2(R"(
+integer function f()
+    integer :: a(400000)
+    data a /400000*8/
+    f = a(400000)
+end function
+)");
+    CHECK(r.ok);
+    check_integer("f()", 8);
+    // A new definition of the function has data of its own
+    r = e.evaluate2(R"(
+integer function f()
+    integer :: a(400000)
+    data a /400000*9/
+    f = a(400000)
+end function
+)");
+    CHECK(r.ok);
+    check_integer("f()", 9);
+}
+
 TEST_CASE("c_long_double is the kind of C long double of the target") {
     // The values of __LDBL_MANT_DIG__ in clang: 64 -> 10, 53 -> 8, 113 -> 16
     std::vector<std::pair<std::string, int>> triples = {

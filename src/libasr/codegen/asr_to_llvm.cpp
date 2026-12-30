@@ -4066,7 +4066,7 @@ public:
         prototype_only = false;
 
         if (compiler_options.interactive) {
-            emit_interactive_global_setup();
+            emit_interactive_global_setup(x);
         }
 
         bool has_program = false;
@@ -4113,10 +4113,25 @@ public:
                         "`_lcompilers_string_format_fortran()` Return Not Freed");
     }
 
-    // Run the translation unit's own startup initializer before main().
+    // The translation unit's own startup initializer, or nullptr if it has
+    // none. Its LLVM name is not `m_global_init` in an interactive cell, where
+    // it has the prefix of the cell, so it is found by its symbol.
+    llvm::Function* get_global_init_function(const ASR::TranslationUnit_t &x) {
+        if (x.m_global_init == nullptr) return nullptr;
+        ASR::symbol_t *init_sym = x.m_symtab->get_symbol(x.m_global_init);
+        LCOMPILERS_ASSERT(init_sym != nullptr);
+        auto it = llvm_symtab_fn.find(get_hash((ASR::asr_t*)init_sym));
+        LCOMPILERS_ASSERT(it != llvm_symtab_fn.end());
+        return it->second;
+    }
+
+    // Run the translation unit's own startup initializer before main(). An
+    // interactive cell has no main() and nothing runs its constructors: its
+    // setup function calls the initializer (see
+    // `emit_interactive_global_setup`).
     void emit_global_init_ctor(const ASR::TranslationUnit_t &x) {
-        if (x.m_global_init == nullptr) return;
-        llvm::Function *init_fn = module->getFunction(x.m_global_init);
+        if (compiler_options.interactive) return;
+        llvm::Function *init_fn = get_global_init_function(x);
         if (init_fn == nullptr) return;
         llvm::appendToGlobalCtors(*module, init_fn, 65535);
     }
@@ -4240,9 +4255,7 @@ public:
             if (it == llvm_symtab_fn.end()) continue;
             prepend_setup_call(it->second);
         }
-        if (x.m_global_init != nullptr) {
-            prepend_setup_call(module->getFunction(x.m_global_init));
-        }
+        prepend_setup_call(get_global_init_function(x));
     }
 
     // Whether each thread has to set up its copy of the threadprivate variable
@@ -4562,7 +4575,7 @@ public:
         }
     }
 
-    void emit_interactive_global_setup() {
+    void emit_interactive_global_setup(const ASR::TranslationUnit_t &x) {
         bool arrays = false;
         for (const to_be_allocated_array &array : allocatable_array_details) {
             if (allocatable_array_defined_here(array)) {
@@ -4570,9 +4583,10 @@ public:
                 break;
             }
         }
+        llvm::Function *init_fn = get_global_init_function(x);
         if (struct_global_members_details.empty()
                 && struct_array_global_members_details.empty()
-                && !arrays) {
+                && !arrays && init_fn == nullptr) {
             return;
         }
         llvm::FunctionType *function_type = llvm::FunctionType::get(
@@ -4584,6 +4598,9 @@ public:
         builder->SetCurrentDebugLocation(nullptr);
         emit_global_struct_members_setup();
         emit_allocatable_global_array_setup();
+        if (init_fn != nullptr) {
+            builder->CreateCall(init_fn);
+        }
         builder->CreateRetVoid();
         builder->ClearInsertionPoint();
     }
