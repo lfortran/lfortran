@@ -5306,6 +5306,62 @@ end module
     }
 }
 
+// A program and a library that contain the same module can share its variables,
+// so what tells that a variable is initialized has to be shared with it.
+TEST_CASE("Flags of initialized module variables have the linkage of the variables") {
+    const std::string module_source = R"(
+module shared_flags_m
+    implicit none
+    type :: t
+        integer :: k = 4
+        character(len=4) :: s = "dflt"
+    end type
+    type(t) :: x(2) = t(7, "abc")
+    integer :: a(400000) = 5
+    integer :: d(400000)
+    data d(7) /3/
+end module
+)";
+    const std::string program_source = R"(
+program p
+    use shared_flags_m
+    implicit none
+    print *, x(1)%k, a(1), d(7)
+end program
+)";
+    for (bool has_program : {false, true}) {
+        CAPTURE(has_program);
+        const std::string code = module_source + (has_program ? program_source : "");
+        CompilerOptions cu;
+        cu.po.fast = true;
+        cu.po.export_public_symbols = true;
+        cu.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        FortranEvaluator e(cu);
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "input";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(code.size()));
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::diag::Diagnostics diagnostics;
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res
+            = e.get_llvm2(code, lm, lpm, diagnostics);
+        REQUIRE(res.ok);
+        int flags = 0;
+        for (const llvm::GlobalVariable &g : res.result->m_m->globals()) {
+            if (g.isConstant() || !g.getValueType()->isIntegerTy()) continue;
+            const std::string name = g.getName().str();
+            CAPTURE(name);
+            CHECK(name.find("shared_flags_m") != std::string::npos);
+            CHECK_FALSE(g.hasLocalLinkage());
+            flags++;
+        }
+        // The members of `x`, the values of `d`, and the module initializer
+        CHECK(flags == 3);
+    }
+}
+
 // No static constructors run for a cell, so the evaluator has to run the startup
 // initializer of its translation unit, and constants have to be static data.
 TEST_CASE("FortranEvaluator large initialized arrays") {

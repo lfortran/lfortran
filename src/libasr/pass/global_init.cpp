@@ -21,8 +21,7 @@ namespace {
     const std::string global_init_prefix = "__lfortran_global_init_";
     const std::string global_init_guard_name = "__lfortran_global_init_done";
 
-    // The name of the guard of the module initializer `fn_name`. It starts with
-    // the unique name of the initializer, which no user symbol can have.
+    // The name of the guard of the module initializer `fn_name`
     std::string module_guard_name(const std::string &fn_name) {
         return fn_name + "_done";
     }
@@ -116,6 +115,10 @@ ASR::Function_t* create_initializer(Allocator &al,
     ASRUtils::ASRBuilder b(al, loc);
     std::string fn_name = scope->get_unique_name(
         global_init_prefix + name, false);
+    // Neither the initializer nor its guard may have the name of a user symbol
+    while (scope->get_symbol(module_guard_name(fn_name)) != nullptr) {
+        fn_name = scope->get_unique_name(fn_name + "_", false);
+    }
     SymbolTable *fn_symtab = al.make_new<SymbolTable>(scope);
 
     // A module procedure, when a module owns it: that is what gives the

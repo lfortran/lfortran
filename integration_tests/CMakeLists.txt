@@ -650,6 +650,8 @@ RUN(NAME stack_array_automatic_elements LABELS gfortran llvm
 # On macOS CMake uses `-dynamiclib` instead, and Windows needs an import library.
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     RUN(NAME shared_library_01 LABELS gfortran llvm SHARED_LIBRARY_FILES shared_library_01_lib.f90)
+    # The program and the library both contain the module, and share its variables.
+    RUN(NAME shared_library_02 LABELS gfortran llvm ISOLATE_MODULES EXTRAFILES shared_library_02_mod.f90 SHARED_LIBRARY_FILES shared_library_02_mod.f90 shared_library_02_lib.f90)
 endif()
 
 RUN(NAME procedure_pointer_array_01 LABELS gfortran llvm)
