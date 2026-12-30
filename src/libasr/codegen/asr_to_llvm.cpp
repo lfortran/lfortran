@@ -39960,7 +39960,9 @@ public:
                 if (std::strcmp(fn_name, "ieee_set_rounding_mode") == 0
                         || std::strcmp(fn_name, "ieee_get_flag") == 0
                         || std::strcmp(fn_name, "ieee_set_flag") == 0
-                        || std::strcmp(fn_name, "ieee_set_modes") == 0) {
+                        || std::strcmp(fn_name, "ieee_set_modes") == 0
+                        || std::strcmp(fn_name, "ieee_get_status") == 0
+                        || std::strcmp(fn_name, "ieee_set_status") == 0) {
                     if (llvm::BasicBlock *bb = builder->GetInsertBlock()) {
                         if (llvm::Function *caller = bb->getParent()) {
                             caller->removeFnAttr(llvm::Attribute::AlwaysInline);
