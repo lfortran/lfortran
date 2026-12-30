@@ -1947,6 +1947,11 @@ bool set_allocation_size(
                 return false;
             }
             allocate_dims.push_back(al, allocate_dim);
+            if( ASRUtils::is_character(*ASRUtils::expr_type(value)) ) {
+                ASRUtils::ASRBuilder b(al, loc);
+                len_allocte_expr = ASRUtils::StringConcat::get_safe_string_len(
+                    al, loc, value, ASRUtils::expr_type(value), b);
+            }
             break;
         }
         case ASR::exprType::ArrayConstant: {
