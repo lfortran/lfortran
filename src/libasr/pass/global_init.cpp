@@ -21,6 +21,12 @@ namespace {
     const std::string global_init_prefix = "__lfortran_global_init_";
     const std::string global_init_guard_name = "__lfortran_global_init_done";
 
+    // The name of the guard of the module initializer `fn_name`. It starts with
+    // the unique name of the initializer, which no user symbol can have.
+    std::string module_guard_name(const std::string &fn_name) {
+        return fn_name + "_done";
+    }
+
     // The scope the initializer of `owner` lives in, and the name it gets.
     // A module keeps its initializer among its own symbols so that separate
     // compilation exports it with the module, a program keeps its own, and an
@@ -112,19 +118,25 @@ ASR::Function_t* create_initializer(Allocator &al,
         global_init_prefix + name, false);
     SymbolTable *fn_symtab = al.make_new<SymbolTable>(scope);
 
-    // The guard is a saved local of the initializer itself, so it can never
-    // clash with a user symbol of the owning scope.
-    ASR::expr_t *guard = make_run_once_guard(al, fn_symtab, loc,
-        global_init_guard_name);
-
-    Vec<ASR::stmt_t*> body; body.reserve(al, 1);
-    body.push_back(al, b.If(b.Not(guard), {mark_run_stmt(al, guard, loc)}, {}));
-
     // A module procedure, when a module owns it: that is what gives the
     // declaration of one defined in another object file the same link name as
     // the definition there.
     bool in_module = owner != (ASR::asr_t*)&unit
         && ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(owner));
+
+    Vec<ASR::stmt_t*> body; body.reserve(al, 1);
+    if (!defined_elsewhere) {
+        // The guard of a module is a variable of the module, next to those it
+        // is about. A program and a library can both contain the module, and
+        // the dynamic linker can then merge its variables. The guard has to
+        // be merged with them, or loading the library would initialize again
+        // what the program has changed. Any other guard is a saved local of
+        // the initializer itself.
+        ASR::expr_t *guard = in_module
+            ? make_run_once_guard(al, scope, loc, module_guard_name(fn_name))
+            : make_run_once_guard(al, fn_symtab, loc, global_init_guard_name);
+        body.push_back(al, b.If(b.Not(guard), {mark_run_stmt(al, guard, loc)}, {}));
+    }
     ASR::asr_t *fn = ASRUtils::make_Function_t_util(al, loc, fn_symtab,
         s2c(al, fn_name), nullptr, 0, nullptr, 0,
         defined_elsewhere ? nullptr : body.p,
@@ -648,9 +660,7 @@ class GlobalInitWireVisitor {
                 al, loc, sym, sym, args.p, args.n, nullptr, nullptr, false));
         }
 
-        // Returns whether the initializer of a module can be called more than
-        // once, by the startup hook of its object file and by a program.
-        bool visit_TranslationUnit() {
+        void visit_TranslationUnit() {
             // Dependency order, computed from ASR and therefore the same on
             // every image and in every link order.
             std::vector<std::string> module_order =
@@ -670,7 +680,6 @@ class GlobalInitWireVisitor {
             if (programs.empty() && startup_modules) {
                 wire_translation_unit(module_order);
             }
-            return startup_modules;
         }
 
         // Initializers of every module `m` transitively depends on, in
@@ -782,9 +791,10 @@ class GlobalInitWireVisitor {
                     guard->m_body[i])->m_name;
                 if (!ASR::is_a<ASR::Function_t>(*callee)) continue;
                 ASR::Function_t *callee_fn = ASR::down_cast<ASR::Function_t>(callee);
-                if (callee_fn->m_symtab->parent == fn->m_symtab->parent
-                        && callee_fn->m_symtab->get_symbol(
-                            ASRUtils::global_init_guard_name) != nullptr) {
+                SymbolTable *module_scope = fn->m_symtab->parent;
+                if (callee_fn->m_symtab->parent == module_scope
+                        && module_scope->get_symbol(ASRUtils::module_guard_name(
+                            callee_fn->m_name)) != nullptr) {
                     add_startup_inits(callee_fn, inits);
                 }
             }
@@ -917,11 +927,13 @@ void pass_global_init(Allocator &al, ASR::TranslationUnit_t &unit,
 
 namespace {
 
-// Under `--fast` the run-once guard of an initializer *function* is dead
-// weight: the program calls every module and program initializer exactly
-// once, in the order this pass just put in, and the translation unit's own is
-// called once by the target's startup hook. Unwrap it, so the body is the
-// initialization statements themselves.
+// Under `--fast` the run-once guard of the initializer of a program or of the
+// translation unit is dead weight: the program calls its own exactly once, and
+// the translation unit's is called once by the target's startup hook. Unwrap
+// it, so the body is the initialization statements themselves.
+//
+// The guard of a module initializer stays: the startup hook of an object file
+// or a library that contains the module can call it as well.
 //
 // The guard at the top of a procedure or block body is a different thing —
 // it is what gives an initialized local the save attribute Fortran requires,
@@ -943,8 +955,7 @@ void strip_run_once_guard(Allocator &al, ASR::Function_t *fn) {
     fn->m_symtab->erase_symbol(ASRUtils::global_init_guard_name);
 }
 
-void strip_run_once_guards(ASR::TranslationUnit_t &unit, Allocator &al,
-        bool keep_module_guards) {
+void strip_run_once_guards(ASR::TranslationUnit_t &unit, Allocator &al) {
     auto strip_of = [&](char *name, SymbolTable *scope) {
         if (name == nullptr) return;
         ASR::symbol_t *sym = scope->get_symbol(name);
@@ -957,15 +968,7 @@ void strip_run_once_guards(ASR::TranslationUnit_t &unit, Allocator &al,
     };
     strip_of(unit.m_global_init, unit.m_symtab);
     for (auto &item : unit.m_symtab->get_scope()) {
-        if (ASR::is_a<ASR::Module_t>(*item.second)) {
-            // When a startup hook calls module initializers (under separate
-            // compilation, or in an object file without a program), a program
-            // that uses the module can call them as well, so their run-once
-            // guards must stay in place.
-            if (keep_module_guards) continue;
-            ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(item.second);
-            strip_of(m->m_global_init, m->m_symtab);
-        } else if (ASR::is_a<ASR::Program_t>(*item.second)) {
+        if (ASR::is_a<ASR::Program_t>(*item.second)) {
             ASR::Program_t *p = ASR::down_cast<ASR::Program_t>(item.second);
             strip_of(p->m_global_init, p->m_symtab);
         }
@@ -977,8 +980,8 @@ void strip_run_once_guards(ASR::TranslationUnit_t &unit, Allocator &al,
 void pass_global_init_wire(Allocator &al, ASR::TranslationUnit_t &unit,
         const PassOptions &pass_options) {
     GlobalInitWireVisitor v(al, unit, pass_options);
-    bool keep_module_guards = v.visit_TranslationUnit();
-    if (pass_options.fast) strip_run_once_guards(unit, al, keep_module_guards);
+    v.visit_TranslationUnit();
+    if (pass_options.fast) strip_run_once_guards(unit, al);
     PassUtils::UpdateDependenciesVisitor u(al);
     u.visit_TranslationUnit(unit);
 }

@@ -6,9 +6,9 @@ target datalayout = "..."
 %string_descriptor = type { i8*, i64 }
 %global_struct_setup_01_m.t.3_class = type <{ i32 (...)**, %global_struct_setup_01_m.t.3* }>
 
+@__module_24_global_struct_setup_01_m___lfortran_global_init_global_struct_setup_01_m_done = global i32 0
 @__module_24_global_struct_setup_01_m_a = global [300 x i32] zeroinitializer
 @__module_24_global_struct_setup_01_m_x = global [2 x %global_struct_setup_01_m.t.3] zeroinitializer
-@__module_24_global_struct_setup_01_m___lfortran_global_init_global_struct_setup_01_m.__lfortran_global_init_done = internal global i32 0
 @string_const_data = private constant [3 x i8] c"abc"
 @string_const = private global %string_descriptor { i8* getelementptr inbounds ([3 x i8], [3 x i8]* @string_const_data, i32 0, i32 0), i64 3 }
 @_lfortran_global_struct_members_setup_done = internal global i1 false
@@ -55,13 +55,13 @@ define void @__module_24_global_struct_setup_01_m___lfortran_global_init_global_
   %array_bound = alloca i32, align 4
   %__libasr_index_0_ = alloca i32, align 4
   call void @_lfortran_global_struct_members_setup()
-  %0 = load i32, i32* @__module_24_global_struct_setup_01_m___lfortran_global_init_global_struct_setup_01_m.__lfortran_global_init_done, align 4
+  %0 = load i32, i32* @__module_24_global_struct_setup_01_m___lfortran_global_init_global_struct_setup_01_m_done, align 4
   %1 = xor i32 %0, 1
   %2 = icmp ne i32 %1, 0
   br i1 %2, label %then, label %else6
 
 then:                                             ; preds = %.entry
-  store i32 1, i32* @__module_24_global_struct_setup_01_m___lfortran_global_init_global_struct_setup_01_m.__lfortran_global_init_done, align 4
+  store i32 1, i32* @__module_24_global_struct_setup_01_m___lfortran_global_init_global_struct_setup_01_m_done, align 4
   br i1 true, label %then1, label %else
 
 then1:                                            ; preds = %then

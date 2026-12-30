@@ -6943,12 +6943,13 @@ RUN(NAME data_module_array_01 LABELS gfortran llvm) # large module DATA arrays w
 RUN(NAME data_large_saved_01 LABELS gfortran llvm)
 RUN(NAME data_large_saved_02 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME data_large_saved_03 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
-RUN(NAME data_large_saved_04 LABELS gfortran llvm) # static and startup values of one array
+RUN(NAME data_large_saved_04 LABELS gfortran llvm) # several DATA statements for one array
 RUN(NAME data_large_saved_05 LABELS gfortran llvm) # declarations that refer to the array
 RUN(NAME data_large_saved_06 LABELS gfortran llvm) # bounds beyond 32 bits, higher ranks, types and signed zeros
 RUN(NAME data_large_saved_07 LABELS gfortran llvm) # NAMELIST input and output
 RUN(NAME data_large_module_01 LABELS gfortran llvm EXTRAFILES data_large_module_01_mod.f90 data_large_module_01_ext.f90 EXTRA_ARGS --separate-compilation)
 RUN(NAME data_large_module_02 LABELS gfortran llvm EXTRAFILES data_large_module_02c.c EXTRA_ARGS --separate-compilation) # C main program
+RUN(NAME data_large_module_03 LABELS gfortran llvm EXTRAFILES data_large_module_03c.c) # C main program, declaration initializers
 
 RUN(NAME save_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME save_02 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc fortran)

@@ -29,16 +29,16 @@ namespace LCompilers {
     // own initializer correct, which a target startup hook calls with no
     // ordering at all.
     //
-    // Nothing calls any of them twice in a translation unit that has the
-    // program and all modules, so under `--fast` the guard is dropped there
-    // and the body is the initialization statements themselves. A translation
-    // unit without a program instead wires its module initializers into its
-    // startup hook, if the code generator has one, so modules that no main
-    // program `use`s are still initialized. There, and always under separate
-    // compilation, the initializer of a module first calls those of the
-    // modules it depends on (in dependency order), and module guards are kept
-    // so any repeated call (across object files or from the program) is a
-    // no-op.
+    // Nothing calls the initializer of a program or of a translation unit
+    // twice, so under `--fast` their guard is dropped and the body is the
+    // initialization statements themselves. A module initializer can have
+    // several callers: a translation unit without a program wires those of its
+    // modules into its startup hook, if the code generator has one, so modules
+    // that no main program `use`s are still initialized. There, and always
+    // under separate compilation, the initializer of a module first calls
+    // those of the modules it depends on (in dependency order). The guard of a
+    // module is always kept, and is a variable of the module, so that every
+    // object file and library that shares the variables shares the guard.
     //
     // The coarray runtime starts in main(), so an initializer that allocates
     // saved coarrays cannot run from a startup hook. With `--coarray`, the
