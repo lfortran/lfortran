@@ -1,0 +1,210 @@
+; ModuleID = 'LFortran'
+source_filename = "LFortran"
+target datalayout = "..."
+
+%global_struct_setup_01_m.t.3 = type { %string_descriptor }
+%string_descriptor = type { i8*, i64 }
+%global_struct_setup_01_m.t.3_class = type <{ i32 (...)**, %global_struct_setup_01_m.t.3* }>
+
+@__module_24_global_struct_setup_01_m_a = global [300 x i32] zeroinitializer
+@__module_24_global_struct_setup_01_m_x = global [2 x %global_struct_setup_01_m.t.3] zeroinitializer
+@__module_24_global_struct_setup_01_m___lfortran_global_init_global_struct_setup_01_m.__lfortran_global_init_done = internal global i32 0
+@string_const_data = private constant [3 x i8] c"abc"
+@string_const = private global %string_descriptor { i8* getelementptr inbounds ([3 x i8], [3 x i8]* @string_const_data, i32 0, i32 0), i64 3 }
+@_lfortran_global_struct_members_setup_done = internal global i1 false
+@string_const_data.1 = private constant [3 x i8] c"abc"
+@string_const.2 = private global %string_descriptor { i8* getelementptr inbounds ([3 x i8], [3 x i8]* @string_const_data.1, i32 0, i32 0), i64 3 }
+@llvm.global_ctors = appending global [1 x { i32, void ()*, i8* }] [{ i32, void ()*, i8* } { i32 65534, void ()* @_lfortran_global_struct_members_setup, i8* null }]
+
+define internal void @__libasr_intent_out_reset_t(%global_struct_setup_01_m.t.3_class* %self) {
+.entry:
+  %0 = call i8* @_lfortran_get_default_allocator()
+  %1 = getelementptr %global_struct_setup_01_m.t.3_class, %global_struct_setup_01_m.t.3_class* %self, i32 0, i32 1
+  %2 = load %global_struct_setup_01_m.t.3*, %global_struct_setup_01_m.t.3** %1, align 8
+  %3 = getelementptr %global_struct_setup_01_m.t.3, %global_struct_setup_01_m.t.3* %2, i32 0, i32 0
+  %4 = getelementptr %string_descriptor, %string_descriptor* %3, i32 0, i32 0
+  %5 = getelementptr %string_descriptor, %string_descriptor* %3, i32 0, i32 1
+  %6 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const, i32 0, i32 0), align 8
+  store i64 3, i64* %5, align 8
+  call void @_lfortran_strcpy_alloc(i8* %0, i8** %4, i64* %5, i8 1, i8 0, i8* %6, i64 3, i32 1)
+  br label %return
+
+return:                                           ; preds = %.entry
+  br label %FINALIZE_SYMTABLE___libasr_intent_out_reset_t
+
+FINALIZE_SYMTABLE___libasr_intent_out_reset_t:    ; preds = %return
+  ret void
+}
+
+define void @__module_24_global_struct_setup_01_m___lfortran_global_init_global_struct_setup_01_m() {
+.entry:
+  %array_bound2 = alloca i32, align 4
+  %array_bound = alloca i32, align 4
+  %__libasr_index_0_ = alloca i32, align 4
+  call void @_lfortran_global_struct_members_setup()
+  %0 = load i32, i32* @__module_24_global_struct_setup_01_m___lfortran_global_init_global_struct_setup_01_m.__lfortran_global_init_done, align 4
+  %1 = xor i32 %0, 1
+  %2 = icmp ne i32 %1, 0
+  br i1 %2, label %then, label %else6
+
+then:                                             ; preds = %.entry
+  store i32 1, i32* @__module_24_global_struct_setup_01_m___lfortran_global_init_global_struct_setup_01_m.__lfortran_global_init_done, align 4
+  br i1 true, label %then1, label %else
+
+then1:                                            ; preds = %then
+  store i32 1, i32* %array_bound, align 4
+  br label %ifcont
+
+else:                                             ; preds = %then
+  br label %ifcont
+
+ifcont:                                           ; preds = %else, %then1
+  %3 = load i32, i32* %array_bound, align 4
+  br i1 true, label %then3, label %else4
+
+then3:                                            ; preds = %ifcont
+  store i32 300, i32* %array_bound2, align 4
+  br label %ifcont5
+
+else4:                                            ; preds = %ifcont
+  br label %ifcont5
+
+ifcont5:                                          ; preds = %else4, %then3
+  %4 = load i32, i32* %array_bound2, align 4
+  store i32 %3, i32* %__libasr_index_0_, align 4
+  %5 = icmp sle i32 %3, %4
+  br i1 %5, label %do_loop.body, label %do_loop.end
+
+do_loop.body:                                     ; preds = %do_loop.head, %ifcont5
+  %6 = load i32, i32* %__libasr_index_0_, align 4
+  %7 = sext i32 %6 to i64
+  %8 = sub i64 %7, 1
+  %9 = mul i64 1, %8
+  %10 = add i64 0, %9
+  %11 = getelementptr [300 x i32], [300 x i32]* @__module_24_global_struct_setup_01_m_a, i32 0, i64 %10
+  store i32 1, i32* %11, align 4
+  br label %do_loop.head
+
+do_loop.head:                                     ; preds = %do_loop.body
+  %12 = load i32, i32* %__libasr_index_0_, align 4
+  %13 = add nsw i32 %12, 1
+  store i32 %13, i32* %__libasr_index_0_, align 4
+  %14 = icmp eq i32 %12, %4
+  br i1 %14, label %do_loop.end, label %do_loop.body
+
+do_loop.end:                                      ; preds = %do_loop.head, %ifcont5
+  br label %ifcont7
+
+else6:                                            ; preds = %.entry
+  br label %ifcont7
+
+ifcont7:                                          ; preds = %else6, %do_loop.end
+  br label %return
+
+return:                                           ; preds = %ifcont7
+  br label %FINALIZE_SYMTABLE___lfortran_global_init_global_struct_setup_01_m
+
+FINALIZE_SYMTABLE___lfortran_global_init_global_struct_setup_01_m: ; preds = %return
+  ret void
+}
+
+declare void @_lfortran_strcpy_alloc(i8*, i8**, i64*, i8, i8, i8*, i64, i32)
+
+declare i8* @_lfortran_get_default_allocator()
+
+define internal void @_lfortran_global_struct_members_setup() {
+.entry:
+  %0 = call i8* @_lfortran_get_default_allocator()
+  %i = alloca i32, align 4
+  %array_size = alloca i32, align 4
+  %1 = load i1, i1* @_lfortran_global_struct_members_setup_done, align 1
+  br i1 %1, label %.done, label %.init
+
+.init:                                            ; preds = %.entry
+  store i1 true, i1* @_lfortran_global_struct_members_setup_done, align 1
+  store i32 2, i32* %array_size, align 4
+  store i32 0, i32* %i, align 4
+  br label %loop.head
+
+.done:                                            ; preds = %loop.end, %.entry
+  ret void
+
+loop.head:                                        ; preds = %ifcont6, %.init
+  %2 = load i32, i32* %i, align 4
+  %3 = load i32, i32* %array_size, align 4
+  %4 = icmp slt i32 %2, %3
+  br i1 %4, label %loop.body, label %loop.end
+
+loop.body:                                        ; preds = %loop.head
+  %5 = load i32, i32* %i, align 4
+  %6 = getelementptr [2 x %global_struct_setup_01_m.t.3], [2 x %global_struct_setup_01_m.t.3]* @__module_24_global_struct_setup_01_m_x, i32 0, i32 %5
+  %7 = getelementptr %global_struct_setup_01_m.t.3, %global_struct_setup_01_m.t.3* %6, i32 0, i32 0
+  store %string_descriptor zeroinitializer, %string_descriptor* %7, align 8
+  %8 = getelementptr %string_descriptor, %string_descriptor* %7, i32 0, i32 1
+  store i64 3, i64* %8, align 8
+  %9 = getelementptr %string_descriptor, %string_descriptor* %7, i32 0, i32 0
+  %10 = call i8* @_lfortran_get_default_allocator()
+  %11 = call i8* @_lfortran_malloc_alloc(i8* %10, i64 3)
+  store i8* %11, i8** %9, align 8
+  %12 = getelementptr %string_descriptor, %string_descriptor* %7, i32 0, i32 0
+  %13 = getelementptr %string_descriptor, %string_descriptor* %7, i32 0, i32 1
+  %14 = load i8*, i8** getelementptr inbounds (%string_descriptor, %string_descriptor* @string_const.2, i32 0, i32 0), align 8
+  %15 = load i8*, i8** %12, align 8
+  %16 = icmp ne i8* %15, null
+  br i1 %16, label %then, label %else5
+
+then:                                             ; preds = %loop.body
+  %17 = load i64, i64* %13, align 8
+  %18 = icmp slt i64 3, %17
+  %19 = select i1 %18, i64 3, i64 %17
+  %20 = icmp sgt i64 %19, 0
+  br i1 %20, label %then1, label %else
+
+then1:                                            ; preds = %then
+  call void @llvm.memmove.p0i8.p0i8.i64(i8* align 1 %15, i8* align 1 %14, i64 %19, i1 false)
+  br label %ifcont
+
+else:                                             ; preds = %then
+  br label %ifcont
+
+ifcont:                                           ; preds = %else, %then1
+  %21 = sub i64 %17, %19
+  %22 = icmp sgt i64 %21, 0
+  br i1 %22, label %then2, label %else3
+
+then2:                                            ; preds = %ifcont
+  %23 = getelementptr inbounds i8, i8* %15, i64 %19
+  call void @llvm.memset.p0i8.i64(i8* align 1 %23, i8 32, i64 %21, i1 false)
+  br label %ifcont4
+
+else3:                                            ; preds = %ifcont
+  br label %ifcont4
+
+ifcont4:                                          ; preds = %else3, %then2
+  br label %ifcont6
+
+else5:                                            ; preds = %loop.body
+  call void @_lfortran_strcpy_alloc(i8* %0, i8** %12, i64* %13, i8 0, i8 0, i8* %14, i64 3, i32 1) #2
+  br label %ifcont6
+
+ifcont6:                                          ; preds = %else5, %ifcont4
+  %24 = load i32, i32* %i, align 4
+  %25 = add i32 %24, 1
+  store i32 %25, i32* %i, align 4
+  br label %loop.head
+
+loop.end:                                         ; preds = %loop.head
+  br label %.done
+}
+
+declare i8* @_lfortran_malloc_alloc(i8*, i64)
+
+; Function Attrs: argmemonly nounwind willreturn
+declare void @llvm.memmove.p0i8.p0i8.i64(i8* nocapture, i8* nocapture readonly, i64, i1 immarg) #0
+
+; Function Attrs: argmemonly nounwind willreturn writeonly
+declare void @llvm.memset.p0i8.i64(i8* nocapture writeonly, i8, i64, i1 immarg) #1
+
+attributes #0 = { argmemonly nounwind willreturn }
+attributes #1 = { argmemonly nounwind willreturn writeonly }
+attributes #2 = { cold }
