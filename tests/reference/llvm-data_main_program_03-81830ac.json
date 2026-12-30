@@ -1,0 +1,13 @@
+{
+    "basename": "llvm-data_main_program_03-81830ac",
+    "cmd": "lfortran --no-color --show-llvm {infile} -o {outfile}",
+    "infile": "tests/../integration_tests/data_main_program_03.f90",
+    "infile_hash": "c23e0e80126413d2291b042316b4d865cc34d7edacba5f37dbef888f",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "llvm-data_main_program_03-81830ac.stdout",
+    "stdout_hash": "0c6847cdf75c8ce127eef5fa35962247bd7c600a7d1f220109a09ade",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

@@ -1893,6 +1893,12 @@ namespace LCompilers {
                 ASR::expr_t* curr_init = ASRUtils::fetch_ArrayConstant_value(al, x, k);
                 ASR::expr_t* res = PassUtils::create_array_ref(arr_var, idx_vars,
                     al, current_scope);
+                if( ASR::is_a<ASR::ArrayItem_t>(*res) ) {
+                    // The subscripts are those of a Fortran array element. The
+                    // wasm backend uses the storage format to find it.
+                    ASR::down_cast<ASR::ArrayItem_t>(res)->m_storage_format =
+                        ASR::arraystorageType::ColMajor;
+                }
                 if( perform_cast && !ASRUtils::types_equal(ASRUtils::expr_type(curr_init), casted_type, nullptr, nullptr) ) {
                     curr_init = ASRUtils::EXPR(ASR::make_Cast_t(
                         al, curr_init->base.loc, curr_init, cast_kind, casted_type, nullptr, nullptr));
