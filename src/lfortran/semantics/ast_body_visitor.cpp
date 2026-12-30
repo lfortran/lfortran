@@ -13092,7 +13092,8 @@ public:
     ASR::asr_t* intrinsic_subroutine_as_node(const AST::SubroutineCall_t &x, std::string var_name) {
         if (is_intrinsic_registry_subroutine(var_name)) {
             if ( ASRUtils::IntrinsicImpureSubroutineRegistry::is_intrinsic_subroutine(var_name)) {
-                if ((var_name == "atomic_define" || var_name == "atomic_ref")
+                if ((var_name == "atomic_define" || var_name == "atomic_ref"
+                        || var_name == "event_query")
                         && !compiler_options.po.coarray) {
                     diag.add(Diagnostic(
                         "`" + var_name + "` is only supported with --coarray=true",
@@ -13189,6 +13190,10 @@ public:
                 }
                 if( ASRUtils::IntrinsicImpureSubroutineRegistry::is_intrinsic_subroutine(var_name) ) {
                     fill_optional_kind_arg(var_name, args);
+                    if (var_name == "event_query") {
+                        check_event_notify_variable(args[0], args[0]->base.loc,
+                            "`event` argument of `event_query`", false);
+                    }
                     if (var_name == "system_clock" && compiler_options.std_f23_conformance) {
                         check_system_clock_f23_kinds(args);
                     }
@@ -16960,22 +16965,32 @@ public:
         }
         visit_expr(*ast_var);
         ASR::expr_t *var = ASRUtils::EXPR(tmp);
+        check_event_notify_variable(var, ast_var->base.loc,
+            var_kind + " variable of `" + stmt_name + "`", allow_coindexed, type_name);
+        return var;
+    }
+
+    // Checks `var`, the variable that `what` names in the diagnostics, as
+    // resolve_event_notify_variable describes.
+    void check_event_notify_variable(ASR::expr_t *var, const Location &var_loc,
+            const std::string &what, bool allow_coindexed,
+            const std::string &type_name = "event_type") {
         ASR::ttype_t *type = ASRUtils::expr_type(var);
         if (ASRUtils::is_array(type)) {
             diag.add(Diagnostic(
-                var_kind + " variable of `" + stmt_name + "` must be a scalar, "
+                what + " must be a scalar, "
                 "found an array",
                 Level::Error, Stage::Semantic,
-                {Label("", {ast_var->base.loc})}));
+                {Label("", {var_loc})}));
             throw SemanticAbort();
         }
         if (!is_intrinsic_iso_fortran_env_type(var, type_name)) {
             diag.add(Diagnostic(
-                var_kind + " variable of `" + stmt_name + "` must be a scalar of type "
+                what + " must be a scalar of type "
                 "`" + type_name + "` from `iso_fortran_env`, found "
                 + ASRUtils::type_to_str_fortran_expr(type, var),
                 Level::Error, Stage::Semantic,
-                {Label("", {ast_var->base.loc})}));
+                {Label("", {var_loc})}));
             throw SemanticAbort();
         }
         // Walk down to the variable that the reference starts from.
@@ -16984,9 +16999,9 @@ public:
             if (ASR::is_a<ASR::CoarrayRef_t>(*base)) {
                 if (!allow_coindexed) {
                     diag.add(Diagnostic(
-                        var_kind + " variable of `" + stmt_name + "` must not be coindexed",
+                        what + " must not be coindexed",
                         Level::Error, Stage::Semantic,
-                        {Label("", {ast_var->base.loc})}));
+                        {Label("", {var_loc})}));
                     throw SemanticAbort();
                 }
                 base = ASR::down_cast<ASR::CoarrayRef_t>(base)->m_var;
@@ -17007,13 +17022,12 @@ public:
         }
         if (!is_coarray) {
             diag.add(Diagnostic(
-                var_kind + " variable of `" + stmt_name + "` that is not a coarray "
+                what + " that is not a coarray "
                 "or a part of one is not supported yet",
                 Level::Error, Stage::Semantic,
-                {Label("", {ast_var->base.loc})}));
+                {Label("", {var_loc})}));
             throw SemanticAbort();
         }
-        return var;
     }
 
     // Resolves the STAT= and ERRMSG= of EVENT POST and the STAT=, ERRMSG=
