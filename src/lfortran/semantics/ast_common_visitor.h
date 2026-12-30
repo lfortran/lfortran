@@ -18102,7 +18102,12 @@ public:
                         }
                     }
                     ASR::ttype_t* temp_current_variable_type_ = current_variable_type_;
-                    if (s.m_initializer!=nullptr && AST::is_a<AST::ArrayInitializer_t>(*s.m_initializer) ) {
+                    if (s.m_initializer != nullptr && AST::is_a<AST::BOZ_t>(*s.m_initializer)) {
+                        ASR::ttype_t *elem_type = ASRUtils::extract_type(type);
+                        if (elem_type && ASR::is_a<ASR::Real_t>(*elem_type)) {
+                            current_variable_type_ = elem_type;
+                        }
+                    } else if (s.m_initializer!=nullptr && AST::is_a<AST::ArrayInitializer_t>(*s.m_initializer) ) {
                         // This branch is to handle cases of BOZ Declarations inside Real Array 
                         // Initializers, e.g.: real :: x(2) = [real::b'01', 5.6] 
                         AST::ArrayInitializer_t *array_init1 = AST::down_cast<AST::ArrayInitializer_t>(s.m_initializer);
