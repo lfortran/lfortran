@@ -203,6 +203,7 @@ opencoarrays_unsupported+=" coarrays_122"  # gfortran 13.4 rejects a coindexed a
 opencoarrays_unsupported+=" coarrays_126"  # gfortran 13.4 rejects a coindexed associate name ("is not a coarray")
 opencoarrays_unsupported+=" coarrays_130"  # gfortran 13.4 rejects a coindexed associate name ("is not a coarray")
 opencoarrays_unsupported+=" coarrays_140"  # bounds that do not fit in 4 bytes
+opencoarrays_unsupported+=" coarrays_146"  # same reason as coarrays_49 (gfortran 13.4 and 16.2 ICE on a pointer initialized with a coarray)
 
 # loop over $tests
 test_i=0
