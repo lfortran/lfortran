@@ -3810,6 +3810,7 @@ void merge_monolithic_compile_options(
     }
     co.po.c_long_double_kind = LCompilers::get_c_long_double_kind(co.target);
     co.po.c_pointer_kind = LCompilers::get_c_pointer_kind(co.target);
+    co.po.c_long_kind = LCompilers::get_c_long_kind(co.target);
 
     std::string effective_arg_pass = opts.arg_pass;
     if (effective_arg_pass.empty()) {

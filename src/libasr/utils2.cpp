@@ -299,6 +299,27 @@ int get_c_pointer_kind(const std::string &target_triple)
     return 8;
 }
 
+int get_c_long_kind(const std::string &target_triple)
+{
+    // The size of C `long`: 4 on targets with 32-bit pointers (ILP32) and on
+    // Windows (LLP64, except 64-bit Cygwin which is LP64); 8 on 64-bit
+    // Unix/macOS (LP64). As in llvm::Triple, the components after the
+    // architecture may come in any order.
+    std::vector<std::string> c = string_split(target_triple, "-", false);
+    if (c.empty() || c[0].empty()) return sizeof(long);
+    if (get_c_pointer_kind(target_triple) == 4) return 4;
+    auto has = [&](const std::string &prefix) {
+        for (size_t i = 1; i < c.size(); i++) {
+            if (startswith(c[i], prefix)) return true;
+        }
+        return false;
+    };
+    bool cygwin = has("cygwin") || has("cygnus");
+    bool windows = !cygwin && (has("windows") || has("win32")
+        || has("mingw") || has("msvc") || c[0] == "arm64ec");
+    return windows ? 4 : 8;
+}
+
 int get_c_long_double_kind(const std::string &target_triple)
 {
     // The values of clang. As in llvm::Triple, the components after the

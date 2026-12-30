@@ -20,7 +20,7 @@ program test_iso_c_binding_constants
    if (c_short /= 2) error stop
 
    print *, c_long
-   if (c_long /= 8) error stop
+   if (c_long /= 4 .and. c_long /= 8) error stop
 
    print *, c_long_long
    if (c_long_long /= 8) error stop

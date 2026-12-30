@@ -5344,8 +5344,8 @@ TEST_CASE("iso_c_binding pointer-sized kinds of the target") {
         CHECK(LCompilers::get_c_pointer_kind(t.first) == t.second);
     }
 
-    // The intrinsic module gives the sizes of the target it is used for; on
-    // a 32-bit target `long` is as wide as a pointer
+    // The intrinsic module gives the pointer-sized kinds of the target it is
+    // used for
     for (int kind : {4, 8}) {
         CompilerOptions cu;
         cu.interactive = true;
@@ -5353,7 +5353,7 @@ TEST_CASE("iso_c_binding pointer-sized kinds of the target") {
         cu.po.c_pointer_kind = kind;
         FortranEvaluator e(cu);
         LCompilers::Result<FortranEvaluator::EvalResult>
-        r = e.evaluate2("use iso_c_binding, only: c_size_t, c_intptr_t, c_ptrdiff_t, c_long");
+        r = e.evaluate2("use iso_c_binding, only: c_size_t, c_intptr_t, c_ptrdiff_t");
         CHECK(r.ok);
         for (const char *name : {"c_size_t", "c_intptr_t", "c_ptrdiff_t"}) {
             INFO(name);
@@ -5362,9 +5362,77 @@ TEST_CASE("iso_c_binding pointer-sized kinds of the target") {
             CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
             CHECK(r.result.i32 == kind);
         }
+    }
+}
+
+TEST_CASE("iso_c_binding c_long kind of the target") {
+    const std::vector<std::pair<std::string, int>> triples = {
+        {"", static_cast<int>(sizeof(long))},
+        {"x86_64-unknown-linux-gnu", 8},
+        {"x86_64-linux-gnux32", 4},
+        {"i686-pc-linux-gnu", 4},
+        {"i686-pc-windows-msvc", 4},
+        {"x86_64-pc-windows-msvc", 4},
+        {"x86_64-w64-windows-gnu", 4},
+        {"x86_64-w64-mingw32", 4},
+        {"x86_64-pc-win32", 4},
+        {"aarch64-pc-windows-msvc", 4},
+        {"aarch64-w64-windows-gnu", 4},
+        {"arm64ec-pc-windows-msvc", 4},
+        {"x86_64-pc-cygwin", 8},
+        {"i686-pc-cygwin", 4},
+        {"aarch64-apple-darwin", 8},
+        {"arm64_32-apple-watchos", 4},
+        {"armv7-unknown-linux-gnueabihf", 4},
+        {"thumbv7em-none-eabi", 4},
+        {"riscv32-unknown-elf", 4},
+        {"riscv64-unknown-linux-gnu", 8},
+        {"wasm32-unknown-emscripten", 4},
+        {"wasm32-wasi", 4},
+        {"wasm64-unknown-unknown", 8},
+    };
+    for (auto &t : triples) {
+        INFO(t.first);
+        CHECK(LCompilers::get_c_long_kind(t.first) == t.second);
+    }
+
+    // LP64 (64-bit Unix/macOS): pointers=8, c_long=8
+    // LLP64 (64-bit Windows):   pointers=8, c_long=4, c_long_long=8
+    // ILP32 (32-bit targets):   pointers=4, c_long=4, c_long_long=8
+    const std::vector<std::tuple<std::string, int, int>> targets = {
+        {"x86_64-unknown-linux-gnu", 8, 8},
+        {"x86_64-pc-windows-msvc", 8, 4},
+        {"x86_64-w64-windows-gnu", 8, 4},
+        {"aarch64-pc-windows-msvc", 8, 4},
+        {"wasm32-wasi", 4, 4},
+    };
+    for (const auto &[triple, ptr_kind, long_kind] : targets) {
+        INFO(triple);
+        CompilerOptions cu;
+        cu.interactive = true;
+        cu.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        cu.po.c_pointer_kind = LCompilers::get_c_pointer_kind(triple);
+        cu.po.c_long_kind = LCompilers::get_c_long_kind(triple);
+        CHECK(cu.po.c_pointer_kind == ptr_kind);
+        CHECK(cu.po.c_long_kind == long_kind);
+        FortranEvaluator e(cu);
+        LCompilers::Result<FortranEvaluator::EvalResult>
+        r = e.evaluate2("use iso_c_binding, only: c_long, c_long_long, c_size_t, c_intptr_t, c_ptrdiff_t");
+        CHECK(r.ok);
         r = e.evaluate2("c_long");
         CHECK(r.ok);
-        CHECK(r.result.i32 == kind);
+        CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
+        CHECK(r.result.i32 == long_kind);
+        r = e.evaluate2("c_long_long");
+        CHECK(r.ok);
+        CHECK(r.result.i32 == 8);
+        for (const char *name : {"c_size_t", "c_intptr_t", "c_ptrdiff_t"}) {
+            INFO(name);
+            r = e.evaluate2(name);
+            CHECK(r.ok);
+            CHECK(r.result.type == FortranEvaluator::EvalResult::integer4);
+            CHECK(r.result.i32 == ptr_kind);
+        }
     }
 }
 

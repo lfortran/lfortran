@@ -63,6 +63,7 @@ Platform get_platform();
 // its triple, or on the host when the triple is empty or not recognized
 int get_c_long_double_kind(const std::string &target_triple);
 int get_c_pointer_kind(const std::string &target_triple);
+int get_c_long_kind(const std::string &target_triple);
 // The C long double kind of the compilation in progress. Kind 10 is a
 // distinct real kind only when this is 10 (x87 extended precision).
 void set_active_c_long_double_kind(int kind);
@@ -104,9 +105,11 @@ struct PassOptions {
     // iso_c_binding module gives as `c_long_double`
     int c_long_double_kind = get_c_long_double_kind("");
     // The size of a pointer on the target, which the intrinsic iso_c_binding
-    // module gives as `c_size_t`, `c_intptr_t` and `c_ptrdiff_t`, and as
-    // `c_long` where `long` has that size too (ILP32)
+    // module gives as `c_size_t`, `c_intptr_t` and `c_ptrdiff_t`
     int c_pointer_kind = get_c_pointer_kind("");
+    // The size of C `long` on the target, which the intrinsic iso_c_binding
+    // module gives as `c_long` (4 on ILP32 and Windows LLP64, 8 on LP64)
+    int c_long_kind = get_c_long_kind("");
 
     std::string run_fun; // for global_stmts pass
     // TODO: Convert to std::filesystem::path (also change find_and_load_module())
