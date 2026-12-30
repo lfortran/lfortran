@@ -12452,24 +12452,15 @@ public:
         // Handle Conversion from BOZ to Real Type for assign statements
         ASR::ttype_t* temp_current_variable_type_ = current_variable_type_;
         bool rhs_is_null_intrinsic = is_null_intrinsic_reference(x.m_value);
-        if (AST::is_a<AST::BOZ_t>(*x.m_value)){
-            //For assigning Scalar Variable
-            if (ASR::is_a<ASR::Var_t>(*target)){
-                ASR::Var_t* var = ASR::down_cast<ASR::Var_t>(target);
-                ASR::symbol_t* sym = var->m_v;
-                if (ASR::is_a<ASR::Variable_t>(*sym)){
-                    ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym);
-                    if (ASR::is_a<ASR::Real_t>(*v->m_type)){
-                        current_variable_type_ = v->m_type;
-                    }
-                }
+        if (AST::is_a<AST::BOZ_t>(*x.m_value)) {
+            ASR::ttype_t *boz_target_type = ASRUtils::expr_type(target);
+            if (ASR::is_a<ASR::FunctionType_t>(*boz_target_type)) {
+                boz_target_type = ASR::down_cast<ASR::FunctionType_t>(
+                    boz_target_type)->m_return_var_type;
             }
-            // For assigning Array Variable    
-            else if (ASR::is_a<ASR::ArrayItem_t>(*target)) {
-                ASR::ArrayItem_t *array_item = ASR::down_cast<ASR::ArrayItem_t>(target);
-                if (ASR::is_a<ASR::Real_t>(*array_item->m_type)){
-                    current_variable_type_ = array_item->m_type;
-                }
+            ASR::ttype_t *target_elem_type = ASRUtils::extract_type(boz_target_type);
+            if (target_elem_type && ASR::is_a<ASR::Real_t>(*target_elem_type)) {
+                current_variable_type_ = target_elem_type;
             }
         }
         if (rhs_is_null_intrinsic) {
