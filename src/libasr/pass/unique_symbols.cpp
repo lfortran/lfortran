@@ -410,6 +410,7 @@ class SymbolRenameVisitor: public ASR::BaseWalkVisitor<SymbolRenameVisitor> {
             // A blank NAME= has no binding label and stays eligible.
             bool global_definition = !ASRUtils::is_declaration_deftype(f_type->m_deftype)
                 && f_type->m_abi == ASR::abiType::Source
+                && x.m_access != ASR::accessType::Private
                 && ASRUtils::is_tu_scope(x.m_symtab->parent);
             bool has_binding_label = f_type->m_abi == ASR::abiType::BindC
                 && !(f_type->m_bindc_name && f_type->m_bindc_name[0] == '\0');
