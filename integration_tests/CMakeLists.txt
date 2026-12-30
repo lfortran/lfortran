@@ -8730,6 +8730,7 @@ RUN(NAME move_alloc_class_01 LABELS gfortran llvm)
 RUN(NAME move_alloc_class_02 LABELS gfortran llvm)
 RUN(NAME move_alloc_class_03 LABELS gfortran llvm)
 RUN(NAME move_alloc_finalize_01 LABELS gfortran llvm)
+RUN(NAME move_alloc_stat_01 LABELS llvm) # gfortran 15 does not yet support F2018 MOVE_ALLOC STAT=/ERRMSG=
 RUN(NAME array_section_assign_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 RUN(NAME array_section_assign_02 LABELS gfortran llvm)
 RUN(NAME array_section_assign_03 LABELS gfortran llvm)
