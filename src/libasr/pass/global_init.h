@@ -33,25 +33,18 @@ namespace LCompilers {
     // program and all modules, so under `--fast` the guard is dropped there
     // and the body is the initialization statements themselves. A translation
     // unit without a program instead wires its module initializers into its
-    // startup hook, so modules that no main program `use`s are still
-    // initialized. There, and always under separate compilation, the
-    // initializer of a module first calls those of the modules it depends on
-    // (in dependency order), and module guards are kept so any repeated call
-    // (across object files or from the program) is a no-op.
-    //
-    // A large constant of a saved array, such as one from a DATA statement,
-    // costs its full size in the object file as static data. If it is zero
-    // but for a few runs of equal elements, an initializer assigns those
-    // instead. The array of a procedure or a block moves to the enclosing
-    // module, program or translation unit for that. Until this pass runs, the
-    // value is on the declaration like any other, whatever its size.
+    // startup hook, if the code generator has one, so modules that no main
+    // program `use`s are still initialized. There, and always under separate
+    // compilation, the initializer of a module first calls those of the
+    // modules it depends on (in dependency order), and module guards are kept
+    // so any repeated call (across object files or from the program) is a
+    // no-op.
     //
     // The coarray runtime starts in main(), so an initializer that allocates
     // saved coarrays cannot run from a startup hook. With `--coarray`, the
     // initialization of a module that involves no coarray therefore gets an
     // initializer of its own, which the module's initializer calls and which
     // the startup hook calls when it cannot call the module's.
-    //
     // The guard at the top of a procedure or block body is a different thing —
     // it is the save attribute of an initialized local, so it decides
     // behaviour rather than repeating a call that cannot happen — and is kept

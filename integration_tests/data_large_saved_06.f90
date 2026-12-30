@@ -1,5 +1,6 @@
 ! Large DATA arrays whose bounds do not fit in 4 bytes, of higher rank, of
-! several types, and with elements that only look like zero.
+! several types, of a large derived type, and with elements that only look like
+! zero.
 module data_large_saved_06_m
     implicit none
     integer(8), parameter :: lo = 3000000000_8
@@ -9,6 +10,12 @@ module data_large_saved_06_m
     data gs(lo+2:lo+4) /3*7/
     integer :: c(-1:98, 200, 0:29)
     data c(:, 5, 7) /100*3/, c(9, :, 29) /200*4/, c(98, 200, 28) /5/
+    type :: big_t
+        real(8) :: big(n)
+        integer :: k
+    end type
+    type(big_t) :: y(2)
+    data y(2)%big(5) /4.0d0/, y(1)%k /3/
 end module
 
 subroutine ext_bounds(r)
@@ -72,6 +79,8 @@ program data_large_saved_06
             end do
         end do
     end do
+    if (y(2)%big(5) /= 4.0d0 .or. y(2)%big(4) /= 0.0d0) error stop 8
+    if (y(1)%k /= 3 .or. y(2)%k /= 0) error stop 9
     call ext_bounds(r)
     if (any(r /= 3)) error stop 6
     call ext_types(ok)

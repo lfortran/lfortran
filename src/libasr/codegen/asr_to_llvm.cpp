@@ -72,6 +72,7 @@
 #include <libasr/asr_verify.h>
 #include <libasr/asr_goto_scopes.h>
 #include <libasr/codegen/llvm_execution_scopes.h>
+#include <libasr/codegen/llvm_startup_constants.h>
 #include <libasr/codegen/llvm_utils.h>
 #include <libasr/codegen/llvm_array_utils.h>
 #include <libasr/pass/intrinsic_function_registry.h>
@@ -675,8 +676,8 @@ private:
 
         if (ASR::is_a<ASR::Var_t>(*expr)) {
             ASR::Var_t* v = ASR::down_cast<ASR::Var_t>(expr);
-            std::string name = ASRUtils::source_variable_name(
-                ASRUtils::symbol_name(ASRUtils::symbol_get_past_external(v->m_v)));
+            std::string name = ASRUtils::symbol_name(
+                ASRUtils::symbol_get_past_external(v->m_v));
             // A temporary an ASR pass introduced does not appear in the user's
             // source, so leave the message unnamed rather than print it.
             if (ASRUtils::is_compiler_generated_name(name)) {
@@ -2247,6 +2248,9 @@ public:
     // The target data layout and object format the storage of common blocks
     // is laid out and linked for, see the constructor.
     std::unique_ptr<llvm::DataLayout> common_block_data_layout;
+    // The global variables of module arrays and saved arrays that have a
+    // constant initial value (see `store_large_constants_at_startup`)
+    std::vector<llvm::GlobalVariable*> array_constant_globals;
     // Whether the target's object files have common symbols, which merge the
     // zero storage every unit defines into one. A WebAssembly object file
     // does not, so there the storage is an ordinary definition.
@@ -4098,6 +4102,12 @@ public:
         // that has to. A module or program initializer needs nothing here —
         // the ASR already calls those where Fortran says they run.
         emit_global_init_ctor(x);
+
+        // An interactive cell is not written to a file, and nothing runs its
+        // constructors.
+        if (!compiler_options.interactive) {
+            store_large_constants_at_startup(*module, array_constant_globals);
+        }
 
         emit_threadprivate_setups();
 
@@ -7711,7 +7721,7 @@ public:
         std::string array_name;
         if( ASR::is_a<ASR::Var_t>(*x.m_v) ) {
             v = ASRUtils::EXPR2VAR(x.m_v);
-            array_name = ASRUtils::source_variable_name(v->m_name);
+            array_name = v->m_name;
             uint64_t v_h = get_hash((ASR::asr_t*)v);
             if (v->m_intent == ASRUtils::intent_in) {
                 is_intent_in = true;
@@ -11021,7 +11031,13 @@ public:
                                 struct_arr_init);
                           } else {
                              llvm::Constant* initializer = get_const_array(value, type->getArrayElementType());
-                             module->getNamedGlobal(llvm_var_name)->setInitializer(initializer);
+                             llvm::GlobalVariable* gv = module->getNamedGlobal(llvm_var_name);
+                             gv->setInitializer(initializer);
+                             // C code can read a BIND(C) variable without
+                             // running static constructors.
+                             if (x.m_abi != ASR::abiType::BindC) {
+                                 array_constant_globals.push_back(gv);
+                             }
                           }
                       } else if (llvm::Constant* default_init =
                               get_struct_array_default_initializer(x, type)) {
@@ -13992,6 +14008,7 @@ public:
                         llvm::Type* el_type = type->getArrayElementType();
                         init_value = get_const_array(
                             v->m_value ? v->m_value : v->m_symbolic_value, el_type);
+                        array_constant_globals.push_back(gptr);
                     } else if (is_static_save_proc_ptr_init(v)) {
                         // Procedure pointer initialized to a function target
                         ASR::expr_t* init = v->m_symbolic_value;

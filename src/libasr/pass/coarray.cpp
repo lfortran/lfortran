@@ -3462,52 +3462,36 @@ class PRIFInterface {
         void generate_tu_init_function(const Location &loc,
                 const std::vector<size_t> &indices) {
             SymbolTable *global_scope = unit.m_symtab;
-            ASR::Function_t *fn = nullptr;
+            std::string fn_name = get_tu_init_function_name(indices);
 
-            // If the translation unit already has a startup initializer (e.g.,
-            // hoisted large DATA arrays of external procedures), prepend the
-            // coarray runtime/storage initialization into it instead of
-            // overwriting `unit.m_global_init`.
-            if (unit.m_global_init != nullptr) {
-                fn = ASRUtils::get_or_create_global_init(
-                    al, unit, (ASR::asr_t*)&unit);
-            } else {
-                std::string fn_name = get_tu_init_function_name(indices);
-                // Avoid creating duplicate if already present
-                if (global_scope->get_symbol(fn_name)) return;
-                SymbolTable *fn_symtab = al.make_new<SymbolTable>(global_scope);
-                ASR::asr_t *fn_asr = ASRUtils::make_Function_t_util(
-                    al, loc, fn_symtab, s2c(al, fn_name), nullptr, 0,
-                    nullptr, 0, nullptr, 0, nullptr,
-                    ASR::abiType::Source, ASR::accessType::Private,
-                    ASR::deftypeType::Implementation, nullptr,
-                    false, false, false, false, false, nullptr, 0,
-                    false, false, false, nullptr);
-                ASR::symbol_t *fn_sym = ASR::down_cast<ASR::symbol_t>(fn_asr);
-                global_scope->add_symbol(fn_name, fn_sym);
-                unit.m_global_init = s2c(al, fn_name);
-                fn = ASR::down_cast<ASR::Function_t>(fn_sym);
-            }
+            // Avoid creating duplicate if already present
+            if (global_scope->get_symbol(fn_name)) return;
+
+            SymbolTable *fn_symtab = al.make_new<SymbolTable>(global_scope);
 
             Vec<ASR::stmt_t*> body;
             body.reserve(al, indices.size() * 3 + 1);
+
             // prif_init() must run first since the target starts this before
             // main(), before the program body's own prif_init call.
             emit_prif_init_call(loc, body);
-            emit_saved_coarray_inits(indices, fn->m_symtab, loc, body);
 
-            std::vector<ASR::stmt_t*> stmts(body.p, body.p + body.n);
-            ASRUtils::global_init_prepend_stmts(al, fn, stmts);
+            emit_saved_coarray_inits(indices, fn_symtab, loc, body);
 
-            SetChar deps;
-            deps.reserve(al, fn->n_dependencies + 2);
-            for (size_t i = 0; i < fn->n_dependencies; i++) {
-                deps.push_back(al, fn->m_dependencies[i]);
-            }
+            Vec<char*> deps; deps.reserve(al, 2);
             deps.push_back(al, s2c(al, get_mangled_name("prif", "prif_init")));
             deps.push_back(al, s2c(al, get_mangled_name("prif", "prif_allocate_coarray")));
-            fn->m_dependencies = deps.p;
-            fn->n_dependencies = deps.size();
+
+            ASR::asr_t *fn = ASRUtils::make_Function_t_util(
+                al, loc, fn_symtab, s2c(al, fn_name), deps.p, deps.n,
+                nullptr, 0, body.p, body.n, nullptr,
+                ASR::abiType::Source, ASR::accessType::Private,
+                ASR::deftypeType::Implementation, nullptr,
+                false, false, false, false, false, nullptr, 0,
+                false, false, false, nullptr);
+
+            global_scope->add_symbol(fn_name, ASR::down_cast<ASR::symbol_t>(fn));
+            unit.m_global_init = s2c(al, fn_name);
         }
 
         ASR::expr_t* make_prif_get_call(const Location &loc,

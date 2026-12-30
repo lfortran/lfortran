@@ -5222,9 +5222,9 @@ r
     CHECK(r.result.f32 == 3);
 }
 
-// Large DATA arrays are assigned by the startup initializer of the translation
-// unit, which nothing but the evaluator can run for a cell.
-TEST_CASE("FortranEvaluator large DATA arrays") {
+// No static constructors run for a cell, so the evaluator has to run the startup
+// initializer of its translation unit, and constants have to be static data.
+TEST_CASE("FortranEvaluator large initialized arrays") {
     CompilerOptions cu;
     cu.interactive = true;
     cu.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
@@ -5232,7 +5232,7 @@ TEST_CASE("FortranEvaluator large DATA arrays") {
     LCompilers::Result<FortranEvaluator::EvalResult> r = e.evaluate2(R"(
 module large_data_m
     integer, parameter :: n = 400000
-    integer :: g(n)
+    integer :: g(n), d(n) = 5
     data g /n*3/
 contains
     integer function h()
@@ -5253,6 +5253,7 @@ end module
         CHECK(v.result.i32 == expected);
     };
     check_integer("g(n)", 3);
+    check_integer("d(n)", 5);
     check_integer("h()", 4);
     // A later cell does not initialize them again
     r = e.evaluate2("g(n) = 7");

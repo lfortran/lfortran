@@ -1677,25 +1677,6 @@ static inline bool is_compiler_generated_name(const std::string &name) {
         || startswith(name, "__lcompilers");
 }
 
-// A name in `scope` for the variable `name` of a procedure that a pass moves
-// there. It starts with this prefix and a number, so that the name in the
-// source can be told from it (see `source_variable_name`).
-static const std::string moved_variable_prefix = "__lcompilers_moved_";
-
-static inline std::string moved_variable_name(const SymbolTable &scope,
-        const std::string &name) {
-    for (size_t i = 0; ; i++) {
-        std::string moved = moved_variable_prefix + std::to_string(i) + "_" + name;
-        if (scope.get_symbol(moved) == nullptr) return moved;
-    }
-}
-
-// The name that a variable has in the source, for messages to the user
-static inline std::string source_variable_name(const std::string &name) {
-    if (!startswith(name, moved_variable_prefix)) return name;
-    return name.substr(name.find('_', moved_variable_prefix.size()) + 1);
-}
-
 // Returns true if the Function is intrinsic, otherwise false
 template <typename T>
 static inline bool is_intrinsic_procedure(const T *fn) {

@@ -6,7 +6,6 @@
 #include <libasr/pass/global_init.h>
 #include <libasr/pass/pass_utils.h>
 
-#include <cstring>
 #include <map>
 #include <set>
 #include <string>
@@ -36,9 +35,10 @@ namespace {
 
     // A module and a program are named once in a whole program, so naming
     // their initializers after them is enough to keep them apart at link
-    // time. A translation-unit initializer instead uses the fixed suffix "tu"
-    // with Private access (internal linkage) in get_or_create_global_init, so
-    // owner_name is only called for modules and programs.
+    // time. The translation unit is not: an initializer owned by one needs a
+    // name no other object file can produce, which is why the coarray pass
+    // builds its own out of the names of the coarrays it allocates instead of
+    // asking for one here.
     std::string owner_name([[maybe_unused]] ASR::TranslationUnit_t &unit,
             ASR::asr_t *owner) {
         LCOMPILERS_ASSERT(owner != (ASR::asr_t*)&unit);
@@ -95,64 +95,65 @@ namespace {
         return ASR::down_cast<ASR::If_t>(fn->m_body[0]);
     }
 
-    // Add an initializer named `name` to the scope of `owner`: a run-once
-    // block that is empty so far, or only a declaration of it when it is
-    // `defined_elsewhere`.
-    ASR::Function_t* create_initializer(Allocator &al,
-            ASR::TranslationUnit_t &unit, ASR::asr_t *owner,
-            const std::string &name, bool defined_elsewhere) {
-        SymbolTable *scope = owner_symtab(unit, owner);
-        const Location &loc = unit.base.base.loc;
-        ASRUtils::ASRBuilder b(al, loc);
-        bool is_tu = (owner == (ASR::asr_t*)&unit);
-        std::string fn_name = scope->get_unique_name(global_init_prefix + name,
-            false);
-        SymbolTable *fn_symtab = al.make_new<SymbolTable>(scope);
+} // anonymous namespace
 
-        // The guard is a saved local of the initializer itself, so it can never
-        // clash with a user symbol of the owning scope.
-        ASR::expr_t *guard = make_run_once_guard(al, fn_symtab, loc,
-            global_init_guard_name);
+namespace {
 
-        Vec<ASR::stmt_t*> body; body.reserve(al, 1);
-        body.push_back(al, b.If(b.Not(guard), {mark_run_stmt(al, guard, loc)}, {}));
+// Add an initializer named after `name` to the scope of `owner`: a run-once
+// block that is empty so far, or only a declaration of it when it is
+// `defined_elsewhere`.
+ASR::Function_t* create_initializer(Allocator &al,
+        ASR::TranslationUnit_t &unit, ASR::asr_t *owner,
+        const std::string &name, bool defined_elsewhere) {
+    SymbolTable *scope = owner_symtab(unit, owner);
+    const Location &loc = unit.base.base.loc;
+    ASRUtils::ASRBuilder b(al, loc);
+    std::string fn_name = scope->get_unique_name(
+        global_init_prefix + name, false);
+    SymbolTable *fn_symtab = al.make_new<SymbolTable>(scope);
 
-        // A module procedure, when a module owns it: that is what gives the
-        // declaration of one defined in another object file the same link name as
-        // the definition there. A translation-unit initializer gets Private access
-        // (internal linkage) so distinct object files never collide at link time.
-        bool in_module = !is_tu
-            && ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(owner));
-        ASR::accessType access = is_tu ? ASR::accessType::Private
-                                       : ASR::accessType::Public;
-        ASR::asr_t *fn = ASRUtils::make_Function_t_util(al, loc, fn_symtab,
-            s2c(al, fn_name), nullptr, 0, nullptr, 0,
-            defined_elsewhere ? nullptr : body.p,
-            defined_elsewhere ? 0 : body.n, nullptr,
-            defined_elsewhere ? ASR::abiType::ExternalUndefined : ASR::abiType::Source,
-            access,
-            defined_elsewhere ? ASR::deftypeType::Interface
-                              : ASR::deftypeType::Implementation, nullptr,
-            false, false, in_module, false, false, nullptr, 0,
-            false, false, false, nullptr);
-        scope->add_symbol(fn_name, ASR::down_cast<ASR::symbol_t>(fn));
-        return ASR::down_cast<ASR::Function_t>(ASR::down_cast<ASR::symbol_t>(fn));
-    }
+    // The guard is a saved local of the initializer itself, so it can never
+    // clash with a user symbol of the owning scope.
+    ASR::expr_t *guard = make_run_once_guard(al, fn_symtab, loc,
+        global_init_guard_name);
+
+    Vec<ASR::stmt_t*> body; body.reserve(al, 1);
+    body.push_back(al, b.If(b.Not(guard), {mark_run_stmt(al, guard, loc)}, {}));
+
+    // A module procedure, when a module owns it: that is what gives the
+    // declaration of one defined in another object file the same link name as
+    // the definition there.
+    bool in_module = owner != (ASR::asr_t*)&unit
+        && ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(owner));
+    ASR::asr_t *fn = ASRUtils::make_Function_t_util(al, loc, fn_symtab,
+        s2c(al, fn_name), nullptr, 0, nullptr, 0,
+        defined_elsewhere ? nullptr : body.p,
+        defined_elsewhere ? 0 : body.n, nullptr,
+        defined_elsewhere ? ASR::abiType::ExternalUndefined : ASR::abiType::Source,
+        ASR::accessType::Public,
+        defined_elsewhere ? ASR::deftypeType::Interface
+                          : ASR::deftypeType::Implementation, nullptr,
+        false, false, in_module, false, false, nullptr, 0,
+        false, false, false, nullptr);
+    scope->add_symbol(fn_name, ASR::down_cast<ASR::symbol_t>(fn));
+    return ASR::down_cast<ASR::Function_t>(ASR::down_cast<ASR::symbol_t>(fn));
+}
 
 } // anonymous namespace
 
 ASR::Function_t* get_or_create_global_init(Allocator &al,
         ASR::TranslationUnit_t &unit, ASR::asr_t *owner,
         bool defined_elsewhere) {
+    SymbolTable *scope = owner_symtab(unit, owner);
     char **global_init = owner_global_init(unit, owner);
     if (*global_init != nullptr) {
-        ASR::symbol_t *sym = owner_symtab(unit, owner)->get_symbol(*global_init);
+        ASR::symbol_t *sym = scope->get_symbol(*global_init);
         LCOMPILERS_ASSERT(sym && ASR::is_a<ASR::Function_t>(*sym));
         return ASR::down_cast<ASR::Function_t>(sym);
     }
-    bool is_tu = (owner == (ASR::asr_t*)&unit);
+
     ASR::Function_t *fn = create_initializer(al, unit, owner,
-        is_tu ? std::string("tu") : owner_name(unit, owner), defined_elsewhere);
+        owner_name(unit, owner), defined_elsewhere);
     *global_init = fn->m_name;
     return fn;
 }
@@ -170,26 +171,17 @@ void global_init_append_stmt(Allocator &al, ASR::Function_t *fn,
 void global_init_prepend_stmts(Allocator &al, ASR::Function_t *fn,
         const std::vector<ASR::stmt_t*> &stmts) {
     if (stmts.empty()) return;
-    if (fn->m_symtab->get_symbol(global_init_guard_name) != nullptr) {
-        ASR::If_t *guard = guard_of(fn);
-        Vec<ASR::stmt_t*> body;
-        body.reserve(al, guard->n_body + stmts.size());
-        // The statement marking the initializer as run stays first, so a cycle in
-        // the dependency calls added after it terminates.
-        LCOMPILERS_ASSERT(guard->n_body >= 1);
-        body.push_back(al, guard->m_body[0]);
-        for (ASR::stmt_t *s : stmts) body.push_back(al, s);
-        for (size_t i = 1; i < guard->n_body; i++) body.push_back(al, guard->m_body[i]);
-        guard->m_body = body.p;
-        guard->n_body = body.size();
-    } else {
-        Vec<ASR::stmt_t*> body;
-        body.reserve(al, stmts.size() + fn->n_body);
-        for (ASR::stmt_t *s : stmts) body.push_back(al, s);
-        for (size_t i = 0; i < fn->n_body; i++) body.push_back(al, fn->m_body[i]);
-        fn->m_body = body.p;
-        fn->n_body = body.size();
-    }
+    ASR::If_t *guard = guard_of(fn);
+    Vec<ASR::stmt_t*> body;
+    body.reserve(al, guard->n_body + stmts.size());
+    // The statement marking the initializer as run stays first, so a cycle in
+    // the dependency calls added after it terminates.
+    LCOMPILERS_ASSERT(guard->n_body >= 1);
+    body.push_back(al, guard->m_body[0]);
+    for (ASR::stmt_t *s : stmts) body.push_back(al, s);
+    for (size_t i = 1; i < guard->n_body; i++) body.push_back(al, guard->m_body[i]);
+    guard->m_body = body.p;
+    guard->n_body = body.size();
 }
 
 } // namespace ASRUtils
@@ -239,75 +231,6 @@ class StructInitializer: public ASR::BaseExprReplacer<StructInitializer> {
     }
 };
 
-// A large array whose initial value is a constant is costly to lay out as
-// static data: the constant is written to the object file and the executable in
-// full. When its elements are zero except for a few runs of equal ones, those
-// runs can be assigned at startup instead, and the array takes no space in the
-// file.
-struct ConstantRuns {
-    // An array up to this size keeps its static value.
-    static constexpr int64_t max_static_bytes = 1024 * 1024;
-    // With more runs, a static value costs less than the assignments.
-    static constexpr size_t max_runs = 1024;
-
-    ASR::ArrayConstant_t *constant = nullptr;
-    int64_t n_elements = 0;
-    // First and last element (from 0, in array element order) of every run of
-    // equal elements that are not zero
-    std::vector<std::pair<int64_t, int64_t>> runs;
-
-    // Whether `v` is such an array. Fills in the members if it is.
-    bool analyze(const ASR::Variable_t &v) {
-        if (v.m_value == nullptr || v.m_symbolic_value == nullptr
-                || !ASR::is_a<ASR::ArrayConstant_t>(*v.m_value)
-                || !ASR::is_a<ASR::Array_t>(*v.m_type)) return false;
-        constant = ASR::down_cast<ASR::ArrayConstant_t>(v.m_value);
-        if (constant->m_n_data <= max_static_bytes
-                || constant->m_storage_format != ASR::arraystorageType::ColMajor) {
-            return false;
-        }
-        ASR::ttype_t *type = ASRUtils::type_get_past_array(v.m_type);
-        if (!(ASR::is_a<ASR::Integer_t>(*type)
-                || ASR::is_a<ASR::UnsignedInteger_t>(*type)
-                || ASR::is_a<ASR::Real_t>(*type)
-                || ASR::is_a<ASR::Complex_t>(*type)
-                || ASR::is_a<ASR::Logical_t>(*type))
-                || !ASRUtils::check_equal_type(type,
-                    ASRUtils::type_get_past_array(constant->m_type),
-                    nullptr, nullptr)) return false;
-        n_elements = ASRUtils::get_fixed_size_of_array(v.m_type);
-        if (n_elements <= 0 || n_elements
-                    != ASRUtils::get_fixed_size_of_array(constant->m_type)
-                || constant->m_n_data % n_elements != 0) return false;
-        ASR::Array_t *array = ASR::down_cast<ASR::Array_t>(v.m_type);
-        for (size_t i = 0; i < array->n_dims; i++) {
-            int64_t bound;
-            if (array->m_dims[i].m_start == nullptr
-                    || array->m_dims[i].m_length == nullptr) return false;
-            if (!ASRUtils::extract_value(ASRUtils::expr_value(
-                    array->m_dims[i].m_start), bound)
-                || !ASRUtils::extract_value(ASRUtils::expr_value(
-                    array->m_dims[i].m_length), bound)) return false;
-        }
-
-        // Compare the representation, so that -0.0 is not taken for zero
-        const size_t size = constant->m_n_data / n_elements;
-        const char *data = static_cast<const char*>(constant->m_data);
-        const std::vector<char> zero(size, 0);
-        for (int64_t i = 0; i < n_elements; ) {
-            int64_t j = i + 1;
-            while (j < n_elements
-                    && std::memcmp(data + i*size, data + j*size, size) == 0) j++;
-            if (std::memcmp(data + i*size, zero.data(), size) != 0) {
-                if (runs.size() == max_runs) return false;
-                runs.push_back({i, j - 1});
-            }
-            i = j;
-        }
-        return true;
-    }
-};
-
 class GlobalInitVisitor {
 
     private:
@@ -321,10 +244,6 @@ class GlobalInitVisitor {
         // Whether the `coarray` pass runs, which allocates the saved coarrays
         // of a module in its initializer.
         bool coarray;
-        // Whether large constants of saved arrays are assigned at startup
-        // (see `ConstantRuns`), which takes a code generator that runs the
-        // initializer of the translation unit then.
-        bool startup_constants;
         // The initializer of each module for what involves no coarray
         std::map<ASR::Module_t*, ASR::Function_t*> coarray_free_inits;
 
@@ -334,20 +253,7 @@ class GlobalInitVisitor {
                 const PassOptions &pass_options):
             al(al_), unit(unit_),
             separate_compilation(pass_options.separate_compilation),
-            coarray(pass_options.coarray),
-            startup_constants(pass_options.startup_initializer) {}
-
-        // Whether the constant initial value of the saved array `v` is
-        // assigned at startup. C code can read a BIND(C) variable without
-        // any of ours running, every thread has a threadprivate variable of
-        // its own, and the storage of a coarray belongs to its runtime.
-        bool is_startup_constant(const ASR::Variable_t &v) {
-            return startup_constants && ASRUtils::has_own_storage(v)
-                && (v.m_storage == ASR::storage_typeType::Save
-                    || v.m_storage == ASR::storage_typeType::Default)
-                && v.m_abi == ASR::abiType::Source && v.n_codims == 0
-                && ConstantRuns().analyze(v);
-        }
+            coarray(pass_options.coarray) {}
 
         // A declaration initializer that no target can lay out as static data
         // and that therefore has to be assigned by executable statements.
@@ -363,9 +269,6 @@ class GlobalInitVisitor {
             // symbolic_value of a HostAssociated variable designates the
             // host variable it stands for.
             if (!ASRUtils::has_own_storage(v)) return false;
-            // The one of a procedure or a block is moved out of it, see
-            // `move_startup_constants`.
-            if (!local && is_startup_constant(v)) return true;
             ASR::expr_t *init = v.m_symbolic_value;
             // A pointer association whose target has a link-time address is
             // laid out by the backend as the variable's own initializer, so
@@ -463,69 +366,13 @@ class GlobalInitVisitor {
                     v.m_symbolic_value);
         }
 
-        // The element of `v` at `offset` (from 0, in array element order)
-        ASR::expr_t* element_at(ASR::Variable_t *v, ASR::expr_t *offset) {
-            const Location &loc = v->base.base.loc;
-            ASRUtils::ASRBuilder b(al, loc);
-            ASR::Array_t *array = ASR::down_cast<ASR::Array_t>(v->m_type);
-            std::vector<ASR::expr_t*> subscripts;
-            for (size_t i = 0; i < array->n_dims; i++) {
-                int64_t start = 1, length = 1;
-                ASRUtils::extract_value(ASRUtils::expr_value(
-                    array->m_dims[i].m_start), start);
-                ASRUtils::extract_value(ASRUtils::expr_value(
-                    array->m_dims[i].m_length), length);
-                ASR::expr_t *index = offset;
-                if (i + 1 < array->n_dims) {
-                    // offset - (offset / length) * length
-                    offset = b.Div(index, b.i64(length));
-                    index = b.Sub(index, b.Mul(offset, b.i64(length)));
-                }
-                subscripts.push_back(b.Add(index, b.i64(start)));
-            }
-            return b.ArrayItem_01(ASRUtils::EXPR(ASR::make_Var_t(
-                al, loc, &v->base)), subscripts);
-        }
-
-        // Append the assignments of `value` to `stmts`, which belong to the
-        // procedure of scope `scope`.
-        void assign_runs(ASR::Variable_t *v, const ConstantRuns &value,
-                SymbolTable *scope, Vec<ASR::stmt_t*> &stmts) {
-            const Location &loc = v->base.base.loc;
-            ASRUtils::ASRBuilder b(al, loc);
-            ASR::expr_t *index = nullptr;
-            for (const auto &run : value.runs) {
-                ASR::expr_t *element = ASRUtils::fetch_ArrayConstant_value(al,
-                    value.constant, run.first);
-                if (run.first == run.second) {
-                    stmts.push_back(al, b.Assignment(
-                        element_at(v, b.i64(run.first)), element));
-                    continue;
-                }
-                if (index == nullptr) {
-                    std::string name = scope->get_unique_name(
-                        "__lfortran_global_init_i", false);
-                    index = b.Variable(scope, name, ASRUtils::TYPE(
-                        ASR::make_Integer_t(al, loc, 8)), ASR::intentType::Local);
-                }
-                stmts.push_back(al, b.DoLoop(index, b.i64(run.first),
-                    b.i64(run.second), {b.Assignment(element_at(v, index),
-                        element)}));
-            }
-        }
-
         // Take the declaration initializer off `v` and append the statements
-        // that replace it to `stmts`, which belong to a procedure or block of
-        // scope `scope`.
-        void take_initializer(ASR::Variable_t *v, SymbolTable *scope,
-                Vec<ASR::stmt_t*> &stmts) {
+        // that replace it to `stmts`.
+        void take_initializer(ASR::Variable_t *v, Vec<ASR::stmt_t*> &stmts) {
             const Location &loc = v->base.base.loc;
             ASR::expr_t *target = ASRUtils::EXPR(ASR::make_Var_t(
                 al, loc, &v->base));
-            ConstantRuns value;
-            if (startup_constants && value.analyze(*v)) {
-                assign_runs(v, value, scope, stmts);
-            } else if (is_pointer_initializer(*v)) {
+            if (is_pointer_initializer(*v)) {
                 stmts.push_back(al, ASRUtils::STMT(ASRUtils::make_Associate_t_util(
                     al, loc, target, v->m_symbolic_value)));
             } else if (ASR::is_a<ASR::StructConstructor_t>(*v->m_symbolic_value)) {
@@ -600,12 +447,10 @@ class GlobalInitVisitor {
                 const ASR::Variable_t &v) {
             ASR::Function_t *fn = ASRUtils::get_or_create_global_init(al, unit,
                 owner);
-            if (!coarray || owner == (ASR::asr_t*)&unit
-                    || !ASR::is_a<ASR::Module_t>(
-                        *ASR::down_cast<ASR::symbol_t>(owner))
+            ASR::symbol_t *sym = ASR::down_cast<ASR::symbol_t>(owner);
+            if (!coarray || !ASR::is_a<ASR::Module_t>(*sym)
                     || involves_coarray(v)) return fn;
-            ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(
-                ASR::down_cast<ASR::symbol_t>(owner));
+            ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(sym);
             ASR::Function_t *&free_fn = coarray_free_inits[m];
             if (free_fn == nullptr) {
                 free_fn = ASRUtils::create_initializer(al, unit, owner,
@@ -618,108 +463,18 @@ class GlobalInitVisitor {
             return free_fn;
         }
 
-        // Move the declaration initializer of `v` into an initializer of
-        // `owner`.
-        void lower_variable(ASR::asr_t *owner, ASR::Variable_t *v) {
-            ASR::Function_t *fn = initializer_for(owner, *v);
-            Vec<ASR::stmt_t*> stmts;
-            stmts.reserve(al, 1);
-            take_initializer(v, fn->m_symtab, stmts);
-            for (ASR::stmt_t *stmt : stmts) {
-                ASRUtils::global_init_append_stmt(al, fn, stmt);
-            }
-        }
-
         // Move every declaration initializer of `owner`'s scope that needs
         // executable code into `owner`'s initializer.
         void lower_scope(ASR::asr_t *owner, SymbolTable *scope) {
             for (ASR::Variable_t *v : runtime_init_vars(scope)) {
-                lower_variable(owner, v);
-            }
-        }
-
-        // Replace the bounds of the type of `v`, which can name constants of
-        // the scope it is declared in, by their values.
-        void fold_bounds(ASR::Variable_t *v) {
-            ASR::Array_t *array = ASR::down_cast<ASR::Array_t>(v->m_type);
-            Vec<ASR::dimension_t> dims;
-            dims.reserve(al, array->n_dims);
-            for (size_t i = 0; i < array->n_dims; i++) {
-                ASR::dimension_t dim = array->m_dims[i];
-                dim.m_start = ASRUtils::expr_value(dim.m_start);
-                dim.m_length = ASRUtils::expr_value(dim.m_length);
-                dims.push_back(al, dim);
-            }
-            v->m_type = ASRUtils::TYPE(ASR::make_Array_t(al,
-                array->base.base.loc, array->m_type, dims.p, dims.n,
-                array->m_physical_type, array->m_memory_space));
-        }
-
-        // The declarations in `scope`, and in the scopes nested in it, that
-        // name a variable of `moved` in their dependencies, such as a named
-        // constant `size(a)`, get its new name.
-        void update_dependencies(SymbolTable *scope,
-                const std::set<std::string> &moved) {
-            for (auto &item : scope->get_scope()) {
-                if (ASR::is_a<ASR::Variable_t>(*item.second)) {
-                    ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(
-                        item.second);
-                    bool stale = false;
-                    for (size_t i = 0; i < v->n_dependencies; i++) {
-                        stale = stale || moved.count(v->m_dependencies[i]) > 0;
-                    }
-                    if (!stale) continue;
-                    SetChar deps;
-                    deps.reserve(al, 1);
-                    ASRUtils::collect_variable_dependencies(al, deps, v->m_type,
-                        v->m_symbolic_value, v->m_value, v->m_name);
-                    v->m_dependencies = deps.p;
-                    v->n_dependencies = deps.size();
-                } else if (SymbolTable *nested
-                        = ASRUtils::symbol_symtab(item.second)) {
-                    update_dependencies(nested, moved);
+                ASR::Function_t *fn = initializer_for(owner, *v);
+                Vec<ASR::stmt_t*> stmts;
+                stmts.reserve(al, 1);
+                take_initializer(v, stmts);
+                for (ASR::stmt_t *stmt : stmts) {
+                    ASRUtils::global_init_append_stmt(al, fn, stmt);
                 }
             }
-        }
-
-        // A large constant of a saved array of a procedure or a block is
-        // assigned at startup too. The procedure cannot do that when it is
-        // entered: several threads can be in it at a time, and the assignment
-        // could take long. The initializer of the enclosing unit `owner` does
-        // it, which has to see the array, so the variable itself moves to the
-        // scope of `owner`. Every reference to it stays valid.
-        void move_startup_constants(ASR::asr_t *owner, SymbolTable *scope) {
-            std::vector<ASR::Variable_t*> vars;
-            for (auto &item : scope->get_scope()) {
-                if (!ASR::is_a<ASR::Variable_t>(*item.second)) continue;
-                ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(item.second);
-                if (v->m_storage == ASR::storage_typeType::Save
-                        && v->m_intent == ASR::intentType::Local
-                        && is_startup_constant(*v)) vars.push_back(v);
-            }
-            if (vars.empty()) return;
-            SymbolTable *owner_scope = ASRUtils::owner_symtab(unit, owner);
-            std::set<std::string> moved;
-            for (ASR::Variable_t *v : vars) {
-                std::string name = v->m_name;
-                moved.insert(name);
-                scope->erase_symbol(name);
-                std::string new_name = ASRUtils::moved_variable_name(
-                    *owner_scope, name);
-                v->m_name = s2c(al, new_name);
-                v->m_parent_symtab = owner_scope;
-                v->m_access = ASR::accessType::Private;
-                fold_bounds(v);
-                owner_scope->add_symbol(new_name, &v->base);
-                lower_variable(owner, v);
-                SetChar deps;
-                deps.reserve(al, 1);
-                ASRUtils::collect_variable_dependencies(al, deps, v->m_type,
-                    nullptr, nullptr, v->m_name);
-                v->m_dependencies = deps.p;
-                v->n_dependencies = deps.size();
-            }
-            update_dependencies(scope, moved);
         }
 
         // A procedure or a block initializes its own variables at the top of
@@ -741,9 +496,7 @@ class GlobalInitVisitor {
             guarded.push_back(ASRUtils::mark_run_stmt(al, guard, loc));
             Vec<ASR::stmt_t*> stmts;
             stmts.reserve(al, vars.size());
-            for (ASR::Variable_t *v : vars) {
-                take_initializer(v, owner->m_symtab, stmts);
-            }
+            for (ASR::Variable_t *v : vars) take_initializer(v, stmts);
             for (ASR::stmt_t *stmt : stmts) guarded.push_back(stmt);
             Vec<ASR::stmt_t*> body;
             body.reserve(al, owner->n_body + 1);
@@ -763,10 +516,8 @@ class GlobalInitVisitor {
             owner->n_body = body.size();
         }
 
-        // Every procedure and block of `scope`, however deeply nested. `owner`
-        // is the module, program or translation unit they belong to, or
-        // nullptr if another object file defines it.
-        void lower_local_scopes(ASR::asr_t *owner, SymbolTable *scope) {
+        // Every procedure and block of `scope`, however deeply nested.
+        void lower_local_scopes(SymbolTable *scope) {
             std::vector<ASR::symbol_t*> syms;
             for (auto &item : scope->get_scope()) syms.push_back(item.second);
             for (ASR::symbol_t *sym : syms) {
@@ -774,22 +525,19 @@ class GlobalInitVisitor {
                     ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(sym);
                     if (ASRUtils::get_FunctionType(f)->m_deftype
                             != ASR::deftypeType::Implementation) continue;
-                    lower_local(ASRUtils::is_defined_elsewhere(*f)
-                        ? nullptr : owner, f);
+                    lower_local_scope(f);
+                    lower_local_scopes(f->m_symtab);
                 } else if (ASR::is_a<ASR::Block_t>(*sym)) {
-                    lower_local(owner, ASR::down_cast<ASR::Block_t>(sym));
+                    ASR::Block_t *bl = ASR::down_cast<ASR::Block_t>(sym);
+                    lower_local_scope(bl);
+                    lower_local_scopes(bl->m_symtab);
                 } else if (ASR::is_a<ASR::AssociateBlock_t>(*sym)) {
-                    lower_local(owner,
-                        ASR::down_cast<ASR::AssociateBlock_t>(sym));
+                    ASR::AssociateBlock_t *ab =
+                        ASR::down_cast<ASR::AssociateBlock_t>(sym);
+                    lower_local_scope(ab);
+                    lower_local_scopes(ab->m_symtab);
                 }
             }
-        }
-
-        template <typename T>
-        void lower_local(ASR::asr_t *owner, T *local) {
-            if (owner != nullptr) move_startup_constants(owner, local->m_symtab);
-            lower_local_scope(local);
-            lower_local_scopes(owner, local->m_symtab);
         }
 
         void visit_TranslationUnit() {
@@ -829,16 +577,14 @@ class GlobalInitVisitor {
             // Procedures and blocks come last: the initializers created above
             // own nothing that needs initializing, so walking into them now
             // costs nothing and the walk sees a settled symbol table.
-            lower_local_scopes((ASR::asr_t*)&unit, unit.m_symtab);
+            lower_local_scopes(unit.m_symtab);
             for (auto &item : unit.m_symtab->get_scope()) {
                 if (ASR::is_a<ASR::Module_t>(*item.second)) {
-                    ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(item.second);
-                    lower_local_scopes(ASRUtils::is_module_defined_separately(
-                        *m, separate_compilation) ? nullptr
-                            : (ASR::asr_t*)&m->base, m->m_symtab);
+                    lower_local_scopes(ASR::down_cast<ASR::Module_t>(
+                        item.second)->m_symtab);
                 } else if (ASR::is_a<ASR::Program_t>(*item.second)) {
-                    lower_local_scopes((ASR::asr_t*)item.second,
-                        ASR::down_cast<ASR::Program_t>(item.second)->m_symtab);
+                    lower_local_scopes(ASR::down_cast<ASR::Program_t>(
+                        item.second)->m_symtab);
                 }
             }
         }
@@ -910,28 +656,20 @@ class GlobalInitWireVisitor {
             std::vector<std::string> module_order =
                 ASRUtils::determine_module_dependencies(unit);
 
-            bool has_program = false;
+            std::vector<ASR::Program_t*> programs;
             for (auto &item : unit.m_symtab->get_scope()) {
                 if (ASR::is_a<ASR::Program_t>(*item.second)) {
-                    has_program = true;
-                    break;
+                    programs.push_back(ASR::down_cast<ASR::Program_t>(item.second));
                 }
             }
 
             bool startup_modules = separate_compilation
-                || (startup_initializer && !has_program);
+                || (startup_initializer && programs.empty());
             if (startup_modules) wire_module_dependencies(module_order);
-
-            if (has_program) {
-                for (auto &item : unit.m_symtab->get_scope()) {
-                    if (!ASR::is_a<ASR::Program_t>(*item.second)) continue;
-                    wire_program(ASR::down_cast<ASR::Program_t>(item.second),
-                        module_order);
-                }
-            } else if (startup_modules) {
+            for (ASR::Program_t *p : programs) wire_program(p, module_order);
+            if (programs.empty() && startup_modules) {
                 wire_translation_unit(module_order);
             }
-
             return startup_modules;
         }
 
@@ -1052,48 +790,63 @@ class GlobalInitWireVisitor {
             }
         }
 
-        // A translation unit without a program (in default mode or under
-        // --separate-compilation) may define modules whose initializers will
-        // never be reached by a Fortran main program (for instance when only an
-        // external subroutine uses them, or when a non-Fortran main calls into
-        // a Fortran library). Also, if `unit.m_global_init` already exists
-        // (e.g. for external-procedure DATA or saved coarrays), prepend the
-        // module initializers so they run first, in dependency order, before
-        // main() starts. A module that another object file defines is left to
-        // that one: calling its initializer from here could start the coarray
-        // runtime, which a declaration does not tell.
+        // A translation unit without a program may define modules whose
+        // initializers will never be reached by the main program (for instance
+        // when only an external subroutine uses them, or when a non-Fortran
+        // main calls into a Fortran library). Register a
+        // translation-unit startup initializer so each defining object file
+        // runs the initializers of the modules it defines, in dependency order,
+        // before main() starts.
         void wire_translation_unit(
                 const std::vector<std::string> &module_order) {
-            std::vector<ASR::Function_t*> module_inits;
+            std::vector<ASR::Function_t*> all_module_inits;
+            std::vector<ASR::Function_t*> local_module_inits;
             std::string first_defined_mod;
             for (const auto &name : module_order) {
                 ASR::symbol_t *sym = unit.m_symtab->get_symbol(name);
                 if (sym == nullptr || !ASR::is_a<ASR::Module_t>(*sym)) continue;
-                if (ASRUtils::is_module_defined_separately(
-                        *ASR::down_cast<ASR::Module_t>(sym), separate_compilation)) {
-                    continue;
-                }
+                ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(sym);
                 ASR::Function_t *fn = global_init_of(sym);
                 if (fn == nullptr) continue;
-                add_startup_inits(fn, module_inits);
-                if (first_defined_mod.empty() && !module_inits.empty()) {
+                add_startup_inits(fn, all_module_inits);
+                if (ASRUtils::is_module_defined_separately(
+                        *m, separate_compilation)) {
+                    continue;
+                }
+                add_startup_inits(fn, local_module_inits);
+                if (first_defined_mod.empty() && !local_module_inits.empty()) {
                     first_defined_mod = name;
                 }
             }
-            if (module_inits.empty()) return;
 
             const Location &loc = unit.base.base.loc;
             if (unit.m_global_init != nullptr) {
-                ASR::Function_t *tu_fn = ASRUtils::get_or_create_global_init(
-                    al, unit, (ASR::asr_t*)&unit);
+                if (all_module_inits.empty()) return;
+                ASR::symbol_t *sym = unit.m_symtab->get_symbol(unit.m_global_init);
+                LCOMPILERS_ASSERT(sym && ASR::is_a<ASR::Function_t>(*sym));
+                ASR::Function_t *tu_fn = ASR::down_cast<ASR::Function_t>(sym);
                 std::vector<ASR::stmt_t*> calls;
-                calls.reserve(module_inits.size());
-                for (ASR::Function_t *fn : module_inits) {
+                calls.reserve(all_module_inits.size());
+                for (ASR::Function_t *fn : all_module_inits) {
                     calls.push_back(call_of(tu_fn->m_symtab, fn, loc));
                 }
-                ASRUtils::global_init_prepend_stmts(al, tu_fn, calls);
+                if (tu_fn->m_symtab->get_symbol(
+                        ASRUtils::global_init_guard_name) != nullptr) {
+                    ASRUtils::global_init_prepend_stmts(al, tu_fn, calls);
+                } else {
+                    Vec<ASR::stmt_t*> body;
+                    body.reserve(al, calls.size() + tu_fn->n_body);
+                    for (ASR::stmt_t *s : calls) body.push_back(al, s);
+                    for (size_t i = 0; i < tu_fn->n_body; i++) {
+                        body.push_back(al, tu_fn->m_body[i]);
+                    }
+                    tu_fn->m_body = body.p;
+                    tu_fn->n_body = body.size();
+                }
                 return;
             }
+
+            if (local_module_inits.empty()) return;
 
             // Private access gives the translation-unit wrapper internal
             // linkage in the object file so distinct translation units can
@@ -1102,8 +855,8 @@ class GlobalInitWireVisitor {
                 ASRUtils::global_init_prefix + "tu_" + first_defined_mod, false);
             SymbolTable *fn_symtab = al.make_new<SymbolTable>(unit.m_symtab);
             Vec<ASR::stmt_t*> body;
-            body.reserve(al, module_inits.size());
-            for (ASR::Function_t *fn : module_inits) {
+            body.reserve(al, local_module_inits.size());
+            for (ASR::Function_t *fn : local_module_inits) {
                 body.push_back(al, call_of(fn_symtab, fn, loc));
             }
             ASR::asr_t *fn = ASRUtils::make_Function_t_util(al, loc, fn_symtab,

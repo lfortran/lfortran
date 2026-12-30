@@ -6946,6 +6946,7 @@ RUN(NAME data_large_saved_03 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenm
 RUN(NAME data_large_saved_04 LABELS gfortran llvm) # static and startup values of one array
 RUN(NAME data_large_saved_05 LABELS gfortran llvm) # declarations that refer to the array
 RUN(NAME data_large_saved_06 LABELS gfortran llvm) # bounds beyond 32 bits, higher ranks, types and signed zeros
+RUN(NAME data_large_saved_07 LABELS gfortran llvm) # NAMELIST input and output
 RUN(NAME data_large_module_01 LABELS gfortran llvm EXTRAFILES data_large_module_01_mod.f90 data_large_module_01_ext.f90 EXTRA_ARGS --separate-compilation)
 RUN(NAME data_large_module_02 LABELS gfortran llvm EXTRAFILES data_large_module_02c.c EXTRA_ARGS --separate-compilation) # C main program
 
@@ -8199,6 +8200,7 @@ RUN(NAME openmp_144 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_145 LABELS gfortran llvm llvm_omp)
 RUN(NAME openmp_146 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_147 LABELS gfortran llvm_omp GFORTRAN_ARGS -fopenmp)
+RUN(NAME openmp_148 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp) # large DATA arrays in procedures called in parallel
 RUN(NAME struct_save_init_threads_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp) # constant initial values of saved structures are static data
 RUN(NAME struct_constant_05 LABELS gfortran llvm) # constant values of recursive derived types
 RUN(NAME openmp_cpu_time_01 LABELS gfortran llvm_omp GFORTRAN_ARGS -fopenmp)
