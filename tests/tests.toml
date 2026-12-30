@@ -4153,6 +4153,12 @@ cpp = true
 wat = true
 
 [[test]]
+filename = "errors/data_large_startup_backend_c.f90"
+c = true
+cpp = true
+wat = true
+
+[[test]]
 filename = "errors/wasm_external_procedure.f90"
 wat = true
 

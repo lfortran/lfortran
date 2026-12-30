@@ -1182,6 +1182,7 @@ public:
 
 
     void visit_TranslationUnit(const ASR::TranslationUnit_t &x) {
+        require_no_startup_initializer(x);
         is_string_concat_present = false;
         global_scope = x.m_symtab;
         current_scope = global_scope;
