@@ -2795,9 +2795,7 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 VariablesOf(items_read).visit_expr(*array);
                 loop_vars.insert(var);
                 if (bounds_read) {
-                    new_values[i] = array;
-                    after_loop.erase(var);
-                    items_read.insert(var);
+                    return;
                 } else {
                     ASRUtils::ExprStmtDuplicator dup(al);
                     after_loop[var] = b.Add(dup.duplicate_expr(start),
@@ -3711,16 +3709,102 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             return elem;
         }
 
+        // Whether any subscript, section bound/step, or substring bound of
+        // `expr` may depend on a value read by an earlier input item.
+        bool expr_subscripts_depend_on_read_items(ASR::expr_t* expr) {
+            if (!expr) return false;
+            switch (expr->type) {
+                case ASR::exprType::ArraySection: {
+                    ASR::ArraySection_t* sec = ASR::down_cast<ASR::ArraySection_t>(expr);
+                    for (size_t i = 0; i < sec->n_args; i++) {
+                        if ((sec->m_args[i].m_left && may_depend_on_read_items(sec->m_args[i].m_left)) ||
+                                (sec->m_args[i].m_right && may_depend_on_read_items(sec->m_args[i].m_right)) ||
+                                (sec->m_args[i].m_step && may_depend_on_read_items(sec->m_args[i].m_step))) {
+                            return true;
+                        }
+                    }
+                    return expr_subscripts_depend_on_read_items(sec->m_v);
+                }
+                case ASR::exprType::ArrayItem: {
+                    ASR::ArrayItem_t* item = ASR::down_cast<ASR::ArrayItem_t>(expr);
+                    for (size_t i = 0; i < item->n_args; i++) {
+                        if ((item->m_args[i].m_left && may_depend_on_read_items(item->m_args[i].m_left)) ||
+                                (item->m_args[i].m_right && may_depend_on_read_items(item->m_args[i].m_right)) ||
+                                (item->m_args[i].m_step && may_depend_on_read_items(item->m_args[i].m_step))) {
+                            return true;
+                        }
+                    }
+                    return expr_subscripts_depend_on_read_items(item->m_v);
+                }
+                case ASR::exprType::StructInstanceMember:
+                    return expr_subscripts_depend_on_read_items(
+                        ASR::down_cast<ASR::StructInstanceMember_t>(expr)->m_v);
+                case ASR::exprType::StringSection: {
+                    ASR::StringSection_t* s = ASR::down_cast<ASR::StringSection_t>(expr);
+                    if ((s->m_start && may_depend_on_read_items(s->m_start)) ||
+                            (s->m_end && may_depend_on_read_items(s->m_end)) ||
+                            (s->m_step && may_depend_on_read_items(s->m_step))) {
+                        return true;
+                    }
+                    return expr_subscripts_depend_on_read_items(s->m_arg);
+                }
+                case ASR::exprType::StringItem: {
+                    ASR::StringItem_t* s = ASR::down_cast<ASR::StringItem_t>(expr);
+                    if (s->m_idx && may_depend_on_read_items(s->m_idx)) {
+                        return true;
+                    }
+                    return expr_subscripts_depend_on_read_items(s->m_arg);
+                }
+                case ASR::exprType::ComplexRe:
+                    return expr_subscripts_depend_on_read_items(
+                        ASR::down_cast<ASR::ComplexRe_t>(expr)->m_arg);
+                case ASR::exprType::ComplexIm:
+                    return expr_subscripts_depend_on_read_items(
+                        ASR::down_cast<ASR::ComplexIm_t>(expr)->m_arg);
+                case ASR::exprType::ArrayPhysicalCast:
+                    return expr_subscripts_depend_on_read_items(
+                        ASR::down_cast<ASR::ArrayPhysicalCast_t>(expr)->m_arg);
+                default:
+                    return false;
+            }
+        }
+
         // Expand an item of a READ input list that is a vector-subscripted
-        // selection or a component of each element of an array into nested
-        // ImpliedDoLoops over its scalar elements in column-major order, so
-        // that they are read directly into the target array. Its elements are
-        // not contiguous, and an array descriptor cannot describe them all.
+        // selection, a component of each element of an array, or an array
+        // section whose subscripts/bounds depend on an earlier item of the
+        // same READ into nested ImpliedDoLoops over its scalar elements in
+        // column-major order, so that they are evaluated and read in order
+        // without hoisting a section pointer before the READ statement.
         ASR::expr_t* expand_noncontiguous_read_item(ASR::expr_t* expr) {
             std::vector<LoopSpec> loops;
-            ASR::expr_t* result = ASRUtils::is_vector_subscripted_selection(expr)
-                ? index_selection(expr, loops)
-                : index_component_of_array(expr, loops);
+            ASR::expr_t* result = nullptr;
+            if (ASRUtils::is_vector_subscripted_selection(expr)) {
+                result = index_selection(expr, loops);
+            } else if (ASR::is_a<ASR::ArraySection_t>(*expr) &&
+                    expr_subscripts_depend_on_read_items(expr)) {
+                result = index_selection(expr, loops);
+            } else if ((ASR::is_a<ASR::ComplexRe_t>(*expr) ||
+                        ASR::is_a<ASR::ComplexIm_t>(*expr)) &&
+                    ASRUtils::is_array(ASRUtils::expr_type(expr))) {
+                ASR::expr_t* inner = ASR::is_a<ASR::ComplexRe_t>(*expr)
+                    ? ASR::down_cast<ASR::ComplexRe_t>(expr)->m_arg
+                    : ASR::down_cast<ASR::ComplexIm_t>(expr)->m_arg;
+                if (ASR::is_a<ASR::ArraySection_t>(*inner) &&
+                        expr_subscripts_depend_on_read_items(inner)) {
+                    ASR::expr_t* elem = index_selection(inner, loops);
+                    if (elem && !loops.empty()) {
+                        ASR::ttype_t* elem_type = ASRUtils::duplicate_type(al,
+                            ASRUtils::extract_type(ASRUtils::expr_type(expr)));
+                        result = ASR::is_a<ASR::ComplexRe_t>(*expr)
+                            ? ASRUtils::EXPR(ASR::make_ComplexRe_t(
+                                al, expr->base.loc, elem, elem_type, nullptr))
+                            : ASRUtils::EXPR(ASR::make_ComplexIm_t(
+                                al, expr->base.loc, elem, elem_type, nullptr));
+                    }
+                }
+            } else {
+                result = index_component_of_array(expr, loops);
+            }
             if (!result || loops.empty()) {
                 return expr;
             }
@@ -3804,10 +3888,10 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 remove_original_statement = false;
                 return;
             }
-            expand_noncontiguous_read(const_cast<ASR::FileRead_t&>(x));
             if (x.m_fmt) {
                 check_nested_implied_do_read(x);
             }
+            expand_noncontiguous_read(const_cast<ASR::FileRead_t&>(x));
             if (x.m_fmt && x.m_unit &&
                     ASRUtils::is_character(*ASRUtils::expr_type(x.m_unit))) {
                 read_internal_implied_do_loops(x);
