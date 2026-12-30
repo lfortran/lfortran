@@ -3131,6 +3131,12 @@ public:
         }
         out += "(";
         for (size_t i = 0; i < x.n_args; i ++) {
+            if (x.m_sub_intrinsic_id == static_cast<int64_t>(
+                    ASRUtils::IntrinsicImpureSubroutines::MoveAlloc) &&
+                    i == 2 && (x.m_overload_id & (1 << 0)) == 0 &&
+                    (x.m_overload_id & (1 << 1)) != 0) {
+                out += "errmsg=";
+            }
             visit_expr(*x.m_args[i]);
             out += src;
             if (i < x.n_args-1) out += ", ";

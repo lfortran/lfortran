@@ -2622,7 +2622,7 @@ public:
         {"co_broadcast", IntrinsicSignature({"a", "source_image", "stat", "errmsg"}, 2, 4)},
         {"atomic_define", IntrinsicSignature({"atom", "value", "stat"}, 2, 3)},
         {"atomic_ref", IntrinsicSignature({"value", "atom", "stat"}, 2, 3)},
-        {"move_alloc", IntrinsicSignature({"from", "to"}, 2, 2)},
+        {"move_alloc", IntrinsicSignature({"from", "to", "stat", "errmsg"}, 2, 4)},
         {"mvbits", IntrinsicSignature({"from", "frompos", "len", "to", "topos"}, 5, 5)},
         {"modulo", IntrinsicSignature({"a", "p"}, 2, 2)},
         {"bessel_jn", IntrinsicSignature({"n", "x"}, 2, 2)},
