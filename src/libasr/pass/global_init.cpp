@@ -666,6 +666,31 @@ class GlobalInitWireVisitor {
             }
         }
 
+        // Whether `fn` starts the coarray runtime (`prif_init`). Module
+        // initializers that need the coarray runtime must stay called from
+        // `main()` rather than wired into `TranslationUnit::m_global_init`
+        // (which runs via startup constructors before `main()`).
+        bool calls_prif_init(ASR::Function_t *fn) const {
+            ASR::symbol_t *prif_init = unit.m_symtab->get_symbol(
+                "__module_4_prif_prif_init");
+            if (prif_init == nullptr) return false;
+            struct Finder : public ASR::BaseWalkVisitor<Finder> {
+                ASR::symbol_t *target;
+                bool found = false;
+                explicit Finder(ASR::symbol_t *t) : target(t) {}
+                void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
+                    if (ASRUtils::symbol_get_past_external(x.m_name) == target) {
+                        found = true;
+                        return;
+                    }
+                    ASR::BaseWalkVisitor<Finder>::visit_SubroutineCall(x);
+                }
+            };
+            Finder finder(prif_init);
+            finder.visit_Function(*fn);
+            return finder.found;
+        }
+
         // Under separate compilation, a translation unit without a program may
         // define modules whose initializers will never be reached by the main
         // program (for instance when only an external subroutine uses them, or
@@ -683,7 +708,7 @@ class GlobalInitWireVisitor {
                 if (sym == nullptr || !ASR::is_a<ASR::Module_t>(*sym)) continue;
                 ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(sym);
                 ASR::Function_t *fn = global_init_of(sym);
-                if (fn == nullptr) continue;
+                if (fn == nullptr || calls_prif_init(fn)) continue;
                 all_module_inits.push_back(fn);
                 if (ASRUtils::is_module_defined_separately(
                         *m, separate_compilation)) {
