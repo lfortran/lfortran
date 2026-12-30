@@ -3462,6 +3462,35 @@ class PRIFInterface {
         void generate_tu_init_function(const Location &loc,
                 const std::vector<size_t> &indices) {
             SymbolTable *global_scope = unit.m_symtab;
+
+            // If the translation unit already has a startup initializer (e.g.,
+            // hoisted large DATA arrays of external procedures), prepend the
+            // coarray runtime/storage initialization into it instead of
+            // overwriting `unit.m_global_init`.
+            if (unit.m_global_init != nullptr) {
+                ASR::Function_t *fn = ASRUtils::get_or_create_global_init(
+                    al, unit, (ASR::asr_t*)&unit);
+                Vec<ASR::stmt_t*> body;
+                body.reserve(al, indices.size() * 3 + 1);
+                emit_prif_init_call(loc, body);
+                emit_saved_coarray_inits(indices, fn->m_symtab, loc, body);
+                std::vector<ASR::stmt_t*> stmts;
+                stmts.reserve(body.n);
+                for (size_t j = 0; j < body.n; j++) stmts.push_back(body[j]);
+                ASRUtils::global_init_prepend_stmts(al, fn, stmts);
+
+                SetChar deps;
+                deps.reserve(al, fn->n_dependencies + 2);
+                for (size_t i = 0; i < fn->n_dependencies; i++) {
+                    deps.push_back(al, fn->m_dependencies[i]);
+                }
+                deps.push_back(al, s2c(al, get_mangled_name("prif", "prif_init")));
+                deps.push_back(al, s2c(al, get_mangled_name("prif", "prif_allocate_coarray")));
+                fn->m_dependencies = deps.p;
+                fn->n_dependencies = deps.size();
+                return;
+            }
+
             std::string fn_name = get_tu_init_function_name(indices);
 
             // Avoid creating duplicate if already present

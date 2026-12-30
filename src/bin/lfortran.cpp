@@ -57,6 +57,7 @@
 #include <libasr/pass/dead_code_removal.h>
 #include <libasr/pass/replace_sign_from_value.h>
 #include <libasr/pass/unique_symbols.h>
+#include <libasr/pass/global_init.h>
 #include <libasr/codegen/asr_to_metal.h>
 #include <libasr/codegen/asr_to_cuda.h>
 #include <libasr/asr_symbol_visitor.h>
@@ -4132,6 +4133,7 @@ int merge_monolithic_asr_units(
     };
 
     std::unordered_map<LCompilers::ASR::symbol_t *, LCompilers::ASR::symbol_t *> global_remap;
+    std::vector<LCompilers::ASR::Function_t *> merged_tu_inits;
     for (const MonolithicASRUnit *u : selected_units) {
         LCompilers::Result<LCompilers::ASR::TranslationUnit_t *, LCompilers::ErrorMessage>
             res = LCompilers::load_asr_object_payload(al, u->payload, *merged_symtab, lm);
@@ -4158,8 +4160,11 @@ int merge_monolithic_asr_units(
             if (LCompilers::ASR::is_a<LCompilers::ASR::Function_t>(*sym)) {
                 auto *nf = LCompilers::ASR::down_cast<LCompilers::ASR::Function_t>(sym);
                 auto *nft = LCompilers::ASRUtils::get_FunctionType(nf);
+                bool is_tu_init = unit_tu->m_global_init != nullptr
+                    && name == unit_tu->m_global_init;
                 if (LCompilers::startswith(name, "__lcompilers_")
-                        || is_generated_interface(name, nft)) {
+                        || is_generated_interface(name, nft)
+                        || is_tu_init) {
                     if (merged_symtab->get_symbol(name) == nullptr) {
                         merged_symtab->add_symbol(name, sym);
                     } else {
@@ -4169,6 +4174,9 @@ int merge_monolithic_asr_units(
                     }
                     LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
                     unit_record.syms.push_back(sym);
+                    if (is_tu_init) {
+                        merged_tu_inits.push_back(nf);
+                    }
                     continue;
                 }
                 bool n_impl = nft->m_deftype
@@ -4343,6 +4351,18 @@ int merge_monolithic_asr_units(
                         << "' in linked object files" << std::endl;
                     return 1;
                 }
+                if (LCompilers::ASR::is_a<LCompilers::ASR::Variable_t>(*existing)
+                        && LCompilers::ASR::is_a<LCompilers::ASR::Variable_t>(*sym)) {
+                    auto *nv = LCompilers::ASR::down_cast<LCompilers::ASR::Variable_t>(sym);
+                    if (nv->m_access == LCompilers::ASR::accessType::Private) {
+                        std::string unique_key = merged_symtab->get_unique_name(name);
+                        nv->m_name = LCompilers::s2c(al, unique_key);
+                        merged_symtab->add_symbol(unique_key, sym);
+                        LCompilers::ASR::set_symbol_parent_symtab(sym, merged_symtab);
+                        unit_record.syms.push_back(sym);
+                        continue;
+                    }
+                }
                 if (LCompilers::ASR::is_a<LCompilers::ASR::ExternalSymbol_t>(*existing)
                         && LCompilers::ASR::is_a<LCompilers::ASR::ExternalSymbol_t>(*sym)) {
                     std::string unique_key = merged_symtab->get_unique_name(name);
@@ -4400,6 +4420,19 @@ int merge_monolithic_asr_units(
         LCompilers::ASR::down_cast2<LCompilers::ASR::TranslationUnit_t>(
             LCompilers::ASR::make_TranslationUnit_t(al, loc, merged_symtab,
                 merged_items.p, merged_items.size(), nullptr));
+    if (merged_tu_inits.size() == 1) {
+        merged_tu->m_global_init = merged_tu_inits[0]->m_name;
+    } else if (merged_tu_inits.size() > 1) {
+        LCompilers::ASR::Function_t *master_init =
+            LCompilers::ASRUtils::get_or_create_global_init(
+                al, *merged_tu, (LCompilers::ASR::asr_t*)merged_tu);
+        for (LCompilers::ASR::Function_t *fn : merged_tu_inits) {
+            LCompilers::ASR::stmt_t *call = LCompilers::ASRUtils::STMT(
+                LCompilers::ASR::make_SubroutineCall_t(
+                    al, loc, &fn->base, nullptr, nullptr, 0, nullptr, false));
+            LCompilers::ASRUtils::global_init_append_stmt(al, master_init, call);
+        }
+    }
     if (!global_remap.empty()) {
         LCompilers::remap_symbol_pointers(*merged_tu, global_remap);
     }

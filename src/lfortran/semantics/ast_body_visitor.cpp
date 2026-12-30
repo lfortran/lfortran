@@ -22,6 +22,7 @@
 #include <lfortran/parser/parser_stype.h>
 #include <libasr/string_utils.h>
 #include <lfortran/utils.h>
+#include <libasr/pass/global_init.h>
 #include <libasr/pass/instantiate_template.h>
 #include <libasr/pass/pass_utils.h>
 
@@ -1696,6 +1697,138 @@ public:
         unit->n_items = items.size();
         finalize_dc_index_names(unit->m_symtab);
         instantiate_pending_bodies();
+        finalize_large_data_inits(*unit);
+    }
+
+    // Finalizes hoisted large (> 1 MB) DATA arrays and wires their runtime
+    // startup initialization statements into the enclosing Module, Program,
+    // or TranslationUnit initializer.
+    void finalize_large_data_inits(ASR::TranslationUnit_t &unit) {
+        if (!hoisted_data_vars.empty()) {
+            auto sanitize_hoisted_expr = [&](ASR::expr_t *expr) -> ASR::expr_t* {
+                if (!expr) return nullptr;
+                if (ASR::expr_t *cv = ASRUtils::expr_value(expr)) {
+                    if (cv != expr) expr = cv;
+                }
+                struct Sanitizer : public ASR::BaseWalkVisitor<Sanitizer> {
+                    BodyVisitor &v;
+                    explicit Sanitizer(BodyVisitor &v_) : v(v_) {}
+                    static void fold_if_const(ASR::expr_t *&e) {
+                        if (!e) return;
+                        if (ASR::expr_t *cv = ASRUtils::expr_value(e)) {
+                            if (cv != e) e = cv;
+                        }
+                    }
+                    void sanitize_type(ASR::ttype_t *&t, const Location &loc) {
+                        if (!t) return;
+                        if (ASR::is_a<ASR::Array_t>(*t)) {
+                            t = v.make_constant_bounds_array_type(t, loc);
+                        } else if (ASR::is_a<ASR::String_t>(*t)) {
+                            ASR::String_t *s = ASR::down_cast<ASR::String_t>(t);
+                            if (s->m_len) {
+                                if (ASR::expr_t *cv = ASRUtils::expr_value(s->m_len)) {
+                                    if (cv != s->m_len) {
+                                        t = ASRUtils::TYPE(ASR::make_String_t(
+                                            v.al, loc, s->m_kind, cv,
+                                            s->m_len_kind, s->m_physical_type));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    void visit_ArrayConstant(const ASR::ArrayConstant_t &x) {
+                        ASR::ArrayConstant_t &ac = const_cast<ASR::ArrayConstant_t&>(x);
+                        sanitize_type(ac.m_type, ac.base.base.loc);
+                    }
+                    void visit_ArrayBroadcast(const ASR::ArrayBroadcast_t &x) {
+                        ASR::ArrayBroadcast_t &bc = const_cast<ASR::ArrayBroadcast_t&>(x);
+                        fold_if_const(bc.m_array);
+                        this->visit_expr(*bc.m_array);
+                        sanitize_type(bc.m_type, bc.base.base.loc);
+                    }
+                    void visit_ArrayPhysicalCast(const ASR::ArrayPhysicalCast_t &x) {
+                        ASR::ArrayPhysicalCast_t &c = const_cast<ASR::ArrayPhysicalCast_t&>(x);
+                        fold_if_const(c.m_arg);
+                        this->visit_expr(*c.m_arg);
+                        sanitize_type(c.m_type, c.base.base.loc);
+                    }
+                    void visit_StructConstant(const ASR::StructConstant_t &x) {
+                        ASR::StructConstant_t &sc = const_cast<ASR::StructConstant_t&>(x);
+                        for (size_t i = 0; i < sc.n_args; i++) {
+                            if (sc.m_args[i].m_value) {
+                                fold_if_const(sc.m_args[i].m_value);
+                                this->visit_expr(*sc.m_args[i].m_value);
+                            }
+                        }
+                    }
+                };
+                Sanitizer s(*this);
+                s.visit_expr(*expr);
+                return expr;
+            };
+            for (auto &kv : hoisted_data_vars) {
+                ASR::Variable_t *orig_v = kv.first;
+                ASR::Variable_t *backing_v = kv.second;
+                if (orig_v->m_value != nullptr || orig_v->m_symbolic_value != nullptr) {
+                    ASR::expr_t *val = sanitize_hoisted_expr(orig_v->m_value);
+                    ASR::expr_t *sym_val = val ? val
+                        : sanitize_hoisted_expr(orig_v->m_symbolic_value);
+                    backing_v->m_value = val;
+                    backing_v->m_symbolic_value = sym_val;
+                    SetChar var_deps_vec;
+                    var_deps_vec.reserve(al, 1);
+                    ASRUtils::collect_variable_dependencies(al, var_deps_vec,
+                        backing_v->m_type, backing_v->m_symbolic_value,
+                        backing_v->m_value);
+                    backing_v->m_dependencies = var_deps_vec.p;
+                    backing_v->n_dependencies = var_deps_vec.size();
+                }
+            }
+            struct HoistedDataReplacer : public ASR::BaseWalkVisitor<HoistedDataReplacer> {
+                const std::map<ASR::Variable_t*, ASR::Variable_t*> &hoisted;
+                explicit HoistedDataReplacer(
+                    const std::map<ASR::Variable_t*, ASR::Variable_t*> &h) : hoisted(h) {}
+                void visit_Var(const ASR::Var_t &x) {
+                    if (ASR::is_a<ASR::Variable_t>(*x.m_v)) {
+                        ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(x.m_v);
+                        auto it = hoisted.find(v);
+                        if (it != hoisted.end()) {
+                            const_cast<ASR::Var_t&>(x).m_v = &it->second->base;
+                        }
+                    }
+                }
+            };
+            HoistedDataReplacer replacer(hoisted_data_vars);
+            replacer.visit_TranslationUnit(unit);
+            for (auto &kv : hoisted_data_vars) {
+                ASR::Variable_t *orig_v = kv.first;
+                orig_v->m_parent_symtab->erase_symbol(orig_v->m_name);
+            }
+            hoisted_data_vars.clear();
+        }
+        for (ASR::asr_t *owner : unit_data_runtime_order) {
+            const auto &stmts = unit_data_runtime_stmts[owner];
+            if (stmts.empty()) continue;
+            if (ASR::is_a<ASR::symbol_t>(*owner)
+                    && ASR::is_a<ASR::Program_t>(*ASR::down_cast<ASR::symbol_t>(owner))) {
+                ASR::Program_t *prog = ASR::down_cast<ASR::Program_t>(
+                    ASR::down_cast<ASR::symbol_t>(owner));
+                Vec<ASR::stmt_t*> body;
+                body.reserve(al, stmts.size() + prog->n_body);
+                for (ASR::stmt_t *s : stmts) body.push_back(al, s);
+                for (size_t i = 0; i < prog->n_body; i++) body.push_back(al, prog->m_body[i]);
+                prog->m_body = body.p;
+                prog->n_body = body.size();
+            } else {
+                ASR::Function_t *init_fn = ASRUtils::get_or_create_global_init(
+                    al, unit, owner);
+                for (ASR::stmt_t *s : stmts) {
+                    ASRUtils::global_init_append_stmt(al, init_fn, s);
+                }
+            }
+        }
+        unit_data_runtime_stmts.clear();
+        unit_data_runtime_order.clear();
     }
 
     template <typename T>

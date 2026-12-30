@@ -35,10 +35,9 @@ namespace {
 
     // A module and a program are named once in a whole program, so naming
     // their initializers after them is enough to keep them apart at link
-    // time. The translation unit is not: an initializer owned by one needs a
-    // name no other object file can produce, which is why the coarray pass
-    // builds its own out of the names of the coarrays it allocates instead of
-    // asking for one here.
+    // time. A translation-unit initializer instead uses the fixed suffix "tu"
+    // with Private access (internal linkage) in get_or_create_global_init, so
+    // owner_name is only called for modules and programs.
     std::string owner_name([[maybe_unused]] ASR::TranslationUnit_t &unit,
             ASR::asr_t *owner) {
         LCOMPILERS_ASSERT(owner != (ASR::asr_t*)&unit);
@@ -110,8 +109,10 @@ ASR::Function_t* get_or_create_global_init(Allocator &al,
 
     const Location &loc = unit.base.base.loc;
     ASRUtils::ASRBuilder b(al, loc);
+    bool is_tu = (owner == (ASR::asr_t*)&unit);
     std::string fn_name = scope->get_unique_name(
-        global_init_prefix + owner_name(unit, owner), false);
+        global_init_prefix + (is_tu ? std::string("tu") : owner_name(unit, owner)),
+        false);
     SymbolTable *fn_symtab = al.make_new<SymbolTable>(scope);
 
     // The guard is a saved local of the initializer itself, so it can never
@@ -124,15 +125,18 @@ ASR::Function_t* get_or_create_global_init(Allocator &al,
 
     // A module procedure, when a module owns it: that is what gives the
     // declaration of one defined in another object file the same link name as
-    // the definition there.
-    bool in_module = owner != (ASR::asr_t*)&unit
+    // the definition there. A translation-unit initializer gets Private access
+    // (internal linkage) so distinct object files never collide at link time.
+    bool in_module = !is_tu
         && ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(owner));
+    ASR::accessType access = is_tu ? ASR::accessType::Private
+                                   : ASR::accessType::Public;
     ASR::asr_t *fn = ASRUtils::make_Function_t_util(al, loc, fn_symtab,
         s2c(al, fn_name), nullptr, 0, nullptr, 0,
         defined_elsewhere ? nullptr : body.p,
         defined_elsewhere ? 0 : body.n, nullptr,
         defined_elsewhere ? ASR::abiType::ExternalUndefined : ASR::abiType::Source,
-        ASR::accessType::Public,
+        access,
         defined_elsewhere ? ASR::deftypeType::Interface
                           : ASR::deftypeType::Implementation, nullptr,
         false, false, in_module, false, false, nullptr, 0,
@@ -155,17 +159,26 @@ void global_init_append_stmt(Allocator &al, ASR::Function_t *fn,
 void global_init_prepend_stmts(Allocator &al, ASR::Function_t *fn,
         const std::vector<ASR::stmt_t*> &stmts) {
     if (stmts.empty()) return;
-    ASR::If_t *guard = guard_of(fn);
-    Vec<ASR::stmt_t*> body;
-    body.reserve(al, guard->n_body + stmts.size());
-    // The statement marking the initializer as run stays first, so a cycle in
-    // the dependency calls added after it terminates.
-    LCOMPILERS_ASSERT(guard->n_body >= 1);
-    body.push_back(al, guard->m_body[0]);
-    for (ASR::stmt_t *s : stmts) body.push_back(al, s);
-    for (size_t i = 1; i < guard->n_body; i++) body.push_back(al, guard->m_body[i]);
-    guard->m_body = body.p;
-    guard->n_body = body.size();
+    if (fn->m_symtab->get_symbol(global_init_guard_name) != nullptr) {
+        ASR::If_t *guard = guard_of(fn);
+        Vec<ASR::stmt_t*> body;
+        body.reserve(al, guard->n_body + stmts.size());
+        // The statement marking the initializer as run stays first, so a cycle in
+        // the dependency calls added after it terminates.
+        LCOMPILERS_ASSERT(guard->n_body >= 1);
+        body.push_back(al, guard->m_body[0]);
+        for (ASR::stmt_t *s : stmts) body.push_back(al, s);
+        for (size_t i = 1; i < guard->n_body; i++) body.push_back(al, guard->m_body[i]);
+        guard->m_body = body.p;
+        guard->n_body = body.size();
+    } else {
+        Vec<ASR::stmt_t*> body;
+        body.reserve(al, stmts.size() + fn->n_body);
+        for (ASR::stmt_t *s : stmts) body.push_back(al, s);
+        for (size_t i = 0; i < fn->n_body; i++) body.push_back(al, fn->m_body[i]);
+        fn->m_body = body.p;
+        fn->n_body = body.size();
+    }
 }
 
 } // namespace ASRUtils
@@ -576,27 +589,35 @@ class GlobalInitWireVisitor {
                 al, loc, sym, sym, args.p, args.n, nullptr, nullptr, false));
         }
 
-        void visit_TranslationUnit() {
+        bool visit_TranslationUnit() {
             // Dependency order, computed from ASR and therefore the same on
             // every image and in every link order.
             std::vector<std::string> module_order =
                 ASRUtils::determine_module_dependencies(unit);
 
-            if (separate_compilation) {
+            bool has_program = false;
+            for (auto &item : unit.m_symtab->get_scope()) {
+                if (ASR::is_a<ASR::Program_t>(*item.second)) {
+                    has_program = true;
+                    break;
+                }
+            }
+
+            if (separate_compilation || !has_program) {
                 wire_module_dependencies(module_order);
             }
 
-            bool has_program = false;
-            for (auto &item : unit.m_symtab->get_scope()) {
-                if (!ASR::is_a<ASR::Program_t>(*item.second)) continue;
-                has_program = true;
-                wire_program(ASR::down_cast<ASR::Program_t>(item.second),
-                    module_order);
-            }
-
-            if (!has_program && separate_compilation) {
+            if (has_program) {
+                for (auto &item : unit.m_symtab->get_scope()) {
+                    if (!ASR::is_a<ASR::Program_t>(*item.second)) continue;
+                    wire_program(ASR::down_cast<ASR::Program_t>(item.second),
+                        module_order);
+                }
+            } else {
                 wire_translation_unit(module_order);
             }
+
+            return has_program;
         }
 
         // Initializers of every module `m` transitively depends on, in
@@ -691,13 +712,14 @@ class GlobalInitWireVisitor {
             return finder.found;
         }
 
-        // Under separate compilation, a translation unit without a program may
-        // define modules whose initializers will never be reached by the main
-        // program (for instance when only an external subroutine uses them, or
-        // when a non-Fortran main calls into a Fortran library). Register a
-        // translation-unit startup initializer so each defining object file
-        // runs the initializers of the modules it defines, in dependency order,
-        // before main() starts.
+        // A translation unit without a program (in default mode or under
+        // --separate-compilation) may define modules whose initializers will
+        // never be reached by a Fortran main program (for instance when only an
+        // external subroutine uses them, or when a non-Fortran main calls into
+        // a Fortran library). Also, if `unit.m_global_init` already exists
+        // (e.g. for external-procedure DATA or saved coarrays), prepend the
+        // non-coarray module initializers so they run first, in dependency
+        // order, before main() starts.
         void wire_translation_unit(
                 const std::vector<std::string> &module_order) {
             std::vector<ASR::Function_t*> all_module_inits;
@@ -729,19 +751,7 @@ class GlobalInitWireVisitor {
                 for (ASR::Function_t *fn : all_module_inits) {
                     calls.push_back(call_of(tu_fn->m_symtab, fn, loc));
                 }
-                if (tu_fn->m_symtab->get_symbol(
-                        ASRUtils::global_init_guard_name) != nullptr) {
-                    ASRUtils::global_init_prepend_stmts(al, tu_fn, calls);
-                } else {
-                    Vec<ASR::stmt_t*> body;
-                    body.reserve(al, calls.size() + tu_fn->n_body);
-                    for (ASR::stmt_t *s : calls) body.push_back(al, s);
-                    for (size_t i = 0; i < tu_fn->n_body; i++) {
-                        body.push_back(al, tu_fn->m_body[i]);
-                    }
-                    tu_fn->m_body = body.p;
-                    tu_fn->n_body = body.size();
-                }
+                ASRUtils::global_init_prepend_stmts(al, tu_fn, calls);
                 return;
             }
 
@@ -875,9 +885,10 @@ void strip_run_once_guards(ASR::TranslationUnit_t &unit, Allocator &al,
 void pass_global_init_wire(Allocator &al, ASR::TranslationUnit_t &unit,
         const PassOptions &pass_options) {
     GlobalInitWireVisitor v(al, unit, pass_options.separate_compilation);
-    v.visit_TranslationUnit();
+    bool has_program = v.visit_TranslationUnit();
     if (pass_options.fast) {
-        strip_run_once_guards(unit, al, pass_options.separate_compilation);
+        strip_run_once_guards(unit, al,
+            pass_options.separate_compilation || !has_program);
     }
     PassUtils::UpdateDependenciesVisitor u(al);
     u.visit_TranslationUnit(unit);

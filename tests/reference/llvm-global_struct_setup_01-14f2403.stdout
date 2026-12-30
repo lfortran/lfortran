@@ -14,7 +14,20 @@ target datalayout = "..."
 @_lfortran_global_struct_members_setup_done = internal global i1 false
 @string_const_data.1 = private constant [3 x i8] c"abc"
 @string_const.2 = private global %string_descriptor { i8* getelementptr inbounds ([3 x i8], [3 x i8]* @string_const_data.1, i32 0, i32 0), i64 3 }
-@llvm.global_ctors = appending global [1 x { i32, void ()*, i8* }] [{ i32, void ()*, i8* } { i32 65534, void ()* @_lfortran_global_struct_members_setup, i8* null }]
+@llvm.global_ctors = appending global [2 x { i32, void ()*, i8* }] [{ i32, void ()*, i8* } { i32 65534, void ()* @_lfortran_global_struct_members_setup, i8* null }, { i32, void ()*, i8* } { i32 65535, void ()* @__lfortran_global_init_tu_global_struct_setup_01_m, i8* null }]
+
+define internal void @__lfortran_global_init_tu_global_struct_setup_01_m() {
+.entry:
+  call void @_lfortran_global_struct_members_setup()
+  call void @__module_24_global_struct_setup_01_m___lfortran_global_init_global_struct_setup_01_m()
+  br label %return
+
+return:                                           ; preds = %.entry
+  br label %FINALIZE_SYMTABLE___lfortran_global_init_tu_global_struct_setup_01_m
+
+FINALIZE_SYMTABLE___lfortran_global_init_tu_global_struct_setup_01_m: ; preds = %return
+  ret void
+}
 
 define internal void @__libasr_intent_out_reset_t(%global_struct_setup_01_m.t.3_class* %self) {
 .entry:
