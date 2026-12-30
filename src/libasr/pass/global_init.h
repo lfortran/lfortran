@@ -29,15 +29,22 @@ namespace LCompilers {
     // own initializer correct, which a target startup hook calls with no
     // ordering at all.
     //
-    // Nothing calls any of them twice in a single translation unit, so under
-    // `--fast` (without `--separate-compilation`) the guard is dropped and
-    // the body is the initialization statements themselves. Under separate
-    // compilation, each locally defined module's initializer first calls the
-    // initializers of the modules it depends on (in dependency order), a
-    // defining object file without a program wires its module initializers
-    // into the translation unit's startup hook so modules not `use`d by the
-    // main program are still initialized, and module guards are kept so any
-    // repeated call (across object files or from the program) is a no-op.
+    // Nothing calls any of them twice in a translation unit that has the
+    // program and all modules, so under `--fast` the guard is dropped there
+    // and the body is the initialization statements themselves. A translation
+    // unit without a program instead wires its module initializers into its
+    // startup hook, so modules that no main program `use`s are still
+    // initialized. There, and always under separate compilation, the
+    // initializer of a module first calls those of the modules it depends on
+    // (in dependency order), and module guards are kept so any repeated call
+    // (across object files or from the program) is a no-op.
+    //
+    // A large constant of a saved array, such as one from a DATA statement,
+    // costs its full size in the object file as static data. If it is zero
+    // but for a few runs of equal elements, an initializer assigns those
+    // instead. The array of a procedure or a block moves to the enclosing
+    // module, program or translation unit for that. Until this pass runs, the
+    // value is on the declaration like any other, whatever its size.
     //
     // The coarray runtime starts in main(), so an initializer that allocates
     // saved coarrays cannot run from a startup hook. With `--coarray`, the

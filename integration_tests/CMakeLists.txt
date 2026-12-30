@@ -5882,6 +5882,7 @@ RUN(NAME template_do_concurrent_01 LABELS llvm)
 RUN(NAME declaration_copy_01 LABELS gfortran llvm)
 RUN(NAME template_copy_order_01 LABELS llvm NO_STD_F23)
 RUN(NAME template_nested_vars_01 LABELS llvm)
+RUN(NAME template_data_large_01 LABELS llvm) # each instance has its own large DATA array
 
 RUN(NAME statement1 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc)
 
@@ -6944,6 +6945,7 @@ RUN(NAME data_large_saved_02 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenm
 RUN(NAME data_large_saved_03 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME data_large_saved_04 LABELS gfortran llvm) # static and startup values of one array
 RUN(NAME data_large_saved_05 LABELS gfortran llvm) # declarations that refer to the array
+RUN(NAME data_large_saved_06 LABELS gfortran llvm) # bounds beyond 32 bits, higher ranks, types and signed zeros
 RUN(NAME data_large_module_01 LABELS gfortran llvm EXTRAFILES data_large_module_01_mod.f90 data_large_module_01_ext.f90 EXTRA_ARGS --separate-compilation)
 RUN(NAME data_large_module_02 LABELS gfortran llvm EXTRAFILES data_large_module_02c.c EXTRA_ARGS --separate-compilation) # C main program
 
@@ -8986,6 +8988,7 @@ RUN(NAME coarrays_130 EXTRA_ARGS --coarray=true) # coindexed reference to an ass
 RUN(NAME coarrays_140 EXTRA_ARGS --coarray=true) # the bounds of an array coarray that do not fit in 4 bytes
 RUN(NAME coarrays_145 EXTRA_ARGS --coarray=true) # a coindexed reference to a saved coarray declared in a BLOCK
 RUN(NAME coarrays_146 EXTRA_ARGS --coarray=true --separate-compilation EXTRAFILES coarrays_146_m.f90 coarrays_146_ext.f90 NUM_IMAGES=2) # data of modules with saved coarrays that the program does not use
+RUN(NAME coarrays_147 EXTRA_ARGS --coarray=true NUM_IMAGES=2) # a large DATA array that is a saved coarray of a procedure
 
 # A GPU backend offloads every `do concurrent` (see doc/src/gpu_offloading.md).
 # A loop that uses a construct on the unsupported list of the device -- a

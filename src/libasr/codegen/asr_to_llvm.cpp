@@ -675,8 +675,8 @@ private:
 
         if (ASR::is_a<ASR::Var_t>(*expr)) {
             ASR::Var_t* v = ASR::down_cast<ASR::Var_t>(expr);
-            std::string name = ASRUtils::symbol_name(
-                ASRUtils::symbol_get_past_external(v->m_v));
+            std::string name = ASRUtils::source_variable_name(
+                ASRUtils::symbol_name(ASRUtils::symbol_get_past_external(v->m_v)));
             // A temporary an ASR pass introduced does not appear in the user's
             // source, so leave the message unnamed rather than print it.
             if (ASRUtils::is_compiler_generated_name(name)) {
@@ -7711,7 +7711,7 @@ public:
         std::string array_name;
         if( ASR::is_a<ASR::Var_t>(*x.m_v) ) {
             v = ASRUtils::EXPR2VAR(x.m_v);
-            array_name = v->m_name;
+            array_name = ASRUtils::source_variable_name(v->m_name);
             uint64_t v_h = get_hash((ASR::asr_t*)v);
             if (v->m_intent == ASRUtils::intent_in) {
                 is_intent_in = true;
@@ -41954,6 +41954,7 @@ Result<std::unique_ptr<LLVMModule>> asr_to_llvm(ASR::TranslationUnit_t &asr,
     co.po.skip_optimization_func_instantiation = skip_optimization_func_instantiation;
     co.po.skip_bodies_defined_elsewhere = true;
     co.po.static_saved_arrays = true;
+    co.po.startup_initializer = true;
     pass_manager.rtlib = co.rtlib;
     auto t1 = std::chrono::high_resolution_clock::now();
     // A pass reports a hard error by adding it to the diagnostics, so the

@@ -3536,16 +3536,6 @@ public:
     // allocated exclusively by DATA statements in this visitor and safe to
     // update in place in O(1) per element.
     std::unordered_set<ASR::Variable_t*> data_owned_array_constants;
-    // Large (> 1 MB) DATA arrays of procedures and BLOCKs whose backing
-    // storage is hoisted to a private static variable in the enclosing
-    // Module/Program/TranslationUnit so they are initialized once at startup
-    // (before main() / before any thread or ENTRY runs) instead of inline.
-    std::map<ASR::Variable_t*, ASR::Variable_t*> hoisted_data_vars;
-    // Runtime DATA initialization statements collected per enclosing program
-    // unit (Module_t*, Program_t*, or TranslationUnit_t*), finalized at the
-    // end of BodyVisitor::visit_TranslationUnit.
-    std::map<ASR::asr_t*, std::vector<ASR::stmt_t*>> unit_data_runtime_stmts;
-    std::vector<ASR::asr_t*> unit_data_runtime_order;
 
     struct DataStmtValueScope {
         CommonVisitor &v;
@@ -7273,262 +7263,33 @@ public:
         return total_size * elem_bytes;
     }
 
-    // Enclosing Module_t, Program_t, or TranslationUnit_t that owns startup
-    // initialization for a DATA variable `v` declared in a procedure or BLOCK.
-    ASR::asr_t* enclosing_data_init_unit(ASR::Variable_t* v) {
-        if (!v || !v->m_parent_symtab) return nullptr;
-        SymbolTable* s = v->m_parent_symtab->parent;
-        while (s != nullptr) {
-            if (s->asr_owner != nullptr) {
-                if (ASR::is_a<ASR::unit_t>(*s->asr_owner)) {
-                    return s->asr_owner;
-                }
-                if (ASR::is_a<ASR::symbol_t>(*s->asr_owner)) {
-                    ASR::symbol_t* sym = ASR::down_cast<ASR::symbol_t>(s->asr_owner);
-                    if (ASR::is_a<ASR::Module_t>(*sym)
-                            || ASR::is_a<ASR::Program_t>(*sym)) {
-                        return s->asr_owner;
-                    }
-                }
-            }
-            s = s->parent;
-        }
-        return nullptr;
-    }
-
-    bool is_equivalence_variable(ASR::Variable_t* v) const {
-        if (equivalence_aliases.count(v) > 0) return true;
-        for (const auto &kv : equivalence_aliases) {
-            if (kv.second.storage == v) return true;
-        }
-        return false;
-    }
-
-    static bool is_referenced_in_namelist(const SymbolTable* scope,
-            ASR::symbol_t* target) {
-        if (!scope) return false;
-        for (const auto &item : scope->get_scope()) {
-            if (ASR::is_a<ASR::Namelist_t>(*item.second)) {
-                ASR::Namelist_t* nml = ASR::down_cast<ASR::Namelist_t>(item.second);
-                for (size_t i = 0; i < nml->n_var_list; i++) {
-                    if (nml->m_var_list[i] == target) return true;
-                }
-            } else if (ASR::is_a<ASR::Function_t>(*item.second)
-                    || ASR::is_a<ASR::Block_t>(*item.second)) {
-                if (is_referenced_in_namelist(
-                        ASRUtils::symbol_symtab(item.second), target)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
     // Whether a DATA-initialized array `v` exceeds MAX_STATIC_DATA_ARRAY_BYTES
-    // and should be kept zero-initialized in `.bss` and initialized at startup
-    // (in the enclosing Module/Program/TranslationUnit initializer) rather than
-    // materialized into a huge static `.data` array.
+    // and should be kept zero-initialized in `.bss` and initialized at runtime
+    // rather than materialized into a huge static `.data` array. Only the body
+    // of the main program is known to run once, in one thread, from its start.
+    // A procedure can be entered by several threads at a time, through ENTRY,
+    // or branch past the DATA statement. A module can be used where no main
+    // program runs: by a C program or a library. So their arrays get their
+    // values as constants, which the `global_init` pass assigns at startup
+    // when that costs less than static data.
     bool should_runtime_init_large_data_array(ASR::Variable_t* v) {
         if (!v || in_block_data || v->m_common_block != nullptr
-                || v->m_intent != ASR::intentType::Local
                 || v->m_storage == ASR::storage_typeType::Parameter
                 || v->m_storage == ASR::storage_typeType::Threadprivate
                 || v->m_abi == ASR::abiType::BindC
                 || ASR::is_a<ASR::Pointer_t>(*v->m_type)
-                || is_equivalence_variable(v)
+                || equivalence_aliases.count(v) > 0
                 || current_body == nullptr) {
             return false;
         }
         ASR::symbol_t* owner = ASRUtils::get_asr_owner(&v->base);
-        if (!owner || !(ASR::is_a<ASR::Program_t>(*owner)
-                || ASR::is_a<ASR::Module_t>(*owner)
-                || ASR::is_a<ASR::Function_t>(*owner)
-                || ASR::is_a<ASR::Block_t>(*owner))) {
+        if (!owner || !ASR::is_a<ASR::Program_t>(*owner)) {
             return false;
         }
         if (v->m_value != nullptr) {
             return false;
         }
-        if (data_array_byte_size(v->m_type) <= MAX_STATIC_DATA_ARRAY_BYTES) {
-            return false;
-        }
-        if (ASR::is_a<ASR::Function_t>(*owner) || ASR::is_a<ASR::Block_t>(*owner)) {
-            if (is_referenced_in_namelist(v->m_parent_symtab, &v->base)) {
-                return false;
-            }
-            ASR::Array_t* arr = ASR::down_cast<ASR::Array_t>(v->m_type);
-            for (size_t d = 0; d < arr->n_dims; d++) {
-                int64_t val = 0;
-                if (arr->m_dims[d].m_start
-                        && !extract_data_bound(arr->m_dims[d].m_start, val)) {
-                    return false;
-                }
-                if (!arr->m_dims[d].m_length
-                        || !extract_data_bound(arr->m_dims[d].m_length, val)) {
-                    return false;
-                }
-            }
-            if (enclosing_data_init_unit(v) == nullptr) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    ASR::ttype_t* make_constant_bounds_array_type(ASR::ttype_t* arr_ttype,
-            const Location& loc) {
-        ASR::Array_t* arr = ASR::down_cast<ASR::Array_t>(arr_ttype);
-        ASR::ttype_t* int_t = ASRUtils::TYPE(ASR::make_Integer_t(
-            al, loc, compiler_options.po.default_integer_kind));
-        ASR::ttype_t* elem_type = arr->m_type;
-        if (ASR::is_a<ASR::String_t>(*elem_type)) {
-            ASR::String_t* str_t = ASR::down_cast<ASR::String_t>(elem_type);
-            if (str_t->m_len) {
-                if (ASR::expr_t* cv = ASRUtils::expr_value(str_t->m_len)) {
-                    if (cv != str_t->m_len) {
-                        elem_type = ASRUtils::TYPE(ASR::make_String_t(
-                            al, loc, str_t->m_kind, cv,
-                            str_t->m_len_kind, str_t->m_physical_type));
-                    }
-                }
-            }
-        }
-        Vec<ASR::dimension_t> dims;
-        dims.reserve(al, arr->n_dims);
-        for (size_t d = 0; d < arr->n_dims; d++) {
-            ASR::dimension_t dim;
-            dim.loc = arr->m_dims[d].loc;
-            int64_t lb = 1;
-            if (arr->m_dims[d].m_start) {
-                if (extract_data_bound(arr->m_dims[d].m_start, lb)) {
-                    dim.m_start = ASRUtils::EXPR(
-                        ASR::make_IntegerConstant_t(al, dim.loc, lb, int_t));
-                } else {
-                    dim.m_start = arr->m_dims[d].m_start;
-                }
-            } else {
-                dim.m_start = nullptr;
-            }
-            int64_t len = 0;
-            if (arr->m_dims[d].m_length
-                    && extract_data_bound(arr->m_dims[d].m_length, len)) {
-                dim.m_length = ASRUtils::EXPR(
-                    ASR::make_IntegerConstant_t(al, dim.loc, len, int_t));
-            } else {
-                dim.m_length = arr->m_dims[d].m_length;
-            }
-            dims.push_back(al, dim);
-        }
-        return ASRUtils::TYPE(ASR::make_Array_t(
-            al, loc, elem_type, dims.p, dims.size(), arr->m_physical_type,
-            arr->m_memory_space));
-    }
-
-    ASR::Variable_t* get_or_create_hoisted_data_var(ASR::Variable_t* v,
-            const Location& loc) {
-        auto it = hoisted_data_vars.find(v);
-        if (it != hoisted_data_vars.end()) {
-            return it->second;
-        }
-        ASR::asr_t* enclosing = enclosing_data_init_unit(v);
-        LCOMPILERS_ASSERT(enclosing != nullptr);
-        SymbolTable* enclosing_symtab = ASR::is_a<ASR::unit_t>(*enclosing)
-            ? ASR::down_cast2<ASR::TranslationUnit_t>(enclosing)->m_symtab
-            : ASRUtils::symbol_symtab(ASR::down_cast<ASR::symbol_t>(enclosing));
-        std::string backing_name = enclosing_symtab->get_unique_name(
-            "__lcompilers_data_" + std::string(v->m_name), false);
-        ASR::ttype_t* const_type = make_constant_bounds_array_type(v->m_type, loc);
-        ASR::asr_t* backing_asr = ASRUtils::make_Variable_t_util(al, loc,
-            enclosing_symtab, s2c(al, backing_name), nullptr, 0,
-            ASR::intentType::Local, nullptr, nullptr,
-            // DATA gave `v` the save attribute, and its storage keeps it here:
-            // a later DATA statement can still give it a static initial value,
-            // which without the attribute would be assigned on entry to a body.
-            ASR::storage_typeType::Save, const_type,
-            nullptr, ASR::abiType::Source, ASR::accessType::Private,
-            ASR::presenceType::Required, false);
-        ASR::symbol_t* backing_sym = ASR::down_cast<ASR::symbol_t>(backing_asr);
-        enclosing_symtab->add_symbol(backing_name, backing_sym);
-        ASR::Variable_t* backing_v = ASR::down_cast<ASR::Variable_t>(backing_sym);
-        hoisted_data_vars[v] = backing_v;
-        return backing_v;
-    }
-
-    void append_unit_data_runtime_stmts(ASR::asr_t* owner,
-            const std::vector<ASR::stmt_t*>& stmts) {
-        if (stmts.empty()) return;
-        auto &vec = unit_data_runtime_stmts[owner];
-        if (vec.empty()) {
-            unit_data_runtime_order.push_back(owner);
-        }
-        vec.insert(vec.end(), stmts.begin(), stmts.end());
-    }
-
-    // Rewrites a runtime DATA initialization statement emitted for a local
-    // procedure/BLOCK array `orig_v` so it targets `backing_v` and folds any
-    // local-parameter expressions in subscripts/bounds/RHS to their constant
-    // values, leaving zero references to local symbols.
-    void rewrite_data_init_stmt_for_backing_var(ASR::stmt_t* stmt,
-            ASR::Variable_t* orig_v, ASR::Variable_t* backing_v) {
-        struct Rewriter : public ASR::BaseWalkVisitor<Rewriter> {
-            CommonVisitor& parent;
-            ASR::Variable_t* orig_v;
-            ASR::Variable_t* backing_v;
-            Rewriter(CommonVisitor& p, ASR::Variable_t* o, ASR::Variable_t* b)
-                : parent(p), orig_v(o), backing_v(b) {}
-            static void fold_if_const(ASR::expr_t*& e) {
-                if (!e) return;
-                if (ASR::expr_t* cv = ASRUtils::expr_value(e)) {
-                    if (cv != e) e = cv;
-                }
-            }
-            void visit_Var(const ASR::Var_t& x) {
-                if (x.m_v == &orig_v->base) {
-                    const_cast<ASR::Var_t&>(x).m_v = &backing_v->base;
-                }
-            }
-            void visit_ArrayItem(const ASR::ArrayItem_t& x) {
-                ASR::ArrayItem_t& item = const_cast<ASR::ArrayItem_t&>(x);
-                this->visit_expr(*item.m_v);
-                for (size_t i = 0; i < item.n_args; i++) {
-                    fold_if_const(item.m_args[i].m_left);
-                    fold_if_const(item.m_args[i].m_right);
-                    fold_if_const(item.m_args[i].m_step);
-                }
-            }
-            void visit_ArraySection(const ASR::ArraySection_t& x) {
-                ASR::ArraySection_t& sec = const_cast<ASR::ArraySection_t&>(x);
-                this->visit_expr(*sec.m_v);
-                for (size_t i = 0; i < sec.n_args; i++) {
-                    fold_if_const(sec.m_args[i].m_left);
-                    fold_if_const(sec.m_args[i].m_right);
-                    fold_if_const(sec.m_args[i].m_step);
-                }
-                if (ASR::is_a<ASR::Array_t>(*sec.m_type)) {
-                    sec.m_type = parent.make_constant_bounds_array_type(
-                        sec.m_type, sec.base.base.loc);
-                }
-            }
-            void visit_ArrayBroadcast(const ASR::ArrayBroadcast_t& x) {
-                ASR::ArrayBroadcast_t& bc = const_cast<ASR::ArrayBroadcast_t&>(x);
-                fold_if_const(bc.m_array);
-                this->visit_expr(*bc.m_array);
-                if (ASR::is_a<ASR::Array_t>(*bc.m_type)) {
-                    bc.m_type = parent.make_constant_bounds_array_type(
-                        bc.m_type, bc.base.base.loc);
-                }
-            }
-            void visit_Assignment(const ASR::Assignment_t& x) {
-                ASR::Assignment_t& a = const_cast<ASR::Assignment_t&>(x);
-                this->visit_expr(*a.m_target);
-                if (!ASR::is_a<ASR::ArrayBroadcast_t>(*a.m_value)) {
-                    fold_if_const(a.m_value);
-                }
-                this->visit_expr(*a.m_value);
-            }
-        };
-        Rewriter r(*this, orig_v, backing_v);
-        r.visit_stmt(*stmt);
+        return data_array_byte_size(v->m_type) > MAX_STATIC_DATA_ARRAY_BYTES;
     }
 
     void ensure_data_save_storage(ASR::Variable_t* v) {
@@ -7539,31 +7300,14 @@ public:
         }
     }
 
-    // Appends runtime DATA initialization statements to the enclosing unit's
-    // startup initializer (for large > 1 MB module/procedure/BLOCK arrays), or
-    // to `current_body` (for main program or small/EQUIVALENCE saved locals).
+    // Appends runtime DATA initialization statements to `current_body`.
+    // For a SAVE local of a procedure or BLOCK, wraps them in a one-time
+    // guard so initialization runs only on first entry.
     void push_data_runtime_stmts(ASR::Variable_t* v,
             const std::vector<ASR::stmt_t*>& stmts, const Location& loc) {
         if (stmts.empty()) return;
         LCOMPILERS_ASSERT(current_body != nullptr);
         ASR::symbol_t* owner = v ? ASRUtils::get_asr_owner(&v->base) : nullptr;
-        if (owner && ASR::is_a<ASR::Module_t>(*owner)) {
-            if (should_runtime_init_large_data_array(v)) {
-                append_unit_data_runtime_stmts((ASR::asr_t*)owner, stmts);
-            }
-            return;
-        }
-        if (v && is_data_saved_local_owner(owner)
-                && (hoisted_data_vars.count(v) > 0
-                    || should_runtime_init_large_data_array(v))) {
-            ASR::Variable_t* backing_v = get_or_create_hoisted_data_var(v, loc);
-            ASR::asr_t* enclosing = enclosing_data_init_unit(v);
-            for (ASR::stmt_t* s : stmts) {
-                rewrite_data_init_stmt_for_backing_var(s, v, backing_v);
-            }
-            append_unit_data_runtime_stmts(enclosing, stmts);
-            return;
-        }
         if (v && v->m_storage == ASR::storage_typeType::Save
                 && is_data_saved_local_owner(owner)) {
             ASR::ttype_t* log_type = ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4));
@@ -8411,7 +8155,6 @@ public:
     // order encountered.
     struct DataModuleArrayValues {
         std::vector<ASR::expr_t*> values;
-        std::vector<ASR::expr_t*> targets;
         std::vector<int64_t> indices;
     };
 
@@ -8629,7 +8372,6 @@ public:
                                 module_elements->arrays.push_back(target_var);
                             }
                             arr_vals.values.push_back(expression_value);
-                            arr_vals.targets.push_back(duplicatedExpr);
                             arr_vals.indices.push_back(flat);
                         }
                     } else {
@@ -8700,21 +8442,7 @@ public:
                         elements.push_back({arr_vals.indices[k],
                             arr_vals.values[k]});
                     }
-                    if (!set_data_array_elements_value(v2, elements, data_stmt.base.base.loc)
-                            && should_runtime_init_large_data_array(v2)) {
-                        std::vector<ASR::stmt_t*> stmts;
-                        stmts.reserve(arr_vals.values.size());
-                        for (size_t k = 0; k < arr_vals.values.size(); k++) {
-                            ASR::expr_t* target = arr_vals.targets[k];
-                            ASR::expr_t* rhs = arr_vals.values[k];
-                            ASRUtils::make_ArrayBroadcast_t_util(al,
-                                data_stmt.base.base.loc, target, rhs);
-                            stmts.push_back(ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
-                                al, data_stmt.base.base.loc, target, rhs, nullptr,
-                                compiler_options.po.realloc_lhs_arrays, false)));
-                        }
-                        push_data_runtime_stmts(v2, stmts, data_stmt.base.base.loc);
-                    }
+                    set_data_array_elements_value(v2, elements, data_stmt.base.base.loc);
                 } else {
                     // Fallback: 1D ArrayConstructor sized to collected values.
                     // Used when we can't compute flat indices or array bounds
@@ -8983,9 +8711,8 @@ public:
     // elements of a large array are to be assigned at runtime.
     bool set_data_array_elements_value(ASR::Variable_t* arr_var,
             const std::vector<std::pair<int64_t, ASR::expr_t*>> &elements,
-            const Location &loc, bool allow_runtime_init = true) {
-        if (allow_runtime_init
-                && elements.size() <= MAX_RUNTIME_DATA_ASSIGNMENTS
+            const Location &loc) {
+        if (elements.size() <= MAX_RUNTIME_DATA_ASSIGNMENTS
                 && should_runtime_init_large_data_array(arr_var)) {
             ensure_data_save_storage(arr_var);
             return false;
@@ -11747,7 +11474,7 @@ public:
         }
         if (!ASRUtils::is_array(v.m_type)) {
             set_data_initial_value(&v, elements[0].second);
-        } else if (!set_data_array_elements_value(&v, elements, loc, false)) {
+        } else if (!set_data_array_elements_value(&v, elements, loc)) {
             equivalence_initial_value_error(v);
         }
     }

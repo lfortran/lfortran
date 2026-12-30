@@ -6,6 +6,7 @@
 #include <libasr/pass/global_init.h>
 #include <libasr/pass/pass_utils.h>
 
+#include <cstring>
 #include <map>
 #include <set>
 #include <string>
@@ -238,6 +239,75 @@ class StructInitializer: public ASR::BaseExprReplacer<StructInitializer> {
     }
 };
 
+// A large array whose initial value is a constant is costly to lay out as
+// static data: the constant is written to the object file and the executable in
+// full. When its elements are zero except for a few runs of equal ones, those
+// runs can be assigned at startup instead, and the array takes no space in the
+// file.
+struct ConstantRuns {
+    // An array up to this size keeps its static value.
+    static constexpr int64_t max_static_bytes = 1024 * 1024;
+    // With more runs, a static value costs less than the assignments.
+    static constexpr size_t max_runs = 1024;
+
+    ASR::ArrayConstant_t *constant = nullptr;
+    int64_t n_elements = 0;
+    // First and last element (from 0, in array element order) of every run of
+    // equal elements that are not zero
+    std::vector<std::pair<int64_t, int64_t>> runs;
+
+    // Whether `v` is such an array. Fills in the members if it is.
+    bool analyze(const ASR::Variable_t &v) {
+        if (v.m_value == nullptr || v.m_symbolic_value == nullptr
+                || !ASR::is_a<ASR::ArrayConstant_t>(*v.m_value)
+                || !ASR::is_a<ASR::Array_t>(*v.m_type)) return false;
+        constant = ASR::down_cast<ASR::ArrayConstant_t>(v.m_value);
+        if (constant->m_n_data <= max_static_bytes
+                || constant->m_storage_format != ASR::arraystorageType::ColMajor) {
+            return false;
+        }
+        ASR::ttype_t *type = ASRUtils::type_get_past_array(v.m_type);
+        if (!(ASR::is_a<ASR::Integer_t>(*type)
+                || ASR::is_a<ASR::UnsignedInteger_t>(*type)
+                || ASR::is_a<ASR::Real_t>(*type)
+                || ASR::is_a<ASR::Complex_t>(*type)
+                || ASR::is_a<ASR::Logical_t>(*type))
+                || !ASRUtils::check_equal_type(type,
+                    ASRUtils::type_get_past_array(constant->m_type),
+                    nullptr, nullptr)) return false;
+        n_elements = ASRUtils::get_fixed_size_of_array(v.m_type);
+        if (n_elements <= 0 || n_elements
+                    != ASRUtils::get_fixed_size_of_array(constant->m_type)
+                || constant->m_n_data % n_elements != 0) return false;
+        ASR::Array_t *array = ASR::down_cast<ASR::Array_t>(v.m_type);
+        for (size_t i = 0; i < array->n_dims; i++) {
+            int64_t bound;
+            if (array->m_dims[i].m_start == nullptr
+                    || array->m_dims[i].m_length == nullptr) return false;
+            if (!ASRUtils::extract_value(ASRUtils::expr_value(
+                    array->m_dims[i].m_start), bound)
+                || !ASRUtils::extract_value(ASRUtils::expr_value(
+                    array->m_dims[i].m_length), bound)) return false;
+        }
+
+        // Compare the representation, so that -0.0 is not taken for zero
+        const size_t size = constant->m_n_data / n_elements;
+        const char *data = static_cast<const char*>(constant->m_data);
+        const std::vector<char> zero(size, 0);
+        for (int64_t i = 0; i < n_elements; ) {
+            int64_t j = i + 1;
+            while (j < n_elements
+                    && std::memcmp(data + i*size, data + j*size, size) == 0) j++;
+            if (std::memcmp(data + i*size, zero.data(), size) != 0) {
+                if (runs.size() == max_runs) return false;
+                runs.push_back({i, j - 1});
+            }
+            i = j;
+        }
+        return true;
+    }
+};
+
 class GlobalInitVisitor {
 
     private:
@@ -251,6 +321,12 @@ class GlobalInitVisitor {
         // Whether the `coarray` pass runs, which allocates the saved coarrays
         // of a module in its initializer.
         bool coarray;
+        // Whether large constants of saved arrays are assigned at startup
+        // (see `ConstantRuns`), which takes a code generator that runs the
+        // initializer of the translation unit then.
+        bool startup_constants;
+        // The initializer of each module for what involves no coarray
+        std::map<ASR::Module_t*, ASR::Function_t*> coarray_free_inits;
 
     public:
 
@@ -258,7 +334,20 @@ class GlobalInitVisitor {
                 const PassOptions &pass_options):
             al(al_), unit(unit_),
             separate_compilation(pass_options.separate_compilation),
-            coarray(pass_options.coarray) {}
+            coarray(pass_options.coarray),
+            startup_constants(pass_options.startup_initializer) {}
+
+        // Whether the constant initial value of the saved array `v` is
+        // assigned at startup. C code can read a BIND(C) variable without
+        // any of ours running, every thread has a threadprivate variable of
+        // its own, and the storage of a coarray belongs to its runtime.
+        bool is_startup_constant(const ASR::Variable_t &v) {
+            return startup_constants && ASRUtils::has_own_storage(v)
+                && (v.m_storage == ASR::storage_typeType::Save
+                    || v.m_storage == ASR::storage_typeType::Default)
+                && v.m_abi == ASR::abiType::Source && v.n_codims == 0
+                && ConstantRuns().analyze(v);
+        }
 
         // A declaration initializer that no target can lay out as static data
         // and that therefore has to be assigned by executable statements.
@@ -274,6 +363,9 @@ class GlobalInitVisitor {
             // symbolic_value of a HostAssociated variable designates the
             // host variable it stands for.
             if (!ASRUtils::has_own_storage(v)) return false;
+            // The one of a procedure or a block is moved out of it, see
+            // `move_startup_constants`.
+            if (!local && is_startup_constant(v)) return true;
             ASR::expr_t *init = v.m_symbolic_value;
             // A pointer association whose target has a link-time address is
             // laid out by the backend as the variable's own initializer, so
@@ -371,13 +463,69 @@ class GlobalInitVisitor {
                     v.m_symbolic_value);
         }
 
+        // The element of `v` at `offset` (from 0, in array element order)
+        ASR::expr_t* element_at(ASR::Variable_t *v, ASR::expr_t *offset) {
+            const Location &loc = v->base.base.loc;
+            ASRUtils::ASRBuilder b(al, loc);
+            ASR::Array_t *array = ASR::down_cast<ASR::Array_t>(v->m_type);
+            std::vector<ASR::expr_t*> subscripts;
+            for (size_t i = 0; i < array->n_dims; i++) {
+                int64_t start = 1, length = 1;
+                ASRUtils::extract_value(ASRUtils::expr_value(
+                    array->m_dims[i].m_start), start);
+                ASRUtils::extract_value(ASRUtils::expr_value(
+                    array->m_dims[i].m_length), length);
+                ASR::expr_t *index = offset;
+                if (i + 1 < array->n_dims) {
+                    // offset - (offset / length) * length
+                    offset = b.Div(index, b.i64(length));
+                    index = b.Sub(index, b.Mul(offset, b.i64(length)));
+                }
+                subscripts.push_back(b.Add(index, b.i64(start)));
+            }
+            return b.ArrayItem_01(ASRUtils::EXPR(ASR::make_Var_t(
+                al, loc, &v->base)), subscripts);
+        }
+
+        // Append the assignments of `value` to `stmts`, which belong to the
+        // procedure of scope `scope`.
+        void assign_runs(ASR::Variable_t *v, const ConstantRuns &value,
+                SymbolTable *scope, Vec<ASR::stmt_t*> &stmts) {
+            const Location &loc = v->base.base.loc;
+            ASRUtils::ASRBuilder b(al, loc);
+            ASR::expr_t *index = nullptr;
+            for (const auto &run : value.runs) {
+                ASR::expr_t *element = ASRUtils::fetch_ArrayConstant_value(al,
+                    value.constant, run.first);
+                if (run.first == run.second) {
+                    stmts.push_back(al, b.Assignment(
+                        element_at(v, b.i64(run.first)), element));
+                    continue;
+                }
+                if (index == nullptr) {
+                    std::string name = scope->get_unique_name(
+                        "__lfortran_global_init_i", false);
+                    index = b.Variable(scope, name, ASRUtils::TYPE(
+                        ASR::make_Integer_t(al, loc, 8)), ASR::intentType::Local);
+                }
+                stmts.push_back(al, b.DoLoop(index, b.i64(run.first),
+                    b.i64(run.second), {b.Assignment(element_at(v, index),
+                        element)}));
+            }
+        }
+
         // Take the declaration initializer off `v` and append the statements
-        // that replace it to `stmts`.
-        void take_initializer(ASR::Variable_t *v, Vec<ASR::stmt_t*> &stmts) {
+        // that replace it to `stmts`, which belong to a procedure or block of
+        // scope `scope`.
+        void take_initializer(ASR::Variable_t *v, SymbolTable *scope,
+                Vec<ASR::stmt_t*> &stmts) {
             const Location &loc = v->base.base.loc;
             ASR::expr_t *target = ASRUtils::EXPR(ASR::make_Var_t(
                 al, loc, &v->base));
-            if (is_pointer_initializer(*v)) {
+            ConstantRuns value;
+            if (startup_constants && value.analyze(*v)) {
+                assign_runs(v, value, scope, stmts);
+            } else if (is_pointer_initializer(*v)) {
                 stmts.push_back(al, ASRUtils::STMT(ASRUtils::make_Associate_t_util(
                     al, loc, target, v->m_symbolic_value)));
             } else if (ASR::is_a<ASR::StructConstructor_t>(*v->m_symbolic_value)) {
@@ -421,24 +569,8 @@ class GlobalInitVisitor {
             }
         }
 
-        // Move every declaration initializer of `owner`'s scope that needs
-        // executable code into `owner`'s initializer.
-        void lower_scope(ASR::asr_t *owner, SymbolTable *scope) {
-            ASR::Function_t *fn = nullptr;
-            for (ASR::Variable_t *v : runtime_init_vars(scope)) {
-                if (fn == nullptr) {
-                    fn = ASRUtils::get_or_create_global_init(al, unit, owner);
-                }
-                Vec<ASR::stmt_t*> stmts;
-                stmts.reserve(al, 1);
-                take_initializer(v, stmts);
-                for (ASR::stmt_t *stmt : stmts) {
-                    ASRUtils::global_init_append_stmt(al, fn, stmt);
-                }
-            }
-        }
-
-        static bool refers_to_coarray(const ASR::stmt_t &stmt) {
+        // Whether `v` is a coarray, or its initializer refers to one.
+        static bool involves_coarray(const ASR::Variable_t &v) {
             struct Finder : public ASR::BaseWalkVisitor<Finder> {
                 bool found = false;
                 void visit_Var(const ASR::Var_t &x) {
@@ -450,37 +582,144 @@ class GlobalInitVisitor {
                     ASR::BaseWalkVisitor<Finder>::visit_StructInstanceMember(x);
                 }
             };
+            if (v.n_codims > 0) return true;
             Finder finder;
-            finder.visit_stmt(stmt);
+            finder.visit_expr(*v.m_symbolic_value);
             return finder.found;
         }
 
+        // The initializer of `owner` that assigns the initial value of `v`.
+        //
         // The coarray runtime starts in main(), and the initializer of a
         // module that needs it cannot run before. Whatever does not involve a
         // coarray must not wait for that: a program that does not use the
-        // module never calls its initializer. Move it to an initializer of
+        // module never calls its initializer. So it gets an initializer of
         // its own, which the module's calls and which can also run at startup
         // (see `GlobalInitWireVisitor::add_startup_inits`).
-        void separate_coarray_free_init(ASR::Module_t *m) {
-            ASR::Function_t *fn = global_init_of(&m->base);
-            if (fn == nullptr || fn->n_body == 0) return;
-            ASR::If_t *guard = ASRUtils::guard_of(fn);
-            std::vector<ASR::stmt_t*> coarray_free, rest;
-            for (size_t i = 1; i < guard->n_body; i++) {
-                (refers_to_coarray(*guard->m_body[i]) ? rest : coarray_free)
-                    .push_back(guard->m_body[i]);
+        ASR::Function_t* initializer_for(ASR::asr_t *owner,
+                const ASR::Variable_t &v) {
+            ASR::Function_t *fn = ASRUtils::get_or_create_global_init(al, unit,
+                owner);
+            if (!coarray || owner == (ASR::asr_t*)&unit
+                    || !ASR::is_a<ASR::Module_t>(
+                        *ASR::down_cast<ASR::symbol_t>(owner))
+                    || involves_coarray(v)) return fn;
+            ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(
+                ASR::down_cast<ASR::symbol_t>(owner));
+            ASR::Function_t *&free_fn = coarray_free_inits[m];
+            if (free_fn == nullptr) {
+                free_fn = ASRUtils::create_initializer(al, unit, owner,
+                    std::string("coarray_free_") + m->m_name, false);
+                ASRUtils::global_init_prepend_stmts(al, fn, {ASRUtils::STMT(
+                    ASRUtils::make_SubroutineCall_t_util(al, m->base.base.loc,
+                        &free_fn->base, &free_fn->base, nullptr, 0, nullptr,
+                        nullptr, false))});
             }
-            if (coarray_free.empty()) return;
-            ASR::Function_t *free_fn = ASRUtils::create_initializer(al, unit,
-                (ASR::asr_t*)&m->base,
-                std::string("coarray_free_") + m->m_name, false);
-            ASRUtils::global_init_prepend_stmts(al, free_fn, coarray_free);
-            guard->n_body = 1;
-            rest.insert(rest.begin(), ASRUtils::STMT(
-                ASRUtils::make_SubroutineCall_t_util(al, m->base.base.loc,
-                    &free_fn->base, &free_fn->base, nullptr, 0, nullptr,
-                    nullptr, false)));
-            ASRUtils::global_init_prepend_stmts(al, fn, rest);
+            return free_fn;
+        }
+
+        // Move the declaration initializer of `v` into an initializer of
+        // `owner`.
+        void lower_variable(ASR::asr_t *owner, ASR::Variable_t *v) {
+            ASR::Function_t *fn = initializer_for(owner, *v);
+            Vec<ASR::stmt_t*> stmts;
+            stmts.reserve(al, 1);
+            take_initializer(v, fn->m_symtab, stmts);
+            for (ASR::stmt_t *stmt : stmts) {
+                ASRUtils::global_init_append_stmt(al, fn, stmt);
+            }
+        }
+
+        // Move every declaration initializer of `owner`'s scope that needs
+        // executable code into `owner`'s initializer.
+        void lower_scope(ASR::asr_t *owner, SymbolTable *scope) {
+            for (ASR::Variable_t *v : runtime_init_vars(scope)) {
+                lower_variable(owner, v);
+            }
+        }
+
+        // Replace the bounds of the type of `v`, which can name constants of
+        // the scope it is declared in, by their values.
+        void fold_bounds(ASR::Variable_t *v) {
+            ASR::Array_t *array = ASR::down_cast<ASR::Array_t>(v->m_type);
+            Vec<ASR::dimension_t> dims;
+            dims.reserve(al, array->n_dims);
+            for (size_t i = 0; i < array->n_dims; i++) {
+                ASR::dimension_t dim = array->m_dims[i];
+                dim.m_start = ASRUtils::expr_value(dim.m_start);
+                dim.m_length = ASRUtils::expr_value(dim.m_length);
+                dims.push_back(al, dim);
+            }
+            v->m_type = ASRUtils::TYPE(ASR::make_Array_t(al,
+                array->base.base.loc, array->m_type, dims.p, dims.n,
+                array->m_physical_type, array->m_memory_space));
+        }
+
+        // The declarations in `scope`, and in the scopes nested in it, that
+        // name a variable of `moved` in their dependencies, such as a named
+        // constant `size(a)`, get its new name.
+        void update_dependencies(SymbolTable *scope,
+                const std::set<std::string> &moved) {
+            for (auto &item : scope->get_scope()) {
+                if (ASR::is_a<ASR::Variable_t>(*item.second)) {
+                    ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(
+                        item.second);
+                    bool stale = false;
+                    for (size_t i = 0; i < v->n_dependencies; i++) {
+                        stale = stale || moved.count(v->m_dependencies[i]) > 0;
+                    }
+                    if (!stale) continue;
+                    SetChar deps;
+                    deps.reserve(al, 1);
+                    ASRUtils::collect_variable_dependencies(al, deps, v->m_type,
+                        v->m_symbolic_value, v->m_value, v->m_name);
+                    v->m_dependencies = deps.p;
+                    v->n_dependencies = deps.size();
+                } else if (SymbolTable *nested
+                        = ASRUtils::symbol_symtab(item.second)) {
+                    update_dependencies(nested, moved);
+                }
+            }
+        }
+
+        // A large constant of a saved array of a procedure or a block is
+        // assigned at startup too. The procedure cannot do that when it is
+        // entered: several threads can be in it at a time, and the assignment
+        // could take long. The initializer of the enclosing unit `owner` does
+        // it, which has to see the array, so the variable itself moves to the
+        // scope of `owner`. Every reference to it stays valid.
+        void move_startup_constants(ASR::asr_t *owner, SymbolTable *scope) {
+            std::vector<ASR::Variable_t*> vars;
+            for (auto &item : scope->get_scope()) {
+                if (!ASR::is_a<ASR::Variable_t>(*item.second)) continue;
+                ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(item.second);
+                if (v->m_storage == ASR::storage_typeType::Save
+                        && v->m_intent == ASR::intentType::Local
+                        && is_startup_constant(*v)) vars.push_back(v);
+            }
+            if (vars.empty()) return;
+            SymbolTable *owner_scope = ASRUtils::owner_symtab(unit, owner);
+            std::set<std::string> moved;
+            for (ASR::Variable_t *v : vars) {
+                std::string name = v->m_name;
+                moved.insert(name);
+                scope->erase_symbol(name);
+                std::string new_name = ASRUtils::moved_variable_name(
+                    *owner_scope, name);
+                v->m_name = s2c(al, new_name);
+                v->m_parent_symtab = owner_scope;
+                v->m_access = ASR::accessType::Private;
+                fold_bounds(v);
+                owner_scope->add_symbol(new_name, &v->base);
+                lower_variable(owner, v);
+                SetChar deps;
+                deps.reserve(al, 1);
+                ASRUtils::collect_variable_dependencies(al, deps, v->m_type,
+                    nullptr, nullptr, v->m_name);
+                v->m_dependencies = deps.p;
+                v->n_dependencies = deps.size();
+            }
+            update_dependencies(scope, moved);
         }
 
         // A procedure or a block initializes its own variables at the top of
@@ -502,7 +741,9 @@ class GlobalInitVisitor {
             guarded.push_back(ASRUtils::mark_run_stmt(al, guard, loc));
             Vec<ASR::stmt_t*> stmts;
             stmts.reserve(al, vars.size());
-            for (ASR::Variable_t *v : vars) take_initializer(v, stmts);
+            for (ASR::Variable_t *v : vars) {
+                take_initializer(v, owner->m_symtab, stmts);
+            }
             for (ASR::stmt_t *stmt : stmts) guarded.push_back(stmt);
             Vec<ASR::stmt_t*> body;
             body.reserve(al, owner->n_body + 1);
@@ -522,8 +763,10 @@ class GlobalInitVisitor {
             owner->n_body = body.size();
         }
 
-        // Every procedure and block of `scope`, however deeply nested.
-        void lower_local_scopes(SymbolTable *scope) {
+        // Every procedure and block of `scope`, however deeply nested. `owner`
+        // is the module, program or translation unit they belong to, or
+        // nullptr if another object file defines it.
+        void lower_local_scopes(ASR::asr_t *owner, SymbolTable *scope) {
             std::vector<ASR::symbol_t*> syms;
             for (auto &item : scope->get_scope()) syms.push_back(item.second);
             for (ASR::symbol_t *sym : syms) {
@@ -531,19 +774,22 @@ class GlobalInitVisitor {
                     ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(sym);
                     if (ASRUtils::get_FunctionType(f)->m_deftype
                             != ASR::deftypeType::Implementation) continue;
-                    lower_local_scope(f);
-                    lower_local_scopes(f->m_symtab);
+                    lower_local(ASRUtils::is_defined_elsewhere(*f)
+                        ? nullptr : owner, f);
                 } else if (ASR::is_a<ASR::Block_t>(*sym)) {
-                    ASR::Block_t *bl = ASR::down_cast<ASR::Block_t>(sym);
-                    lower_local_scope(bl);
-                    lower_local_scopes(bl->m_symtab);
+                    lower_local(owner, ASR::down_cast<ASR::Block_t>(sym));
                 } else if (ASR::is_a<ASR::AssociateBlock_t>(*sym)) {
-                    ASR::AssociateBlock_t *ab =
-                        ASR::down_cast<ASR::AssociateBlock_t>(sym);
-                    lower_local_scope(ab);
-                    lower_local_scopes(ab->m_symtab);
+                    lower_local(owner,
+                        ASR::down_cast<ASR::AssociateBlock_t>(sym));
                 }
             }
+        }
+
+        template <typename T>
+        void lower_local(ASR::asr_t *owner, T *local) {
+            if (owner != nullptr) move_startup_constants(owner, local->m_symtab);
+            lower_local_scope(local);
+            lower_local_scopes(owner, local->m_symtab);
         }
 
         void visit_TranslationUnit() {
@@ -567,7 +813,6 @@ class GlobalInitVisitor {
                 // translation unit that uses it, so the initializer has to be
                 // defined in each of them as well.
                 lower_scope((ASR::asr_t*)sym, m->m_symtab);
-                if (coarray) separate_coarray_free_init(m);
             }
 
             std::vector<ASR::symbol_t*> programs;
@@ -584,14 +829,16 @@ class GlobalInitVisitor {
             // Procedures and blocks come last: the initializers created above
             // own nothing that needs initializing, so walking into them now
             // costs nothing and the walk sees a settled symbol table.
-            lower_local_scopes(unit.m_symtab);
+            lower_local_scopes((ASR::asr_t*)&unit, unit.m_symtab);
             for (auto &item : unit.m_symtab->get_scope()) {
                 if (ASR::is_a<ASR::Module_t>(*item.second)) {
-                    lower_local_scopes(ASR::down_cast<ASR::Module_t>(
-                        item.second)->m_symtab);
+                    ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(item.second);
+                    lower_local_scopes(ASRUtils::is_module_defined_separately(
+                        *m, separate_compilation) ? nullptr
+                            : (ASR::asr_t*)&m->base, m->m_symtab);
                 } else if (ASR::is_a<ASR::Program_t>(*item.second)) {
-                    lower_local_scopes(ASR::down_cast<ASR::Program_t>(
-                        item.second)->m_symtab);
+                    lower_local_scopes((ASR::asr_t*)item.second,
+                        ASR::down_cast<ASR::Program_t>(item.second)->m_symtab);
                 }
             }
         }
@@ -609,6 +856,9 @@ class GlobalInitWireVisitor {
         Allocator &al;
         ASR::TranslationUnit_t &unit;
         bool separate_compilation;
+        // Whether the code generator runs the initializer of the translation
+        // unit at startup.
+        bool startup_initializer;
         // One import per (scope, initializer): a scope that calls the same
         // initializer twice must not gain two external symbols for it.
         std::map<std::pair<SymbolTable*, ASR::Function_t*>, ASR::symbol_t*> imports;
@@ -616,8 +866,10 @@ class GlobalInitWireVisitor {
     public:
 
         GlobalInitWireVisitor(Allocator &al_, ASR::TranslationUnit_t &unit_,
-                bool separate_compilation_):
-            al(al_), unit(unit_), separate_compilation(separate_compilation_) {}
+                const PassOptions &pass_options):
+            al(al_), unit(unit_),
+            separate_compilation(pass_options.separate_compilation),
+            startup_initializer(pass_options.startup_initializer) {}
 
         // A call to `callee` written in `scope`, importing it if it belongs to
         // another module.
@@ -650,6 +902,8 @@ class GlobalInitWireVisitor {
                 al, loc, sym, sym, args.p, args.n, nullptr, nullptr, false));
         }
 
+        // Returns whether the initializer of a module can be called more than
+        // once, by the startup hook of its object file and by a program.
         bool visit_TranslationUnit() {
             // Dependency order, computed from ASR and therefore the same on
             // every image and in every link order.
@@ -664,9 +918,9 @@ class GlobalInitWireVisitor {
                 }
             }
 
-            if (separate_compilation || !has_program) {
-                wire_module_dependencies(module_order);
-            }
+            bool startup_modules = separate_compilation
+                || (startup_initializer && !has_program);
+            if (startup_modules) wire_module_dependencies(module_order);
 
             if (has_program) {
                 for (auto &item : unit.m_symtab->get_scope()) {
@@ -674,11 +928,11 @@ class GlobalInitWireVisitor {
                     wire_program(ASR::down_cast<ASR::Program_t>(item.second),
                         module_order);
                 }
-            } else {
+            } else if (startup_modules) {
                 wire_translation_unit(module_order);
             }
 
-            return has_program;
+            return startup_modules;
         }
 
         // Initializers of every module `m` transitively depends on, in
@@ -776,7 +1030,7 @@ class GlobalInitWireVisitor {
         // Append to `inits` what can run at startup of the initializer `fn`
         // of a module: all of it, or, if it needs the coarray runtime, the
         // initializer of the module that it calls for the rest (see
-        // `GlobalInitVisitor::separate_coarray_free_init`).
+        // `GlobalInitVisitor::initializer_for`).
         void add_startup_inits(ASR::Function_t *fn,
                 std::vector<ASR::Function_t*> &inits) {
             if (!calls_prif_init(fn)) {
@@ -951,9 +1205,10 @@ void strip_run_once_guards(ASR::TranslationUnit_t &unit, Allocator &al,
     strip_of(unit.m_global_init, unit.m_symtab);
     for (auto &item : unit.m_symtab->get_scope()) {
         if (ASR::is_a<ASR::Module_t>(*item.second)) {
-            // Under separate compilation, a module initializer can be called
-            // both by its defining object file's startup hook and by a program
-            // that uses it, so its run-once guard must stay in place.
+            // When a startup hook calls module initializers (under separate
+            // compilation, or in an object file without a program), a program
+            // that uses the module can call them as well, so their run-once
+            // guards must stay in place.
             if (keep_module_guards) continue;
             ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(item.second);
             strip_of(m->m_global_init, m->m_symtab);
@@ -968,12 +1223,9 @@ void strip_run_once_guards(ASR::TranslationUnit_t &unit, Allocator &al,
 
 void pass_global_init_wire(Allocator &al, ASR::TranslationUnit_t &unit,
         const PassOptions &pass_options) {
-    GlobalInitWireVisitor v(al, unit, pass_options.separate_compilation);
-    bool has_program = v.visit_TranslationUnit();
-    if (pass_options.fast) {
-        strip_run_once_guards(unit, al,
-            pass_options.separate_compilation || !has_program);
-    }
+    GlobalInitWireVisitor v(al, unit, pass_options);
+    bool keep_module_guards = v.visit_TranslationUnit();
+    if (pass_options.fast) strip_run_once_guards(unit, al, keep_module_guards);
     PassUtils::UpdateDependenciesVisitor u(al);
     u.visit_TranslationUnit(unit);
 }

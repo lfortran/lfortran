@@ -802,20 +802,16 @@ public:
         return to_include + head + array_types_decls + forward_decl_functions + unit_src +
               ds_funcs_defined + util_funcs_defined;
     }
-    // A translation unit initializer has to run before main, which only
-    // a target with a startup hook of its own can arrange (e.g., for saved
-    // coarrays or large DATA arrays of external procedures, or module
-    // initializers in a programless TU). Report an error rather than
-    // quietly dropping the initialization on the floor.
-    static void require_no_startup_initializer(const ASR::TranslationUnit_t &x) {
+    void visit_TranslationUnit(const ASR::TranslationUnit_t &x) {
+        // A translation unit initializer has to run before main, which only
+        // a target with a startup hook of its own can arrange. Nothing that
+        // reaches this backend sets one today — it comes from a saved coarray
+        // of an external procedure — so say so rather than quietly dropping
+        // the initialization on the floor.
         if (x.m_global_init != nullptr) {
             throw CodeGenError("a startup initializer of the translation unit "
                 "is not supported by this backend");
         }
-    }
-
-    void visit_TranslationUnit(const ASR::TranslationUnit_t &x) {
-        require_no_startup_initializer(x);
         global_scope = x.m_symtab;
         // All loose statements must be converted to a function, so the items
         // must be empty:

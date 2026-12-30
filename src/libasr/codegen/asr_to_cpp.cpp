@@ -532,7 +532,6 @@ public:
 
 
     void visit_TranslationUnit(const ASR::TranslationUnit_t &x) {
-        require_no_startup_initializer(x);
         global_scope = x.m_symtab;
         is_string_compare_present = false;
         is_string_len_clamp_present = false;
