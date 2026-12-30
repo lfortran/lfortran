@@ -2032,14 +2032,14 @@ public:
         llvm::GlobalVariable* descriptor;
     };
     std::vector<to_be_allocated_array> allocatable_array_details;
-    struct struct_global { /* A scalar global of a derived type, whose members are set up once, inside `program` or the cell's setup */
+    struct struct_global { /* A scalar global of a derived type, whose members are set up once, at startup or in the cell's setup */
         ASR::symbol_t* type_declaration; // The derived type of the global.
         llvm::Value* ptr; // Corresponds to the global in llvm IR.
         ASR::StructConstant_t* init_sc; // The global's constant initializer, or nullptr.
         bool defined_here; // This translation unit defines the global.
     };
     std::vector<struct_global> struct_global_members_details;
-    struct struct_array_global { /* A module level array of a derived type, whose elements' members are set up once, inside `program` */
+    struct struct_array_global { /* A module level array of a derived type, whose elements' members are set up once, at startup */
         ASR::symbol_t* type_declaration; // The derived type of the module variable.
         llvm::Value* ptr; // Corresponds to the module variable in llvm IR.
         ASR::ttype_t* var_type; // The array type of the module variable.
