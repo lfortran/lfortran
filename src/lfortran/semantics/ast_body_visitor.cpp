@@ -1785,20 +1785,41 @@ public:
                 }
             }
             struct HoistedDataReplacer : public ASR::BaseWalkVisitor<HoistedDataReplacer> {
+                Allocator &al;
                 const std::map<ASR::Variable_t*, ASR::Variable_t*> &hoisted;
-                explicit HoistedDataReplacer(
-                    const std::map<ASR::Variable_t*, ASR::Variable_t*> &h) : hoisted(h) {}
+                bool replaced = false;
+                HoistedDataReplacer(Allocator &al_,
+                    const std::map<ASR::Variable_t*, ASR::Variable_t*> &h)
+                    : al(al_), hoisted(h) {}
+                // A declaration names the variables it refers to, such as the
+                // array in `parameter :: n = size(a)`, in its dependencies.
+                void visit_Variable(const ASR::Variable_t &x) {
+                    bool replaced_copy = replaced;
+                    replaced = false;
+                    ASR::BaseWalkVisitor<HoistedDataReplacer>::visit_Variable(x);
+                    if (replaced) {
+                        ASR::Variable_t &v = const_cast<ASR::Variable_t&>(x);
+                        SetChar deps;
+                        deps.reserve(al, 1);
+                        ASRUtils::collect_variable_dependencies(al, deps,
+                            v.m_type, v.m_symbolic_value, v.m_value, v.m_name);
+                        v.m_dependencies = deps.p;
+                        v.n_dependencies = deps.size();
+                    }
+                    replaced = replaced_copy;
+                }
                 void visit_Var(const ASR::Var_t &x) {
                     if (ASR::is_a<ASR::Variable_t>(*x.m_v)) {
                         ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(x.m_v);
                         auto it = hoisted.find(v);
                         if (it != hoisted.end()) {
                             const_cast<ASR::Var_t&>(x).m_v = &it->second->base;
+                            replaced = true;
                         }
                     }
                 }
             };
-            HoistedDataReplacer replacer(hoisted_data_vars);
+            HoistedDataReplacer replacer(al, hoisted_data_vars);
             replacer.visit_TranslationUnit(unit);
             for (auto &kv : hoisted_data_vars) {
                 ASR::Variable_t *orig_v = kv.first;
