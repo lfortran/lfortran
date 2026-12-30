@@ -2586,6 +2586,8 @@ R"(    // Initialise Numpy
                             x.m_clauses[i])->m_name) + ") ";
                 }
             }
+        } else if (x.m_region == ASR::omp_region_typeType::Ordered) {
+            opening_pragma = "#pragma omp ordered ";
         } else if (x.m_region == ASR::omp_region_typeType::Atomic) {
             opening_pragma = "#pragma omp atomic ";
         } else if (x.m_region == ASR::omp_region_typeType::Barrier) {
@@ -2736,6 +2738,8 @@ R"(    // Initialise Numpy
                 clauses += map_clauses;
             } else if (ASR::is_a<ASR::OMPNowait_t>(*clause)) {
                 clauses += " nowait";
+            } else if (ASR::is_a<ASR::OMPOrdered_t>(*clause)) {
+                clauses += " ordered";
             }
         }
         

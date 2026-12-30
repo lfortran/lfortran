@@ -4,14 +4,14 @@ target datalayout = "..."
 
 %thread_data_module.thread_data.14_class = type <{ i32 (...)**, %thread_data_module.thread_data.14* }>
 %thread_data_module.thread_data.14 = type { void* }
-%thread_data_module1.thread_data1.88_class = type <{ i32 (...)**, %thread_data_module1.thread_data1.88* }>
-%thread_data_module1.thread_data1.88 = type { void* }
-%thread_data_module2.thread_data2.92_class = type <{ i32 (...)**, %thread_data_module2.thread_data2.92* }>
-%thread_data_module2.thread_data2.92 = type { void* }
-%thread_data_module3.thread_data3.96_class = type <{ i32 (...)**, %thread_data_module3.thread_data3.96* }>
-%thread_data_module3.thread_data3.96 = type { void* }
-%thread_data_module4.thread_data4.100_class = type <{ i32 (...)**, %thread_data_module4.thread_data4.100* }>
-%thread_data_module4.thread_data4.100 = type { i32, void* }
+%thread_data_module1.thread_data1.98_class = type <{ i32 (...)**, %thread_data_module1.thread_data1.98* }>
+%thread_data_module1.thread_data1.98 = type { void* }
+%thread_data_module2.thread_data2.102_class = type <{ i32 (...)**, %thread_data_module2.thread_data2.102* }>
+%thread_data_module2.thread_data2.102 = type { void* }
+%thread_data_module3.thread_data3.106_class = type <{ i32 (...)**, %thread_data_module3.thread_data3.106* }>
+%thread_data_module3.thread_data3.106 = type { void* }
+%thread_data_module4.thread_data4.110_class = type <{ i32 (...)**, %thread_data_module4.thread_data4.110* }>
+%thread_data_module4.thread_data4.110 = type { i32, void* }
 %string_descriptor = type { i8*, i64 }
 
 @"ERROR STOP" = private unnamed_addr constant [11 x i8] c"ERROR STOP\00", align 1
@@ -32,7 +32,7 @@ FINALIZE_SYMTABLE___libasr_intent_out_reset_thread_data: ; preds = %return
   ret void
 }
 
-define internal void @__libasr_intent_out_reset_thread_data1(%thread_data_module1.thread_data1.88_class* %self, i32* %is_element) {
+define internal void @__libasr_intent_out_reset_thread_data1(%thread_data_module1.thread_data1.98_class* %self, i32* %is_element) {
 .entry:
   br label %return
 
@@ -43,7 +43,7 @@ FINALIZE_SYMTABLE___libasr_intent_out_reset_thread_data1: ; preds = %return
   ret void
 }
 
-define internal void @__libasr_intent_out_reset_thread_data2(%thread_data_module2.thread_data2.92_class* %self, i32* %is_element) {
+define internal void @__libasr_intent_out_reset_thread_data2(%thread_data_module2.thread_data2.102_class* %self, i32* %is_element) {
 .entry:
   br label %return
 
@@ -54,7 +54,7 @@ FINALIZE_SYMTABLE___libasr_intent_out_reset_thread_data2: ; preds = %return
   ret void
 }
 
-define internal void @__libasr_intent_out_reset_thread_data3(%thread_data_module3.thread_data3.96_class* %self, i32* %is_element) {
+define internal void @__libasr_intent_out_reset_thread_data3(%thread_data_module3.thread_data3.106_class* %self, i32* %is_element) {
 .entry:
   br label %return
 
@@ -65,7 +65,7 @@ FINALIZE_SYMTABLE___libasr_intent_out_reset_thread_data3: ; preds = %return
   ret void
 }
 
-define internal void @__libasr_intent_out_reset_thread_data4(%thread_data_module4.thread_data4.100_class* %self, i32* %is_element) {
+define internal void @__libasr_intent_out_reset_thread_data4(%thread_data_module4.thread_data4.110_class* %self, i32* %is_element) {
 .entry:
   br label %return
 
@@ -138,14 +138,14 @@ FINALIZE_SYMTABLE_lcompilers_parallel_func:       ; preds = %return
 
 define internal void @lcompilers_parallel_func1(void** %__lcompilers_omp_data) {
 .entry:
-  %__lcompilers_omp_tdata = alloca %thread_data_module1.thread_data1.88*, align 8
-  store %thread_data_module1.thread_data1.88* null, %thread_data_module1.thread_data1.88** %__lcompilers_omp_tdata, align 8
+  %__lcompilers_omp_tdata = alloca %thread_data_module1.thread_data1.98*, align 8
+  store %thread_data_module1.thread_data1.98* null, %thread_data_module1.thread_data1.98** %__lcompilers_omp_tdata, align 8
   %n = alloca i32*, align 8
   store i32* null, i32** %n, align 8
-  %0 = bitcast void** %__lcompilers_omp_data to %thread_data_module1.thread_data1.88*
-  store %thread_data_module1.thread_data1.88* %0, %thread_data_module1.thread_data1.88** %__lcompilers_omp_tdata, align 8
-  %1 = load %thread_data_module1.thread_data1.88*, %thread_data_module1.thread_data1.88** %__lcompilers_omp_tdata, align 8
-  %2 = getelementptr %thread_data_module1.thread_data1.88, %thread_data_module1.thread_data1.88* %1, i32 0, i32 0
+  %0 = bitcast void** %__lcompilers_omp_data to %thread_data_module1.thread_data1.98*
+  store %thread_data_module1.thread_data1.98* %0, %thread_data_module1.thread_data1.98** %__lcompilers_omp_tdata, align 8
+  %1 = load %thread_data_module1.thread_data1.98*, %thread_data_module1.thread_data1.98** %__lcompilers_omp_tdata, align 8
+  %2 = getelementptr %thread_data_module1.thread_data1.98, %thread_data_module1.thread_data1.98* %1, i32 0, i32 0
   %3 = load void*, void** %2, align 8
   %4 = bitcast void* %3 to i32*
   store i32* %4, i32** %n, align 8
@@ -177,14 +177,14 @@ FINALIZE_SYMTABLE_lcompilers_parallel_func1:      ; preds = %return
 
 define internal void @lcompilers_parallel_func2(void** %__lcompilers_omp_data) {
 .entry:
-  %__lcompilers_omp_tdata = alloca %thread_data_module2.thread_data2.92*, align 8
-  store %thread_data_module2.thread_data2.92* null, %thread_data_module2.thread_data2.92** %__lcompilers_omp_tdata, align 8
+  %__lcompilers_omp_tdata = alloca %thread_data_module2.thread_data2.102*, align 8
+  store %thread_data_module2.thread_data2.102* null, %thread_data_module2.thread_data2.102** %__lcompilers_omp_tdata, align 8
   %n = alloca i32*, align 8
   store i32* null, i32** %n, align 8
-  %0 = bitcast void** %__lcompilers_omp_data to %thread_data_module2.thread_data2.92*
-  store %thread_data_module2.thread_data2.92* %0, %thread_data_module2.thread_data2.92** %__lcompilers_omp_tdata, align 8
-  %1 = load %thread_data_module2.thread_data2.92*, %thread_data_module2.thread_data2.92** %__lcompilers_omp_tdata, align 8
-  %2 = getelementptr %thread_data_module2.thread_data2.92, %thread_data_module2.thread_data2.92* %1, i32 0, i32 0
+  %0 = bitcast void** %__lcompilers_omp_data to %thread_data_module2.thread_data2.102*
+  store %thread_data_module2.thread_data2.102* %0, %thread_data_module2.thread_data2.102** %__lcompilers_omp_tdata, align 8
+  %1 = load %thread_data_module2.thread_data2.102*, %thread_data_module2.thread_data2.102** %__lcompilers_omp_tdata, align 8
+  %2 = getelementptr %thread_data_module2.thread_data2.102, %thread_data_module2.thread_data2.102* %1, i32 0, i32 0
   %3 = load void*, void** %2, align 8
   %4 = bitcast void* %3 to i32*
   store i32* %4, i32** %n, align 8
@@ -216,14 +216,14 @@ FINALIZE_SYMTABLE_lcompilers_parallel_func2:      ; preds = %return
 
 define internal void @lcompilers_parallel_func3(void** %__lcompilers_omp_data) {
 .entry:
-  %__lcompilers_omp_tdata = alloca %thread_data_module3.thread_data3.96*, align 8
-  store %thread_data_module3.thread_data3.96* null, %thread_data_module3.thread_data3.96** %__lcompilers_omp_tdata, align 8
+  %__lcompilers_omp_tdata = alloca %thread_data_module3.thread_data3.106*, align 8
+  store %thread_data_module3.thread_data3.106* null, %thread_data_module3.thread_data3.106** %__lcompilers_omp_tdata, align 8
   %n = alloca i32*, align 8
   store i32* null, i32** %n, align 8
-  %0 = bitcast void** %__lcompilers_omp_data to %thread_data_module3.thread_data3.96*
-  store %thread_data_module3.thread_data3.96* %0, %thread_data_module3.thread_data3.96** %__lcompilers_omp_tdata, align 8
-  %1 = load %thread_data_module3.thread_data3.96*, %thread_data_module3.thread_data3.96** %__lcompilers_omp_tdata, align 8
-  %2 = getelementptr %thread_data_module3.thread_data3.96, %thread_data_module3.thread_data3.96* %1, i32 0, i32 0
+  %0 = bitcast void** %__lcompilers_omp_data to %thread_data_module3.thread_data3.106*
+  store %thread_data_module3.thread_data3.106* %0, %thread_data_module3.thread_data3.106** %__lcompilers_omp_tdata, align 8
+  %1 = load %thread_data_module3.thread_data3.106*, %thread_data_module3.thread_data3.106** %__lcompilers_omp_tdata, align 8
+  %2 = getelementptr %thread_data_module3.thread_data3.106, %thread_data_module3.thread_data3.106* %1, i32 0, i32 0
   %3 = load void*, void** %2, align 8
   %4 = bitcast void* %3 to i32*
   store i32* %4, i32** %n, align 8
@@ -256,8 +256,8 @@ FINALIZE_SYMTABLE_lcompilers_parallel_func3:      ; preds = %return
 define internal void @lcompilers_parallel_func4(void** %__lcompilers_omp_data) {
 .entry:
   %I = alloca i64, align 8
-  %__lcompilers_omp_tdata = alloca %thread_data_module4.thread_data4.100*, align 8
-  store %thread_data_module4.thread_data4.100* null, %thread_data_module4.thread_data4.100** %__lcompilers_omp_tdata, align 8
+  %__lcompilers_omp_tdata = alloca %thread_data_module4.thread_data4.110*, align 8
+  store %thread_data_module4.thread_data4.110* null, %thread_data_module4.thread_data4.110** %__lcompilers_omp_tdata, align 8
   %chunk = alloca i64, align 8
   %end = alloca i64, align 8
   %i = alloca i32, align 4
@@ -271,14 +271,14 @@ define internal void @lcompilers_parallel_func4(void** %__lcompilers_omp_data) {
   %omp_loop_step = alloca i64, align 8
   %start = alloca i64, align 8
   %thread_num = alloca i64, align 8
-  %0 = bitcast void** %__lcompilers_omp_data to %thread_data_module4.thread_data4.100*
-  store %thread_data_module4.thread_data4.100* %0, %thread_data_module4.thread_data4.100** %__lcompilers_omp_tdata, align 8
-  %1 = load %thread_data_module4.thread_data4.100*, %thread_data_module4.thread_data4.100** %__lcompilers_omp_tdata, align 8
-  %2 = getelementptr %thread_data_module4.thread_data4.100, %thread_data_module4.thread_data4.100* %1, i32 0, i32 0
+  %0 = bitcast void** %__lcompilers_omp_data to %thread_data_module4.thread_data4.110*
+  store %thread_data_module4.thread_data4.110* %0, %thread_data_module4.thread_data4.110** %__lcompilers_omp_tdata, align 8
+  %1 = load %thread_data_module4.thread_data4.110*, %thread_data_module4.thread_data4.110** %__lcompilers_omp_tdata, align 8
+  %2 = getelementptr %thread_data_module4.thread_data4.110, %thread_data_module4.thread_data4.110* %1, i32 0, i32 0
   %3 = load i32, i32* %2, align 4
   store i32 %3, i32* %i, align 4
-  %4 = load %thread_data_module4.thread_data4.100*, %thread_data_module4.thread_data4.100** %__lcompilers_omp_tdata, align 8
-  %5 = getelementptr %thread_data_module4.thread_data4.100, %thread_data_module4.thread_data4.100* %4, i32 0, i32 1
+  %4 = load %thread_data_module4.thread_data4.110*, %thread_data_module4.thread_data4.110** %__lcompilers_omp_tdata, align 8
+  %5 = getelementptr %thread_data_module4.thread_data4.110, %thread_data_module4.thread_data4.110* %4, i32 0, i32 1
   %6 = load void*, void** %5, align 8
   %7 = bitcast void* %6 to i32*
   store i32* %7, i32** %n, align 8
@@ -438,6 +438,22 @@ declare i8 @GOMP_loop_guided_next(i64*, i64*)
 
 declare i8 @GOMP_loop_guided_start(i64, i64, i64, i64, i64*, i64*)
 
+declare i8 @GOMP_loop_ordered_dynamic_next(i64*, i64*)
+
+declare i8 @GOMP_loop_ordered_dynamic_start(i64, i64, i64, i64, i64*, i64*)
+
+declare i8 @GOMP_loop_ordered_guided_next(i64*, i64*)
+
+declare i8 @GOMP_loop_ordered_guided_start(i64, i64, i64, i64, i64*, i64*)
+
+declare i8 @GOMP_loop_ordered_runtime_next(i64*, i64*)
+
+declare i8 @GOMP_loop_ordered_runtime_start(i64, i64, i64, i64*, i64*)
+
+declare i8 @GOMP_loop_ordered_static_next(i64*, i64*)
+
+declare i8 @GOMP_loop_ordered_static_start(i64, i64, i64, i64, i64*, i64*)
+
 declare i8 @GOMP_loop_runtime_next(i64*, i64*)
 
 declare i8 @GOMP_loop_runtime_start(i64, i64, i64, i64*, i64*)
@@ -445,6 +461,10 @@ declare i8 @GOMP_loop_runtime_start(i64, i64, i64, i64*, i64*)
 declare i8 @GOMP_loop_static_next(i64*, i64*)
 
 declare i8 @GOMP_loop_static_start(i64, i64, i64, i64, i64*, i64*)
+
+declare void @GOMP_ordered_end()
+
+declare void @GOMP_ordered_start()
 
 declare void @GOMP_parallel(void*, void*, i32, i32)
 
@@ -528,15 +548,15 @@ define i32 @main(i32 %0, i8** %1) {
   call void @_lpython_call_initial_functions(i32 %0, i8** %1)
   %data = alloca %thread_data_module.thread_data.14, align 8
   %4 = getelementptr %thread_data_module.thread_data.14, %thread_data_module.thread_data.14* %data, i32 0, i32 0
-  %data1 = alloca %thread_data_module1.thread_data1.88, align 8
-  %5 = getelementptr %thread_data_module1.thread_data1.88, %thread_data_module1.thread_data1.88* %data1, i32 0, i32 0
-  %data2 = alloca %thread_data_module2.thread_data2.92, align 8
-  %6 = getelementptr %thread_data_module2.thread_data2.92, %thread_data_module2.thread_data2.92* %data2, i32 0, i32 0
-  %data3 = alloca %thread_data_module3.thread_data3.96, align 8
-  %7 = getelementptr %thread_data_module3.thread_data3.96, %thread_data_module3.thread_data3.96* %data3, i32 0, i32 0
-  %data4 = alloca %thread_data_module4.thread_data4.100, align 8
-  %8 = getelementptr %thread_data_module4.thread_data4.100, %thread_data_module4.thread_data4.100* %data4, i32 0, i32 0
-  %9 = getelementptr %thread_data_module4.thread_data4.100, %thread_data_module4.thread_data4.100* %data4, i32 0, i32 1
+  %data1 = alloca %thread_data_module1.thread_data1.98, align 8
+  %5 = getelementptr %thread_data_module1.thread_data1.98, %thread_data_module1.thread_data1.98* %data1, i32 0, i32 0
+  %data2 = alloca %thread_data_module2.thread_data2.102, align 8
+  %6 = getelementptr %thread_data_module2.thread_data2.102, %thread_data_module2.thread_data2.102* %data2, i32 0, i32 0
+  %data3 = alloca %thread_data_module3.thread_data3.106, align 8
+  %7 = getelementptr %thread_data_module3.thread_data3.106, %thread_data_module3.thread_data3.106* %data3, i32 0, i32 0
+  %data4 = alloca %thread_data_module4.thread_data4.110, align 8
+  %8 = getelementptr %thread_data_module4.thread_data4.110, %thread_data_module4.thread_data4.110* %data4, i32 0, i32 0
+  %9 = getelementptr %thread_data_module4.thread_data4.110, %thread_data_module4.thread_data4.110* %data4, i32 0, i32 1
   %i = alloca i32, align 4
   %n = alloca i32, align 4
   %tdata = alloca void*, align 8
@@ -552,34 +572,34 @@ define i32 @main(i32 %0, i8** %1) {
   store void* %12, void** %tdata, align 8
   %13 = load void*, void** %tdata, align 8
   call void @GOMP_parallel(void* bitcast (void (void**)* @lcompilers_parallel_func to void*), void* %13, i32 2, i32 0)
-  %14 = getelementptr %thread_data_module1.thread_data1.88, %thread_data_module1.thread_data1.88* %data1, i32 0, i32 0
+  %14 = getelementptr %thread_data_module1.thread_data1.98, %thread_data_module1.thread_data1.98* %data1, i32 0, i32 0
   %15 = bitcast i32* %n to void*
   store void* %15, void** %14, align 8
-  %16 = bitcast %thread_data_module1.thread_data1.88* %data1 to void*
+  %16 = bitcast %thread_data_module1.thread_data1.98* %data1 to void*
   store void* %16, void** %tdata1, align 8
   %17 = load void*, void** %tdata1, align 8
   call void @GOMP_parallel(void* bitcast (void (void**)* @lcompilers_parallel_func1 to void*), void* %17, i32 2, i32 2)
-  %18 = getelementptr %thread_data_module2.thread_data2.92, %thread_data_module2.thread_data2.92* %data2, i32 0, i32 0
+  %18 = getelementptr %thread_data_module2.thread_data2.102, %thread_data_module2.thread_data2.102* %data2, i32 0, i32 0
   %19 = bitcast i32* %n to void*
   store void* %19, void** %18, align 8
-  %20 = bitcast %thread_data_module2.thread_data2.92* %data2 to void*
+  %20 = bitcast %thread_data_module2.thread_data2.102* %data2 to void*
   store void* %20, void** %tdata2, align 8
   %21 = load void*, void** %tdata2, align 8
   call void @GOMP_parallel(void* bitcast (void (void**)* @lcompilers_parallel_func2 to void*), void* %21, i32 2, i32 3)
-  %22 = getelementptr %thread_data_module3.thread_data3.96, %thread_data_module3.thread_data3.96* %data3, i32 0, i32 0
+  %22 = getelementptr %thread_data_module3.thread_data3.106, %thread_data_module3.thread_data3.106* %data3, i32 0, i32 0
   %23 = bitcast i32* %n to void*
   store void* %23, void** %22, align 8
-  %24 = bitcast %thread_data_module3.thread_data3.96* %data3 to void*
+  %24 = bitcast %thread_data_module3.thread_data3.106* %data3 to void*
   store void* %24, void** %tdata3, align 8
   %25 = load void*, void** %tdata3, align 8
   call void @GOMP_parallel(void* bitcast (void (void**)* @lcompilers_parallel_func3 to void*), void* %25, i32 2, i32 4)
-  %26 = getelementptr %thread_data_module4.thread_data4.100, %thread_data_module4.thread_data4.100* %data4, i32 0, i32 0
+  %26 = getelementptr %thread_data_module4.thread_data4.110, %thread_data_module4.thread_data4.110* %data4, i32 0, i32 0
   %27 = load i32, i32* %i, align 4
   store i32 %27, i32* %26, align 4
-  %28 = getelementptr %thread_data_module4.thread_data4.100, %thread_data_module4.thread_data4.100* %data4, i32 0, i32 1
+  %28 = getelementptr %thread_data_module4.thread_data4.110, %thread_data_module4.thread_data4.110* %data4, i32 0, i32 1
   %29 = bitcast i32* %n to void*
   store void* %29, void** %28, align 8
-  %30 = bitcast %thread_data_module4.thread_data4.100* %data4 to void*
+  %30 = bitcast %thread_data_module4.thread_data4.110* %data4 to void*
   store void* %30, void** %tdata4, align 8
   %31 = load void*, void** %tdata4, align 8
   call void @GOMP_parallel(void* bitcast (void (void**)* @lcompilers_parallel_func4 to void*), void* %31, i32 2, i32 4)
