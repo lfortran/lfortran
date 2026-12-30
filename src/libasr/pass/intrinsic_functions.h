@@ -3220,6 +3220,26 @@ namespace Sign {
 
 } // namespace Sign
 
+static inline uint64_t mask_to_kind(int64_t val, int kind) {
+    switch (kind) {
+        case 1: return static_cast<uint8_t>(val);
+        case 2: return static_cast<uint16_t>(val);
+        case 4: return static_cast<uint32_t>(val);
+        case 8: return static_cast<uint64_t>(val);
+        default: LCOMPILERS_ASSERT(false); return static_cast<uint64_t>(val);
+    }
+}
+
+static inline int64_t sign_extend_to_kind(uint64_t val, int kind) {
+    switch (kind) {
+        case 1: return static_cast<int8_t>(val);
+        case 2: return static_cast<int16_t>(val);
+        case 4: return static_cast<int32_t>(val);
+        case 8: return static_cast<int64_t>(val);
+        default: LCOMPILERS_ASSERT(false); return static_cast<int64_t>(val);
+    }
+}
+
 namespace Shiftr {
 
     static ASR::expr_t *eval_Shiftr(Allocator &al, const Location &loc,
@@ -3247,18 +3267,9 @@ namespace Shiftr {
             return ASRUtils::make_IntegerConstant_i16(al, loc, res, t1);
         }
         int64_t val1 = ASR::down_cast<ASR::IntegerConstant_t>(args[0])->m_n;
-        int64_t val;
-        if (val2 == k_val) {
-            val = 0;
-        } else if (kind == 1) {                // For logical shift val1 is treated as unsigned
-            val = (uint8_t) val1 >> val2;
-        } else if(kind == 2) {
-            val = (uint16_t) val1 >> val2;
-        } else if(kind == 4) {
-            val = (uint32_t) val1 >> val2;
-        } else {
-            val = (uint64_t) val1 >> val2;
-        }
+        int64_t val = (val2 == k_val)
+            ? 0
+            : sign_extend_to_kind(mask_to_kind(val1, kind) >> val2, kind);
         return make_ConstantWithType(make_IntegerConstant_t, val, t1, loc);
     }
 
@@ -3386,7 +3397,9 @@ namespace Shiftl {
             return ASRUtils::make_IntegerConstant_i16(al, loc, res, t1);
         }
         int64_t val1 = ASR::down_cast<ASR::IntegerConstant_t>(args[0])->m_n;
-        int64_t val = val2 == k_val ? 0 : (int64_t)((uint64_t) val1 << val2);
+        int64_t val = (val2 == k_val)
+            ? 0
+            : sign_extend_to_kind(mask_to_kind(val1, kind) << val2, kind);
         return make_ConstantWithType(make_IntegerConstant_t, val, t1, loc);
     }
 
@@ -3457,7 +3470,17 @@ namespace Dshiftl {
         }
         int64_t val1 = ASR::down_cast<ASR::IntegerConstant_t>(args[0])->m_n;
         int64_t val2 = ASR::down_cast<ASR::IntegerConstant_t>(args[1])->m_n;
-        int64_t val = (val1 << shift) | (val2 >> (k_val - shift));
+        uint64_t u1 = mask_to_kind(val1, kind);
+        uint64_t u2 = mask_to_kind(val2, kind);
+        uint64_t res;
+        if (shift == 0) {
+            res = u1;
+        } else if (shift == k_val) {
+            res = u2;
+        } else {
+            res = (u1 << shift) | (u2 >> (k_val - shift));
+        }
+        int64_t val = sign_extend_to_kind(res, kind);
         return make_ConstantWithType(make_IntegerConstant_t, val, t1, loc);
     }
 
@@ -3533,15 +3556,17 @@ namespace Dshiftr {
         }
         int64_t val1 = ASR::down_cast<ASR::IntegerConstant_t>(args[0])->m_n;
         int64_t val2 = ASR::down_cast<ASR::IntegerConstant_t>(args[1])->m_n;
-        int64_t rightmostI = val1 & ((1LL << shift) - 1);
-        int64_t result = rightmostI << (k_val - shift);
-        int64_t leftmostJ;
-        if (val2 < 0) {
-            leftmostJ = (val2 >> shift) & ((1LL << (k_val - shift)) - 1LL);
+        uint64_t u1 = mask_to_kind(val1, kind1);
+        uint64_t u2 = mask_to_kind(val2, kind1);
+        uint64_t res;
+        if (shift == 0) {
+            res = u2;
+        } else if (shift == k_val) {
+            res = u1;
         } else {
-            leftmostJ = val2 >> shift;
+            res = (u1 << (k_val - shift)) | (u2 >> shift);
         }
-        result |= leftmostJ;
+        int64_t result = sign_extend_to_kind(res, kind1);
         return make_ConstantWithType(make_IntegerConstant_t, result, t1, loc);
     }
 
@@ -3647,18 +3672,9 @@ namespace Ishft {
         if (val2 == bit_size || val2 == -bit_size) {
             val = 0;
         } else if (val2 <= 0) {        // For logical shift val1 is treated as unsigned
-            val2 = val2 * -1;
-            if (kind == 1) { 
-                val = (uint8_t) val1 >> val2;
-            } else if(kind == 2) {
-                val = (uint16_t) val1 >> val2;
-            } else if(kind == 4) {
-                val = (uint32_t) val1 >> val2;
-            } else {
-                val = (uint64_t) val1 >> val2;
-            }
+            val = sign_extend_to_kind(mask_to_kind(val1, kind) >> (-val2), kind);
         } else {
-            val = (int64_t)((uint64_t) val1 << val2);
+            val = sign_extend_to_kind(mask_to_kind(val1, kind) << val2, kind);
         }
         return make_ConstantWithType(make_IntegerConstant_t, val, t1, loc);
     }
@@ -7711,7 +7727,7 @@ namespace Ishftc {
             return ASRUtils::make_IntegerConstant_i16(al, loc, result, t1);
         }
 
-        uint64_t val = (uint64_t)ASR::down_cast<ASR::IntegerConstant_t>(args[0])->m_n;
+        uint64_t val = mask_to_kind(ASR::down_cast<ASR::IntegerConstant_t>(args[0])->m_n, kind);
         uint32_t max_bits_size = 64;
         if (shift > max_bits_size) {
             append_error(diag, "The absolute value of SHIFT argument must be less than SIZE", loc);
@@ -7728,7 +7744,7 @@ namespace Ishftc {
         uint64_t high = val & ~mask;
         uint64_t low = val & mask;
         uint64_t result;
-        if (shift == 0) {
+        if (shift == 0 || shift == bits_size) {
             // No rotation: the low bits stay where they are.
             result = val;
         } else if (negative_shift) {
@@ -7736,14 +7752,8 @@ namespace Ishftc {
         } else {
             result = high | (((low << shift) & mask) | (low >> (bits_size - shift)));
         }
-        if (kind == 1) {
-            result = static_cast<int8_t>(result);
-        } else if (kind == 2) {
-            result = static_cast<int16_t>(result);
-        } else if (kind == 4) {
-            result = static_cast<int32_t>(result);
-        } 
-        return make_ConstantWithType(make_IntegerConstant_t, result, t1, loc);
+        return make_ConstantWithType(make_IntegerConstant_t,
+            sign_extend_to_kind(result, kind), t1, loc);
     }
 
     static inline ASR::expr_t* instantiate_Ishftc(Allocator & al, const Location & loc,
