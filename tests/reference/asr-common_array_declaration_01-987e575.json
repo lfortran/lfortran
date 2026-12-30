@@ -1,0 +1,13 @@
+{
+    "basename": "asr-common_array_declaration_01-987e575",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/common_array_declaration_01.f90",
+    "infile_hash": "b3247935328b4dd51defdf1e4949864b167d27fc30b58d4f19759e91",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-common_array_declaration_01-987e575.stderr",
+    "stderr_hash": "6d1b32842f7bedabbbb0167e7bc714983ef47425fa2dddbb5eef7ffd",
+    "returncode": 1
+}

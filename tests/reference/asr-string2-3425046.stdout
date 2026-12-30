@@ -619,7 +619,14 @@
                                             ()
                                             [((Var 6 cptr))
                                             ((Var 6 lfortran_tmp))]
-                                            (String 1 (Var 6 lfortran_tmp) ExpressionLength DescriptorString)
+                                            (String 1 (IntrinsicElementalFunction
+                                                Max
+                                                [(IntegerConstant 0 (Integer 8) Decimal)
+                                                (Var 6 lfortran_tmp)]
+                                                0
+                                                (Integer 8)
+                                                ()
+                                            ) ExpressionLength DescriptorString)
                                             ()
                                             ()
                                         )

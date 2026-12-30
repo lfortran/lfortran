@@ -1,0 +1,23 @@
+semantic error: Type mismatch in assignment, the types must be compatible
+  --> tests/errors/c_ptr_assign_mismatch.f90:11:5
+   |
+11 |     ptr = 1
+   |     ^^^   ^ type mismatch (type(c_ptr) and integer)
+
+semantic error: Type mismatch in assignment, the types must be compatible
+  --> tests/errors/c_ptr_assign_mismatch.f90:12:5
+   |
+12 |     x = ptr
+   |     ^   ^^^ type mismatch (integer and type(c_ptr))
+
+semantic error: Type mismatch in assignment, the types must be compatible
+  --> tests/errors/c_ptr_assign_mismatch.f90:13:5
+   |
+13 |     ptr = c_null_funptr
+   |     ^^^   ^^^^^^^^^^^^^ type mismatch (type(c_ptr) and type(c_funptr))
+
+semantic error: Type mismatch in assignment, the types must be compatible
+  --> tests/errors/c_ptr_assign_mismatch.f90:15:9
+   |
+15 |         p = 1
+   |         ^   ^ type mismatch (type(c_ptr) pointer and integer)

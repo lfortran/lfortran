@@ -127,6 +127,20 @@ struct PassOptions {
     bool disable_main = false;
     bool realloc_lhs_arrays = false;
     bool stack_arrays = false;
+    // The backend supports no allocatable arrays, so the forall pass uses
+    // automatic arrays in a BLOCK for its temporaries.
+    bool forall_automatic_arrays = false;
+    // The backend supports no BLOCK or no array whose size is known only at
+    // run time, so a FORALL construct with several statements is lowered to
+    // one loop, which is right only if the statements are independent.
+    bool forall_single_loop = false;
+    // The backend can write an array of a derived type with array components
+    // as the items of an output statement, in which the implied_do_loops pass
+    // stores the values of a loop that one array cannot hold.
+    bool supports_stored_io_items = true;
+    // The backend prints array constructors with an implied DO, so the forall
+    // pass does not lower the ones that use a FORALL index.
+    bool forall_keep_constructors = false;
     // Each module is compiled into an object file of its own, so a module
     // read back from a `.mod` file is defined elsewhere and this translation
     // unit only refers to it.
@@ -141,6 +155,10 @@ struct PassOptions {
     // body, so the passes need not lower that body. Only the LLVM backend
     // does so; the other code generators emit every body they are given.
     bool skip_bodies_defined_elsewhere = false;
+    // The code generator lays out the initial value of a saved local array as
+    // static data. Only the LLVM backend does so; the other code generators
+    // need assignments (#20329).
+    bool static_saved_arrays = false;
     std::vector<int64_t> skip_optimization_func_instantiation;
     bool module_name_mangling = false;
     bool intrinsic_module_name_mangling = false;

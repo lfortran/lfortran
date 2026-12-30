@@ -2186,6 +2186,64 @@ TEST_CASE("ArrayConstant element expressions retain referenced symbols in collec
     }
 }
 
+TEST_CASE("Monolithic ASR object units of a merged section") {
+    using namespace LCompilers;
+
+    // The payload of an object file with one program
+    auto make_payload = [](const char *name) {
+        Allocator al(64 * 1024);
+        Location loc{};
+        SymbolTable::reset_global_counter();
+        auto *tu_symtab = al.make_new<SymbolTable>(nullptr);
+        auto *prog_symtab = al.make_new<SymbolTable>(tu_symtab);
+        tu_symtab->add_symbol(name, ASR::down_cast<ASR::symbol_t>(
+            ASR::make_Program_t(al, loc, prog_symtab, s2c(al, name),
+                nullptr, 0, nullptr, 0, nullptr)));
+        auto *tu = ASR::down_cast2<ASR::TranslationUnit_t>(ASR::make_TranslationUnit_t(
+            al, loc, tu_symtab, nullptr, 0, nullptr));
+        LocationManager lm;
+        LocationManager::FileLocations fl;
+        fl.in_filename = std::string(name) + ".f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(16);
+        return save_asr_object_payload(*tu, lm, 1);
+    };
+    const std::string first = make_payload("p_first");
+    const std::string second = make_payload("p_second");
+
+    auto check_units = [&](const std::string &section) {
+        auto res = read_asr_object_units(section);
+        REQUIRE(res.ok);
+        REQUIRE(res.result.size() == 2);
+        CHECK(res.result[0].payload == first);
+        CHECK(res.result[1].payload == second);
+        REQUIRE(res.result[0].manifest.defined_programs.size() == 1);
+        CHECK(res.result[0].manifest.defined_programs[0] == "p_first");
+        REQUIRE(res.result[1].manifest.defined_programs.size() == 1);
+        CHECK(res.result[1].manifest.defined_programs[0] == "p_second");
+    };
+
+    SUBCASE("payloads that follow each other") {
+        check_units(first + second);
+    }
+
+    SUBCASE("payloads that a linker aligned with zero bytes") {
+        check_units(first + std::string(3, '\0') + second + std::string(2, '\0'));
+        check_units(std::string(1, '\0') + first + second);
+        auto res = read_asr_object_units(first + std::string(3, '\0'));
+        REQUIRE(res.ok);
+        REQUIRE(res.result.size() == 1);
+        CHECK(res.result[0].payload == first);
+    }
+
+    SUBCASE("a damaged section is an error") {
+        CHECK(!read_asr_object_units(first + second.substr(0, second.size() - 1)).ok);
+        CHECK(!read_asr_object_units(first + "x").ok);
+        CHECK(!read_asr_object_units(std::string(4, '\0')).ok);
+        CHECK(!read_asr_object_units("").ok);
+    }
+}
+
 TEST_CASE("Monolithic ASR object header neutrality and verify unresolved external arg") {
     using namespace LCompilers;
 

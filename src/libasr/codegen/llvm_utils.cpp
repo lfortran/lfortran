@@ -1123,6 +1123,10 @@ namespace LCompilers {
             if( !is_pointer_ ) { \
                 type = type->getPointerTo(); \
             } \
+            /* A CPtr by itself is passed as the void*, not as a reference */ \
+            if( ASR::is_a<ASR::CPtr_t>(*t2) ) { \
+                type = type->getPointerTo(); \
+            } \
 
 
         switch (asr_type->type) {
@@ -3343,11 +3347,14 @@ namespace LCompilers {
 
         llvm::Value* string_len = get_string_length(str_type, data);
         llvm::Value* string_data = get_string_data(str_type, data);
-        llvm::Value* actual_idx = builder->CreateMul(convert_kind(arr_idx, llvm::Type::getInt64Ty(context)), string_len);
+        // The offset does not overflow. Without `nsw`, LLVM may fold the offset
+        // zero into a GEP whose index wraps around, and LLVM 11 then takes
+        // that address for one outside of a numeric object.
+        llvm::Value* actual_idx = builder->CreateNSWMul(convert_kind(arr_idx, llvm::Type::getInt64Ty(context)), string_len);
         int kind = checked_integer_cast<int>(str_type->m_kind);
         if (kind > 1) {
             llvm::Value* kind_val = llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), kind);
-            actual_idx = builder->CreateMul(actual_idx, kind_val);
+            actual_idx = builder->CreateNSWMul(actual_idx, kind_val);
         }
         llvm::Value* desired_element =  builder->CreateGEP(llvm::Type::getInt8Ty(context), string_data, actual_idx);
         return desired_element;
@@ -3475,7 +3482,7 @@ namespace LCompilers {
         if(ASRUtils::extract_int64_from_constant(str->m_len, str_len) && ASRUtils::is_fixed_size_array(type)){
             int64_t arr_size = ASRUtils::get_fixed_size_of_array(type);
             return llvm::ConstantInt::get(
-                context, llvm::APInt(64, arr_size * str_len));
+                context, llvm::APInt(64, arr_size * str_len * str->m_kind));
         } else {
             LCOMPILERS_ASSERT_MSG(false, "Not Implemented case : Array size and string length should be compile time constants");
         }
@@ -3596,6 +3603,7 @@ namespace LCompilers {
             llvm::Value* array_of_strings = tmp;
             switch(ASRUtils::extract_physical_type(type)) {
                 case ASR::DescriptorArray:
+                case ASR::AssumedRankArray:
                     str = builder->CreateLoad(
                         get_StringType(ASRUtils::extract_type(type))->getPointerTo(),
                         arr_api->get_pointer_to_data(expr, type, array_of_strings, module));
@@ -3849,11 +3857,10 @@ namespace LCompilers {
         int64_t elem_len;
         ASRUtils::extract_value(elem_string->m_len, elem_len);
 
-        // Calculate total length (element length * array size)
-        int64_t total_len = elem_len * ASRUtils::get_fixed_size_of_array(arr_const->m_type);
-
-        // Pad the sequence to the total length
-        sequence.resize(total_len, ' ');
+        // Calculate the total size (element length * kind * array size)
+        int64_t total_len = elem_len * elem_string->m_kind
+            * ASRUtils::get_fixed_size_of_array(arr_const->m_type);
+        LCOMPILERS_ASSERT((int64_t)sequence.size() == total_len)
 
         // For DescriptorString, we need to create a global variable with the correct initializer
         if(elem_string->m_physical_type == ASR::DescriptorString){
@@ -3904,6 +3911,18 @@ namespace LCompilers {
             throw LCompilersException("Unhandled case");
         }
     }
+    llvm::Constant* LLVMUtils::declare_global_string_view(ASR::String_t* str,
+            llvm::Constant* data, const std::string &name) {
+        int64_t len = 0;
+        ASRUtils::extract_value(str->m_len, len);
+        llvm::Constant* descriptor = llvm::ConstantStruct::get(
+            llvm::cast<llvm::StructType>(string_descriptor),
+            {llvm::ConstantExpr::getBitCast(data, character_type),
+                llvm::ConstantInt::get(context, llvm::APInt(64, len))});
+        return new llvm::GlobalVariable(*module, string_descriptor, false,
+            llvm::GlobalValue::PrivateLinkage, descriptor, name);
+    }
+
     llvm::Value* LLVMUtils::declare_global_string(
         ASR::String_t* str, std::string initial_data, bool is_const, std::string name,
         llvm::GlobalValue::LinkageTypes linkage,
@@ -4030,7 +4049,9 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
     
     // 2. Calculate total length for the data block without the fake_string hack
     int64_t num_elements = ASRUtils::get_fixed_size_of_array((ASR::ttype_t*)array_t);
-    int64_t total_len = elem_len * num_elements;
+    int kind = checked_integer_cast<int>(elem_string->m_kind);
+    int64_t elem_size = elem_len * kind;
+    int64_t total_len = elem_size * num_elements;
 
     llvm::Constant* len_constant = llvm::ConstantInt::get(context, llvm::APInt(64, elem_len));
     llvm::Constant* string_constant = nullptr;
@@ -4059,15 +4080,8 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                     if (elem == nullptr) elem = broadcast->m_array;
                     LCOMPILERS_ASSERT(ASR::is_a<ASR::StringConstant_t>(*elem));
                     ASR::StringConstant_t* sc = ASR::down_cast<ASR::StringConstant_t>(elem);
-                    ASR::String_t* literal_elem_string =
-                        ASRUtils::get_string_type(sc->m_type);
-                    int64_t literal_elem_len = 0;
-                    ASRUtils::extract_value(literal_elem_string->m_len, literal_elem_len);
-                    int64_t copy_len = std::min(literal_elem_len, elem_len);
-                    std::string elem_str(sc->m_s, static_cast<size_t>(copy_len));
-                    if (copy_len < elem_len) {
-                        elem_str.append(static_cast<size_t>(elem_len - copy_len), ' ');
-                    }
+                    std::string elem_str = ASRUtils::string_constant_storage(
+                        sc, elem_len, kind);
                     bool all_zero = std::all_of(elem_str.begin(), elem_str.end(),
                         [](char c) { return c == '\0'; });
                     if (all_zero || total_len == 0) {
@@ -4091,15 +4105,15 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                         ASRUtils::extract_value(literal_elem_string->m_len, literal_elem_len);
                         const char* raw = (const char*)arrayConst_t->m_data;
                         sequence.reserve(total_len);
-                        int64_t copy_len = std::min(literal_elem_len, elem_len);
+                        int64_t literal_elem_size = literal_elem_len * kind;
                         for (int64_t i = 0; i < num_elements; i++) {
-                            sequence.append(raw + i * literal_elem_len, copy_len);
-                            if (copy_len < elem_len) {
-                                sequence.append(elem_len - copy_len, ' ');
-                            }
+                            std::string element(raw + i * literal_elem_size,
+                                std::min(literal_elem_size, elem_size));
+                            ASRUtils::resize_character_storage(element, elem_len, kind);
+                            sequence.append(element);
                         }
                     }
-                    sequence.resize(total_len, ' ');
+                    ASRUtils::resize_character_storage(sequence, elem_len * num_elements, kind);
                     const_data_as_array = llvm::ConstantDataArray::getString(context, sequence, false);
                 }
 
@@ -4753,21 +4767,21 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
     llvm::Value* LLVMUtils::get_class_element_from_array(ASR::Struct_t* const class_symbol,[[maybe_unused]] ASR::StructType_t* const struct_type, 
                                 llvm::Value* const array_data_ptr, llvm::Value* const idx){
         LCOMPILERS_ASSERT(class_symbol && struct_type && array_data_ptr && idx)
-        LCOMPILERS_ASSERT_MSG(!struct_type->m_is_unlimited_polymorphic, "Can't get elements for array of polymorphic type");
         LCOMPILERS_ASSERT_MSG(ASRUtils::is_class_type(&struct_type->base), "Operate on class type only")
         validate_llvm_SSA(getClassType(class_symbol, true), array_data_ptr);
 
         /*Class            => {Vtable*, struct_t*} */
         /*Array of classes => {Vtable*, struct_t*}* -- single Vtable + consecutive structs */
+        /*class(*)         => i8* in place of struct_t* */
+        llvm::Type* const data_ptr_type = getClassType(class_symbol)->getStructElementType(1);
         
-        llvm::Value* const consecutive_struct_ptr = CreateLoad2(getStructType(class_symbol, module, true), 
+        llvm::Value* const consecutive_struct_ptr = CreateLoad2(data_ptr_type,
                                                                 CreateGEP2(getClassType(class_symbol), array_data_ptr, 1));
 
         llvm::Value* vptr_ptr = CreateGEP2(getClassType(class_symbol), array_data_ptr, 0);
         llvm::Value* vptr = CreateLoad2(vptr_type, vptr_ptr);
         llvm::Value* element_ptr_i8 = get_polymorphic_array_data_ptr(consecutive_struct_ptr, idx, vptr);
-        llvm::Type* declared_struct_type = getStructType(class_symbol, module);
-        llvm::Value* struct_element = builder->CreateBitCast(element_ptr_i8, declared_struct_type->getPointerTo());
+        llvm::Value* struct_element = builder->CreateBitCast(element_ptr_i8, data_ptr_type);
         
         return struct_api->create_class_view(class_symbol, struct_element, vptr);
     }
@@ -10826,7 +10840,6 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
     }
     void LLVMStruct::store_class_struct(ASR::Struct_t* const class_sym, llvm::Value* const class_ptr, llvm::Value* const struct_ptr){
         LCOMPILERS_ASSERT(class_sym && class_ptr && struct_ptr)
-        LCOMPILERS_ASSERT_MSG(!ASRUtils::is_unlimited_polymorphic_type(&class_sym->base), "This function doesn't handle unlimited polymorphic types")
         llvm::Value* const struct_gep_out_of_class = llvm_utils->CreateGEP2(llvm_utils->getClassType(class_sym), class_ptr, 1);
         builder->CreateStore(struct_ptr, struct_gep_out_of_class);
     }
@@ -11216,7 +11229,10 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
             llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), (int) ttype->type + kind),
             llvm_utils->i8_ptr));
 
-        llvm::Type* llvm_type = llvm_utils->get_type_from_ttype_t_util(nullptr, ttype, module);
+        ASR::ttype_t* extracted = ASRUtils::extract_type(ttype);
+        llvm::Type* llvm_type = ASRUtils::is_character(*extracted)
+            ? llvm_utils->string_descriptor
+            : llvm_utils->get_type_from_ttype_t_util(nullptr, ttype, module);
         uint64_t type_size = llvm::DataLayout(module->getDataLayout()).getTypeAllocSize(llvm_type);
         type_info_member_values.push_back(
             llvm::ConstantExpr::getIntToPtr(
@@ -11247,6 +11263,20 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
 
     void LLVMStruct::create_vtab_for_intrinsic_type(ASR::ttype_t* ttype, int kind, llvm::Module* module)
     {
+        // Unlimited polymorphic character values always use DescriptorString
+        // storage in their shared vtable, type-info, copy, allocate, and
+        // finalize helpers, even when vtable creation is first triggered by a
+        // CChar string (e.g. from StringArraySinglePointer).
+        ASR::String_t normalized_str;
+        ASR::ttype_t* extracted = ASRUtils::extract_type(ttype);
+        if (ASR::is_a<ASR::String_t>(*extracted) &&
+                ASR::down_cast<ASR::String_t>(extracted)->m_physical_type !=
+                    ASR::string_physical_typeType::DescriptorString) {
+            normalized_str = *ASR::down_cast<ASR::String_t>(extracted);
+            normalized_str.m_physical_type = ASR::string_physical_typeType::DescriptorString;
+            ttype = &normalized_str.base;
+        }
+
         create_type_info_for_intrinsic_type(ttype, kind, module);
 
         std::vector<llvm::Constant*> slots;
@@ -11526,7 +11556,8 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
         llvm::Function* func = llvm::Function::Create(type,
             llvm::Function::LinkOnceODRLinkage, name, module);
         func->setVisibility(llvm::GlobalValue::HiddenVisibility);
-        if (llvm::Triple(module->getTargetTriple()).supportsCOMDAT()) {
+        // The target triple of `module` is set only after code generation
+        if (llvm_utils->odr_definitions_use_comdat) {
             func->setComdat(module->getOrInsertComdat(name));
         }
         return func;
@@ -11693,7 +11724,9 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
             argsVec.push_back(&arg);
         }
         type = ASRUtils::extract_type(type);
-        llvm::Type *llvm_type = llvm_utils->get_type_from_ttype_t_util(type, nullptr, module);
+        llvm::Type *llvm_type = ASRUtils::is_character(*type)
+            ? llvm_utils->string_descriptor
+            : llvm_utils->get_type_from_ttype_t_util(type, nullptr, module);
         llvm::Value *src = builder->CreateBitCast(argsVec[0], llvm_type->getPointerTo());
         llvm::Value *dst = builder->CreateBitCast(argsVec[1], llvm_type->getPointerTo());
         if (ASRUtils::is_character(*type)) {
@@ -11776,7 +11809,9 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
         store_intrinsic_type_vptr(ttype, kind, wrapper_typed, module);
 
         // Allocate data buffer for the intrinsic type
-        llvm::Type* data_type = llvm_utils->get_type_from_ttype_t_util(ttype, nullptr, module);
+        llvm::Type* data_type = ASRUtils::is_character(*ttype)
+            ? llvm_utils->string_descriptor
+            : llvm_utils->get_type_from_ttype_t_util(ttype, nullptr, module);
         int64_t data_size = data_layout.getTypeAllocSize(data_type);
         int64_t data_alloc_size = data_size ? data_size : 1;
         llvm::Value* data_malloc_size = llvm::ConstantInt::get(

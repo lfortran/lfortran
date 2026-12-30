@@ -1,0 +1,13 @@
+{
+    "basename": "asr-do_variable_after_loop_02-afb3da2",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/../integration_tests/do_variable_after_loop_02.f90",
+    "infile_hash": "b5d4e055b5bd4c40f70273a5423216c6e066544ab381f694ebecf372",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-do_variable_after_loop_02-afb3da2.stderr",
+    "stderr_hash": "ed3ff7adc1f81311df79d80bfb1c8d400f8a9637c22ad3e971ec0b78",
+    "returncode": 0
+}

@@ -53,6 +53,7 @@ enum class IntrinsicImpureSubroutines : int64_t {
     Tokenize,
     AtomicDefine,
     AtomicRef,
+    Dtime,
     EventQuery,
     // ...
 };
@@ -286,47 +287,48 @@ namespace GetLog {
 
 namespace Etime {
 
-    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
-            diag::Diagnostics& diagnostics) {
+    static inline void verify_subroutine_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            diag::Diagnostics& diagnostics, const std::string& name) {
         require_impl(x.n_args == 2,
-            "etime requires two arguments", x.base.base.loc, diagnostics);
+            name + " requires two arguments", x.base.base.loc, diagnostics);
         if (x.n_args > 0) {
             require_impl(valid_values(x.m_args[0]),
-                "etime values argument must be a rank-1 real(4) output array of size at least 2",
+                name + " values argument must be a rank-1 real(4) output array of size at least 2",
                 x.base.base.loc, diagnostics);
         }
         if (x.n_args == 2) {
             require_impl(valid_time(x.m_args[1]),
-                "etime time argument must be a scalar real(4) output variable",
+                name + " time argument must be a scalar real(4) output variable",
                 x.base.base.loc, diagnostics);
         }
     }
 
-    static inline ASR::asr_t* create_EtimeSubroutine(Allocator& al, const Location& loc,
-            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+    static inline ASR::asr_t* create_subroutine(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag,
+            IntrinsicImpureSubroutines id, const std::string& name) {
         if (args.n != 2 || !valid_values(args[0])) {
-            append_error(diag, "etime values argument must be a rank-1 real(4) output array of size at least 2", loc);
+            append_error(diag, name + " values argument must be a rank-1 real(4) output array of size at least 2", loc);
             return nullptr;
         }
         if (!valid_time(args[1])) {
-            append_error(diag, "etime time argument must be a scalar real(4) output variable", loc);
+            append_error(diag, name + " time argument must be a scalar real(4) output variable", loc);
             return nullptr;
         }
         return ASR::make_IntrinsicImpureSubroutine_t(al, loc,
-            static_cast<int64_t>(IntrinsicImpureSubroutines::Etime), args.p, args.n, 0);
+            static_cast<int64_t>(id), args.p, args.n, 0);
     }
 
-    static inline ASR::stmt_t* instantiate_EtimeSubroutine(Allocator& al, const Location& loc,
+    static inline ASR::stmt_t* instantiate_subroutine(Allocator& al, const Location& loc,
             SymbolTable* scope, Vec<ASR::ttype_t*>& arg_types,
-            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
-        declare_basic_variables("_lcompilers_etime_subroutine");
+            Vec<ASR::call_arg_t>& new_args, const std::string& name) {
+        declare_basic_variables("_lcompilers_" + name + "_subroutine");
         ASR::ttype_t* values_type = elementwise_array_dummy_type(al, loc, arg_types[0]);
         fill_func_arg_sub("values", values_type, Out);
         fill_func_arg_sub("time", real32, Out);
         ASR::expr_t* user_time = declare("user_time", real32, Local);
         ASR::expr_t* sys_time = declare("sys_time", real32, Local);
         body.push_back(al, b.Assignment(args[1],
-            runtime_call(al, loc, fn_symtab, user_time, sys_time, dep)));
+            runtime_call(al, loc, fn_symtab, user_time, sys_time, dep, name)));
         body.push_back(al, b.Assignment(b.ArrayItem_01(args[0], {b.i32(1)}), user_time));
         body.push_back(al, b.Assignment(b.ArrayItem_01(args[0], {b.i32(2)}), sys_time));
         ASR::symbol_t* subroutine = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
@@ -335,7 +337,43 @@ namespace Etime {
         return b.SubroutineCall(subroutine, new_args);
     }
 
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            diag::Diagnostics& diagnostics) {
+        verify_subroutine_args(x, diagnostics, "etime");
+    }
+
+    static inline ASR::asr_t* create_EtimeSubroutine(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        return create_subroutine(al, loc, args, diag, IntrinsicImpureSubroutines::Etime, "etime");
+    }
+
+    static inline ASR::stmt_t* instantiate_EtimeSubroutine(Allocator& al, const Location& loc,
+            SymbolTable* scope, Vec<ASR::ttype_t*>& arg_types,
+            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
+        return instantiate_subroutine(al, loc, scope, arg_types, new_args, "etime");
+    }
+
 } // namespace Etime
+
+namespace Dtime {
+
+    static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x,
+            diag::Diagnostics& diagnostics) {
+        Etime::verify_subroutine_args(x, diagnostics, "dtime");
+    }
+
+    static inline ASR::asr_t* create_DtimeSubroutine(Allocator& al, const Location& loc,
+            Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        return Etime::create_subroutine(al, loc, args, diag, IntrinsicImpureSubroutines::Dtime, "dtime");
+    }
+
+    static inline ASR::stmt_t* instantiate_DtimeSubroutine(Allocator& al, const Location& loc,
+            SymbolTable* scope, Vec<ASR::ttype_t*>& arg_types,
+            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
+        return Etime::instantiate_subroutine(al, loc, scope, arg_types, new_args, "dtime");
+    }
+
+} // namespace Dtime
 
 namespace Itime {
 
@@ -722,12 +760,13 @@ namespace RandomSeed {
         if (!is_real(*arg_types[0])) {
             fill_func_arg_sub("size", arg_types[0], Out);
             ASR::ttype_t* size_type = ASRUtils::extract_type(arg_types[0]);
-            ASR::symbol_t *s_1 = b.create_c_func_subroutines(c_func_name_1, fn_symtab, 1, size_type);
+            ASR::symbol_t *s_1 = b.create_c_func_subroutines(c_func_name_1, fn_symtab, 1, int32);
             fn_symtab->add_symbol(c_func_name_1, s_1);
             dep.push_back(al, s2c(al, c_func_name_1));
             Vec<ASR::expr_t*> call_args; call_args.reserve(al, 1);
             call_args.push_back(al, b.i32(8));
-            body.push_back(al, b.Assignment(args[0], b.Call(s_1, call_args, size_type)));
+            body.push_back(al, b.Assignment(args[0],
+                b.t2t(b.Call(s_1, call_args, int32), int32, size_type)));
         } else {
             fill_func_arg_sub("size", real32, In);
         }
@@ -752,9 +791,9 @@ namespace RandomSeed {
             for (int i = 1; i <= 8; i++) {
                 std::vector<ASR::expr_t*> idx = {b.i32(i)};
                 auto elem_var = declare("_put_elem_" + std::to_string(i),
-                    put_elem_type, Local);
+                    int32, Local);
                 body.push_back(al, b.Assignment(elem_var,
-                    b.ArrayItem_01(args[1], idx)));
+                    b.t2t(b.ArrayItem_01(args[1], idx), put_elem_type, int32)));
                 Vec<ASR::call_arg_t> put_call_args; put_call_args.reserve(al, 2);
                 put_call_args.push_back(al, ASR::call_arg_t{loc, elem_var});
                 put_call_args.push_back(al, ASR::call_arg_t{loc, b.i32(i)});
@@ -783,7 +822,8 @@ namespace RandomSeed {
                     auto xx = declare("seed_" + std::to_string(i), elem_type, Local);
                     Vec<ASR::expr_t*> get_call_args; get_call_args.reserve(al, 1);
                     get_call_args.push_back(al, b.i32(i));
-                    body.push_back(al, b.Assignment(xx, b.Call(s_get, get_call_args, int32)));
+                    body.push_back(al, b.Assignment(xx, b.t2t(
+                        b.Call(s_get, get_call_args, int32), int32, elem_type)));
                     vals.push_back(xx);
                 }
                 // `get` can be larger than the seed, which is stored into
@@ -1944,7 +1984,7 @@ namespace ExecuteCommandLine {
                 ASR::intentType::In, nullptr, ASR::abiType::BindC, true);
             args_1.push_back(al, str_arg);
 
-            ASR::expr_t *len_arg = b.Variable(fn_symtab_1, "n", ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)),
+            ASR::expr_t *len_arg = b.Variable(fn_symtab_1, "n", int64,
                     ASR::intentType::In, nullptr, ASR::abiType::BindC, true);
             args_1.push_back(al, len_arg);
         }
@@ -1964,7 +2004,8 @@ namespace ExecuteCommandLine {
         // Push the arguments to call_args vector, the string and its length
         {
             call_args.push_back(al, create_string_physical_cast(al, args[0], ASR::CChar));
-            call_args.push_back(al, b.StringLen(args[0]));
+            call_args.push_back(al, ASRUtils::EXPR(ASR::make_StringLen_t(al, loc,
+                args[0], int64, nullptr)));
         }
 
         optional_arg_index = 2;
@@ -2051,12 +2092,34 @@ namespace CpuTime {
 
 namespace MoveAlloc {
 
+    constexpr int64_t STAT_BIT = 1 << 0;
+    constexpr int64_t ERRMSG_BIT = 1 << 1;
+
     static inline void verify_args(const ASR::IntrinsicImpureSubroutine_t& x, diag::Diagnostics& diagnostics) {
-        if (x.n_args != 2) {
-            ASRUtils::require_impl(false, "MoveAlloc takes exactly 2 arguments", x.base.base.loc, diagnostics);
+        bool has_stat = (x.m_overload_id & STAT_BIT) != 0;
+        bool has_errmsg = (x.m_overload_id & ERRMSG_BIT) != 0;
+        size_t expected_args = 2 + (has_stat ? 1 : 0) + (has_errmsg ? 1 : 0);
+        if ((x.m_overload_id & ~(STAT_BIT | ERRMSG_BIT)) != 0 || x.n_args != expected_args) {
+            ASRUtils::require_impl(false, "MoveAlloc expects 2 to 4 arguments matching its overload_id", x.base.base.loc, diagnostics);
         }
         ASRUtils::require_impl(ASRUtils::is_allocatable(ASRUtils::expr_type(x.m_args[0])), "First argument must be an allocatable type", x.base.base.loc, diagnostics);
         ASRUtils::require_impl(ASRUtils::is_allocatable(ASRUtils::expr_type(x.m_args[1])), "Second argument must be an allocatable type", x.base.base.loc, diagnostics);
+        size_t idx = 2;
+        if (has_stat) {
+            ASR::ttype_t* stat_type = ASRUtils::expr_type(x.m_args[idx]);
+            ASRUtils::require_impl(ASRUtils::is_integer(*stat_type) && !ASRUtils::is_array(stat_type) &&
+                ASRUtils::extract_kind_from_ttype_t(stat_type) >= 2,
+                "`stat` argument of `move_alloc` must be a scalar integer with kind >= 2",
+                x.base.base.loc, diagnostics);
+            idx++;
+        }
+        if (has_errmsg) {
+            ASR::ttype_t* errmsg_type = ASRUtils::expr_type(x.m_args[idx]);
+            ASRUtils::require_impl(ASRUtils::is_character(*errmsg_type) && !ASRUtils::is_array(errmsg_type) &&
+                ASRUtils::extract_kind_from_ttype_t(errmsg_type) == 1,
+                "`errmsg` argument of `move_alloc` must be a scalar default-kind character",
+                x.base.base.loc, diagnostics);
+        }
     }
 
     static inline bool check_arguments(ASR::expr_t* from, ASR::expr_t* to,
@@ -2139,6 +2202,20 @@ namespace MoveAlloc {
     }
 
     static inline ASR::asr_t* create_MoveAlloc(Allocator& al, const Location& loc, Vec<ASR::expr_t*>& args, diag::Diagnostics& diag) {
+        if (args.size() < 2 || !args[0]) {
+            diag.add(diag::Diagnostic(
+                "missing required `from` argument in call to `move_alloc`",
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("", { loc })}));
+            return nullptr;
+        }
+        if (!args[1]) {
+            diag.add(diag::Diagnostic(
+                "missing required `to` argument in call to `move_alloc`",
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("", { loc })}));
+            return nullptr;
+        }
         for (size_t i = 0; i < 2; i++) {
             ASR::symbol_t *sym = nullptr;
             ASR::expr_t* expr = args[i];
@@ -2164,14 +2241,69 @@ namespace MoveAlloc {
         if (!check_arguments(args[0], args[1], diag)) {
             return nullptr;
         }
-        Vec<ASR::expr_t*> m_args; m_args.reserve(al, 2);
-        m_args.push_back(al, args[0]); m_args.push_back(al, args[1]);
-        return ASR::make_IntrinsicImpureSubroutine_t(al, loc, static_cast<int64_t>(IntrinsicImpureSubroutines::MoveAlloc), m_args.p, m_args.n, 0);
+        int64_t overload_id = 0;
+        Vec<ASR::expr_t*> m_args; m_args.reserve(al, 4);
+        m_args.push_back(al, args[0]);
+        m_args.push_back(al, args[1]);
+        if (args.size() > 2 && args[2]) {
+            ASR::expr_t* stat_arg = args[2];
+            ASR::ttype_t* stat_type = ASRUtils::expr_type(stat_arg);
+            if (!ASRUtils::is_integer(*stat_type) || ASRUtils::is_array(stat_type)) {
+                diag.add(diag::Diagnostic(
+                    "`stat` argument of `move_alloc` must be a scalar integer variable",
+                    diag::Level::Error, diag::Stage::Semantic,
+                    {diag::Label("must be a scalar integer", { stat_arg->base.loc })}));
+                return nullptr;
+            }
+            int stat_kind = ASRUtils::extract_kind_from_ttype_t(stat_type);
+            if (stat_kind < 2) {
+                diag.add(diag::Diagnostic(
+                    "`stat` argument of `move_alloc` must have a decimal exponent range of at least four, got integer("
+                        + std::to_string(stat_kind) + ")",
+                    diag::Level::Error, diag::Stage::Semantic,
+                    {diag::Label("kind must be at least 2", { stat_arg->base.loc })}));
+                return nullptr;
+            }
+            if (!GetCwd::definable_output(stat_arg)) {
+                diag.add(diag::Diagnostic(
+                    "`stat` argument of `move_alloc` must be a definable variable",
+                    diag::Level::Error, diag::Stage::Semantic,
+                    {diag::Label("not definable", { stat_arg->base.loc })}));
+                return nullptr;
+            }
+            overload_id |= STAT_BIT;
+            m_args.push_back(al, stat_arg);
+        }
+        if (args.size() > 3 && args[3]) {
+            ASR::expr_t* errmsg_arg = args[3];
+            ASR::ttype_t* errmsg_type = ASRUtils::expr_type(errmsg_arg);
+            if (!ASRUtils::is_character(*errmsg_type) || ASRUtils::is_array(errmsg_type) ||
+                    ASRUtils::extract_kind_from_ttype_t(errmsg_type) != 1) {
+                diag.add(diag::Diagnostic(
+                    "`errmsg` argument of `move_alloc` must be a scalar default-kind character variable",
+                    diag::Level::Error, diag::Stage::Semantic,
+                    {diag::Label("must be a scalar default-kind character", { errmsg_arg->base.loc })}));
+                return nullptr;
+            }
+            if (!GetCwd::definable_output(errmsg_arg)) {
+                diag.add(diag::Diagnostic(
+                    "`errmsg` argument of `move_alloc` must be a definable variable",
+                    diag::Level::Error, diag::Stage::Semantic,
+                    {diag::Label("not definable", { errmsg_arg->base.loc })}));
+                return nullptr;
+            }
+            overload_id |= ERRMSG_BIT;
+            m_args.push_back(al, errmsg_arg);
+        }
+        return ASR::make_IntrinsicImpureSubroutine_t(al, loc, static_cast<int64_t>(IntrinsicImpureSubroutines::MoveAlloc), m_args.p, m_args.n, overload_id);
     }
 
     static inline ASR::stmt_t* instantiate_MoveAlloc(Allocator &al, const Location &loc,
             SymbolTable *scope, Vec<ASR::ttype_t*>& arg_types,
-            Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/) {
+            Vec<ASR::call_arg_t>& new_args, int64_t overload_id) {
+
+        bool has_stat = (overload_id & STAT_BIT) != 0;
+        bool has_errmsg = (overload_id & ERRMSG_BIT) != 0;
 
         std::string new_name = "_lcompilers_move_alloc_" + type_to_str_fortran_expr(arg_types[0], new_args[0].m_value);
         bool is_struct_type_from = ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(arg_types[0]));
@@ -2312,6 +2444,30 @@ namespace MoveAlloc {
 
         ASR::stmt_t* if_stmt = b.If(is_from_allocated, if_body, {});
         body.push_back(al, if_stmt);
+
+        size_t opt_idx = 2;
+        if (has_stat) {
+            ASR::ttype_t* stat_type = ASRUtils::type_get_past_allocatable_pointer(arg_types[opt_idx]);
+            fill_func_arg_sub("stat", stat_type, Out);
+            body.push_back(al, b.Assignment(args[opt_idx],
+                ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0, stat_type))));
+            opt_idx++;
+        }
+        if (has_errmsg) {
+            ASR::ttype_t* raw_errmsg_type = ASRUtils::type_get_past_allocatable_pointer(arg_types[opt_idx]);
+            ASR::ttype_t* errmsg_type = raw_errmsg_type;
+            if (ASR::is_a<ASR::String_t>(*raw_errmsg_type)) {
+                ASR::String_t* str_t = ASR::down_cast<ASR::String_t>(raw_errmsg_type);
+                if (str_t->m_len_kind != ASR::string_length_kindType::AssumedLength) {
+                    errmsg_type = ASRUtils::TYPE(ASR::make_String_t(
+                        al, str_t->base.base.loc, str_t->m_kind, nullptr,
+                        ASR::string_length_kindType::AssumedLength,
+                        str_t->m_physical_type));
+                }
+            }
+            fill_func_arg_sub("errmsg", errmsg_type, InOut);
+            opt_idx++;
+        }
 
         ASR::symbol_t *new_symbol = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
             body, nullptr, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
@@ -2505,7 +2661,7 @@ namespace System {
                 ASR::intentType::In, nullptr, ASR::abiType::BindC, true);
             args_1.push_back(al, str_arg);
 
-            ASR::expr_t *len_arg = b.Variable(fn_symtab_1, "n", ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4)),
+            ASR::expr_t *len_arg = b.Variable(fn_symtab_1, "n", int64,
                     ASR::intentType::In, nullptr, ASR::abiType::BindC, true);
             args_1.push_back(al, len_arg);
         }
@@ -2524,7 +2680,8 @@ namespace System {
 
         {
             call_args.push_back(al, create_string_physical_cast(al, args[0], ASR::CChar));
-            call_args.push_back(al, b.StringLen(args[0]));
+            call_args.push_back(al, ASRUtils::EXPR(ASR::make_StringLen_t(al, loc,
+                args[0], int64, nullptr)));
         }
 
         body.push_back(al, b.Assignment(declare("_lcompilers_exit_status", ret_type, Local), b.Call(s, call_args, ret_type)));

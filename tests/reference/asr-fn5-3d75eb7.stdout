@@ -569,23 +569,30 @@
                                                 (())]
                                                 (String 1 (IntrinsicElementalFunction
                                                     Max
-                                                    [(IntrinsicElementalFunction
+                                                    [(IntegerConstant 0 (Integer 4) Decimal)
+                                                    (IntrinsicElementalFunction
                                                         Max
-                                                        [(StringLen
-                                                            (Var 4 keywords)
+                                                        [(IntrinsicElementalFunction
+                                                            Max
+                                                            [(StringLen
+                                                                (Var 4 keywords)
+                                                                (Integer 4)
+                                                                ()
+                                                            )
+                                                            (IntegerConstant 8 (Integer 4) Decimal)]
+                                                            0
                                                             (Integer 4)
                                                             ()
                                                         )
-                                                        (IntegerConstant 8 (Integer 4) Decimal)]
-                                                        0
-                                                        (Integer 4)
-                                                        ()
-                                                    )
-                                                    (IntrinsicElementalFunction
-                                                        StringLenTrim
-                                                        [(StringConstant
-                                                            "KEYWORD"
-                                                            (String 1 (IntegerConstant 7 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                                        (IntrinsicElementalFunction
+                                                            StringLenTrim
+                                                            [(StringConstant
+                                                                "KEYWORD"
+                                                                (String 1 (IntegerConstant 7 (Integer 4) Decimal) ExpressionLength DescriptorString)
+                                                            )]
+                                                            0
+                                                            (Integer 4)
+                                                            ()
                                                         )]
                                                         0
                                                         (Integer 4)
@@ -669,29 +676,36 @@
                                                     (())]
                                                     (String 1 (IntrinsicElementalFunction
                                                         Max
-                                                        [(IntrinsicElementalFunction
+                                                        [(IntegerConstant 0 (Integer 4) Decimal)
+                                                        (IntrinsicElementalFunction
                                                             Max
-                                                            [(StringLen
-                                                                (Var 4 keywords)
+                                                            [(IntrinsicElementalFunction
+                                                                Max
+                                                                [(StringLen
+                                                                    (Var 4 keywords)
+                                                                    (Integer 4)
+                                                                    ()
+                                                                )
+                                                                (IntegerConstant 8 (Integer 4) Decimal)]
+                                                                0
                                                                 (Integer 4)
                                                                 ()
                                                             )
-                                                            (IntegerConstant 8 (Integer 4) Decimal)]
-                                                            0
-                                                            (Integer 4)
-                                                            ()
-                                                        )
-                                                        (IntrinsicElementalFunction
-                                                            StringLenTrim
-                                                            [(ArrayItem
-                                                                (Var 4 keywords)
-                                                                [(()
-                                                                (Var 4 i)
-                                                                ())]
-                                                                (String 1 () DeferredLength DescriptorString)
-                                                                ColMajor
+                                                            (IntrinsicElementalFunction
+                                                                StringLenTrim
+                                                                [(ArrayItem
+                                                                    (Var 4 keywords)
+                                                                    [(()
+                                                                    (Var 4 i)
+                                                                    ())]
+                                                                    (String 1 () DeferredLength DescriptorString)
+                                                                    ColMajor
+                                                                    ()
+                                                                    .false.
+                                                                )]
+                                                                0
+                                                                (Integer 4)
                                                                 ()
-                                                                .false.
                                                             )]
                                                             0
                                                             (Integer 4)
@@ -773,29 +787,36 @@
                                                 (Tuple
                                                     [(String 1 (IntrinsicElementalFunction
                                                         Max
-                                                        [(IntrinsicElementalFunction
+                                                        [(IntegerConstant 0 (Integer 4) Decimal)
+                                                        (IntrinsicElementalFunction
                                                             Max
-                                                            [(StringLen
-                                                                (Var 4 keywords)
+                                                            [(IntrinsicElementalFunction
+                                                                Max
+                                                                [(StringLen
+                                                                    (Var 4 keywords)
+                                                                    (Integer 4)
+                                                                    ()
+                                                                )
+                                                                (IntegerConstant 8 (Integer 4) Decimal)]
+                                                                0
                                                                 (Integer 4)
                                                                 ()
                                                             )
-                                                            (IntegerConstant 8 (Integer 4) Decimal)]
-                                                            0
-                                                            (Integer 4)
-                                                            ()
-                                                        )
-                                                        (IntrinsicElementalFunction
-                                                            StringLenTrim
-                                                            [(ArrayItem
-                                                                (Var 4 keywords)
-                                                                [(()
-                                                                (Var 4 i)
-                                                                ())]
-                                                                (String 1 () DeferredLength DescriptorString)
-                                                                ColMajor
+                                                            (IntrinsicElementalFunction
+                                                                StringLenTrim
+                                                                [(ArrayItem
+                                                                    (Var 4 keywords)
+                                                                    [(()
+                                                                    (Var 4 i)
+                                                                    ())]
+                                                                    (String 1 () DeferredLength DescriptorString)
+                                                                    ColMajor
+                                                                    ()
+                                                                    .false.
+                                                                )]
+                                                                0
+                                                                (Integer 4)
                                                                 ()
-                                                                .false.
                                                             )]
                                                             0
                                                             (Integer 4)

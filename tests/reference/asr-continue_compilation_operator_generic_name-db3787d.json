@@ -1,0 +1,13 @@
+{
+    "basename": "asr-continue_compilation_operator_generic_name-db3787d",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/continue_compilation_operator_generic_name.f90",
+    "infile_hash": "55c1a12afa4faa14d5a513d0ce7a87a4ce6cf7e3c787eaf9c57e25c8",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-continue_compilation_operator_generic_name-db3787d.stderr",
+    "stderr_hash": "e00f6911eb1942d1f15d7074c36f1082737704a126fe4900da8f697e",
+    "returncode": 1
+}

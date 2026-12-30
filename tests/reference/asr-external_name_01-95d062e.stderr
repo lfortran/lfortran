@@ -1,0 +1,35 @@
+semantic error: Variable 'func' is not declared
+  --> tests/errors/external_name_01.f90:14:5
+   |
+14 |     assign 10 to func  ! {Error} Variable 'func' is not declared
+   |     ^^^^^^^^^^^^^^^^^ 'func' is undeclared
+
+semantic error: The LHS of assignment can only be a variable or an array reference
+  --> tests/errors/external_name_01.f90:21:5
+   |
+21 |     func(j) = j + 1  ! {Error} The LHS of assignment can only be a variable or an array reference
+   |     ^^^^^^^^^^^^^^^ 
+
+semantic error: Assign target needs to be a variable.
+  --> tests/errors/external_name_01.f90:26:5
+   |
+26 |     assign 10 to sub  ! {Error} Assign target needs to be a variable
+   |     ^^^^^^^^^^^^^^^^ 
+
+semantic error: Assign target needs to be a variable.
+  --> tests/errors/external_name_01.f90:32:5
+   |
+32 |     assign 10 to func  ! {Error} Assign target needs to be a variable
+   |     ^^^^^^^^^^^^^^^^^ 
+
+semantic error: The LHS of assignment can only be a variable or an array reference
+  --> tests/errors/external_name_01.f90:38:5
+   |
+38 |     func(j) = j + 1  ! {Error} The LHS of assignment can only be a variable or an array reference
+   |     ^^^^^^^^^^^^^^^ 
+
+semantic error: Variable 'other' is not declared
+  --> tests/errors/external_name_01.f90:43:5
+   |
+43 |     assign 10 to other  ! {Error} Variable 'other' is not declared
+   |     ^^^^^^^^^^^^^^^^^^ 'other' is undeclared

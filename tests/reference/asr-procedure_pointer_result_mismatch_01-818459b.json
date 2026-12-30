@@ -2,12 +2,12 @@
     "basename": "asr-procedure_pointer_result_mismatch_01-818459b",
     "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
     "infile": "tests/errors/procedure_pointer_result_mismatch_01.f90",
-    "infile_hash": "c1c62a2def48610f4be0ca2e4ddcf90723179f7ffd4cdec641ca2fa6",
+    "infile_hash": "9858d370cbef4e2ef7e53f235b989f323b800972f9bbead8fb3a6dfd",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,
     "stdout_hash": null,
     "stderr": "asr-procedure_pointer_result_mismatch_01-818459b.stderr",
-    "stderr_hash": "1da7d63d14b2a9d37ed6c3214d81bea1a74da610bacdcd1d1de990e2",
+    "stderr_hash": "b607e8315f695ff560ec4e3f1269ef74061f58f3fe4c7a638179b8e9",
     "returncode": 1
 }

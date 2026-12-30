@@ -1,0 +1,18 @@
+semantic error: duplicate statement label 100
+ --> tests/errors/do_while_end_label_01.f90:8:1
+  |
+8 | 100 end do  ! {Error} duplicate statement label 100
+  | ^^^^^^^^^^ 
+
+semantic error: branch to label 100 enters a DO loop from outside it
+  --> tests/errors/do_while_end_label_01.f90:13:16
+   |
+13 |     if (n > 5) goto 100  ! {Error} branch to label 100 enters a DO loop from outside it
+   |                ^^^^^^^^ 
+   |
+14 |        do while (n < 3)
+   |        ~~~~~~~~~~~~~~~~...
+...
+   |
+16 |    100 end do
+   | ...~~~~~~~~~~ label 100 is inside this DO loop

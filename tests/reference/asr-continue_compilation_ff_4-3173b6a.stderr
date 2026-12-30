@@ -1,0 +1,5 @@
+tokenizer error: Expected an executable statement inside a do while loop
+ --> tests/errors/continue_compilation_ff_4.f:6:1
+  |
+6 | 
+  | ^ 

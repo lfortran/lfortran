@@ -732,6 +732,23 @@ private :
 public :
 
     // Whether `fc` calls a function turned into a subroutine whose result is
+    // an allocatable scalar derived/polymorphic type finalized after the
+    // statement that references it (F2018 7.5.6.3 p5).
+    bool is_call_with_finalizable_allocatable_result(ASR::FunctionCall_t* fc) {
+        ASR::Function_t* func = ASRUtils::get_function(fc->m_name);
+        if (func == nullptr ||
+                Function__TO__ReturnType_MAP_.find(func) ==
+                    Function__TO__ReturnType_MAP_.end()) {
+            return false;
+        }
+        LCOMPILERS_ASSERT(func->n_args > 0);
+        ASR::Variable_t* result = ASRUtils::EXPR2VAR(
+            func->m_args[func->n_args - 1]);
+        return ASRUtils::is_finalizable_allocatable_function_result(fc->m_type,
+            result->m_type_declaration);
+    }
+
+    // Whether `fc` calls a function turned into a subroutine whose result is
     // finalized after the statement that references it (F2018 7.5.6.3 p5).
     bool is_call_with_finalizable_result(ASR::FunctionCall_t* fc) {
         ASR::Function_t* func = ASRUtils::get_function(fc->m_name);
@@ -843,8 +860,11 @@ public :
             // Otherwise it reuses the variable, whose previous value is
             // finalized before the call (see finalize_result_argument).
             bool finalizable_result = is_call_with_finalizable_result(x);
+            bool finalizable_allocatable_result = !finalizable_result &&
+                is_call_with_finalizable_allocatable_result(x);
             ASR::expr_t* result_var = nullptr;
-            if (finalizable_result && statement_can_be_block) {
+            if ((finalizable_result || finalizable_allocatable_result) &&
+                    statement_can_be_block) {
                 result_var = create_finalizable_result_var(x);
                 statement_results.push_back(
                     ASR::down_cast<ASR::Var_t>(result_var)->m_v);
@@ -1559,8 +1579,11 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                 ASR::Assignment_t* assignment = ASR::down_cast<ASR::Assignment_t>(&xx);
                 value = assignment->m_value;
                 target = assignment->m_target;
-                use_temp_var_for_return = (ASRUtils::is_pointer(ASRUtils::expr_type(assignment->m_value)) &&
-                                            !ASRUtils::is_pointer(ASRUtils::expr_type(assignment->m_target)));
+                // The value of what a pointer result points to is copied to
+                // the target, also when the target is a pointer: that keeps
+                // its association, so the result is not returned into it.
+                use_temp_var_for_return = ASRUtils::is_pointer(
+                    ASRUtils::expr_type(assignment->m_value));
                 is_pointer_return = use_temp_var_for_return;
                 // An allocatable scalar result is returned through an
                 // allocatable dummy, which a target that is not allocatable
@@ -1600,6 +1623,11 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                 ASR::Associate_t* associate = ASR::down_cast<ASR::Associate_t>(&xx);
                 value = associate->m_value;
                 target = associate->m_target;
+                // The target is associated with what the result points to, so
+                // a temporary for the result is a pointer as well: an
+                // allocatable one would be deallocated, with that object,
+                // when the procedure returns.
+                is_pointer_return = ASRUtils::is_pointer(ASRUtils::expr_type(value));
                 // When the target and function result differ in polymorphism
                 // (class -> type or type -> class), return the result into a
                 // temporary of the function's return type and keep the
@@ -1684,6 +1712,7 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
             }
 
             if (ASR::is_a<ASR::Assignment_t>(xx) &&
+                    !ASR::down_cast<ASR::Assignment_t>(&xx)->m_new_target &&
                     callee_may_access_target(fc, target)) {
                 use_temp_var_for_return = true;
             }
@@ -1777,6 +1806,15 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                 pass_result.push_back(al, ASRUtils::STMT(
                     ASR::make_ImplicitDeallocate_t(al, target->base.loc,
                     to_be_deallocated.p, to_be_deallocated.size())));
+            }
+            if (!use_temp_var_for_return &&
+                    ASR::is_a<ASR::Assignment_t>(xx) &&
+                    ASR::down_cast<ASR::Assignment_t>(&xx)->m_realloc_lhs &&
+                    ASRUtils::is_allocatable(target) &&
+                    ASRUtils::is_array(ASRUtils::expr_type(target)) &&
+                    !ASRUtils::is_allocatable(value)) {
+                insert_allocate_stmt_for_array(al, target, value, &pass_result,
+                    nullptr, true);
             }
             ASR::call_arg_t result_arg;
             prepare_allocatable_character_result(al, target, value, pass_result);
@@ -1929,20 +1967,23 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
         }
 
         void visit_Assignment(const ASR::Assignment_t &x) {
-            if(is_function_call_returning_aggregate_type(x.m_value)) {
-                if (x.m_overloaded) {
-                    // User-defined assignment(=) where the RHS is a function
-                    // call returning an aggregate type.  Visit the overloaded
-                    // SubroutineCall so that any FunctionCall nodes in its
-                    // arguments are replaced with SubroutineCall + temp var
-                    // (the function was already converted to a subroutine in
-                    // Phase 1).  Then emit the overloaded call and drop the
-                    // Assignment.
-                    this->visit_stmt(*x.m_overloaded);
+            if (x.m_overloaded) {
+                // User-defined assignment(=): both target and value are
+                // already arguments of x.m_overloaded.  Visit only
+                // x.m_overloaded so that any FunctionCall nodes in its
+                // arguments (e.g. returning an allocatable string, struct,
+                // or array) are converted to SubroutineCall + temp var once,
+                // rather than being duplicated by also visiting x.m_value
+                // and x.m_target.  Then emit the overloaded call and drop
+                // the Assignment.
+                this->visit_stmt(*x.m_overloaded);
+                if (!remove_original_statement) {
                     pass_result.push_back(al, x.m_overloaded);
-                    remove_original_statement = true;
-                    return;
                 }
+                remove_original_statement = true;
+                return;
+            }
+            if(is_function_call_returning_aggregate_type(x.m_value)) {
                 ASR::Assignment_t& xx = const_cast<ASR::Assignment_t&>(x);
                 if (subroutine_call_from_function(x.base.base.loc, (ASR::stmt_t &)xx)) {
                     return;

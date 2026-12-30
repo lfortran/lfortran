@@ -2499,6 +2499,17 @@ public:
             r += "rank default\n";
             inc_indent();
             for(size_t i = 0; i < x.n_default; i ++) {
+                // Like the other arms, the body may be a block
+                if (ASR::is_a<ASR::BlockCall_t>(*x.m_default[i])) {
+                    ASR::BlockCall_t* block_call = ASR::down_cast<ASR::BlockCall_t>(x.m_default[i]);
+                    LCOMPILERS_ASSERT(ASR::is_a<ASR::Block_t>(*block_call->m_m));
+                    ASR::Block_t* block = ASR::down_cast<ASR::Block_t>(block_call->m_m);
+                    for(size_t k=0; k < block->n_body; k++) {
+                        visit_stmt(*block->m_body[k]);
+                        r += src;
+                    }
+                    continue;
+                }
                 visit_stmt(*x.m_default[i]);
                 r += src;
             }
@@ -3101,6 +3112,7 @@ public:
             SET_INTRINSIC_SUBROUTINE_NAME(Rename, "rename")
             SET_INTRINSIC_SUBROUTINE_NAME(Etime, "etime")
             SET_INTRINSIC_SUBROUTINE_NAME(GetLog, "getlog")
+            SET_INTRINSIC_SUBROUTINE_NAME(Dtime, "dtime")
             SET_INTRINSIC_SUBROUTINE_NAME(Itime, "itime")
             SET_INTRINSIC_SUBROUTINE_NAME(FDate, "fdate")
             SET_INTRINSIC_SUBROUTINE_NAME(HostNm, "hostnm")
@@ -3120,6 +3132,12 @@ public:
         }
         out += "(";
         for (size_t i = 0; i < x.n_args; i ++) {
+            if (x.m_sub_intrinsic_id == static_cast<int64_t>(
+                    ASRUtils::IntrinsicImpureSubroutines::MoveAlloc) &&
+                    i == 2 && (x.m_overload_id & (1 << 0)) == 0 &&
+                    (x.m_overload_id & (1 << 1)) != 0) {
+                out += "errmsg=";
+            }
             visit_expr(*x.m_args[i]);
             out += src;
             if (i < x.n_args-1) out += ", ";
@@ -3839,6 +3857,8 @@ public:
             visit_expr(*x.m_dim);
             r += src;
         }
+        int kind = ASRUtils::extract_kind_from_ttype_t(x.m_type);
+        if (kind != 4) r += ", kind=" + std::to_string(kind);
         r += ")";
         src = r;
     }
@@ -3860,6 +3880,8 @@ public:
         r += ", ";
         visit_expr(*x.m_dim);
         r += src;
+        int kind = ASRUtils::extract_kind_from_ttype_t(x.m_type);
+        if (kind != 4) r += ", kind=" + std::to_string(kind);
         r += ")";
         src = r;
     }

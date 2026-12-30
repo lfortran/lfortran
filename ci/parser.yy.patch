@@ -1,8 +1,8 @@
 diff --git a/src/lfortran/parser/parser.yy b/src/lfortran/parser/parser.yy
-index 2dafc86cc0..18385e8377 100644
+index 39f0c7cd8d..e573c15ec9 100644
 --- a/src/lfortran/parser/parser.yy
 +++ b/src/lfortran/parser/parser.yy
-@@ -2983,180 +2983,4 @@ id_opt
+@@ -2976,181 +2976,4 @@ id_opt
  
  id
      : TK_NAME { $$ = SYMBOL($1, @$); }
@@ -74,6 +74,7 @@ index 2dafc86cc0..18385e8377 100644
 -    | KW_ERRMSG { $$ = SYMBOL($1, @$); }
 -    | KW_ERROR { $$ = SYMBOL($1, @$); }
 -    | KW_EVENT { $$ = SYMBOL($1, @$); }
+-    | KW_NOTIFY { $$ = SYMBOL($1, @$); }
 -    | KW_EXIT { $$ = SYMBOL($1, @$); }
 -    | KW_EXTENDS { $$ = SYMBOL($1, @$); }
 -    | KW_EXTENSIBLE { $$ = SYMBOL($1, @$); }

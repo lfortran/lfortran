@@ -113,6 +113,9 @@ private:
 
     std::set<std::pair<uint64_t, std::string>> const_assigned;
     std::unordered_map<const SymbolTable*, std::unordered_set<const StructType_t*>> visited_struct_types;
+    // The answers of declares_frame_type. The verifier does not change the
+    // ASR, so they hold for the whole verification.
+    std::unordered_map<const SymbolTable*, bool> scope_declares_frame_type;
 
     // checks whether we've visited any `Var`, which isn't a global `Variable`
     bool non_global_symbol_visited;
@@ -3074,23 +3077,28 @@ public:
 
     // Whether `scope`, or a scope nested in it, declares the type of a frame,
     // which only the nested_vars pass makes (see ASRVerifyOptions::nested_vars).
-    static bool declares_frame_type(SymbolTable *scope) {
+    // The answer is kept for each scope: this is asked for every variable.
+    bool declares_frame_type(SymbolTable *scope) {
         if (scope == nullptr) {
             return false;
         }
+        auto known = scope_declares_frame_type.find(scope);
+        if (known != scope_declares_frame_type.end()) {
+            return known->second;
+        }
+        bool found = false;
         for (auto &item: scope->get_scope()) {
             if (ASR::is_a<ASR::ExternalSymbol_t>(*item.second)) {
                 continue;
             }
-            if (ASRUtils::is_frame_type(item.second)) {
-                return true;
-            }
-            SymbolTable *nested = ASRUtils::symbol_symtab(item.second);
-            if (nested != nullptr && declares_frame_type(nested)) {
-                return true;
+            if (ASRUtils::is_frame_type(item.second) ||
+                    declares_frame_type(ASRUtils::symbol_symtab(item.second))) {
+                found = true;
+                break;
             }
         }
-        return false;
+        scope_declares_frame_type[scope] = found;
+        return found;
     }
 
     // The procedure or main program whose scope `scope` is, or is nested in
@@ -5524,16 +5532,19 @@ public:
         if (x.n_args != 1) return;
         ASR::ttype_t* arg_type = ASRUtils::extract_type(
             ASRUtils::expr_type(x.m_args[0]));
-        require_id(ASR::is_a<ASR::String_t>(*arg_type),
+        bool is_poly = ASRUtils::is_class_type(arg_type);
+        require_id(ASR::is_a<ASR::String_t>(*arg_type) || is_poly,
             "asr.verify.storage_size.character_argument",
             "StorageSize without a compile-time value must have a character "
             "argument; any other storage_size is a TypeInquiry");
         require_id(ASR::is_a<ASR::Integer_t>(*x.m_type),
             "asr.verify.storage_size.scalar_integer_result",
             "StorageSize must have a scalar integer type");
-        require_id(!check_intrinsic_function,
-            "asr.verify.storage_size.lowered",
-            "StorageSize must be lowered by the intrinsic_function pass");
+        if (!is_poly) {
+            require_id(!check_intrinsic_function,
+                "asr.verify.storage_size.lowered",
+                "StorageSize must be lowered by the intrinsic_function pass");
+        }
     }
 
     void visit_IntrinsicElementalFunction(const ASR::IntrinsicElementalFunction_t& x) {
@@ -6888,6 +6899,9 @@ public:
                     ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(x.m_arg)),
                 "StringSection must have the rank of its string")
         }
+        require(x.m_value == nullptr || ASRUtils::is_array(x.m_type) ||
+                !ASRUtils::is_array(ASRUtils::expr_type(x.m_value)),
+            "a scalar StringSection must not have an array as its value")
         require(ASRUtils::get_string_type(x.m_type)->m_len, "StringSection's string-return node must have length expression (NOT nullptr)")
         BaseWalkVisitor<VerifyVisitor>::visit_StringSection(x);
     }
@@ -7076,29 +7090,31 @@ public:
         BaseWalkVisitor<VerifyVisitor>::visit_SyncTeam(x);
     }
 
-    void verify_event_variable(const std::string &node, const Location &loc,
-            ASR::expr_t *event_var) {
-        // Like stat and errmsg, the event variable may reference an
-        // ExternalSymbol that is not resolved yet.
+    void verify_event_notify_variable(const std::string &node, const Location &loc,
+            ASR::expr_t *var, const std::string &field = "m_event_var",
+            const std::string &type_name = "event_type") {
+        // Like stat and errmsg, the variable may reference an ExternalSymbol
+        // that is not resolved yet.
         if (!check_external) return;
-        ASR::ttype_t *event_type = ASRUtils::expr_type(event_var);
-        require_with_loc(!ASRUtils::is_array(event_type),
-            node + "::m_event_var must be a scalar", loc);
-        require_with_loc(ASR::is_a<ASR::StructType_t>(*event_type),
-            node + "::m_event_var must be of a derived type", loc);
-        require_with_loc(ASRUtils::is_iso_fortran_env_event_type_symbol(current_symtab,
-                ASRUtils::get_struct_sym_from_struct_expr(event_var)),
-            node + "::m_event_var must be of type event_type from iso_fortran_env", loc);
+        ASR::ttype_t *type = ASRUtils::expr_type(var);
+        require_with_loc(!ASRUtils::is_array(type),
+            node + "::" + field + " must be a scalar", loc);
+        require_with_loc(ASR::is_a<ASR::StructType_t>(*type),
+            node + "::" + field + " must be of a derived type", loc);
+        require_with_loc(ASRUtils::is_iso_fortran_env_type_symbol(current_symtab,
+                ASRUtils::get_struct_sym_from_struct_expr(var), type_name.c_str()),
+            node + "::" + field + " must be of type " + type_name
+                + " from iso_fortran_env", loc);
     }
 
     void visit_EventPost(const EventPost_t &x) {
-        verify_event_variable("EventPost", x.base.base.loc, x.m_event_var);
+        verify_event_notify_variable("EventPost", x.base.base.loc, x.m_event_var);
         verify_sync_stat_list("EventPost", x.base.base.loc, x.m_stat, x.m_errmsg);
         BaseWalkVisitor<VerifyVisitor>::visit_EventPost(x);
     }
 
     void visit_EventWait(const EventWait_t &x) {
-        verify_event_variable("EventWait", x.base.base.loc, x.m_event_var);
+        verify_event_notify_variable("EventWait", x.base.base.loc, x.m_event_var);
         require(!ASR::is_a<ASR::CoarrayRef_t>(*x.m_event_var),
             "EventWait::m_event_var must not be coindexed");
         if (x.m_until_count) {
@@ -7110,6 +7126,22 @@ public:
         }
         verify_sync_stat_list("EventWait", x.base.base.loc, x.m_stat, x.m_errmsg);
         BaseWalkVisitor<VerifyVisitor>::visit_EventWait(x);
+    }
+
+    void visit_NotifyWait(const NotifyWait_t &x) {
+        verify_event_notify_variable("NotifyWait", x.base.base.loc, x.m_notify_var,
+            "m_notify_var", "notify_type");
+        require(!ASR::is_a<ASR::CoarrayRef_t>(*x.m_notify_var),
+            "NotifyWait::m_notify_var must not be coindexed");
+        if (x.m_until_count) {
+            ASR::ttype_t *until_count_type = ASRUtils::expr_type(x.m_until_count);
+            require(!ASRUtils::is_array(until_count_type),
+                "NotifyWait::m_until_count must be a scalar");
+            require(ASRUtils::is_integer(*until_count_type),
+                "NotifyWait::m_until_count must be of integer type");
+        }
+        verify_sync_stat_list("NotifyWait", x.base.base.loc, x.m_stat, x.m_errmsg);
+        BaseWalkVisitor<VerifyVisitor>::visit_NotifyWait(x);
     }
 
     void visit_ChangeTeam(const ChangeTeam_t &x) {
@@ -7246,12 +7278,14 @@ public:
                         ASR::down_cast<ASR::OMPIf_t>(x.m_clauses[i]);
                     require(c->m_condition != nullptr,
                         "the condition of an OMPIf clause must not be null");
-                    ASR::ttype_t *t = ASRUtils::type_get_past_allocatable_pointer(
-                        ASRUtils::expr_type(c->m_condition));
-                    require(ASR::is_a<ASR::Logical_t>(*t)
-                        && !ASRUtils::is_array(t),
-                        "the condition of an OMPIf clause must be a "
-                        "scalar logical");
+                    if (check_external) {
+                        ASR::ttype_t *t = ASRUtils::type_get_past_allocatable_pointer(
+                            ASRUtils::expr_type(c->m_condition));
+                        require(ASR::is_a<ASR::Logical_t>(*t)
+                            && !ASRUtils::is_array(t),
+                            "the condition of an OMPIf clause must be a "
+                            "scalar logical");
+                    }
                     break;
                 }
                 case ASR::omp_clauseType::OMPOverwrite: {
@@ -7265,15 +7299,19 @@ public:
                     while (ASR::is_a<ASR::StructInstanceMember_t>(*a)) {
                         a = ASR::down_cast<ASR::StructInstanceMember_t>(a)->m_v;
                     }
-                    require(ASR::is_a<ASR::Var_t>(*a)
-                        && ASRUtils::is_array(ASRUtils::expr_type(c->m_array)),
+                    require(ASR::is_a<ASR::Var_t>(*a),
                         "the array of an OMPOverwrite clause must be an array "
                         "variable or a component of one");
-                    ASR::ttype_t *t = ASRUtils::expr_type(c->m_condition);
-                    require(ASR::is_a<ASR::Logical_t>(*t)
-                        && !ASRUtils::is_array(t),
-                        "the condition of an OMPOverwrite clause must be a "
-                        "scalar logical");
+                    if (check_external) {
+                        require(ASRUtils::is_array(ASRUtils::expr_type(c->m_array)),
+                            "the array of an OMPOverwrite clause must be an array "
+                            "variable or a component of one");
+                        ASR::ttype_t *t = ASRUtils::expr_type(c->m_condition);
+                        require(ASR::is_a<ASR::Logical_t>(*t)
+                            && !ASRUtils::is_array(t),
+                            "the condition of an OMPOverwrite clause must be a "
+                            "scalar logical");
+                    }
                     break;
                 }
                 case ASR::omp_clauseType::OMPNumThreads: {
@@ -7281,17 +7319,19 @@ public:
                         ASR::down_cast<ASR::OMPNumThreads_t>(x.m_clauses[i]);
                     require(c->m_num_threads != nullptr,
                         "OMPNumThreads::m_num_threads must not be null");
-                    ASR::ttype_t *t = ASRUtils::type_get_past_allocatable_pointer(
-                        ASRUtils::expr_type(c->m_num_threads));
-                    require(ASR::is_a<ASR::Integer_t>(*t)
-                        && !ASRUtils::is_array(t),
-                        "OMPNumThreads::m_num_threads must be a scalar integer");
+                    if (check_external) {
+                        ASR::ttype_t *t = ASRUtils::type_get_past_allocatable_pointer(
+                            ASRUtils::expr_type(c->m_num_threads));
+                        require(ASR::is_a<ASR::Integer_t>(*t)
+                            && !ASRUtils::is_array(t),
+                            "OMPNumThreads::m_num_threads must be a scalar integer");
+                    }
                     break;
                 }
                 case ASR::omp_clauseType::OMPSchedule: {
                     ASR::OMPSchedule_t *c =
                         ASR::down_cast<ASR::OMPSchedule_t>(x.m_clauses[i]);
-                    if (c->m_chunk_size != nullptr) {
+                    if (c->m_chunk_size != nullptr && check_external) {
                         ASR::ttype_t *t = ASRUtils::type_get_past_allocatable_pointer(
                             ASRUtils::expr_type(c->m_chunk_size));
                         require(ASR::is_a<ASR::Integer_t>(*t)

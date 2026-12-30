@@ -320,6 +320,7 @@ LFORTRAN_API int64_t _lfortran_ibits64(int64_t i, int32_t pos, int32_t len);
 LFORTRAN_API double _lfortran_d_cpu_time();
 LFORTRAN_API float _lfortran_s_cpu_time();
 LFORTRAN_API float _lfortran_etime(float *user_time, float *sys_time);
+LFORTRAN_API float _lfortran_dtime(float *user_time, float *sys_time);
 LFORTRAN_API void _lfortran_i32sys_clock(
         int32_t *count, int32_t *rate, int32_t *max);
 LFORTRAN_API void _lfortran_i64sys_clock(
@@ -415,7 +416,6 @@ LFORTRAN_API void _lfortran_read_int16(int16_t *p, int32_t unit_num, int32_t *io
 LFORTRAN_API void _lfortran_read_int32(int32_t *p, int32_t unit_num, int32_t *iostat);
 LFORTRAN_API void _lfortran_read_int64(int64_t *p, int32_t unit_num, int32_t *iostat);
 LFORTRAN_API void _lfortran_read_int128(uint8_t *p, int32_t unit_num, int32_t *iostat);
-LFORTRAN_API void _lfortran_read_logical(bool *p, int32_t unit_num, int32_t *iostat);
 LFORTRAN_API void _lfortran_read_array_logical(void *p, int array_size, int kind, int32_t stride, int32_t unit_num, int32_t *iostat);
 LFORTRAN_API void _lfortran_read_array_int8(int8_t *p, int array_size, int32_t stride, int32_t unit_num, int32_t *iostat);
 LFORTRAN_API void _lfortran_read_array_int16(int16_t *p, int array_size, int32_t stride, int32_t unit_num, int32_t *iostat);
@@ -430,7 +430,7 @@ LFORTRAN_API void _lfortran_read_array_float(float *p, int array_size, int32_t s
 LFORTRAN_API void _lfortran_read_array_double(double *p, int array_size, int32_t stride, int32_t unit_num, int32_t *iostat);
 LFORTRAN_API void _lfortran_read_array_complex_float(struct _lfortran_complex_32 *p, int array_size, int32_t stride, int32_t unit_num, int32_t *iostat);
 LFORTRAN_API void _lfortran_read_array_complex_double(struct _lfortran_complex_64 *p, int array_size, int32_t stride, int32_t unit_num, int32_t *iostat);
-LFORTRAN_API void _lfortran_read_array_char(char *p, int64_t length, int array_size, int32_t unit_num, int32_t *iostat);
+LFORTRAN_API void _lfortran_read_array_char(char *p, int64_t length, int array_size, int32_t stride, int32_t unit_num, int32_t *iostat);
 LFORTRAN_API void _lfortran_read_char(char **p, int64_t p_len, int32_t unit_num, int32_t *iostat);
 LFORTRAN_API void _lfortran_string_write(lfortran_allocator_t* al, char **str_holder, bool is_allocatable, bool is_deferred,
         bool is_array_unit, int32_t char_kind, int64_t array_size, int64_t* len, int32_t* iostat, const char* format,
@@ -440,6 +440,8 @@ LFORTRAN_API void _lfortran_set_child_io(int32_t unit_num, int32_t is_child);
 LFORTRAN_API void _lfortran_dtio_internal_read_connect(int32_t* unit);
 LFORTRAN_API void _lfortran_dtio_internal_read_rewind(int32_t* unit);
 LFORTRAN_API void _lfortran_dtio_list_directed_skip_blanks(int32_t* unit, int32_t* iostat, int32_t* report_flags);
+LFORTRAN_API void _lfortran_dtio_formatted_read_begin(int32_t* unit);
+LFORTRAN_API void _lfortran_dtio_formatted_read_end(int32_t* unit, int32_t* advance_no);
 LFORTRAN_API void _lfortran_dtio_unformatted_read_begin(int32_t* unit);
 LFORTRAN_API void _lfortran_dtio_unformatted_read_end(int32_t* unit, int32_t* iostat, int32_t* has_iostat);
 LFORTRAN_API void _lfortran_dtio_unformatted_write_begin(int32_t* unit);
@@ -448,6 +450,8 @@ LFORTRAN_API void _lfortran_file_write_newline(int32_t unit_num);
 LFORTRAN_API void _lfortran_string_read_i8(char *str, int64_t len, char *format, int8_t *i, int32_t *iostat, int64_t *offset);
 LFORTRAN_API void _lfortran_string_read_i16(char *str, int64_t len, char *format, int16_t *i, int32_t *iostat, int64_t *offset);
 LFORTRAN_API void _lfortran_string_read_i32(char *str, int64_t len, char *format, int32_t *i, int32_t *iostat, int64_t *offset);
+LFORTRAN_API void _lfortran_string_read_i8_array(char *str, int64_t len, char *format, int8_t *arr, int64_t array_size, int64_t stride, int32_t *iostat, int64_t *offset);
+LFORTRAN_API void _lfortran_string_read_i16_array(char *str, int64_t len, char *format, int16_t *arr, int64_t array_size, int64_t stride, int32_t *iostat, int64_t *offset);
 LFORTRAN_API void _lfortran_string_read_i32_array(char *str, int64_t len, char *format, int32_t *arr, int64_t array_size, int64_t stride, int32_t *iostat, int64_t *offset);
 LFORTRAN_API void _lfortran_string_read_i64(char *str, int64_t len, char *format, int64_t *i, int32_t *iostat, int64_t *offset);
 LFORTRAN_API void _lfortran_string_read_i64_array(char *str, int64_t len, char *format, int64_t *arr, int64_t array_size, int64_t stride, int32_t *iostat, int64_t *offset);
@@ -462,7 +466,7 @@ LFORTRAN_API void _lfortran_string_read_f80_array(char *str, int64_t len, char *
 LFORTRAN_API void _lfortran_string_read_str(char *src_data, int64_t src_len, char *dest_data, int64_t dest_len, int32_t *iostat, int64_t *offset);
 LFORTRAN_API void _lfortran_string_read_str_array(char *str, int64_t len, char *format, char *arr, int64_t elem_len, int64_t array_size, int64_t stride, int32_t *iostat, int64_t *offset);
 LFORTRAN_API void _lfortran_string_read_bool(char *str, int64_t len, char *format, int32_t *i, int32_t *iostat, int64_t *offset);
-LFORTRAN_API void _lfortran_string_read_bool_array(char *str, int64_t len, char *format, int32_t *arr, int64_t array_size, int64_t stride, int32_t *iostat, int64_t *offset);
+LFORTRAN_API void _lfortran_string_read_bool_array(char *str, int64_t len, char *format, void *arr, int32_t kind, int64_t array_size, int64_t stride, int32_t *iostat, int64_t *offset);
 LFORTRAN_API void _lfortran_string_read_c32(char *str, int64_t len, char *format, struct _lfortran_complex_32 *c, int32_t *iostat, int64_t *offset);
 LFORTRAN_API void _lfortran_string_read_c32_array(char *str, int64_t len, char *format, struct _lfortran_complex_32 *arr, int64_t array_size, int64_t stride, int32_t *iostat, int64_t *offset);
 LFORTRAN_API void _lfortran_string_read_c64(char *str, int64_t len, char *format, struct _lfortran_complex_64 *c, int32_t *iostat, int64_t *offset);
@@ -525,7 +529,8 @@ typedef enum {
     LFORTRAN_NML_COMPLEX8,
     LFORTRAN_NML_CHAR,
     LFORTRAN_NML_INT16,
-    LFORTRAN_NML_CHAR_DESC
+    LFORTRAN_NML_CHAR_DESC,
+    LFORTRAN_NML_CHAR_ARRAY_DESC
 } lfortran_nml_type_t;
 
 // An array of a derived type that encloses a namelist item
@@ -535,6 +540,7 @@ typedef struct {
     int64_t stride;            // byte stride between its elements
     const int64_t *shape;      // rank-sized array of extents (Fortran order)
     const int64_t *lbound;     // rank-sized array of lower bounds
+    const int64_t *dim_stride; // rank-sized array of strides in elements (NULL means contiguous)
 } lfortran_nml_level_t;
 
 typedef struct {
@@ -553,6 +559,7 @@ typedef struct {
     // both READ and WRITE.
     int32_t n_levels;
     const lfortran_nml_level_t *levels;
+    const int64_t *dim_stride; // rank-sized array of strides in elements (NULL means contiguous)
 } lfortran_nml_item_t;
 
 typedef struct {
@@ -707,6 +714,10 @@ LFORTRAN_API void _lfortran_ieee_fmaq(const void *a, const void *b,
                                       const void *c, void *r);
 LFORTRAN_API void _lfortran_ieee_fma10(const void *a, const void *b,
                                        const void *c, void *r);
+LFORTRAN_API void _lfortran_ieee_next_afterq(const void *x, const void *y,
+                                             void *r);
+LFORTRAN_API void _lfortran_ieee_next_after10(const void *x, const void *y,
+                                              void *r);
 
 // Copy-in/copy-out helpers for passing a non-contiguous assumed-type
 // (type(*)) array descriptor to an assumed-size type(*) buf(*) dummy.

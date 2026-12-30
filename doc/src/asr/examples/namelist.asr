@@ -13,6 +13,7 @@
                 (SymbolRef 1 "x")
                 (SymbolRef 1 "y")
               ]
+              :access :Public
             )
             "x" (Variable
               :parent_symtab 1

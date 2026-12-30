@@ -1326,6 +1326,13 @@ TEST_CASE("Renamed options, --mangle, --no-* toggles, and hidden deprecation ali
         CHECK(has_warning(audited.option_warnings, "--bounds-check"));
         CHECK(has_warning(audited.option_warnings, "--implicit-arg-casting"));
         CHECK(has_warning(audited.option_warnings, "--color=never"));
+
+        // Canonical --logical-casting must not emit a deprecation warning
+        auto canonical_logical = parse_ok({
+            "--warnings=deprecated-option", "--logical-casting", "input.f90"
+        });
+        CHECK(canonical_logical.option_warnings.empty());
+        CHECK(canonical_logical.compiler_options.logical_casting);
     }
 
     // Warn-by-default aliases warn immediately and respect --no-warnings=deprecated-option

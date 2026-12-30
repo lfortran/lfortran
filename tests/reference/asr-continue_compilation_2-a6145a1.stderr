@@ -1075,3 +1075,39 @@ semantic error: No matching `operator(+)` found for this operand type
     |
 636 |         y = +x  ! {Error} No matching `operator(+)` found for this operand type
     |             ^^ 
+
+semantic error: Unexpected args, SubstrIndex expects (char, char, bool, int) as arguments
+   --> tests/errors/continue_compilation_2.f90:681:9
+    |
+681 |     k = index("abc", "b", x)  ! {Error}
+    |         ^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Unexpected args, StringFindSet expects (char, char, bool, int) as arguments
+   --> tests/errors/continue_compilation_2.f90:682:9
+    |
+682 |     k = scan("abc", "b", c)  ! {Error}
+    |         ^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Unexpected args, StringContainsSet expects (char, char, bool, int) as arguments
+   --> tests/errors/continue_compilation_2.f90:683:9
+    |
+683 |     k = verify("abc", "b", u)  ! {Error}
+    |         ^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Unexpected args, Ishftc expects (int, int, int) as arguments
+   --> tests/errors/continue_compilation_2.f90:684:9
+    |
+684 |     k = ishftc(i, 2, b)  ! {Error}
+    |         ^^^^^^^^^^^^^^^ 
+
+semantic error: Unexpected args, SelectedRealKind expects (int, int, int) as arguments
+   --> tests/errors/continue_compilation_2.f90:685:9
+    |
+685 |     k = selected_real_kind(x)  ! {Error}
+    |         ^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: the second argument of 'cmplx' must be integer or real
+   --> tests/errors/continue_compilation_2.f90:686:9
+    |
+686 |     z = cmplx(1.0, u)  ! {Error}
+    |         ^^^^^^^^^^^^^ 

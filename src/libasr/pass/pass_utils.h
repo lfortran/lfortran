@@ -112,6 +112,21 @@ namespace LCompilers {
         return scope->get_unique_name(name);
     }
 
+    // The scalar polymorphic object that `x` views with the type of a type
+    // guard, as `x` in `class is (t)` of `select type (x)`, or `x` itself.
+    static inline ASR::expr_t* get_past_type_guard(ASR::expr_t* x) {
+        while( ASR::is_a<ASR::Cast_t>(*x) ) {
+            ASR::Cast_t* cast = ASR::down_cast<ASR::Cast_t>(x);
+            if( (cast->m_kind != ASR::cast_kindType::ClassToClass &&
+                 cast->m_kind != ASR::cast_kindType::ClassToStruct) ||
+                ASRUtils::is_array(cast->m_type) ) {
+                break;
+            }
+            x = cast->m_arg;
+        }
+        return x;
+    }
+
     // Whether two integer expressions are the same expression, node for
     // node: the same operations on the same variables, components and
     // constants, a name reached through any external symbol standing for
@@ -424,6 +439,17 @@ namespace LCompilers {
 
         int get_rank(ASR::expr_t* x);
 
+        // `base` is the array somewhere inside the component chain `expr`, and
+        // `replacement` is the element of it that has just been indexed out.
+        // Rebuild every `%` level above `base` on top of `replacement`, so a
+        // chain of any depth survives: `v%nest%ii` with `v` an array becomes
+        // `v(i)%nest%ii`, not `v(i)%ii`. A level that inherited its shape from
+        // `base` drops it, since one element of `base` is a scalar; a level
+        // whose component is declared an array keeps its own dimensions, which
+        // one element of `base` still holds whole.
+        ASR::expr_t* rebuild_struct_member_chain(Allocator& al,
+            ASR::expr_t* expr, ASR::expr_t* base, ASR::expr_t* replacement);
+
         ASR::expr_t* create_array_ref(ASR::expr_t* arr_expr, Vec<ASR::expr_t*>& idx_vars,
             Allocator& al, SymbolTable* current_scope=nullptr, bool perform_cast=false,
             ASR::cast_kindType cast_kind=ASR::cast_kindType::IntegerToInteger,
@@ -493,7 +519,8 @@ namespace LCompilers {
             Allocator& al, SymbolTable*& current_scope, ASR::ttype_t* var_type,
             ASR::intentType var_intent=ASR::intentType::Local, ASR::symbol_t* var_decl=nullptr, ASR::expr_t* var=nullptr);
 
-        bool is_nameable_array_constant(ASR::ArrayConstant_t* x);
+        bool is_nameable_array_constant(ASR::ArrayConstant_t* x,
+            bool allow_multidim=false);
 
         bool is_reevaluable_integer_expr(ASR::expr_t* expr,
             bool through_components=false,
@@ -1228,6 +1255,21 @@ namespace LCompilers {
                 replacer->result_var = PassUtils::create_auxiliary_variable(x->base.base.loc,
                                     result_var_name, replacer->al, replacer->current_scope, x->m_type,
                                     ASR::Local, x->m_dt_sym, nullptr);
+                if( !inside_symtab ) {
+                    ASR::asr_t* owner = replacer->current_scope->asr_owner;
+                    bool valid_temp_owner = owner != nullptr && (
+                        owner->type == ASR::asrType::unit ||
+                        (ASR::is_a<ASR::symbol_t>(*owner) && (
+                            ASR::is_a<ASR::Function_t>(*ASR::down_cast<ASR::symbol_t>(owner)) ||
+                            ASR::is_a<ASR::Program_t>(*ASR::down_cast<ASR::symbol_t>(owner)) ||
+                            ASR::is_a<ASR::Block_t>(*ASR::down_cast<ASR::symbol_t>(owner)) ||
+                            ASR::is_a<ASR::AssociateBlock_t>(*ASR::down_cast<ASR::symbol_t>(owner)))));
+                    if( valid_temp_owner ) {
+                        ASR::down_cast<ASR::Variable_t>(
+                            ASR::down_cast<ASR::Var_t>(replacer->result_var)->m_v)
+                            ->m_storage = ASR::storage_typeType::TemporaryValue;
+                    }
+                }
                 *replacer->current_expr = replacer->result_var;
             } else {
                 if( inside_symtab ) {

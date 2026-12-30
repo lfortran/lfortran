@@ -587,13 +587,18 @@ class PRIFInterface {
                 ASR::ttype_t *int32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
                 ASR::expr_t *dim_expr = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc,
                     static_cast<int64_t>(i + 1), int32_type));
+                // The index and the lower bound are 64-bit, because the lower
+                // bound or the difference may not fit in 32 bits.
                 ASR::expr_t *lbound = ASRUtils::EXPR(ASR::make_ArrayBound_t(
-                    al, loc, arr_expr, dim_expr, int32_type,
+                    al, loc, arr_expr, dim_expr, int64_type,
                     ASR::arrayboundType::LBound, nullptr));
                 ASR::expr_t *extent = ASRUtils::get_size(arr_expr, static_cast<int>(i + 1), al);
 
-                ASR::expr_t *index_offset = b.Sub(idx.m_right, lbound);
-                ASR::expr_t *index_offset64 = b.i2i_t(index_offset, int64_type);
+                ASR::expr_t *index = idx.m_right;
+                if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(index)) != 8) {
+                    index = b.i2i_t(index, int64_type);
+                }
+                ASR::expr_t *index_offset64 = b.Sub(index, lbound);
                 offset_elements = b.Add(offset_elements, b.Mul(index_offset64, stride));
                 stride = b.Mul(stride, b.i2i_t(extent, int64_type));
             }
@@ -709,9 +714,27 @@ class PRIFInterface {
             return type;
         }
 
+        // An integer array made of `vec`: of kind 8 if one of the elements has
+        // kind 8 (a size or a lower bound that may not fit in 4 bytes), and of
+        // kind 4 otherwise.
+        ASR::expr_t* make_index_array(const Location &loc, std::vector<ASR::expr_t*> &vec) {
+            if (vec.empty()) return nullptr;
+            int kind = 4;
+            for (ASR::expr_t *e : vec) {
+                if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(e)) == 8) kind = 8;
+            }
+            ASRUtils::ASRBuilder b(al, loc);
+            ASR::ttype_t *type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, kind));
+            for (ASR::expr_t *&e : vec) {
+                if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(e)) != kind) {
+                    e = b.i2i_t(e, type);
+                }
+            }
+            return b.ArrayConstant(vec, type, false);
+        }
+
         ASR::expr_t* create_shape_expr_from_dims(const Location &loc, ASR::dimension_t *dims, size_t n_array_dims, ASR::expr_t *source = nullptr) {
             std::vector<ASR::expr_t*> shape_vec;
-            ASRUtils::ASRBuilder b(al, loc);
             ASR::ttype_t *int32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
             for (size_t i = 0; i < n_array_dims; i++) {
                 ASR::dimension_t d = dims[i];
@@ -719,42 +742,33 @@ class PRIFInterface {
                 ASR::expr_t *len_expr = d.m_length;
                 if (!ASRUtils::is_integer(*ASRUtils::expr_type(len_expr))) {
                     throw LCompilersException("Array dimension length must be an integer");
-                } else if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(len_expr)) != 4) {
-                    len_expr = b.i2i_t(len_expr, int32_type);
-                }
-                else if (source && ASRUtils::is_array(ASRUtils::expr_type(source))) {
+                } else if (source && ASRUtils::is_array(ASRUtils::expr_type(source))) {
                     // A scalar SOURCE= or MOLD= is broadcast, so the shape
                     // comes from the allocate's own bounds.
                     ASR::expr_t *dim_idx = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, i+1, int32_type));
-                    len_expr = ASRUtils::EXPR(ASR::make_ArraySize_t(al, loc, source, dim_idx, int32_type, nullptr));
+                    // The size has the kind of the length that it replaces, so that
+                    // a length that does not fit in 4 bytes is kept.
+                    int len_kind = ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(len_expr));
+                    ASR::ttype_t *len_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, len_kind));
+                    len_expr = ASRUtils::EXPR(ASR::make_ArraySize_t(al, loc, source, dim_idx, len_type, nullptr));
                 }
                 shape_vec.push_back(len_expr);
             }
-            if (shape_vec.size() > 0) {
-                return b.ArrayConstant(shape_vec, int32_type, false);
-            }
-            return nullptr;
+            return make_index_array(loc, shape_vec);
         }
 
         ASR::expr_t* create_lbound_expr_from_dims(const Location &loc, ASR::dimension_t *dims, size_t n_array_dims) {
             std::vector<ASR::expr_t*> lb_vec;
-            ASRUtils::ASRBuilder b(al, loc);
-            ASR::ttype_t *int32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
             for (size_t i = 0; i < n_array_dims; i++) {
                 ASR::dimension_t d = dims[i];
                 LCOMPILERS_ASSERT(d.m_start);
                 ASR::expr_t *start_expr = d.m_start;
                 if (!ASRUtils::is_integer(*ASRUtils::expr_type(start_expr))) {
                     throw LCompilersException("Array dimension start must be an integer");
-                } else if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(start_expr)) != 4) {
-                    start_expr = b.i2i_t(start_expr, int32_type);
                 }
                 lb_vec.push_back(start_expr);
             }
-            if (lb_vec.size() > 0) {
-                return b.ArrayConstant(lb_vec, int32_type, false);
-            }
-            return nullptr;
+            return make_index_array(loc, lb_vec);
         }
 
         ASR::expr_t* create_shape_expr(const Location &loc, ASR::ttype_t *type) {
@@ -762,7 +776,6 @@ class PRIFInterface {
             if (ASR::is_a<ASR::Array_t>(*type)) {
                 ASR::Array_t *arr = ASR::down_cast<ASR::Array_t>(type);
                 std::vector<ASR::expr_t*> shape_vec;
-                ASRUtils::ASRBuilder b(al, loc);
                 ASR::ttype_t *int32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
                 for (size_t i = 0; i < arr->n_dims; i++) {
                     ASR::dimension_t d = arr->m_dims[i];
@@ -770,17 +783,13 @@ class PRIFInterface {
                         ASR::expr_t *len_expr = d.m_length;
                         if (!ASRUtils::is_integer(*ASRUtils::expr_type(len_expr))) {
                             throw LCompilersException("Array dimension length must be an integer");
-                        } else if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(len_expr)) != 4) {
-                            len_expr = b.i2i_t(len_expr, int32_type);
                         }
                         shape_vec.push_back(len_expr);
                     } else {
                         shape_vec.push_back(ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 0, int32_type)));
                     }
                 }
-                if (shape_vec.size() > 0) {
-                    return b.ArrayConstant(shape_vec, int32_type, false);
-                }
+                return make_index_array(loc, shape_vec);
             }
             return nullptr;
         }
@@ -790,7 +799,6 @@ class PRIFInterface {
             if (ASR::is_a<ASR::Array_t>(*type)) {
                 ASR::Array_t *arr = ASR::down_cast<ASR::Array_t>(type);
                 std::vector<ASR::expr_t*> lb_vec;
-                ASRUtils::ASRBuilder b(al, loc);
                 ASR::ttype_t *int32_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
                 for (size_t i = 0; i < arr->n_dims; i++) {
                     ASR::dimension_t d = arr->m_dims[i];
@@ -798,17 +806,13 @@ class PRIFInterface {
                     if (start_expr) {
                         if (!ASRUtils::is_integer(*ASRUtils::expr_type(start_expr))) {
                             throw LCompilersException("Array dimension start must be an integer");
-                        } else if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(start_expr)) != 4) {
-                            start_expr = b.i2i_t(start_expr, int32_type);
                         }
                         lb_vec.push_back(start_expr);
                     } else {
                         lb_vec.push_back(ASRUtils::EXPR(ASR::make_IntegerConstant_t(al, loc, 1, int32_type)));
                     }
                 }
-                if (lb_vec.size() > 0) {
-                    return b.ArrayConstant(lb_vec, int32_type, false);
-                }
+                return make_index_array(loc, lb_vec);
             }
             return nullptr;
         }
@@ -2466,9 +2470,12 @@ class PRIFInterface {
         //                            stat, errmsg, errmsg_alloc)
         //     type(c_ptr), intent(in) :: event_var_ptr
         //     integer(c_int64_t), intent(in), optional :: until_count
-        ASR::symbol_t* get_or_create_prif_event_wait_sub(const Location &loc) {
+        // prif_notify_wait has the same arguments, with notify_var_ptr in
+        // place of event_var_ptr. `proc_name` and `ptr_name` select one.
+        ASR::symbol_t* get_or_create_prif_wait_sub(const Location &loc,
+                const std::string &proc_name, const std::string &ptr_name) {
             SymbolTable *global_scope = unit.m_symtab;
-            std::string sym_name = get_mangled_name("prif", "prif_event_wait");
+            std::string sym_name = get_mangled_name("prif", proc_name);
             if (ASR::symbol_t *existing = global_scope->get_symbol(sym_name)) {
                 return existing;
             }
@@ -2476,7 +2483,7 @@ class PRIFInterface {
             ASRUtils::ASRBuilder b(al, loc);
 
             Vec<ASR::expr_t*> args; args.reserve(al, 5);
-            args.push_back(al, b.Variable(fn_symtab, "event_var_ptr", b.CPtr(),
+            args.push_back(al, b.Variable(fn_symtab, ptr_name, b.CPtr(),
                 ASR::intentType::In, nullptr, ASR::abiType::Source, false));
             ASR::symbol_t *until_count_sym = declare_variable(
                 fn_symtab, loc, "until_count", int64, ASR::intentType::In, nullptr,
@@ -2600,16 +2607,18 @@ class PRIFInterface {
         }
 
         // EVENT WAIT (event_var [, UNTIL_COUNT=until_count] [, STAT=stat]
-        // [, ERRMSG=errmsg]), lowered to prif_event_wait on the address of
-        // `event_var`, which is not coindexed.
-        ASR::stmt_t* make_prif_event_wait_call(const Location &loc, ASR::expr_t *event_var,
-                ASR::expr_t *until_count, ASR::expr_t *stat, ASR::expr_t *errmsg) {
+        // [, ERRMSG=errmsg]) is lowered to prif_event_wait, and with `notify`
+        // NOTIFY WAIT (notify_var [, ...]) to prif_notify_wait, on the address
+        // of `var`, which is not coindexed.
+        ASR::stmt_t* make_prif_wait_call(const Location &loc, ASR::expr_t *var,
+                ASR::expr_t *until_count, ASR::expr_t *stat, ASR::expr_t *errmsg,
+                bool notify = false) {
             ASRUtils::ASRBuilder b(al, loc);
-            ASR::ttype_t *event_type = ASRUtils::type_get_past_allocatable_pointer(
-                ASRUtils::expr_type(event_var));
-            ASR::expr_t *event_var_ptr = ASRUtils::EXPR(ASR::make_PointerToCPtr_t(al, loc,
-                ASRUtils::EXPR(ASR::make_GetPointer_t(al, loc, event_var,
-                    ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, event_type)), nullptr)),
+            ASR::ttype_t *type = ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(var));
+            ASR::expr_t *var_ptr = ASRUtils::EXPR(ASR::make_PointerToCPtr_t(al, loc,
+                ASRUtils::EXPR(ASR::make_GetPointer_t(al, loc, var,
+                    ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, type)), nullptr)),
                 b.CPtr(), nullptr));
             if (until_count && ASRUtils::extract_kind_from_ttype_t(
                     ASRUtils::expr_type(until_count)) != 8) {
@@ -2619,13 +2628,16 @@ class PRIFInterface {
             select_errmsg_arg(errmsg, errmsg_alloc);
             Vec<ASR::call_arg_t> args; args.reserve(al, 5);
             ASR::call_arg_t a; a.loc = loc;
-            a.m_value = event_var_ptr; args.push_back(al, a);
+            a.m_value = var_ptr; args.push_back(al, a);
             a.m_value = until_count; args.push_back(al, a);
             a.m_value = stat; args.push_back(al, a);
             a.m_value = errmsg; args.push_back(al, a);
             a.m_value = errmsg_alloc; args.push_back(al, a);
+            ASR::symbol_t *wait_sub = notify
+                ? get_or_create_prif_wait_sub(loc, "prif_notify_wait", "notify_var_ptr")
+                : get_or_create_prif_wait_sub(loc, "prif_event_wait", "event_var_ptr");
             return ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-                get_or_create_prif_event_wait_sub(loc), nullptr,
+                wait_sub, nullptr,
                 args.p, args.n, nullptr, false));
         }
 
@@ -2804,8 +2816,13 @@ class PRIFInterface {
                     // bound by the ALLOCATE statement rather than at startup.
                     bool procedure_local = scope->asr_owner != nullptr
                         && ASR::is_a<ASR::symbol_t>(*scope->asr_owner)
-                        && ASR::is_a<ASR::Function_t>(
-                            *ASR::down_cast<ASR::symbol_t>(scope->asr_owner))
+                        && (ASR::is_a<ASR::Function_t>(
+                                *ASR::down_cast<ASR::symbol_t>(scope->asr_owner))
+                            // A BLOCK construct is nested in a procedure or in
+                            // a program, and its saved coarray is out of reach
+                            // of the initializer, like a procedure's.
+                            || ASR::is_a<ASR::Block_t>(
+                                *ASR::down_cast<ASR::symbol_t>(scope->asr_owner)))
                         && !ASRUtils::is_allocatable(var->m_type);
                     if (module_owned) {
                         // Deterministic, so a unit that only uses the module
@@ -3464,6 +3481,61 @@ class PRIFInterface {
                 for (size_t j = 0; j < body.n; j++) stmts.push_back(body[j]);
                 ASRUtils::global_init_prepend_stmts(al, fn, stmts);
             }
+            std::set<std::string> modules;
+            for (ASR::asr_t *owner : owners) {
+                if (owner == (ASR::asr_t*)&unit) continue;
+                ASR::symbol_t *sym = ASR::down_cast<ASR::symbol_t>(owner);
+                if (ASR::is_a<ASR::Module_t>(*sym)) {
+                    modules.insert(ASRUtils::symbol_name(sym));
+                }
+            }
+            start_runtime_in_dependent_inits(modules, loc);
+        }
+
+        // The initializer of a module that uses a module with saved coarrays,
+        // directly or not, can run that module's initializer first, so it
+        // needs the coarray runtime as well. It starts the runtime itself, so
+        // that an initializer shows on its own whether it needs it.
+        void start_runtime_in_dependent_inits(const std::set<std::string> &owners,
+                const Location &loc) {
+            for (auto &item : unit.m_symtab->get_scope()) {
+                if (!ASR::is_a<ASR::Module_t>(*item.second)) continue;
+                ASR::Module_t *m = ASR::down_cast<ASR::Module_t>(item.second);
+                if (m->m_global_init == nullptr || owners.count(item.first)
+                        || coarrays_defined_elsewhere((ASR::asr_t*)item.second)
+                        || !depends_on_module(m, owners)) {
+                    continue;
+                }
+                Vec<ASR::stmt_t*> call;
+                call.reserve(al, 1);
+                emit_prif_init_call(loc, call);
+                ASRUtils::global_init_prepend_stmts(al,
+                    ASRUtils::get_or_create_global_init(al, unit,
+                        (ASR::asr_t*)item.second), {call[0]});
+            }
+        }
+
+        // Whether `m` uses one of the modules `names`, directly or not.
+        bool depends_on_module(const ASR::Module_t *m,
+                const std::set<std::string> &names) {
+            std::set<std::string> seen;
+            std::vector<const ASR::Module_t*> todo = {m};
+            while (!todo.empty()) {
+                const ASR::Module_t *current = todo.back();
+                todo.pop_back();
+                std::vector<std::string> used(current->m_dependencies,
+                    current->m_dependencies + current->n_dependencies);
+                if (current->m_parent_module) used.push_back(current->m_parent_module);
+                for (const std::string &name : used) {
+                    if (names.count(name)) return true;
+                    if (!seen.insert(name).second) continue;
+                    ASR::symbol_t *sym = unit.m_symtab->get_symbol(name);
+                    if (sym && ASR::is_a<ASR::Module_t>(*sym)) {
+                        todo.push_back(ASR::down_cast<ASR::Module_t>(sym));
+                    }
+                }
+            }
+            return false;
         }
 
         // A saved coarray of an external procedure belongs to no program unit,
@@ -3907,19 +3979,19 @@ class PRIFInterface {
             }
             int rank = ASRUtils::extract_n_dims_from_ttype(base_type);
             LCOMPILERS_ASSERT(!selected || (int)n_args == rank);
-            ASR::ttype_t *i32 = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
             ASR::expr_t *memstride = b.i64(1);
             for (int i = 0; i < rank; i++) {
                 ASR::expr_t *dim = b.i32(i + 1);
                 ASR::expr_t *dimstride = dummy_strides
                     ? ASRUtils::EXPR(ASR::make_Var_t(al, loc, (*dummy_strides)[i]))
                     : b.Mul(memstride, r.elem_size);
-                ASR::expr_t *lb = b.i2i_t(ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc, d, dim,
-                    i32, ASR::arrayboundType::LBound, nullptr)), i64);
-                ASR::expr_t *ub = b.i2i_t(ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc, d, dim,
-                    i32, ASR::arrayboundType::UBound, nullptr)), i64);
-                ASR::expr_t *size = b.i2i_t(ASRUtils::EXPR(ASR::make_ArraySize_t(al, loc, d,
-                    dim, i32, nullptr)), i64);
+                // 64-bit, because a bound or a size may not fit in 32 bits.
+                ASR::expr_t *lb = ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc, d, dim,
+                    i64, ASR::arrayboundType::LBound, nullptr));
+                ASR::expr_t *ub = ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc, d, dim,
+                    i64, ASR::arrayboundType::UBound, nullptr));
+                ASR::expr_t *size = ASRUtils::EXPR(ASR::make_ArraySize_t(al, loc, d,
+                    dim, i64, nullptr));
                 if (!selected) {
                     r.extents.push_back(size);
                     r.strides.push_back(dimstride);
@@ -6279,9 +6351,14 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                         x->m_event_var, x->m_stat, x->m_errmsg, current_scope, body);
                 } else if (m_body[i]->type == ASR::stmtType::EventWait) {
                     ASR::EventWait_t *x = ASR::down_cast<ASR::EventWait_t>(m_body[i]);
-                    body.push_back(replacer.al, replacer.prif.make_prif_event_wait_call(
+                    body.push_back(replacer.al, replacer.prif.make_prif_wait_call(
                         x->base.base.loc, x->m_event_var, x->m_until_count,
                         x->m_stat, x->m_errmsg));
+                } else if (m_body[i]->type == ASR::stmtType::NotifyWait) {
+                    ASR::NotifyWait_t *x = ASR::down_cast<ASR::NotifyWait_t>(m_body[i]);
+                    body.push_back(replacer.al, replacer.prif.make_prif_wait_call(
+                        x->base.base.loc, x->m_notify_var, x->m_until_count,
+                        x->m_stat, x->m_errmsg, true));
                 } else if (m_body[i]->type == ASR::stmtType::FormTeam) {
                     ASR::FormTeam_t *x = ASR::down_cast<ASR::FormTeam_t>(m_body[i]);
                     body.push_back(replacer.al, replacer.prif.make_prif_form_team_call(
@@ -6821,15 +6898,16 @@ class CoarrayCompanionVisitor : public ASR::BaseWalkVisitor<CoarrayCompanionVisi
 
         // An allocatable coarray declared in a BLOCK construct needs its
         // companions like one declared in a procedure: it is deallocated when
-        // the construct is left (F2023 9.7.3.2).
+        // the construct is left (F2023 9.7.3.2). So does a saved coarray, for
+        // its coindexed references.
         void visit_Block(const ASR::Block_t &x) {
             bool needs_companions = false;
             for (auto &item : x.m_symtab->get_scope()) {
                 if (!ASR::is_a<ASR::Variable_t>(*item.second)) continue;
                 ASR::Variable_t *var = ASR::down_cast<ASR::Variable_t>(item.second);
                 if (var->n_codims > 0 && var->m_intent == ASR::intentType::Local
-                        && var->m_storage != ASR::storage_typeType::Save
-                        && ASRUtils::is_allocatable(var->m_type)) {
+                        && (var->m_storage == ASR::storage_typeType::Save
+                            || ASRUtils::is_allocatable(var->m_type))) {
                     needs_companions = true;
                 }
             }

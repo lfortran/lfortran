@@ -832,10 +832,11 @@
                                                         (IntegerConstant 1 (Integer 4) Decimal))
                                                         [(Assignment
                                                             (Var 10 res)
-                                                            (OverloadedBinOp
-                                                                (Var 10 res)
-                                                                Add
-                                                                (ArrayItem
+                                                            (FunctionCall
+                                                                7 add
+                                                                10 ~add
+                                                                [((Var 10 res))
+                                                                ((ArrayItem
                                                                     (Var 10 a)
                                                                     [(()
                                                                     (Var 10 i)
@@ -848,39 +849,14 @@
                                                                     ColMajor
                                                                     ()
                                                                     .false.
-                                                                )
+                                                                ))]
                                                                 (TypeParameter
                                                                     t
                                                                     NonExtensible
                                                                     .false.
                                                                 )
                                                                 ()
-                                                                (FunctionCall
-                                                                    7 add
-                                                                    10 ~add
-                                                                    [((Var 10 res))
-                                                                    ((ArrayItem
-                                                                        (Var 10 a)
-                                                                        [(()
-                                                                        (Var 10 i)
-                                                                        ())]
-                                                                        (TypeParameter
-                                                                            t
-                                                                            NonExtensible
-                                                                            .false.
-                                                                        )
-                                                                        ColMajor
-                                                                        ()
-                                                                        .false.
-                                                                    ))]
-                                                                    (TypeParameter
-                                                                        t
-                                                                        NonExtensible
-                                                                        .false.
-                                                                    )
-                                                                    ()
-                                                                    ()
-                                                                )
+                                                                ()
                                                             )
                                                             ()
                                                             .false.
@@ -1355,10 +1331,11 @@
                                                         (IntegerConstant 1 (Integer 4) Decimal))
                                                         [(Assignment
                                                             (Var 16 res)
-                                                            (OverloadedBinOp
-                                                                (Var 16 res)
-                                                                Add
-                                                                (ArrayItem
+                                                            (FunctionCall
+                                                                13 ~add_intrinsic
+                                                                ()
+                                                                [((Var 16 res))
+                                                                ((ArrayItem
                                                                     (Var 16 a)
                                                                     [(()
                                                                     (Var 16 i)
@@ -1367,27 +1344,10 @@
                                                                     ColMajor
                                                                     ()
                                                                     .false.
-                                                                )
+                                                                ))]
                                                                 (Integer 4)
                                                                 ()
-                                                                (FunctionCall
-                                                                    13 ~add_intrinsic
-                                                                    ()
-                                                                    [((Var 16 res))
-                                                                    ((ArrayItem
-                                                                        (Var 16 a)
-                                                                        [(()
-                                                                        (Var 16 i)
-                                                                        ())]
-                                                                        (Integer 4)
-                                                                        ColMajor
-                                                                        ()
-                                                                        .false.
-                                                                    ))]
-                                                                    (Integer 4)
-                                                                    ()
-                                                                    ()
-                                                                )
+                                                                ()
                                                             )
                                                             ()
                                                             .false.
@@ -1573,10 +1533,11 @@
                                                         (IntegerConstant 1 (Integer 4) Decimal))
                                                         [(Assignment
                                                             (Var 18 res)
-                                                            (OverloadedBinOp
-                                                                (Var 18 res)
-                                                                Add
-                                                                (ArrayItem
+                                                            (FunctionCall
+                                                                13 ~add_intrinsic1
+                                                                ()
+                                                                [((Var 18 res))
+                                                                ((ArrayItem
                                                                     (Var 18 a)
                                                                     [(()
                                                                     (Var 18 i)
@@ -1585,27 +1546,10 @@
                                                                     ColMajor
                                                                     ()
                                                                     .false.
-                                                                )
+                                                                ))]
                                                                 (Real 4)
                                                                 ()
-                                                                (FunctionCall
-                                                                    13 ~add_intrinsic1
-                                                                    ()
-                                                                    [((Var 18 res))
-                                                                    ((ArrayItem
-                                                                        (Var 18 a)
-                                                                        [(()
-                                                                        (Var 18 i)
-                                                                        ())]
-                                                                        (Real 4)
-                                                                        ColMajor
-                                                                        ()
-                                                                        .false.
-                                                                    ))]
-                                                                    (Real 4)
-                                                                    ()
-                                                                    ()
-                                                                )
+                                                                ()
                                                             )
                                                             ()
                                                             .false.

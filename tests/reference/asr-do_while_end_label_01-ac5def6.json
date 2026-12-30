@@ -1,0 +1,13 @@
+{
+    "basename": "asr-do_while_end_label_01-ac5def6",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/do_while_end_label_01.f90",
+    "infile_hash": "6e90f44d65f7f53578c853194e04f1b728563d195558bffb1e17e5b1",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-do_while_end_label_01-ac5def6.stderr",
+    "stderr_hash": "b820ecad44490a6e25dd22d4f759ad299f538d12bf20307b3d217cf8",
+    "returncode": 1
+}

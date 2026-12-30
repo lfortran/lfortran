@@ -14,7 +14,7 @@ see the documentation in that script for details and motivation.
 %param {LCompilers::LFortran::Parser &p}
 %locations
 %glr-parser
-%expect    181 // shift/reduce conflicts
+%expect    182 // shift/reduce conflicts
 %expect-rr 215 // reduce/reduce conflicts
 
 // Uncomment this to get verbose error messages
@@ -99,6 +99,7 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 %token <n> TK_LABEL
 %token <string> TK_REAL
 %token <string> TK_BOZ_CONSTANT
+%token <string> TK_HOLLERITH
 
 %token TK_PLUS "+"
 %token TK_MINUS "-"
@@ -212,6 +213,7 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 %token <string> KW_END_BLOCK
 %token <string> KW_ENDBLOCK
 
+%token <string> KW_BLOCKDATA
 %token <string> KW_END_BLOCK_DATA
 %token <string> KW_ENDBLOCKDATA
 
@@ -267,6 +269,7 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 %token <string> KW_ERRMSG
 %token <string> KW_ERROR
 %token <string> KW_EVENT
+%token <string> KW_NOTIFY
 %token <string> KW_EXIT
 %token <string> KW_EXTENDS
 %token <string> KW_EXTENSIBLE
@@ -396,6 +399,7 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 
 %type <ast> designator
 %type <ast> file_unit_expr
+%type <ast> read_format_expr
 %type <ast> signed_numeric_constant
 %type <ast> expr
 %type <ast> array_ctor_type_spec
@@ -503,6 +507,7 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 %type <ast> format
 %type <ast> open_statement
 %type <ast> flush_statement
+%type <ast> wait_statement
 %type <ast> close_statement
 %type <ast> write_statement
 %type <ast> read_statement
@@ -553,6 +558,7 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
 %type <ast> error_stop_statement
 %type <ast> event_post_statement
 %type <ast> event_wait_statement
+%type <ast> notify_wait_statement
 %type <ast> sync_all_statement
 %type <ast> sync_images_statement
 %type <ast> sync_memory_statement
@@ -692,6 +698,7 @@ script_unit
     | backspace_statement sep %dprec 9
     | endfile_statement sep %dprec 9
     | flush_statement sep %dprec 9
+    | wait_statement sep %dprec 9
     | inquire_statement sep %dprec 9
     | read_statement sep %dprec 9
     | write_statement sep %dprec 9
@@ -728,6 +735,10 @@ block_data
             $$ = BLOCKDATA(TRIVIA($3, $6, @$), $4, @$); }
     | KW_BLOCK KW_DATA id sep decl_statements end_blockdata sep {
             $$ = BLOCKDATA1($3, TRIVIA($4, $7, @$), $5, @$); }
+    | KW_BLOCKDATA sep decl_statements end_blockdata sep {
+            $$ = BLOCKDATA(TRIVIA($2, $5, @$), $3, @$); }
+    | KW_BLOCKDATA id sep decl_statements end_blockdata sep {
+            $$ = BLOCKDATA1($2, TRIVIA($3, $6, @$), $4, @$); }
     ;
 
 interface_decl
@@ -954,6 +965,8 @@ procedure_list
 final_procedure_stmt
     : KW_FINAL "::" id_list sep {
         $$ = FINAL_SUBROUTINE_NAMES($3, TRIVIA_AFTER($4, @$), @$); }
+    | KW_FINAL id_list sep {
+        $$ = FINAL_SUBROUTINE_NAMES($2, TRIVIA_AFTER($3, @$), @$); }
     ;
 
 procedure_decl
@@ -1602,6 +1615,7 @@ data_stmt_constant
     | signed_numeric_constant { $$ = $1; }
     | TK_STRING { $$ = STRING($1, @$); }
     | TK_BOZ_CONSTANT { $$ = BOZ($1, @$); }
+    | TK_HOLLERITH { $$ = make_hollerith(p.m_a, @$, $1); }
     | ".true."  { $$ = TRUE($1, @$); }
     | ".false." { $$ = FALSE($1, @$); }
     | "(" data_complex_part "," data_complex_part ")" { $$ = COMPLEX($2, $4, @$); }
@@ -1703,6 +1717,8 @@ intrinsic_type_spec
     | KW_CHARACTER "*" TK_INTEGER { $$ = ATTR_TYPE_INT(Character, $3, @$); WARN_CHARACTERSTAR($3, @$);}
     | KW_CHARACTER "*" "(" "*" ")" {
             $$ = ATTR_TYPE_STAR(Character, DoubleAsterisk, @$); }
+    | KW_CHARACTER "*" "(" ":" ")" {
+            $$ = ATTR_TYPE_KIND(Character, deferred_length(p.m_a, @$), @$); }
     | KW_CHARACTER "*" "(" expr ")" {
             $$ = ATTR_TYPE_EXPR(Character, $4, @$); WARN_CHARACTERSTAR_EXPR(@$); }
     | KW_REAL { $$ = ATTR_TYPE(Real, @$); }
@@ -1926,6 +1942,7 @@ single_line_statement
     | backspace_statement
     | endfile_statement
     | flush_statement
+    | wait_statement
     | inquire_statement
     | read_statement
     | write_statement
@@ -1942,6 +1959,7 @@ other_single_line_statement
     | error_stop_statement
     | event_post_statement
     | event_wait_statement
+    | notify_wait_statement
     | exit_statement
     | forall_statement_single
     | format_statement
@@ -2091,15 +2109,38 @@ write_statement
     | KW_WRITE "(" write_arg_list ")" { $$ = WRITE0($3, @$); }
     ;
 
+read_format_expr
+    : designator { $$ = $1; }
+    | TK_INTEGER { $$ = INTEGER($1, @$); }
+    | TK_STRING { $$ = STRING($1, @$); }
+    | read_format_expr "+" expr { $$ = ADD($1, $3, @$); }
+    | read_format_expr "-" expr { $$ = SUB($1, $3, @$); }
+    | read_format_expr "*" expr { $$ = MUL($1, $3, @$); }
+    | read_format_expr "/" expr { $$ = DIV($1, $3, @$); }
+    | read_format_expr "**" expr { $$ = POW($1, $3, @$); }
+    | read_format_expr "//" expr { $$ = STRCONCAT($1, $3, @$); }
+    | read_format_expr "==" expr { $$ = EQ($1, $3, @$); }
+    | read_format_expr "/=" expr { $$ = NE($1, $3, @$); }
+    | read_format_expr "<" expr { $$ = LT($1, $3, @$); }
+    | read_format_expr "<=" expr { $$ = LE($1, $3, @$); }
+    | read_format_expr ">" expr { $$ = GT($1, $3, @$); }
+    | read_format_expr ">=" expr { $$ = GE($1, $3, @$); }
+    | read_format_expr ".and." expr { $$ = AND($1, $3, @$); }
+    | read_format_expr ".or." expr { $$ = OR($1, $3, @$); }
+    | read_format_expr ".xor." expr { $$ = XOR($1, $3, @$); }
+    | read_format_expr ".eqv." expr { $$ = EQV($1, $3, @$); }
+    | read_format_expr ".neqv." expr { $$ = NEQV($1, $3, @$); }
+    | read_format_expr TK_DEF_OP expr { $$ = DEFOP($1, $2, $3, @$); }
+    ;
+
 read_statement
     : KW_READ "(" write_arg_list ")" expr_list { $$ = READ($3, $5, @$); }
     | KW_READ "(" write_arg_list ")" "," expr_list { $$ = READ($3, $6, @$); }
     | KW_READ "(" write_arg_list ")" { $$ = READ0($3, @$); }
-    | KW_READ TK_INTEGER "," expr_list { $$ = READ2($2, $4, @$); }
     | KW_READ "*" "," expr_list_opt { $$ = READ3($4, @$); }
     | KW_READ "*" { $$ = READ6(@$); }
-    | KW_READ TK_INTEGER { $$ = READ4($2, @$); }
-    | KW_READ TK_STRING "," expr_list { $$ = READ5($2, $4, @$); }
+    | KW_READ read_format_expr "," expr_list { $$ = READ2($2, $4, @$); }
+    | KW_READ read_format_expr { $$ = READ4($2, @$); }
     ;
 
 nullify_statement
@@ -2159,6 +2200,10 @@ backspace_statement
 flush_statement
     : KW_FLUSH "(" write_arg_list ")" { $$ = FLUSH($3, @$); }
     | KW_FLUSH file_unit_expr { $$ = FLUSH2($2, @$); }
+    ;
+
+wait_statement
+    : KW_WAIT "(" write_arg_list ")" { $$ = WAIT($3, @$); }
     ;
 
 endfile_statement
@@ -2400,9 +2445,9 @@ select_type_body_statement
 
 while_statement
     : KW_DO comma_opt KW_WHILE "(" expr ")" sep statements enddo {
-            $$ = WHILE($5, TRIVIA_AFTER($7, @$), $8, @$); }
+            $$ = WHILE($5, TRIVIA_AFTER($7, @$), $8, $9, @9, @$); }
     | KW_DOWHILE "(" expr ")" sep statements enddo {
-                $$ = WHILE($3, TRIVIA_AFTER($5, @$), $6, @$); }
+            $$ = WHILE($3, TRIVIA_AFTER($5, @$), $6, $7, @7, @$); }
     ;
 
 do_statement
@@ -2603,6 +2648,13 @@ event_post_statement
             $$ = EVENT_POST1($4, $6, @$); }
     ;
 
+notify_wait_statement
+    : KW_NOTIFY KW_WAIT "(" expr ")" {
+            $$ = NOTIFY_WAIT($4, @$); }
+    | KW_NOTIFY KW_WAIT "(" expr "," event_wait_spec_list ")" {
+            $$ = NOTIFY_WAIT1($4, $6, @$); }
+    ;
+
 event_wait_statement
     : KW_EVENT KW_WAIT "(" expr ")" {
             $$ = EVENT_WAIT($4, @$); }
@@ -2782,6 +2834,7 @@ def_unary_operand
     | TK_REAL           { $$ = REAL($1, @$); }
     | TK_STRING         { $$ = STRING($1, @$); }
     | TK_BOZ_CONSTANT   { $$ = BOZ($1, @$); }
+    | TK_HOLLERITH      { $$ = make_hollerith(p.m_a, @$, $1); }
     | ".true."          { $$ = TRUE($1, @$); }
     | ".false."         { $$ = FALSE($1, @$); }
     | "(" expr ")"      { $$ = PAREN($2, @$); }
@@ -2822,6 +2875,7 @@ expr
     | TK_REAL { $$ = REAL($1, @$); }
     | TK_STRING { $$ = STRING($1, @$); }
     | TK_BOZ_CONSTANT { $$ = BOZ($1, @$); }
+    | TK_HOLLERITH { $$ = make_hollerith(p.m_a, @$, $1); }
     | ".true."  { $$ = TRUE($1, @$); }
     | ".false." { $$ = FALSE($1, @$); }
     | "(" expr ")" { $$ = PAREN($2, @$); }
@@ -3029,6 +3083,7 @@ id
     | KW_ERRMSG { $$ = SYMBOL($1, @$); }
     | KW_ERROR { $$ = SYMBOL($1, @$); }
     | KW_EVENT { $$ = SYMBOL($1, @$); }
+    | KW_NOTIFY { $$ = SYMBOL($1, @$); }
     | KW_EXIT { $$ = SYMBOL($1, @$); }
     | KW_EXTENDS { $$ = SYMBOL($1, @$); }
     | KW_EXTENSIBLE { $$ = SYMBOL($1, @$); }

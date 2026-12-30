@@ -329,8 +329,8 @@ ifcont49:                                         ; preds = %ifcont47
   %63 = load %complex_4, %complex_4* %62, align 1
   %64 = extractvalue %complex_4 %63, 0
   %65 = extractvalue %complex_4 %63, 1
-  %66 = fcmp one float %64, 1.000000e+00
-  %67 = fcmp one float %65, 2.000000e+00
+  %66 = fcmp une float %64, 1.000000e+00
+  %67 = fcmp une float %65, 2.000000e+00
   %68 = or i1 %66, %67
   br i1 %68, label %then50, label %else51
 
