@@ -241,6 +241,10 @@ public:
         visit_nested(x.m_name, false, [&]() { Base::visit_SelectRank(x); });
     }
 
+    void visit_SelectType(const ASR::SelectType_t &x) {
+        visit_nested(x.m_name, false, [&]() { Base::visit_SelectType(x); });
+    }
+
     void visit_ChangeTeam(const ASR::ChangeTeam_t &x) {
         visit_nested(x.m_name, false, [&]() { Base::visit_ChangeTeam(x); });
     }
@@ -9701,52 +9705,7 @@ public:
                     select_rank_body.size(), select_rank_default.p, select_rank_default.size());
     }
 
-    // Whether an EXIT statement in a construct names it
-    class ConstructExitFinder: public AST::BaseWalkVisitor<ConstructExitFinder> {
-        std::string name;
-    public:
-        bool found = false;
-        explicit ConstructExitFinder(const char* construct_name)
-            : name(to_lower(construct_name)) {}
-        void visit_Exit(const AST::Exit_t &x) {
-            found = found || (x.m_stmt_name && to_lower(x.m_stmt_name) == name);
-        }
-    };
-
-    // The SelectType ASR node has no name. A SELECT TYPE construct that an
-    // EXIT statement leaves by its name,
-    //
-    //     name: select type (...)
-    //         ... exit name ...
-    //     end select name
-    //
-    // is represented as the unnamed construct in a BLOCK construct of that
-    // name. Returns false if there is no such EXIT statement.
-    bool visit_exited_select_type(const AST::SelectType_t& x) {
-        if (x.m_stmt_name == nullptr) {
-            return false;
-        }
-        ConstructExitFinder finder(x.m_stmt_name);
-        finder.visit_SelectType(x);
-        if (!finder.found) {
-            return false;
-        }
-        AST::SelectType_t* unnamed = al.make_new<AST::SelectType_t>(x);
-        unnamed->m_label = 0;
-        unnamed->m_stmt_name = nullptr;
-        Vec<AST::decl_stmt_t*> items;
-        items.reserve(al, 1);
-        items.push_back(al, (AST::decl_stmt_t*)&unnamed->base);
-        AST::ast_t* block = AST::make_Block_t(al, x.base.base.loc, 0,
-            x.m_stmt_name, items.p, items.n, nullptr, nullptr);
-        visit_Block(*AST::down_cast2<AST::Block_t>(block));
-        return true;
-    }
-
     void visit_SelectType(const AST::SelectType_t& x) {
-        if (visit_exited_select_type(x)) {
-            return;
-        }
         struct SelectDepth {
             int &depth;
             explicit SelectDepth(int &d) : depth(d) { depth++; }
@@ -10538,7 +10497,8 @@ public:
         }
 
         ASRUtils::order_select_type_guards(select_type_body.p, select_type_body.size());
-        tmp = ASR::make_SelectType_t(al, x.base.base.loc, m_selector, select_assoc_name,
+        tmp = ASR::make_SelectType_t(al, x.base.base.loc, x.m_stmt_name,
+                                     m_selector, select_assoc_name,
                                      select_type_body.p, select_type_body.size(),
                                      select_type_default.p, select_type_default.size());
     }

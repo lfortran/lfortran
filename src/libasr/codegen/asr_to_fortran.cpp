@@ -2881,6 +2881,9 @@ public:
         };
 
         std::string r = indent;
+        if (x.m_name) {
+            r += std::string(x.m_name) + " : ";
+        }
         r += "select type (";
         if (x.m_assoc_name) {
             r += std::string(x.m_assoc_name);
@@ -2945,7 +2948,11 @@ public:
 
         dec_indent();
         r += indent;
-        r += "end select\n";
+        r += "end select";
+        if (x.m_name) {
+            r += " " + std::string(x.m_name);
+        }
+        r += "\n";
         src = r;
     }
 
