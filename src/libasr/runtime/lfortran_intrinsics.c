@@ -26148,9 +26148,7 @@ LFORTRAN_API int32_t _lfortran_ieee_support_rounding(int32_t mode)
 // IEEE exception flag codes matching lfortran_intrinsic_ieee_exceptions:
 // 1 = ieee_invalid, 2 = ieee_overflow, 3 = ieee_divide_by_zero,
 // 4 = ieee_underflow, 5 = ieee_inexact
-#if ((defined(__linux__) && defined(__GLIBC__) && !defined(__EMSCRIPTEN__)) \
-        || (defined(__APPLE__) && defined(__x86_64__))) \
-    && !defined(COMPILE_TO_WASM)
+#if !defined(COMPILE_TO_WASM)
 static int _lfortran_ieee_flag_to_fe(int32_t flag)
 {
     switch (flag) {
@@ -26172,7 +26170,9 @@ static int _lfortran_ieee_flag_to_fe(int32_t flag)
         default: return 0;
     }
 }
-#elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+#endif
+
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
 static unsigned int _lfortran_ieee_flag_to_em(int32_t flag)
 {
     switch (flag) {
@@ -26253,6 +26253,44 @@ LFORTRAN_API int32_t _lfortran_ieee_support_halting(int32_t flag)
     return (_lfortran_ieee_flag_to_fe(flag) != 0) ? 1 : 0;
 #elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
     return (_lfortran_ieee_flag_to_em(flag) != 0) ? 1 : 0;
+#else
+    (void)flag;
+    return 0;
+#endif
+}
+
+LFORTRAN_API int32_t _lfortran_ieee_get_flag(int32_t flag)
+{
+#if !defined(COMPILE_TO_WASM)
+    int fe = _lfortran_ieee_flag_to_fe(flag);
+    if (fe == 0) return 0;
+    return (fetestexcept(fe) != 0) ? 1 : 0;
+#else
+    (void)flag;
+    return 0;
+#endif
+}
+
+LFORTRAN_API void _lfortran_ieee_set_flag(int32_t flag, int32_t value)
+{
+#if !defined(COMPILE_TO_WASM)
+    int fe = _lfortran_ieee_flag_to_fe(flag);
+    if (fe == 0) return;
+    if (value) {
+        (void)feraiseexcept(fe);
+    } else {
+        (void)feclearexcept(fe);
+    }
+#else
+    (void)flag;
+    (void)value;
+#endif
+}
+
+LFORTRAN_API int32_t _lfortran_ieee_support_flag(int32_t flag)
+{
+#if !defined(COMPILE_TO_WASM)
+    return (_lfortran_ieee_flag_to_fe(flag) != 0) ? 1 : 0;
 #else
     (void)flag;
     return 0;

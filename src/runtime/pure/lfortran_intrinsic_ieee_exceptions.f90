@@ -39,16 +39,34 @@ module lfortran_intrinsic_ieee_exceptions
 
 contains
 
-    ! Exception flags are not yet wired to the hardware status word.
     elemental subroutine ieee_get_flag(flag, flag_value)
         type(ieee_flag_type), intent(in) :: flag
         logical, intent(out) :: flag_value
-        flag_value = .false.
+        interface
+            pure integer(4) function c_ieee_get_flag(flag_val) &
+                    bind(c, name="_lfortran_ieee_get_flag")
+                integer(4), value, intent(in) :: flag_val
+            end function
+        end interface
+        flag_value = (c_ieee_get_flag(flag%value) /= 0)
     end subroutine
 
     elemental subroutine ieee_set_flag(flag, flag_value)
         type(ieee_flag_type), intent(in) :: flag
         logical, intent(in) :: flag_value
+        interface
+            pure subroutine c_ieee_set_flag(flag_val, val) &
+                    bind(c, name="_lfortran_ieee_set_flag")
+                integer(4), value, intent(in) :: flag_val, val
+            end subroutine
+        end interface
+        integer(4) :: v
+        if (flag_value) then
+            v = 1
+        else
+            v = 0
+        end if
+        call c_ieee_set_flag(flag%value, v)
     end subroutine
 
     elemental subroutine ieee_get_halting_mode(flag, halting)
@@ -103,28 +121,52 @@ contains
         type(ieee_flag_type), intent(in) :: flag
         real(4), intent(in), optional :: x
         logical :: r
-        r = .true.
+        interface
+            pure integer(4) function c_ieee_support_flag(flag_val) &
+                    bind(c, name="_lfortran_ieee_support_flag")
+                integer(4), value, intent(in) :: flag_val
+            end function
+        end interface
+        r = (c_ieee_support_flag(flag%value) /= 0)
     end function
 
     pure function dpieee_support_flag(flag, x) result(r)
         type(ieee_flag_type), intent(in) :: flag
         real(8), intent(in) :: x
         logical :: r
-        r = .true.
+        interface
+            pure integer(4) function c_ieee_support_flag(flag_val) &
+                    bind(c, name="_lfortran_ieee_support_flag")
+                integer(4), value, intent(in) :: flag_val
+            end function
+        end interface
+        r = (c_ieee_support_flag(flag%value) /= 0)
     end function
 
     pure function xpieee_support_flag(flag, x) result(r)
         type(ieee_flag_type), intent(in) :: flag
         real(10), intent(in) :: x
         logical :: r
-        r = .true.
+        interface
+            pure integer(4) function c_ieee_support_flag(flag_val) &
+                    bind(c, name="_lfortran_ieee_support_flag")
+                integer(4), value, intent(in) :: flag_val
+            end function
+        end interface
+        r = (c_ieee_support_flag(flag%value) /= 0)
     end function
 
     pure function qpieee_support_flag(flag, x) result(r)
         type(ieee_flag_type), intent(in) :: flag
         real(16), intent(in) :: x
         logical :: r
-        r = .true.
+        interface
+            pure integer(4) function c_ieee_support_flag(flag_val) &
+                    bind(c, name="_lfortran_ieee_support_flag")
+                integer(4), value, intent(in) :: flag_val
+            end function
+        end interface
+        r = (c_ieee_support_flag(flag%value) /= 0)
     end function
 
     pure function ieee_support_halting(flag) result(r)
