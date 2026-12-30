@@ -54,12 +54,31 @@ contains
     elemental subroutine ieee_get_halting_mode(flag, halting)
         type(ieee_flag_type), intent(in) :: flag
         logical, intent(out) :: halting
-        halting = .false.
+        interface
+            pure integer(4) function c_ieee_get_halting_mode(flag_val) &
+                    bind(c, name="_lfortran_ieee_get_halting_mode")
+                integer(4), value, intent(in) :: flag_val
+            end function
+        end interface
+        halting = (c_ieee_get_halting_mode(flag%value) /= 0)
     end subroutine
 
     elemental subroutine ieee_set_halting_mode(flag, halting)
         type(ieee_flag_type), intent(in) :: flag
         logical, intent(in) :: halting
+        interface
+            pure subroutine c_ieee_set_halting_mode(flag_val, halting_val) &
+                    bind(c, name="_lfortran_ieee_set_halting_mode")
+                integer(4), value, intent(in) :: flag_val, halting_val
+            end subroutine
+        end interface
+        integer(4) :: h
+        if (halting) then
+            h = 1
+        else
+            h = 0
+        end if
+        call c_ieee_set_halting_mode(flag%value, h)
     end subroutine
 
     subroutine ieee_get_status(status_value)
@@ -111,7 +130,13 @@ contains
     pure function ieee_support_halting(flag) result(r)
         type(ieee_flag_type), intent(in) :: flag
         logical :: r
-        r = .true.
+        interface
+            pure integer(4) function c_ieee_support_halting(flag_val) &
+                    bind(c, name="_lfortran_ieee_support_halting")
+                integer(4), value, intent(in) :: flag_val
+            end function
+        end interface
+        r = (c_ieee_support_halting(flag%value) /= 0)
     end function
 
 end module
