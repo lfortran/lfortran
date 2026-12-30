@@ -10511,3 +10511,5 @@ RUN(NAME read_format_expr_01 LABELS gfortran llvm)
 # no gfortran: gfortran 15.3 rejects [character(len=n) :: ...] with "Error: size of variable 'A.1' is too large"
 RUN(NAME array_constructor_char_nonconst_len_01 LABELS llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME array_constructor_char_deferred_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
+# no gfortran: gfortran 15.3 rejects VALUE with DIMENSION ("VALUE attribute conflicts with DIMENSION attribute")
+RUN(NAME value_array_dummy_01 LABELS llvm)
