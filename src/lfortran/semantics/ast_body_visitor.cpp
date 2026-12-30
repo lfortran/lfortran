@@ -9141,6 +9141,13 @@ public:
     }
 
     void visit_Select(const AST::Select_t& x) {
+        struct SelectDepth {
+            int &depth;
+            explicit SelectDepth(int &d) : depth(d) { depth++; }
+            ~SelectDepth() { depth--; }
+            SelectDepth(const SelectDepth &) = delete;
+            SelectDepth &operator=(const SelectDepth &) = delete;
+        } nesting{all_loops_blocks_nesting};
         this->visit_expr(*(x.m_test));
         ASR::expr_t* a_test = ASRUtils::EXPR(tmp);
         if (ASRUtils::is_array(ASRUtils::expr_type(a_test))) {
