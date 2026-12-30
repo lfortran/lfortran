@@ -370,13 +370,39 @@ class GlobalInitVisitor {
             v->m_value = nullptr;
         }
 
+        // Whether `m` has a target with components whose storage the backend
+        // sets up at startup. A pointer of another module can have the address
+        // of such a component as its initial value, so it needs `m` to be
+        // initialized first.
+        bool has_target_set_up_at_startup(const ASR::Module_t &m) {
+            for (auto &item : m.m_symtab->get_scope()) {
+                if (!ASR::is_a<ASR::Variable_t>(*item.second)) continue;
+                ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(item.second);
+                if (!v->m_target_attr || ASRUtils::is_pointer(v->m_type)
+                        || ASRUtils::is_allocatable(v->m_type)
+                        || !ASR::is_a<ASR::StructType_t>(
+                            *ASRUtils::type_get_past_array(v->m_type))) {
+                    continue;
+                }
+                ASR::symbol_t *type = ASRUtils::symbol_get_past_external(
+                    v->m_type_declaration);
+                std::set<ASR::Struct_t*> visited;
+                if (type != nullptr && ASR::is_a<ASR::Struct_t>(*type)
+                        && ASRUtils::struct_needs_member_init(
+                            ASR::down_cast<ASR::Struct_t>(type), visited)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         // A module compiled into an object file of its own initializes itself
         // there. Give it the same initializer name this pass would have given
         // it in that object file, as a declaration, so a call from here
         // resolves to the one definition at link time.
         void name_external_global_init(ASR::Module_t *m) {
             std::vector<ASR::Variable_t*> vars = runtime_init_vars(m->m_symtab);
-            if (vars.empty()) return;
+            if (vars.empty() && !has_target_set_up_at_startup(*m)) return;
             ASRUtils::get_or_create_global_init(al, unit, (ASR::asr_t*)&m->base,
                 true);
             // Drop the initializers here as well. This translation unit only
@@ -479,6 +505,13 @@ class GlobalInitVisitor {
             std::vector<std::string> module_order =
                 ASRUtils::determine_module_dependencies(unit);
 
+            std::vector<ASR::symbol_t*> programs;
+            for (auto &item : unit.m_symtab->get_scope()) {
+                if (ASR::is_a<ASR::Program_t>(*item.second)) {
+                    programs.push_back(item.second);
+                }
+            }
+
             for (auto &name : module_order) {
                 ASR::symbol_t *sym = unit.m_symtab->get_symbol(name);
                 if (sym == nullptr || !ASR::is_a<ASR::Module_t>(*sym)) continue;
@@ -494,14 +527,16 @@ class GlobalInitVisitor {
                 // translation unit that uses it, so the initializer has to be
                 // defined in each of them as well.
                 lower_scope((ASR::asr_t*)sym, m->m_symtab);
-            }
-
-            std::vector<ASR::symbol_t*> programs;
-            for (auto &item : unit.m_symtab->get_scope()) {
-                if (ASR::is_a<ASR::Program_t>(*item.second)) {
-                    programs.push_back(item.second);
+                if ((separate_compilation || programs.empty())
+                        && has_target_set_up_at_startup(*m)) {
+                    // Other object files and the users of a library call it,
+                    // even if it has no statements: the backend sets the
+                    // components up in it.
+                    ASRUtils::get_or_create_global_init(al, unit,
+                        (ASR::asr_t*)sym);
                 }
             }
+
             for (ASR::symbol_t *sym : programs) {
                 lower_scope((ASR::asr_t*)sym, ASR::down_cast<ASR::Program_t>(
                     sym)->m_symtab);
