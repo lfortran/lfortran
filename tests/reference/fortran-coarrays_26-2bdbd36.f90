@@ -1,13 +1,13 @@
 module coarrays_26_m
 implicit none
+logical(4), save :: __lfortran_global_init_done_coarrays_26_m = .false.
 integer(4), pointer :: x
 
 contains
 
 subroutine __lfortran_global_init_coarrays_26_m()
-    logical(4), save :: __lfortran_global_init_done = .false.
-    if (.not. __lfortran_global_init_done) then
-        __lfortran_global_init_done = .true.
+    if (.not. __lfortran_global_init_done_coarrays_26_m) then
+        __lfortran_global_init_done_coarrays_26_m = .true.
         call __module_4_prif_prif_init()
         call __module_4_prif_prif_allocate_coarray([1_8], [integer(8) :: ], 4_8, null(),&
          __module_13_coarrays_26_m_x__coarray_handle, __module_13_coarrays_26_m_x__coarray_data)
@@ -19,14 +19,14 @@ end module coarrays_26_m
 
 module coarrays_26_m2
 implicit none
+logical(4), save :: __lfortran_global_init_done_coarrays_26_m2 = .false.
 integer(4), pointer :: x
 
 contains
 
 subroutine __lfortran_global_init_coarrays_26_m2()
-    logical(4), save :: __lfortran_global_init_done = .false.
-    if (.not. __lfortran_global_init_done) then
-        __lfortran_global_init_done = .true.
+    if (.not. __lfortran_global_init_done_coarrays_26_m2) then
+        __lfortran_global_init_done_coarrays_26_m2 = .true.
         call __module_4_prif_prif_init()
         call __module_4_prif_prif_allocate_coarray([1_8], [integer(8) :: ], 4_8, null(),&
          __module_14_coarrays_26_m2_x__coarray_handle, __module_14_coarrays_26_m2_x__coarray_data)
@@ -38,14 +38,14 @@ end module coarrays_26_m2
 
 module coarrays_26_m3
 implicit none
+logical(4), save :: __lfortran_global_init_done_coarrays_26_m3 = .false.
 integer(4), pointer :: x
 
 contains
 
 subroutine __lfortran_global_init_coarrays_26_m3()
-    logical(4), save :: __lfortran_global_init_done = .false.
-    if (.not. __lfortran_global_init_done) then
-        __lfortran_global_init_done = .true.
+    if (.not. __lfortran_global_init_done_coarrays_26_m3) then
+        __lfortran_global_init_done_coarrays_26_m3 = .true.
         call __module_4_prif_prif_init()
         call __module_4_prif_prif_allocate_coarray([1_8], [integer(8) :: ], 4_8, null(),&
          __module_14_coarrays_26_m3_x__coarray_handle, __module_14_coarrays_26_m3_x__coarray_data)

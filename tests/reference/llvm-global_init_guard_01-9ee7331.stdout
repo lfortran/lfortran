@@ -1,0 +1,96 @@
+; ModuleID = 'LFortran'
+source_filename = "LFortran"
+target datalayout = "..."
+
+%array.1 = type { i32*, i64, i32, i8, i8, i8, i8, i64, i64, [1 x %dimension_descriptor] }
+%dimension_descriptor = type { i64, i64, i64 }
+
+@__module_22_global_init_guard_01_m___lfortran_global_init_done_global_init_guard_01_m = global i32 0
+@__module_22_global_init_guard_01_m_p = global %array.1 { i32* null, i64 0, i32 0, i8 1, i8 0, i8 0, i8 0, i64 0, i64 0, [1 x %dimension_descriptor] zeroinitializer }
+@__module_22_global_init_guard_01_m_t = global [3 x i32] [i32 1, i32 2, i32 3]
+@llvm.global_ctors = appending global [1 x { i32, void ()*, i8* }] [{ i32, void ()*, i8* } { i32 65535, void ()* @__lfortran_global_init_tu_global_init_guard_01_m, i8* null }]
+
+define internal void @__lfortran_global_init_tu_global_init_guard_01_m() {
+.entry:
+  call void @__module_22_global_init_guard_01_m___lfortran_global_init_global_init_guard_01_m()
+  br label %return
+
+return:                                           ; preds = %.entry
+  br label %FINALIZE_SYMTABLE___lfortran_global_init_tu_global_init_guard_01_m
+
+FINALIZE_SYMTABLE___lfortran_global_init_tu_global_init_guard_01_m: ; preds = %return
+  ret void
+}
+
+define void @__module_22_global_init_guard_01_m___lfortran_global_init_global_init_guard_01_m() {
+.entry:
+  %array_descriptor = alloca %array.1, align 8
+  %0 = load i32, i32* @__module_22_global_init_guard_01_m___lfortran_global_init_done_global_init_guard_01_m, align 4
+  %1 = xor i32 %0, 1
+  %2 = icmp ne i32 %1, 0
+  br i1 %2, label %then, label %else
+
+then:                                             ; preds = %.entry
+  store i32 1, i32* @__module_22_global_init_guard_01_m___lfortran_global_init_done_global_init_guard_01_m, align 4
+  %3 = getelementptr %array.1, %array.1* %array_descriptor, i32 0, i32 0
+  store i32* getelementptr inbounds ([3 x i32], [3 x i32]* @__module_22_global_init_guard_01_m_t, i32 0, i32 0), i32** %3, align 8
+  %4 = getelementptr %array.1, %array.1* %array_descriptor, i32 0, i32 7
+  store i64 0, i64* %4, align 8
+  %5 = getelementptr %array.1, %array.1* %array_descriptor, i32 0, i32 3
+  store i8 1, i8* %5, align 1
+  %6 = getelementptr %array.1, %array.1* %array_descriptor, i32 0, i32 9
+  %7 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %6, i32 0, i32 0
+  %8 = getelementptr inbounds %dimension_descriptor, %dimension_descriptor* %7, i32 0
+  %9 = getelementptr %dimension_descriptor, %dimension_descriptor* %8, i32 0, i32 2
+  %10 = getelementptr %dimension_descriptor, %dimension_descriptor* %8, i32 0, i32 0
+  %11 = getelementptr %dimension_descriptor, %dimension_descriptor* %8, i32 0, i32 1
+  store i64 1, i64* %9, align 8
+  store i64 1, i64* %10, align 8
+  store i64 3, i64* %11, align 8
+  %12 = getelementptr %array.1, %array.1* %array_descriptor, i32 0, i32 8
+  store i64 -1, i64* %12, align 8
+  %13 = getelementptr %array.1, %array.1* %array_descriptor, i32 0, i32 1
+  store i64 4, i64* %13, align 8
+  %14 = getelementptr %array.1, %array.1* %array_descriptor, i32 0, i32 4
+  store i8 9, i8* %14, align 1
+  %15 = getelementptr %array.1, %array.1* %array_descriptor, i32 0, i32 5
+  store i8 0, i8* %15, align 1
+  %16 = getelementptr %array.1, %array.1* %array_descriptor, i32 0, i32 3
+  %17 = load i8, i8* %16, align 1
+  %18 = zext i8 %17 to i32
+  %19 = trunc i32 %18 to i8
+  store i8 %19, i8* getelementptr inbounds (%array.1, %array.1* @__module_22_global_init_guard_01_m_p, i32 0, i32 3), align 1
+  %20 = getelementptr %array.1, %array.1* %array_descriptor, i32 0, i32 0
+  %21 = load i32*, i32** %20, align 8
+  store i32* %21, i32** getelementptr inbounds (%array.1, %array.1* @__module_22_global_init_guard_01_m_p, i32 0, i32 0), align 8
+  %22 = getelementptr %array.1, %array.1* %array_descriptor, i32 0, i32 9
+  %23 = getelementptr [1 x %dimension_descriptor], [1 x %dimension_descriptor]* %22, i32 0, i32 0
+  %24 = bitcast %dimension_descriptor* %23 to i8*
+  call void @llvm.memcpy.p0i8.p0i8.i64(i8* align 8 bitcast (%dimension_descriptor* getelementptr inbounds (%array.1, %array.1* @__module_22_global_init_guard_01_m_p, i32 0, i32 9, i32 0) to i8*), i8* align 8 %24, i64 24, i1 false)
+  %25 = trunc i32 %18 to i8
+  store i8 %25, i8* getelementptr inbounds (%array.1, %array.1* @__module_22_global_init_guard_01_m_p, i32 0, i32 3), align 1
+  %26 = getelementptr %array.1, %array.1* %array_descriptor, i32 0, i32 7
+  %27 = load i64, i64* %26, align 8
+  store i64 %27, i64* getelementptr inbounds (%array.1, %array.1* @__module_22_global_init_guard_01_m_p, i32 0, i32 7), align 8
+  %28 = getelementptr %array.1, %array.1* %array_descriptor, i32 0, i32 8
+  %29 = load i64, i64* %28, align 8
+  store i64 %29, i64* getelementptr inbounds (%array.1, %array.1* @__module_22_global_init_guard_01_m_p, i32 0, i32 8), align 8
+  br label %ifcont
+
+else:                                             ; preds = %.entry
+  br label %ifcont
+
+ifcont:                                           ; preds = %else, %then
+  br label %return
+
+return:                                           ; preds = %ifcont
+  br label %FINALIZE_SYMTABLE___lfortran_global_init_global_init_guard_01_m
+
+FINALIZE_SYMTABLE___lfortran_global_init_global_init_guard_01_m: ; preds = %return
+  ret void
+}
+
+; Function Attrs: argmemonly nounwind willreturn
+declare void @llvm.memcpy.p0i8.p0i8.i64(i8* noalias nocapture writeonly, i8* noalias nocapture readonly, i64, i1 immarg) #0
+
+attributes #0 = { argmemonly nounwind willreturn }

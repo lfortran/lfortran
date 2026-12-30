@@ -1,12 +1,12 @@
 module coarrays_50_m
 implicit none
+logical(4), save :: __lfortran_global_init_done_coarrays_50_m = .false.
 
 contains
 
 subroutine __lfortran_global_init_coarrays_50_m()
-    logical(4), save :: __lfortran_global_init_done = .false.
-    if (.not. __lfortran_global_init_done) then
-        __lfortran_global_init_done = .true.
+    if (.not. __lfortran_global_init_done_coarrays_50_m) then
+        __lfortran_global_init_done_coarrays_50_m = .true.
         call __module_4_prif_prif_init()
         call __module_4_prif_prif_allocate_coarray([1_8], [integer(8) :: ], 4_8, null(),&
          __module_13_coarrays_50_m_mod_bump_i__coarray_handle, __module_13_coarrays_50_m_mod_bump_i__coarray_data)

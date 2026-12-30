@@ -683,43 +683,44 @@
                     (SymbolTable
                         2
                         {
+                            __lfortran_global_init_done_global_init_01_a:
+                                (Variable
+                                    2
+                                    __lfortran_global_init_done_global_init_01_a
+                                    []
+                                    Local
+                                    (LogicalConstant
+                                        .false.
+                                        (Logical 4)
+                                    )
+                                    (LogicalConstant
+                                        .false.
+                                        (Logical 4)
+                                    )
+                                    Save
+                                    (Logical 4)
+                                    ()
+                                    Source
+                                    Private
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
                             __lfortran_global_init_global_init_01_a:
                                 (Function
                                     (SymbolTable
                                         7
                                         {
-                                            __lfortran_global_init_done:
-                                                (Variable
-                                                    7
-                                                    __lfortran_global_init_done
-                                                    []
-                                                    Local
-                                                    (LogicalConstant
-                                                        .false.
-                                                        (Logical 4)
-                                                    )
-                                                    (LogicalConstant
-                                                        .false.
-                                                        (Logical 4)
-                                                    )
-                                                    Save
-                                                    (Logical 4)
-                                                    ()
-                                                    Source
-                                                    Private
-                                                    Required
-                                                    .false.
-                                                    .false.
-                                                    .false.
-                                                    ()
-                                                    .false.
-                                                    .false.
-                                                    .false.
-                                                    NotMethod
-                                                    ()
-                                                    []
-                                                    ()
-                                                )
+                                            
                                         })
                                     __lfortran_global_init_global_init_01_a
                                     (FunctionType
@@ -742,12 +743,12 @@
                                     [(If
                                         ()
                                         (LogicalNot
-                                            (Var 7 __lfortran_global_init_done)
+                                            (Var 2 __lfortran_global_init_done_global_init_01_a)
                                             (Logical 4)
                                             ()
                                         )
                                         [(Assignment
-                                            (Var 7 __lfortran_global_init_done)
+                                            (Var 2 __lfortran_global_init_done_global_init_01_a)
                                             (LogicalConstant
                                                 .true.
                                                 (Logical 4)
@@ -977,43 +978,44 @@
                                     tag
                                     Private
                                 ),
+                            __lfortran_global_init_done_global_init_01_b:
+                                (Variable
+                                    4
+                                    __lfortran_global_init_done_global_init_01_b
+                                    []
+                                    Local
+                                    (LogicalConstant
+                                        .false.
+                                        (Logical 4)
+                                    )
+                                    (LogicalConstant
+                                        .false.
+                                        (Logical 4)
+                                    )
+                                    Save
+                                    (Logical 4)
+                                    ()
+                                    Source
+                                    Private
+                                    Required
+                                    .false.
+                                    .false.
+                                    .false.
+                                    ()
+                                    .false.
+                                    .false.
+                                    .false.
+                                    NotMethod
+                                    ()
+                                    []
+                                    ()
+                                ),
                             __lfortran_global_init_global_init_01_b:
                                 (Function
                                     (SymbolTable
                                         8
                                         {
-                                            __lfortran_global_init_done:
-                                                (Variable
-                                                    8
-                                                    __lfortran_global_init_done
-                                                    []
-                                                    Local
-                                                    (LogicalConstant
-                                                        .false.
-                                                        (Logical 4)
-                                                    )
-                                                    (LogicalConstant
-                                                        .false.
-                                                        (Logical 4)
-                                                    )
-                                                    Save
-                                                    (Logical 4)
-                                                    ()
-                                                    Source
-                                                    Private
-                                                    Required
-                                                    .false.
-                                                    .false.
-                                                    .false.
-                                                    ()
-                                                    .false.
-                                                    .false.
-                                                    .false.
-                                                    NotMethod
-                                                    ()
-                                                    []
-                                                    ()
-                                                )
+                                            
                                         })
                                     __lfortran_global_init_global_init_01_b
                                     (FunctionType
@@ -1036,12 +1038,12 @@
                                     [(If
                                         ()
                                         (LogicalNot
-                                            (Var 8 __lfortran_global_init_done)
+                                            (Var 4 __lfortran_global_init_done_global_init_01_b)
                                             (Logical 4)
                                             ()
                                         )
                                         [(Assignment
-                                            (Var 8 __lfortran_global_init_done)
+                                            (Var 4 __lfortran_global_init_done_global_init_01_b)
                                             (LogicalConstant
                                                 .true.
                                                 (Logical 4)

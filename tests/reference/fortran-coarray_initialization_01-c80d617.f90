@@ -1,14 +1,14 @@
 module coarray_saved_mod
 implicit none
+logical(4), save :: __lfortran_global_init_done_coarray_saved_mod = .false.
 integer(4), pointer, save :: x
 integer(4), dimension(:), pointer, save :: y
 
 contains
 
 subroutine __lfortran_global_init_coarray_saved_mod()
-    logical(4), save :: __lfortran_global_init_done = .false.
-    if (.not. __lfortran_global_init_done) then
-        __lfortran_global_init_done = .true.
+    if (.not. __lfortran_global_init_done_coarray_saved_mod) then
+        __lfortran_global_init_done_coarray_saved_mod = .true.
         call __module_4_prif_prif_init()
         call __module_4_prif_prif_allocate_coarray([1_8], [integer(8) :: ], 4_8, null(),&
          __module_17_coarray_saved_mod_x__coarray_handle, __module_17_coarray_saved_mod_x__coarray_data)

@@ -9032,6 +9032,13 @@ options = "--coarray=true --separate-compilation"
 pass = "coarray,global_init_wire"
 
 [[test]]
+filename = "global_init_guard_01.f90"
+llvm = true
+# The guard of the initializer has the linkage of the pointer it sets. In two
+# shared libraries that contain the module, both belong to the same copy.
+options = "--separate-compilation"
+
+[[test]]
 filename = "global_struct_setup_01.f90"
 # The storage of the members of module variables is set up once: by the
 # startup of the object file, or before by the module's initializer.

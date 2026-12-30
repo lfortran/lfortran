@@ -1,13 +1,13 @@
 module coarray_saved_03_a
 implicit none
+logical(4), save :: __lfortran_global_init_done_coarray_saved_03_a = .false.
 integer(4), pointer, save :: c
 
 contains
 
 subroutine __lfortran_global_init_coarray_saved_03_a()
-    logical(4), save :: __lfortran_global_init_done = .false.
-    if (.not. __lfortran_global_init_done) then
-        __lfortran_global_init_done = .true.
+    if (.not. __lfortran_global_init_done_coarray_saved_03_a) then
+        __lfortran_global_init_done_coarray_saved_03_a = .true.
         call __module_4_prif_prif_init()
         call __module_4_prif_prif_allocate_coarray([1_8], [integer(8) :: ], 4_8, null(),&
          __module_18_coarray_saved_03_a_c__coarray_handle, __module_18_coarray_saved_03_a_c__coarray_data)
@@ -20,14 +20,14 @@ end module coarray_saved_03_a
 module coarray_saved_03_b
 use coarray_saved_03_a, only: c
 implicit none
+logical(4), save :: __lfortran_global_init_done_coarray_saved_03_b = .false.
 integer(4), dimension(300), save :: b
 
 contains
 
 subroutine __lfortran_global_init_coarray_saved_03_b()
-    logical(4), save :: __lfortran_global_init_done = .false.
-    if (.not. __lfortran_global_init_done) then
-        __lfortran_global_init_done = .true.
+    if (.not. __lfortran_global_init_done_coarray_saved_03_b) then
+        __lfortran_global_init_done_coarray_saved_03_b = .true.
         call __module_4_prif_prif_init()
         b = 1
     end if
@@ -39,14 +39,14 @@ module coarray_saved_03_c
 use coarray_saved_03_b, only: b
 use coarray_saved_03_a, only: c
 implicit none
+logical(4), save :: __lfortran_global_init_done_coarray_saved_03_c = .false.
 integer(4), dimension(300), save :: d
 
 contains
 
 subroutine __lfortran_global_init_coarray_saved_03_c()
-    logical(4), save :: __lfortran_global_init_done = .false.
-    if (.not. __lfortran_global_init_done) then
-        __lfortran_global_init_done = .true.
+    if (.not. __lfortran_global_init_done_coarray_saved_03_c) then
+        __lfortran_global_init_done_coarray_saved_03_c = .true.
         call __module_4_prif_prif_init()
         d = 2
     end if
@@ -56,14 +56,14 @@ end module coarray_saved_03_c
 
 module coarray_saved_03_other
 implicit none
+logical(4), save :: __lfortran_global_init_done_coarray_saved_03_other = .false.
 integer(4), dimension(300), save :: o
 
 contains
 
 subroutine __lfortran_global_init_coarray_saved_03_other()
-    logical(4), save :: __lfortran_global_init_done = .false.
-    if (.not. __lfortran_global_init_done) then
-        __lfortran_global_init_done = .true.
+    if (.not. __lfortran_global_init_done_coarray_saved_03_other) then
+        __lfortran_global_init_done_coarray_saved_03_other = .true.
         o = 3
     end if
 end subroutine __lfortran_global_init_coarray_saved_03_other

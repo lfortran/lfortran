@@ -89,6 +89,18 @@ namespace {
             b.bool_t(true, ASRUtils::expr_type(guard)), nullptr, false, false));
     }
 
+    // The run-once guard of the initializer `fn`, or nullptr if it has none.
+    ASR::symbol_t* run_once_guard_of(ASR::Function_t *fn) {
+        if (fn->n_body != 1 || !ASR::is_a<ASR::If_t>(*fn->m_body[0])) return nullptr;
+        ASR::expr_t *test = ASR::down_cast<ASR::If_t>(fn->m_body[0])->m_test;
+        if (!ASR::is_a<ASR::LogicalNot_t>(*test)) return nullptr;
+        ASR::expr_t *arg = ASR::down_cast<ASR::LogicalNot_t>(test)->m_arg;
+        if (!ASR::is_a<ASR::Var_t>(*arg)) return nullptr;
+        ASR::symbol_t *guard = ASR::down_cast<ASR::Var_t>(arg)->m_v;
+        return startswith(ASRUtils::symbol_name(guard), global_init_guard_name)
+            ? guard : nullptr;
+    }
+
     // The guard `if` is the only statement of the body, so it is where every
     // later statement is added.
     ASR::If_t* guard_of(ASR::Function_t *fn) {
@@ -115,23 +127,30 @@ ASR::Function_t* get_or_create_global_init(Allocator &al,
         global_init_prefix + owner_name(unit, owner), false);
     SymbolTable *fn_symtab = al.make_new<SymbolTable>(scope);
 
-    // The guard is a saved local of the initializer itself, so it can never
-    // clash with a user symbol of the owning scope.
-    ASR::expr_t *guard = make_run_once_guard(al, fn_symtab, loc,
-        global_init_guard_name);
-
-    Vec<ASR::stmt_t*> body; body.reserve(al, 1);
-    body.push_back(al, b.If(b.Not(guard), {mark_run_stmt(al, guard, loc)}, {}));
-
     // A module procedure, when a module owns it: that is what gives the
     // declaration of one defined in another object file the same link name as
     // the definition there.
     bool in_module = owner != (ASR::asr_t*)&unit
         && ASR::is_a<ASR::Module_t>(*ASR::down_cast<ASR::symbol_t>(owner));
+
+    Vec<ASR::stmt_t*> body; body.reserve(al, 1);
+    if (!defined_elsewhere) {
+        // The guard of a module is one of its variables. Two libraries can
+        // contain the same module, and the system can then use one copy of its
+        // variables for both. The guard has to belong to the same copy as the
+        // variables whose initialization it records. Any other guard is a saved
+        // local of the initializer.
+        ASR::expr_t *guard = make_run_once_guard(al,
+            in_module ? scope : fn_symtab, loc,
+            in_module ? scope->get_unique_name(global_init_guard_name + "_"
+                    + owner_name(unit, owner), false)
+                : global_init_guard_name);
+        body.push_back(al, b.If(b.Not(guard),
+            {mark_run_stmt(al, guard, loc)}, {}));
+    }
     ASR::asr_t *fn = ASRUtils::make_Function_t_util(al, loc, fn_symtab,
         s2c(al, fn_name), nullptr, 0, nullptr, 0,
-        defined_elsewhere ? nullptr : body.p,
-        defined_elsewhere ? 0 : body.n, nullptr,
+        body.p, body.n, nullptr,
         defined_elsewhere ? ASR::abiType::ExternalUndefined : ASR::abiType::Source,
         ASR::accessType::Public,
         defined_elsewhere ? ASR::deftypeType::Interface
@@ -899,10 +918,8 @@ namespace {
 // so it decides behaviour rather than merely repeating a call that cannot
 // happen. It is never touched here, in any mode.
 void strip_run_once_guard(Allocator &al, ASR::Function_t *fn) {
-    if (fn->n_body != 1 || !ASR::is_a<ASR::If_t>(*fn->m_body[0])) return;
-    if (fn->m_symtab->get_symbol(ASRUtils::global_init_guard_name) == nullptr) {
-        return;
-    }
+    ASR::symbol_t *guard_sym = ASRUtils::run_once_guard_of(fn);
+    if (guard_sym == nullptr) return;
     ASR::If_t *guard = ASR::down_cast<ASR::If_t>(fn->m_body[0]);
     // The first statement inside is the one that marks the guard as taken.
     LCOMPILERS_ASSERT(guard->n_body >= 1);
@@ -911,7 +928,8 @@ void strip_run_once_guard(Allocator &al, ASR::Function_t *fn) {
     for (size_t i = 1; i < guard->n_body; i++) body.push_back(al, guard->m_body[i]);
     fn->m_body = body.p;
     fn->n_body = body.size();
-    fn->m_symtab->erase_symbol(ASRUtils::global_init_guard_name);
+    ASRUtils::symbol_parent_symtab(guard_sym)->erase_symbol(
+        ASRUtils::symbol_name(guard_sym));
 }
 
 void strip_run_once_guards(ASR::TranslationUnit_t &unit, Allocator &al,

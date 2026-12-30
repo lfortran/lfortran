@@ -38,6 +38,8 @@ namespace LCompilers {
     // into the translation unit's startup hook so modules not `use`d by the
     // main program are still initialized, and module guards are kept so any
     // repeated call (across object files or from the program) is a no-op.
+    // The guard of a module is a variable of the module: if several libraries
+    // contain the module, the guard and the variables belong to the same copy.
     // An initializer that needs the coarray runtime is only registered by that
     // hook, and a Fortran main program runs the registered ones first.
     // The guard at the top of a procedure or block body is a different thing —

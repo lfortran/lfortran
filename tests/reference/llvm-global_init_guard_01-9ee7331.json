@@ -1,0 +1,13 @@
+{
+    "basename": "llvm-global_init_guard_01-9ee7331",
+    "cmd": "lfortran --no-color --show-llvm {infile} -o {outfile}",
+    "infile": "tests/global_init_guard_01.f90",
+    "infile_hash": "8876dd06d79e007e0c91ed1839604462e981e2a0d00baf2742228de7",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "llvm-global_init_guard_01-9ee7331.stdout",
+    "stdout_hash": "e1048b1443f63bd802732dd1eeab623ab8ebd11c8c8abe2d72fa5364",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}
