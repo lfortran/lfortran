@@ -7278,12 +7278,14 @@ public:
                         ASR::down_cast<ASR::OMPIf_t>(x.m_clauses[i]);
                     require(c->m_condition != nullptr,
                         "the condition of an OMPIf clause must not be null");
-                    ASR::ttype_t *t = ASRUtils::type_get_past_allocatable_pointer(
-                        ASRUtils::expr_type(c->m_condition));
-                    require(ASR::is_a<ASR::Logical_t>(*t)
-                        && !ASRUtils::is_array(t),
-                        "the condition of an OMPIf clause must be a "
-                        "scalar logical");
+                    if (check_external) {
+                        ASR::ttype_t *t = ASRUtils::type_get_past_allocatable_pointer(
+                            ASRUtils::expr_type(c->m_condition));
+                        require(ASR::is_a<ASR::Logical_t>(*t)
+                            && !ASRUtils::is_array(t),
+                            "the condition of an OMPIf clause must be a "
+                            "scalar logical");
+                    }
                     break;
                 }
                 case ASR::omp_clauseType::OMPOverwrite: {
@@ -7297,15 +7299,19 @@ public:
                     while (ASR::is_a<ASR::StructInstanceMember_t>(*a)) {
                         a = ASR::down_cast<ASR::StructInstanceMember_t>(a)->m_v;
                     }
-                    require(ASR::is_a<ASR::Var_t>(*a)
-                        && ASRUtils::is_array(ASRUtils::expr_type(c->m_array)),
+                    require(ASR::is_a<ASR::Var_t>(*a),
                         "the array of an OMPOverwrite clause must be an array "
                         "variable or a component of one");
-                    ASR::ttype_t *t = ASRUtils::expr_type(c->m_condition);
-                    require(ASR::is_a<ASR::Logical_t>(*t)
-                        && !ASRUtils::is_array(t),
-                        "the condition of an OMPOverwrite clause must be a "
-                        "scalar logical");
+                    if (check_external) {
+                        require(ASRUtils::is_array(ASRUtils::expr_type(c->m_array)),
+                            "the array of an OMPOverwrite clause must be an array "
+                            "variable or a component of one");
+                        ASR::ttype_t *t = ASRUtils::expr_type(c->m_condition);
+                        require(ASR::is_a<ASR::Logical_t>(*t)
+                            && !ASRUtils::is_array(t),
+                            "the condition of an OMPOverwrite clause must be a "
+                            "scalar logical");
+                    }
                     break;
                 }
                 case ASR::omp_clauseType::OMPNumThreads: {
@@ -7313,17 +7319,19 @@ public:
                         ASR::down_cast<ASR::OMPNumThreads_t>(x.m_clauses[i]);
                     require(c->m_num_threads != nullptr,
                         "OMPNumThreads::m_num_threads must not be null");
-                    ASR::ttype_t *t = ASRUtils::type_get_past_allocatable_pointer(
-                        ASRUtils::expr_type(c->m_num_threads));
-                    require(ASR::is_a<ASR::Integer_t>(*t)
-                        && !ASRUtils::is_array(t),
-                        "OMPNumThreads::m_num_threads must be a scalar integer");
+                    if (check_external) {
+                        ASR::ttype_t *t = ASRUtils::type_get_past_allocatable_pointer(
+                            ASRUtils::expr_type(c->m_num_threads));
+                        require(ASR::is_a<ASR::Integer_t>(*t)
+                            && !ASRUtils::is_array(t),
+                            "OMPNumThreads::m_num_threads must be a scalar integer");
+                    }
                     break;
                 }
                 case ASR::omp_clauseType::OMPSchedule: {
                     ASR::OMPSchedule_t *c =
                         ASR::down_cast<ASR::OMPSchedule_t>(x.m_clauses[i]);
-                    if (c->m_chunk_size != nullptr) {
+                    if (c->m_chunk_size != nullptr && check_external) {
                         ASR::ttype_t *t = ASRUtils::type_get_past_allocatable_pointer(
                             ASRUtils::expr_type(c->m_chunk_size));
                         require(ASR::is_a<ASR::Integer_t>(*t)
