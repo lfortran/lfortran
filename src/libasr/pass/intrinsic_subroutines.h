@@ -2215,27 +2215,37 @@ namespace MoveAlloc {
                 {diag::Label("", { loc })}));
             return nullptr;
         }
+        // Both arguments are coarrays of the same corank, or none of them is.
+        // A coarray component is not supported yet.
+        int64_t coranks[2] = {0, 0};
         for (size_t i = 0; i < 2; i++) {
-            ASR::symbol_t *sym = nullptr;
             ASR::expr_t* expr = args[i];
-            
             if (expr->type == ASR::exprType::ArrayPhysicalCast) {
                 expr = ASR::down_cast<ASR::ArrayPhysicalCast_t>(expr)->m_arg;
             }
-            
             if (expr->type == ASR::exprType::Var) {
-                sym = ASR::down_cast<ASR::Var_t>(expr)->m_v;
+                ASR::symbol_t *sym = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(expr)->m_v);
+                if (ASR::is_a<ASR::Variable_t>(*sym)) {
+                    coranks[i] = ASR::down_cast<ASR::Variable_t>(sym)->n_codims;
+                }
             } else if (expr->type == ASR::exprType::StructInstanceMember) {
-                sym = ASR::down_cast<ASR::StructInstanceMember_t>(expr)->m_m;
+                ASR::symbol_t *sym = ASR::down_cast<ASR::StructInstanceMember_t>(expr)->m_m;
+                if (ASRUtils::is_coarray(sym)) {
+                    diag.add(diag::Diagnostic(
+                        "move_alloc is not yet supported for coarray components",
+                        diag::Level::Error, diag::Stage::Semantic,
+                        {diag::Label("", { loc })}));
+                    return nullptr;
+                }
             }
-
-            if (sym && ASRUtils::is_coarray(sym)) {
-                diag.add(diag::Diagnostic(
-                    "move_alloc is not yet supported for coarrays",
-                    diag::Level::Error, diag::Stage::Semantic,
-                    {diag::Label("", { loc })}));
-                return nullptr;
-            }
+        }
+        if (coranks[0] != coranks[1]) {
+            diag.add(diag::Diagnostic(
+                "the arguments of `move_alloc` must be both coarrays of the same corank, or none of them",
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("", { loc })}));
+            return nullptr;
         }
         if (!check_arguments(args[0], args[1], diag)) {
             return nullptr;
