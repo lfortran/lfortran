@@ -7432,23 +7432,19 @@ public:
         }
         ASR::asr_t* enclosing = enclosing_data_init_unit(v);
         LCOMPILERS_ASSERT(enclosing != nullptr);
-        SymbolTable* enclosing_symtab = nullptr;
-        ASR::storage_typeType storage = ASR::storage_typeType::Default;
-        if (ASR::is_a<ASR::unit_t>(*enclosing)) {
-            enclosing_symtab = ASR::down_cast2<ASR::TranslationUnit_t>(enclosing)->m_symtab;
-        } else {
-            ASR::symbol_t* sym = ASR::down_cast<ASR::symbol_t>(enclosing);
-            enclosing_symtab = ASRUtils::symbol_symtab(sym);
-            if (ASR::is_a<ASR::Program_t>(*sym)) {
-                storage = ASR::storage_typeType::Save;
-            }
-        }
+        SymbolTable* enclosing_symtab = ASR::is_a<ASR::unit_t>(*enclosing)
+            ? ASR::down_cast2<ASR::TranslationUnit_t>(enclosing)->m_symtab
+            : ASRUtils::symbol_symtab(ASR::down_cast<ASR::symbol_t>(enclosing));
         std::string backing_name = enclosing_symtab->get_unique_name(
             "__lcompilers_data_" + std::string(v->m_name), false);
         ASR::ttype_t* const_type = make_constant_bounds_array_type(v->m_type, loc);
         ASR::asr_t* backing_asr = ASRUtils::make_Variable_t_util(al, loc,
             enclosing_symtab, s2c(al, backing_name), nullptr, 0,
-            ASR::intentType::Local, nullptr, nullptr, storage, const_type,
+            ASR::intentType::Local, nullptr, nullptr,
+            // DATA gave `v` the save attribute, and its storage keeps it here:
+            // a later DATA statement can still give it a static initial value,
+            // which without the attribute would be assigned on entry to a body.
+            ASR::storage_typeType::Save, const_type,
             nullptr, ASR::abiType::Source, ASR::accessType::Private,
             ASR::presenceType::Required, false);
         ASR::symbol_t* backing_sym = ASR::down_cast<ASR::symbol_t>(backing_asr);

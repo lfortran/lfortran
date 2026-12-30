@@ -6942,6 +6942,7 @@ RUN(NAME data_module_array_01 LABELS gfortran llvm) # large module DATA arrays w
 RUN(NAME data_large_saved_01 LABELS gfortran llvm)
 RUN(NAME data_large_saved_02 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME data_large_saved_03 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
+RUN(NAME data_large_saved_04 LABELS gfortran llvm) # static and startup values of one array
 RUN(NAME data_large_module_01 LABELS gfortran llvm EXTRAFILES data_large_module_01_mod.f90 data_large_module_01_ext.f90 EXTRA_ARGS --separate-compilation)
 RUN(NAME data_large_module_02 LABELS gfortran llvm EXTRAFILES data_large_module_02c.c EXTRA_ARGS --separate-compilation) # C main program
 
