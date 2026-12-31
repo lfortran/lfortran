@@ -1,0 +1,9 @@
+ASR verify pass error [asr.verify.struct.final_procedure_signature]: Final procedure 'release' of 'buffer' must take exactly one argument, not 2
+ --> tests/errors/final_generic_name_01.f90:5:5 - 9:13
+  |
+5 |        type :: buffer
+  |        ^^^^^^^^^^^^^^...
+...
+  |
+9 |        end type
+  | ...^^^^^^^^^^^^^ failed here
