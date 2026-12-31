@@ -12631,6 +12631,22 @@ public:
                     assignment_notify = resolve_event_notify_variable(
                         target_ref->m_cokw[i].m_value,
                         target_ref->m_cokw[i].loc, "NOTIFY=", false, "notify_type");
+                    if (assignment_notify) {
+                        // Only a coarray, or an element of an array one: the
+                        // offset of a component is not computed yet.
+                        ASR::expr_t *nv = ASRUtils::get_past_array_physical_cast(assignment_notify);
+                        if (ASR::is_a<ASR::ArrayItem_t>(*nv)) {
+                            nv = ASRUtils::get_past_array_physical_cast(
+                                ASR::down_cast<ASR::ArrayItem_t>(nv)->m_v);
+                        }
+                        if (!ASR::is_a<ASR::Var_t>(*nv)) {
+                            diag.add(Diagnostic(
+                                "NOTIFY= with a component is not supported yet",
+                                Level::Error, Stage::Semantic,
+                                {Label("", {target_ref->m_cokw[i].m_value->base.loc})}));
+                            throw SemanticAbort();
+                        }
+                    }
                 }
             }
         }

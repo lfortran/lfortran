@@ -94,3 +94,24 @@ program continue_compilation_coarrays_semantics
         call event_query(ev, c, s1)
     end block
 end program
+
+subroutine notify_component_errors(nc)
+    use iso_fortran_env, only: notify_type
+    implicit none
+    type :: t_with_notify
+        type(notify_type) :: nv
+        type(notify_type) :: nva(3)
+    end type
+    type :: t_with_coarray
+        type(notify_type), allocatable :: cn(:)[:]
+    end type
+    type(t_with_coarray), intent(in) :: nc(2)
+    type(t_with_notify), save :: c[*]
+    integer, save :: v[*]
+    ! a notify_type component of a derived type coarray
+    v[1, notify=c%nv] = 1
+    ! a coarray component of a derived type that is not a coarray
+    v[1, notify=nc(1)%cn(1)] = 1
+    ! an element of an array component
+    v[1, notify=c%nva(3)] = 1
+end subroutine notify_component_errors

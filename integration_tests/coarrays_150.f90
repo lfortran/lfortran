@@ -1,24 +1,24 @@
 program coarrays_150
-    ! NOTIFY= in the image selector of an assignment: image 1 puts a value
-    ! into image 2 and notifies it, image 2 waits for the notification.
+    ! NOTIFY= in the image selector of an assignment: every image puts a
+    ! value into the next image and notifies it, then waits for the
+    ! notification of the previous image.
     use iso_fortran_env, only: notify_type
     implicit none
     integer :: x[*], y[*]
     type(notify_type) :: n[*], ns(2)[*]
-    if (num_images() < 2) stop
+    integer :: me, peer, prev
+    me = this_image()
+    peer = mod(me, num_images()) + 1
+    prev = mod(me - 2 + num_images(), num_images()) + 1
     x = 0
     y = 0
     sync all
-    if (this_image() == 1) then
-        x[2, notify=n] = 11
-        y[2, notify=ns(2)] = 22
-    end if
-    if (this_image() == 2) then
-        notify wait(n)
-        notify wait(ns(2))
-        if (x /= 11) error stop
-        if (y /= 22) error stop
-    end if
+    x[peer, notify=n] = 11 * me
+    y[peer, notify=ns(2)] = 22 * me
+    notify wait(n)
+    if (x /= 11 * prev) error stop
+    notify wait(ns(2))
+    if (y /= 22 * prev) error stop
     sync all
-    if (this_image() == 1) print *, "ok"
+    if (me == 1) print *, "ok"
 end program coarrays_150

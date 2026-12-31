@@ -16,7 +16,7 @@ CoarrayRef(expr var, coarray_index* coindices, expr? notify, ttype type, expr? v
 |----------|-------------|
 | `var` | the coarray being referenced. |
 | `coindices` | one [coarray_index](../helper_nodes/coarray_index.md) per codimension, selecting the image. |
-| `notify` | the variable of the `NOTIFY=` in the image selector of the variable of an assignment, a scalar of type `notify_type` that is a coarray element; `nil` otherwise. |
+| `notify` | the variable of the `NOTIFY=` in the image selector of the variable of an assignment, a scalar of type `notify_type`; `nil` otherwise. |
 | `type` | the type of the expression. |
 | `value` | the compile time value of the expression, when the frontend could fold it; `nil` otherwise. |
 
