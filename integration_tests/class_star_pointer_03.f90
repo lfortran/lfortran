@@ -10,11 +10,13 @@ program class_star_pointer_03
     end type
 
     character(2), target :: a(4)
+    character(2), target :: b(4)
     character(2), target :: a2(2, 3)
     character(2), target :: a_big(100)
     integer, target :: iv(4)
     type(sub_t), target :: sv(3)
     class(*), pointer :: p(:)
+    class(*), pointer :: p3(:)
     class(*), pointer :: p2(:, :)
     class(base_t), pointer :: bp(:)
     integer :: i, s
@@ -177,9 +179,101 @@ program class_star_pointer_03
         error stop 56
     end select
 
+    ! Aliasing polymorphic pointer (`p3 => p`), then reassociating `p`
+    a = ["ab", "cd", "ef", "gh"]
+    b = ["11", "22", "33", "44"]
+    p => a(1:4:2)
+    p3 => p
+    p => b(1:2)
+    select type (p3)
+    type is (character(len=*))
+        if (size(p3) /= 2) error stop 57
+        if (len(p3) /= 2) error stop 58
+        if (p3(1) /= "ab" .or. p3(2) /= "ef") error stop 59
+        p3(2) = "qq"
+    class default
+        error stop 60
+    end select
+    if (a(3) /= "qq") error stop 61
+    select type (p)
+    type is (character(len=*))
+        if (p(1) /= "11" .or. p(2) /= "22") error stop 62
+    class default
+        error stop 63
+    end select
+
+    ! Aliasing polymorphic pointer (`p3 => p`), then nullifying `p`
+    p3 => p
+    nullify(p)
+    select type (p3)
+    type is (character(len=*))
+        if (size(p3) /= 2) error stop 64
+        if (p3(1) /= "11" .or. p3(2) /= "22") error stop 65
+        p3(1) = "99"
+    class default
+        error stop 66
+    end select
+    if (b(1) /= "99") error stop 67
+
+    ! Polymorphic section alias (`p3 => p(:)`), then reassociating `p`
+    a = ["ab", "cd", "ef", "gh"]
+    p => a(1:4:2)
+    p3 => p(:)
+    p => b(1:2)
+    select type (p3)
+    type is (character(len=*))
+        if (size(p3) /= 2) error stop 68
+        if (p3(1) /= "ab" .or. p3(2) /= "ef") error stop 69
+        p3(1) = "mm"
+    class default
+        error stop 70
+    end select
+    if (a(1) /= "mm") error stop 71
+
+    ! Self-association (`p => p`) and self-section (`p => p(:)`)
+    a = ["ab", "cd", "ef", "gh"]
+    p => a(1:4:2)
+    p => p
+    select type (p)
+    type is (character(len=*))
+        if (p(1) /= "ab" .or. p(2) /= "ef") error stop 72
+    class default
+        error stop 73
+    end select
+    p => p(:)
+    select type (p)
+    type is (character(len=*))
+        if (p(1) /= "ab" .or. p(2) /= "ef") error stop 74
+    class default
+        error stop 75
+    end select
+
+    ! Escaping alias from subroutine where local pointer is finalized on return
+    a = ["ab", "cd", "ef", "gh"]
+    call bind_alias(a, p3)
+    call clobber_stack(s)
+    if (s == 0) error stop 76
+    select type (p3)
+    type is (character(len=*))
+        if (size(p3) /= 2) error stop 77
+        if (p3(1) /= "ab" .or. p3(2) /= "ef") error stop 78
+        p3(1) = "vv"
+    class default
+        error stop 79
+    end select
+    if (a(1) /= "vv") error stop 80
+
     print *, "ok"
 
 contains
+
+    subroutine bind_alias(arr, out_ptr)
+        character(2), target, intent(inout) :: arr(:)
+        class(*), pointer, intent(out) :: out_ptr(:)
+        class(*), pointer :: local_p(:)
+        local_p => arr(1:4:2)
+        out_ptr => local_p
+    end subroutine bind_alias
 
     subroutine bind_section(arr, ptr)
         character(2), target, intent(inout) :: arr(:)
