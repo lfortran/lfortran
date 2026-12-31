@@ -298,27 +298,6 @@ static size_t input_read(void *buffer, size_t size, size_t count, FILE *file)
     return i / size;
 }
 
-// The runtime's scanf sites have one numeric/word conversion. Scan only
-// demanded bytes, retaining the delimiter
-// for subsequent items and record draining. No libc FILE is substituted.
-static int input_scan_word(FILE *file, char *word, size_t capacity)
-{
-    int c;
-    do {
-        c = input_getc(file);
-    } while (c != EOF && (isspace((unsigned char)c) || c == ',' || c == ';'));
-    if (c == EOF) return EOF;
-    size_t n = 0;
-    do {
-        word[n++] = (char)c;
-        if (n + 1 == capacity) break;
-        c = input_getc(file);
-    } while (c != EOF && !isspace((unsigned char)c) && c != ',' && c != ';');
-    if (n + 1 != capacity && c != EOF) input_ungetc(c, file);
-    word[n] = '\0';
-    return 1;
-}
-
 // Locale-independent ("C" LC_NUMERIC) formatting and parsing helpers.
 // Fortran numeric I/O follows Fortran DECIMAL= / DP / DC semantics
 // independently of the process's active C locale (e.g. de_DE.UTF-8).
@@ -373,13 +352,6 @@ static int lf_c_vsprintf(char *buf, const char *fmt, va_list ap) {
 static int lf_c_vsscanf(const char *str, const char *fmt, va_list ap) {
     lf_c_locale_guard_t prev = lf_c_locale_enter();
     int n = vsscanf(str, fmt, ap);
-    lf_c_locale_leave(prev);
-    return n;
-}
-
-static int lf_c_vfscanf(FILE *stream, const char *fmt, va_list ap) {
-    lf_c_locale_guard_t prev = lf_c_locale_enter();
-    int n = vfscanf(stream, fmt, ap);
     lf_c_locale_leave(prev);
     return n;
 }
@@ -459,11 +431,6 @@ static int lf_c_vsscanf(const char *str, const char *fmt, va_list ap) {
     return cloc != NULL ? _vsscanf_l(str, fmt, cloc, ap) : vsscanf(str, fmt, ap);
 }
 
-static int lf_c_vfscanf(FILE *stream, const char *fmt, va_list ap) {
-    _locale_t cloc = lf_get_c_locale();
-    return cloc != NULL ? _vfscanf_l(stream, fmt, cloc, ap) : vfscanf(stream, fmt, ap);
-}
-
 static float lf_c_strtof(const char *nptr, char **endptr) {
     _locale_t cloc = lf_get_c_locale();
     return cloc != NULL ? _strtof_l(nptr, endptr, cloc) : strtof(nptr, endptr);
@@ -495,10 +462,6 @@ static int lf_c_vsprintf(char *buf, const char *fmt, va_list ap) {
 
 static int lf_c_vsscanf(const char *str, const char *fmt, va_list ap) {
     return vsscanf(str, fmt, ap);
-}
-
-static int lf_c_vfscanf(FILE *stream, const char *fmt, va_list ap) {
-    return vfscanf(stream, fmt, ap);
 }
 
 static float lf_c_strtof(const char *nptr, char **endptr) {
@@ -543,41 +506,6 @@ static inline double lf_c_atof(const char *nptr) {
     return lf_c_strtod(nptr, NULL);
 }
 
-static int input_scan(FILE *file, const char *format, ...)
-{
-    va_list args;
-    va_start(args, format);
-    if (!provided_stdin(file)) {
-        int result = lf_c_vfscanf(file, format, args);
-        va_end(args);
-        return result;
-    }
-    int c;
-    do {
-        c = input_getc(file);
-    } while (c != EOF && (isspace((unsigned char)c) || c == ',' || c == ';'));
-    if (c != EOF) input_ungetc(c, file);
-    char word[100];
-    int result = input_scan_word(file, word, sizeof(word));
-    if (result == EOF) {
-        va_end(args);
-        return EOF;
-    }
-    int used = 0;
-    if (strcmp(format, "%f") == 0) {
-        result = lf_c_sscanf(word, "%f%n", va_arg(args, float *), &used);
-    } else if (strcmp(format, "%lf") == 0) {
-        result = lf_c_sscanf(word, "%lf%n", va_arg(args, double *), &used);
-    } else {
-        result = 0;
-    }
-    // Numeric conversions can end before ')' or a list separator.
-    for (size_t i = strlen(word); i > (size_t)used; i--) {
-        input_ungetc((unsigned char)word[i - 1], file);
-    }
-    va_end(args);
-    return result;
-}
 /* ---- real(16) / binary128 support ---- */
 #include "lfortran_float128_quadmath.h"
 #include "lfortran_float128.c"
@@ -17412,14 +17340,6 @@ static bool parse_fortran_f128(const char *buffer, lf_float128 *val)
     return true;
 }
 
-static int lf_scan_f128(FILE *filep, lf_float128 *val)
-{
-    char token[LF_F128_TOKEN_BUF];
-    if (input_scan(filep, "%100s", token) != 1) return 0;
-    char *end;
-    return lf_strtof128(token, val, &end);
-}
-
 // The list-directed input of one real(16) item.
 static void read_list_directed_float128(lf_float128 *p, const list_directed_input *in,
         int32_t *iostat)
@@ -17640,6 +17560,7 @@ static void read_list_directed_complex_float128(struct _lfortran_complex_128 *p,
     FILE *filep = in->filep;
     char buffer[256];
     bool repeated = false;
+    bool delim_consumed = false;
     int rc = read_list_directed_complex_token(in, buffer, sizeof(buffer),
         &repeated);
     if (rc == -1) {
@@ -17679,13 +17600,22 @@ static void read_list_directed_complex_float128(struct _lfortran_complex_128 *p,
             fprintf(stderr, "Error: Invalid input from file.\n");
             error_exit();
         }
-        if (!complex_imaginary_follows(filep) || lf_scan_f128(filep, &p->im) != 1) {
-            if (iostat) { *iostat = input_eof(filep) ? -1 : 1; return; }
-            fprintf(stderr, "Error: Failed to read imaginary part of complex double.\n");
+        char im_buf[256];
+        if (!read_list_directed_imag_token(in, im_buf, sizeof(im_buf),
+                &delim_consumed,
+                "Error: Failed to read imaginary part of complex double.",
+                iostat)) {
+            return;
+        }
+        convert_fortran_d_exponent(im_buf);
+        normalize_numeric_input(im_buf, dmode);
+        if (!parse_fortran_f128(im_buf, &p->im)) {
+            if (iostat) { *iostat = 1; return; }
+            fprintf(stderr, "Error: Invalid input from file.\n");
             error_exit();
         }
     }
-    if (!repeated) {
+    if (!repeated && !delim_consumed) {
         skip_trailing_comma(filep, lsep);
     }
 }
