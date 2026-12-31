@@ -8888,6 +8888,7 @@ RUN(NAME pure_side_effects_05 LABELS gfortran llvm c)
 RUN(NAME pure_intent_01 LABELS gfortran llvm)
 RUN(NAME pure_intent_02 LABELS gfortran llvm)
 RUN(NAME pure_intent_03 LABELS gfortran llvm)
+RUN(NAME pure_associate_01 LABELS gfortran llvm) # saved variables as selectors in pure procedures
 RUN(NAME merge_str_01 LABELS gfortran llvm)
 RUN(NAME merge_derived_01 LABELS gfortran llvm)
 RUN(NAME merge_derived_02 LABELS gfortran llvm)

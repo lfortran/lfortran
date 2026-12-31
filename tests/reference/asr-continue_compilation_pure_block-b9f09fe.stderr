@@ -1,0 +1,23 @@
+semantic error: local variable 'k' of pure procedure 'explicit_save' cannot have the save attribute
+  --> tests/errors/continue_compilation_pure_block.f90:15:30
+   |
+15 |             integer, save :: k  ! {Error} cannot have the save attribute
+   |                              ^ 
+
+semantic error: local variable 'k' of pure procedure 'initialized' cannot have an initial value, because it implies the save attribute
+  --> tests/errors/continue_compilation_pure_block.f90:24:24
+   |
+24 |             integer :: k = 1  ! {Error} cannot have an initial value
+   |                        ^^^^^ 
+
+semantic error: local variable 'k' of pure procedure 'null_pointer' cannot have an initial value, because it implies the save attribute
+  --> tests/errors/continue_compilation_pure_block.f90:32:33
+   |
+32 |             integer, pointer :: k => null()  ! {Error} cannot have an initial value
+   |                                 ^^^^^^^^^^^ 
+
+semantic error: local variable 'k' of pure procedure 'nested' cannot have the save attribute
+  --> tests/errors/continue_compilation_pure_block.f90:45:38
+   |
+45 |                     integer, save :: k  ! {Error} cannot have the save attribute
+   |                                      ^ 
