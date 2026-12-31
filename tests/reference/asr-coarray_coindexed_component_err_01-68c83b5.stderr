@@ -1,0 +1,41 @@
+semantic error: a designator cannot have more than one image selector
+  --> tests/errors/coarray_coindexed_component_err_01.f90:37:10
+   |
+37 |     ti = b[1]%b[1]
+   |          ^^^^^^^^^ 
+
+semantic error: a designator cannot have more than one image selector
+  --> tests/errors/coarray_coindexed_component_err_01.f90:38:9
+   |
+38 |     v = b[1]%b[1]%x
+   |         ^^^^^^^^^^^ 
+
+semantic error: a coindexed object cannot be used to invoke a type-bound procedure
+  --> tests/errors/coarray_coindexed_component_err_01.f90:41:9
+   |
+41 |     v = b[1]%get_x()
+   |         ^^^^^^^^^^^^ 
+
+semantic error: a coindexed object cannot be used to invoke a type-bound procedure
+  --> tests/errors/coarray_coindexed_component_err_01.f90:42:5
+   |
+42 |     call b[1]%set_x(1)
+   |     ^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Variable 'plain' is not a coarray; coindex notation [..] requires a codimension attribute
+  --> tests/errors/coarray_coindexed_component_err_01.f90:45:9
+   |
+45 |     v = plain[1]%x
+   |         ^^^^^^^^^^ 
+
+semantic error: Coarray 'b' has corank 1 but 2 coindices were provided
+  --> tests/errors/coarray_coindexed_component_err_01.f90:48:9
+   |
+48 |     v = b[1, 2]%x
+   |         ^^^^^^^^^ 
+
+semantic error: the coindexed array 'arr' needs a section subscript list before its cosubscripts, such as '(:)'
+  --> tests/errors/coarray_coindexed_component_err_01.f90:51:9
+   |
+51 |     s = arr[1]%x
+   |         ^^^^^^^^ 

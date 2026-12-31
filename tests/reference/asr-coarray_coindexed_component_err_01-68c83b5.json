@@ -1,0 +1,13 @@
+{
+    "basename": "asr-coarray_coindexed_component_err_01-68c83b5",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/coarray_coindexed_component_err_01.f90",
+    "infile_hash": "ca15f927e4bc07facf842d191656314b14fc65416d933908300d7891",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-coarray_coindexed_component_err_01-68c83b5.stderr",
+    "stderr_hash": "a358c5164471b9bd306a095734887557f646557922c0d2a79499bebd",
+    "returncode": 1
+}

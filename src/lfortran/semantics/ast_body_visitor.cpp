@@ -14231,6 +14231,14 @@ public:
         // If this is a type bound procedure (in a class) it won't be in the
         // main symbol table. Need to check n_member.
         if (x.n_member >= 1) {
+            for (size_t i = 0; i < x.n_member; i++) {
+                if (x.m_member[i].n_coargs > 0 || x.m_member[i].n_cokw > 0) {
+                    diag.add(Diagnostic(
+                        "a coindexed object cannot be used to invoke a type-bound procedure",
+                        Level::Error, Stage::Semantic, {Label("", {x.base.base.loc})}));
+                    throw SemanticAbort();
+                }
+            }
             visit_NameUtil(x.m_member, x.n_member - 1,
                 x.m_member[x.n_member - 1].m_name, x.base.base.loc, x.n_member);
             v_expr = resolve_selector_object(ASRUtils::EXPR(tmp), x.base.base.loc);

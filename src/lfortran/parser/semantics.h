@@ -1800,16 +1800,58 @@ void CONVERT_FNARRAYARG_FNARG(Allocator &al,
     s.n_args = v.size();
 }
 
+void CONVERT_COARRAYARG_COARG(Allocator &al,
+        struct_member_t &s,
+        const Vec<CoarrayArg> &coargs)
+{
+    Vec<coarrayarg_t> coarr;
+    coarr.reserve(al, coargs.size());
+    Vec<keyword_t> coarrkw;
+    coarrkw.reserve(al, coargs.size());
+    for (auto &item : coargs) {
+        if (item.keyword) {
+            coarrkw.push_back(al, item.kw);
+        } else {
+            coarr.push_back(al, item.arg);
+        }
+    }
+    s.m_coargs = coarr.p;
+    s.n_coargs = coarr.size();
+    s.m_cokw = coarrkw.p;
+    s.n_cokw = coarrkw.size();
+}
+
 #define STRUCT_MEMBER1(out, id) \
             out = p.m_a.make_new<struct_member_t>(); \
             out->m_name = name2char(id); \
             out->m_args = nullptr; \
-            out->n_args = 0;
+            out->n_args = 0; \
+            out->m_coargs = nullptr; \
+            out->n_coargs = 0; \
+            out->m_cokw = nullptr; \
+            out->n_cokw = 0;
 
 #define STRUCT_MEMBER2(out, id, member) \
             out = p.m_a.make_new<struct_member_t>(); \
             out->m_name = name2char(id); \
-            CONVERT_FNARRAYARG_FNARG(p.m_a, *out, member);
+            CONVERT_FNARRAYARG_FNARG(p.m_a, *out, member); \
+            out->m_coargs = nullptr; \
+            out->n_coargs = 0; \
+            out->m_cokw = nullptr; \
+            out->n_cokw = 0;
+
+#define STRUCT_MEMBER3(out, id, coargs) \
+            out = p.m_a.make_new<struct_member_t>(); \
+            out->m_name = name2char(id); \
+            out->m_args = nullptr; \
+            out->n_args = 0; \
+            CONVERT_COARRAYARG_COARG(p.m_a, *out, coargs);
+
+#define STRUCT_MEMBER4(out, id, member, coargs) \
+            out = p.m_a.make_new<struct_member_t>(); \
+            out->m_name = name2char(id); \
+            CONVERT_FNARRAYARG_FNARG(p.m_a, *out, member); \
+            CONVERT_COARRAYARG_COARG(p.m_a, *out, coargs);
 
 #define NAME1(out, id, member, l) \
             out = make_Name_t(p.m_a, l, \

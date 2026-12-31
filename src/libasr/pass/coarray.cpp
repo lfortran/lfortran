@@ -3946,76 +3946,148 @@ class PRIFInterface {
             ASRUtils::ASRBuilder b(al, loc);
             ASR::ttype_t *i64 = i64_type(loc);
             RemoteRef r;
-            ASR::expr_t *d = ASRUtils::get_past_array_physical_cast(designator);
-            ASR::array_index_t *args = nullptr;
-            [[maybe_unused]] size_t n_args = 0;
-            bool selected = false;
-            if (ASR::is_a<ASR::ArraySection_t>(*d)) {
-                ASR::ArraySection_t *s = ASR::down_cast<ASR::ArraySection_t>(d);
-                args = s->m_args; n_args = s->n_args; d = ASRUtils::get_past_array_physical_cast(s->m_v); selected = true;
-            } else if (ASR::is_a<ASR::ArrayItem_t>(*d)) {
-                ASR::ArrayItem_t *s = ASR::down_cast<ASR::ArrayItem_t>(d);
-                args = s->m_args; n_args = s->n_args; d = ASRUtils::get_past_array_physical_cast(s->m_v); selected = true;
+            // Unwind designator steps from outermost to innermost until the coarray base.
+            std::vector<ASR::expr_t*> chain;
+            ASR::expr_t *cur = ASRUtils::get_past_array_physical_cast(designator);
+            while (cur) {
+                cur = ASRUtils::get_past_array_physical_cast(cur);
+                if (coarray_variable_of(cur) || coarray_component_of(cur) ||
+                        (ASR::is_a<ASR::Var_t>(*cur) &&
+                         coarray_pointer_targets.count(ASR::down_cast<ASR::Var_t>(cur)->m_v))) {
+                    break;
+                }
+                chain.push_back(cur);
+                if (ASR::is_a<ASR::ArraySection_t>(*cur)) {
+                    cur = ASR::down_cast<ASR::ArraySection_t>(cur)->m_v;
+                } else if (ASR::is_a<ASR::ArrayItem_t>(*cur)) {
+                    cur = ASR::down_cast<ASR::ArrayItem_t>(cur)->m_v;
+                } else if (ASR::is_a<ASR::StructInstanceMember_t>(*cur)) {
+                    cur = ASR::down_cast<ASR::StructInstanceMember_t>(cur)->m_v;
+                } else {
+                    throw LCompilersException("coarray lowering: unsupported coarray designator");
+                }
             }
-            r.base = d;
-            r.handle = coarray_handle_of(loc, d);
-            r.elem_type = ASRUtils::type_get_past_array(
-                ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(d)));
-            r.elem_size = element_size_of(loc, d);
+            if (!cur) {
+                throw LCompilersException("coarray lowering: unsupported coarray designator");
+            }
+            r.handle = coarray_handle_of(loc, cur);
             // The data of the alias of a nonallocatable coarray dummy is the
             // dummy's storage.
             r.offset = b.i64(0);
             const std::vector<ASR::symbol_t*> *dummy_strides = nullptr;
-            if (ASR::symbol_t *v = coarray_variable_of(d)) {
+            if (ASR::symbol_t *v = coarray_variable_of(cur)) {
                 auto it = dummy_aliases.find(v);
                 if (it != dummy_aliases.end() && !it->second.strides.empty()) {
                     dummy_strides = &it->second.strides;
                 }
             }
             auto once = [&](ASR::expr_t *e) { return evaluate_once(loc, e, scope, out); };
-            ASR::ttype_t *base_type = ASRUtils::expr_type(d);
-            if (!ASRUtils::is_array(base_type)) {
-                return r;
-            }
-            int rank = ASRUtils::extract_n_dims_from_ttype(base_type);
-            LCOMPILERS_ASSERT(!selected || (int)n_args == rank);
-            ASR::expr_t *memstride = b.i64(1);
-            for (int i = 0; i < rank; i++) {
-                ASR::expr_t *dim = b.i32(i + 1);
-                ASR::expr_t *dimstride = dummy_strides
-                    ? ASRUtils::EXPR(ASR::make_Var_t(al, loc, (*dummy_strides)[i]))
-                    : b.Mul(memstride, r.elem_size);
-                // 64-bit, because a bound or a size may not fit in 32 bits.
-                ASR::expr_t *lb = ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc, d, dim,
-                    i64, ASR::arrayboundType::LBound, nullptr));
-                ASR::expr_t *ub = ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc, d, dim,
-                    i64, ASR::arrayboundType::UBound, nullptr));
-                ASR::expr_t *size = ASRUtils::EXPR(ASR::make_ArraySize_t(al, loc, d,
-                    dim, i64, nullptr));
-                if (!selected) {
-                    r.extents.push_back(size);
-                    r.strides.push_back(dimstride);
-                } else {
-                    ASR::array_index_t &a = args[i];
-                    bool scalar = a.m_left == nullptr && a.m_step == nullptr && a.m_right != nullptr;
-                    if (scalar) {
-                        if (ASRUtils::is_array(ASRUtils::expr_type(a.m_right))) {
-                            throw LCompilersException(
-                                "coarray lowering: vector subscripts of a coindexed object are not supported yet");
-                        }
-                        ASR::expr_t *idx = once(b.i2i_t(a.m_right, i64));
-                        r.offset = b.Add(r.offset, b.Mul(b.Sub(idx, lb), dimstride));
+            auto apply_array_step = [&](ASR::expr_t *arr_expr,
+                                        ASR::array_index_t *args,
+                                        size_t n_args,
+                                        bool selected,
+                                        const std::vector<ASR::symbol_t*> *d_strides) {
+                ASR::ttype_t *arr_type = ASRUtils::expr_type(arr_expr);
+                if (!ASRUtils::is_array(arr_type)) return;
+                int rank = ASRUtils::extract_n_dims_from_ttype(arr_type);
+                LCOMPILERS_ASSERT(!selected || (int)n_args == rank);
+                ASR::expr_t *step_elem_size = element_size_of(loc, arr_expr);
+                ASR::expr_t *memstride = b.i64(1);
+                for (int i = 0; i < rank; i++) {
+                    ASR::expr_t *dim = b.i32(i + 1);
+                    ASR::expr_t *dimstride = d_strides
+                        ? ASRUtils::EXPR(ASR::make_Var_t(al, loc, (*d_strides)[i]))
+                        : b.Mul(memstride, step_elem_size);
+                    // 64-bit, because a bound or a size may not fit in 32 bits.
+                    ASR::expr_t *lb = ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc, arr_expr, dim,
+                        i64, ASR::arrayboundType::LBound, nullptr));
+                    ASR::expr_t *ub = ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc, arr_expr, dim,
+                        i64, ASR::arrayboundType::UBound, nullptr));
+                    ASR::expr_t *size = ASRUtils::EXPR(ASR::make_ArraySize_t(al, loc, arr_expr,
+                        dim, i64, nullptr));
+                    if (!selected) {
+                        r.extents.push_back(size);
+                        r.strides.push_back(dimstride);
                     } else {
-                        ASR::expr_t *l = a.m_left ? once(b.i2i_t(a.m_left, i64)) : lb;
-                        ASR::expr_t *u = a.m_right ? once(b.i2i_t(a.m_right, i64)) : ub;
-                        ASR::expr_t *s = a.m_step ? once(b.i2i_t(a.m_step, i64)) : b.i64(1);
-                        ASR::expr_t *extent = once(b.Max(b.Div(b.Add(b.Sub(u, l), s), s), b.i64(0)));
-                        r.extents.push_back(extent);
-                        r.strides.push_back(b.Mul(s, dimstride));
-                        r.offset = b.Add(r.offset, b.Mul(b.Sub(l, lb), dimstride));
+                        ASR::array_index_t &a = args[i];
+                        bool scalar = a.m_left == nullptr && a.m_step == nullptr && a.m_right != nullptr;
+                        if (scalar) {
+                            if (ASRUtils::is_array(ASRUtils::expr_type(a.m_right))) {
+                                throw LCompilersException(
+                                    "coarray lowering: vector subscripts of a coindexed object are not supported yet");
+                            }
+                            ASR::expr_t *idx = once(b.i2i_t(a.m_right, i64));
+                            r.offset = b.Add(r.offset, b.Mul(b.Sub(idx, lb), dimstride));
+                        } else {
+                            ASR::expr_t *l = a.m_left ? once(b.i2i_t(a.m_left, i64)) : lb;
+                            ASR::expr_t *u = a.m_right ? once(b.i2i_t(a.m_right, i64)) : ub;
+                            ASR::expr_t *s = a.m_step ? once(b.i2i_t(a.m_step, i64)) : b.i64(1);
+                            ASR::expr_t *extent = once(b.Max(b.Div(b.Add(b.Sub(u, l), s), s), b.i64(0)));
+                            r.extents.push_back(extent);
+                            r.strides.push_back(b.Mul(s, dimstride));
+                            r.offset = b.Add(r.offset, b.Mul(b.Sub(l, lb), dimstride));
+                        }
                     }
+                    memstride = b.Mul(memstride, size);
                 }
-                memstride = b.Mul(memstride, size);
+            };
+
+            ASR::expr_t *base_expr = cur;
+            bool last_was_array_select = false;
+            for (size_t k = chain.size(); k > 0; k--) {
+                ASR::expr_t *step = chain[k - 1];
+                if (ASR::is_a<ASR::StructInstanceMember_t>(*step)) {
+                    ASR::StructInstanceMember_t *sim = ASR::down_cast<ASR::StructInstanceMember_t>(step);
+                    if (!last_was_array_select && r.extents.empty() &&
+                            ASRUtils::is_array(ASRUtils::expr_type(base_expr))) {
+                        apply_array_step(base_expr, nullptr, 0, false, dummy_strides);
+                        dummy_strides = nullptr;
+                    }
+                    ASR::symbol_t *struct_sym = ASRUtils::get_struct_sym_from_struct_expr(base_expr);
+                    if (struct_sym) struct_sym = ASRUtils::symbol_get_past_external(struct_sym);
+                    if (!struct_sym || !ASR::is_a<ASR::Struct_t>(*struct_sym)) {
+                        throw LCompilersException("coarray lowering: cannot resolve derived type of coindexed component");
+                    }
+                    ASR::Struct_t *parent_struct = ASR::down_cast<ASR::Struct_t>(struct_sym);
+                    ASR::symbol_t *member_sym = ASRUtils::symbol_get_past_external(sim->m_m);
+                    if (member_sym && ASR::is_a<ASR::Variable_t>(*member_sym)) {
+                        ASR::ttype_t *member_type = ASR::down_cast<ASR::Variable_t>(member_sym)->m_type;
+                        if (ASRUtils::is_character(*member_type) &&
+                                !ASRUtils::is_inline_character_struct_member(parent_struct, member_type)) {
+                            throw LCompilersException(
+                                "coarray lowering: non-inline character component of a coindexed derived type is not supported yet");
+                        }
+                    }
+                    int64_t field_off = ASRUtils::compute_struct_member_offset(
+                        parent_struct, sim->m_m);
+                    if (field_off < 0) {
+                        throw LCompilersException("coarray lowering: unsupported derived-type component in coindexed designator");
+                    }
+                    r.offset = b.Add(r.offset, b.i64(field_off));
+                    base_expr = step;
+                    dummy_strides = nullptr;
+                    last_was_array_select = false;
+                } else if (ASR::is_a<ASR::ArraySection_t>(*step)) {
+                    ASR::ArraySection_t *s = ASR::down_cast<ASR::ArraySection_t>(step);
+                    apply_array_step(base_expr, s->m_args, s->n_args, true, dummy_strides);
+                    base_expr = step;
+                    dummy_strides = nullptr;
+                    last_was_array_select = true;
+                } else if (ASR::is_a<ASR::ArrayItem_t>(*step)) {
+                    ASR::ArrayItem_t *s = ASR::down_cast<ASR::ArrayItem_t>(step);
+                    apply_array_step(base_expr, s->m_args, s->n_args, true, dummy_strides);
+                    base_expr = step;
+                    dummy_strides = nullptr;
+                    last_was_array_select = true;
+                }
+            }
+            r.base = base_expr;
+            r.elem_type = ASRUtils::type_get_past_array(
+                ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(base_expr)));
+            r.elem_size = element_size_of(loc, base_expr);
+            if (!last_was_array_select && r.extents.empty() &&
+                    ASRUtils::is_array(ASRUtils::expr_type(base_expr))) {
+                apply_array_step(base_expr, nullptr, 0, false, dummy_strides);
             }
             return r;
         }
