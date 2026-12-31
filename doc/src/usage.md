@@ -457,6 +457,8 @@ LLVM keep Apple's clang.
 Windows keeps `link.exe`. A build with MLIR (`-DWITH_MLIR=yes`)
 also keeps the external linker: the MLIR libraries load `libLLVM.so`, and a
 second static copy of LLVM in that process corrupts the heap.
+To build without LLD on any platform and use the external linker instead,
+configure CMake with `-DWITH_LLD=no`.
 
 Native LLVM OpenMP programs use Clang with LLVM's `libomp`. Pass `--openmp`
 during both compilation and linking, and `--openmp-lib-dir=/path/to/lib`
