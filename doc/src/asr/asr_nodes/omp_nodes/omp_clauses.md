@@ -18,6 +18,7 @@ omp_clause
   | OMPNumThreads(expr num_threads)
   | OMPSchedule(schedule_type kind, expr? chunk_size)
   | OMPNowait()
+  | OMPOrdered()
   | OMPNumTeams(expr num_teams)
   | OMPThreadLimit(expr thread_limit)
   | OMPDevice(expr device)
@@ -49,7 +50,7 @@ The data sharing clauses ([OMPPrivate](OMPPrivate.md),
 what each thread sees. The rest control how the region runs
 ([OMPNumThreads](OMPNumThreads.md), [OMPProcBind](OMPProcBind.md),
 [OMPSchedule](OMPSchedule.md), [OMPCollapse](OMPCollapse.md), [OMPIf](OMPIf.md),
-[OMPNowait](OMPNowait.md))
+[OMPNowait](OMPNowait.md), [OMPOrdered](OMPOrdered.md))
 or where ([OMPDevice](OMPDevice.md), [OMPMap](OMPMap.md),
 [OMPNumTeams](OMPNumTeams.md), [OMPThreadLimit](OMPThreadLimit.md)).
 Two record what the source asserted rather than what it asked to be done:

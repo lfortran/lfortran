@@ -2398,7 +2398,7 @@ static inline bool split_omp_directive_word(const std::string &word,
         bool allow_end, std::vector<std::string> &words) {
     // `taskloop` comes before its prefix `task`
     static const std::string keywords[] = {"distribute", "workshare", "critical",
-        "parallel", "sections", "taskloop", "atomic", "master", "single",
+        "parallel", "sections", "taskloop", "ordered", "atomic", "master", "single",
         "target", "teams", "task", "simd", "do"};
     std::string name = word.substr(0, word.find('('));
     std::vector<std::string> parts;

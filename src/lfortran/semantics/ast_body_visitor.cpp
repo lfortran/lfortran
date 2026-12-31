@@ -18524,6 +18524,28 @@ public:
                 // and does not change what the program means, so it is
                 // not needed to lower the construct.
                 continue;
+            } else if (clause_name == "ordered") {
+                std::string construct = to_lower(x.m_construct_name);
+                if (construct != "do" && construct != "do simd"
+                        && construct != "parallel do"
+                        && construct != "parallel do simd") {
+                    diag.add(Diagnostic(
+                        "the clause ordered is not supported for " + construct,
+                        Level::Error, Stage::Semantic, {Label("", {loc})}));
+                    throw SemanticAbort();
+                }
+                if (lparen != std::string::npos) {
+                    diag.add(Diagnostic(
+                        "the ordered clause with a parameter is not supported yet",
+                        Level::Error, Stage::Semantic, {Label("", {loc})}));
+                    throw SemanticAbort();
+                }
+                clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
+                    ASR::make_OMPOrdered_t(al, loc)));
+                continue;
+            } else if (to_lower(x.m_construct_name) == "ordered" &&
+                    clause == clause_name && clause_name == "threads") {
+                continue;
             } else if (to_lower(x.m_construct_name) == "atomic" &&
                     clause == clause_name &&
                     (clause_name == "read" || clause_name == "write" ||
@@ -19021,6 +19043,8 @@ public:
                     append_omp_end_nowait(x, loc);
                 } else if (LCompilers::startswith(x.m_construct_name, "critical")) {
                     collect_omp_body(ASR::omp_region_typeType::Critical);
+                } else if (LCompilers::startswith(x.m_construct_name, "ordered")) {
+                    collect_omp_body(ASR::omp_region_typeType::Ordered);
                 } else if (LCompilers::startswith(x.m_construct_name, "teams distribute")) {
                     collect_omp_body(ASR::omp_region_typeType::TeamsDistribute);
                 } else if (LCompilers::startswith(x.m_construct_name, "teams")) {
@@ -19220,6 +19244,14 @@ public:
                 body.reserve(al, 0);
                 omp_region_body.push_back(ASRUtils::STMT(
                     ASR::make_OMPRegion_t(al, loc, ASR::omp_region_typeType::Critical, clauses.p, clauses.n, body.p, body.n, ASR::exec_targetType::ExecAuto)));
+            } else if (to_lower(x.m_construct_name) == "ordered") {
+                pragma_nesting_level_2++;
+                Vec<ASR::omp_clause_t*> clauses;
+                clauses = get_clauses(x);
+                Vec<ASR::stmt_t*> body;
+                body.reserve(al, 0);
+                omp_region_body.push_back(ASRUtils::STMT(
+                    ASR::make_OMPRegion_t(al, loc, ASR::omp_region_typeType::Ordered, clauses.p, clauses.n, body.p, body.n, ASR::exec_targetType::ExecAuto)));
             } else if (to_lower(x.m_construct_name) == "flush" ||
                     LCompilers::startswith(to_lower(x.m_construct_name), "flush(")) {
                 std::string construct_name = to_lower(x.m_construct_name);

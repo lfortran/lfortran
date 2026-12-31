@@ -8391,6 +8391,7 @@ RUN(NAME openmp_struct_param_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fop
 RUN(NAME openmp_modfile_external_01 LABELS gfortran llvm llvm_omp
     EXTRAFILES openmp_modfile_external_01_m1.f90 openmp_modfile_external_01_m2.f90
     GFORTRAN_ARGS -fopenmp)
+RUN(NAME openmp_ordered_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 
 RUN(NAME pointer_null_init_01 LABELS gfortran llvm) # derived-type pointers with a null() initializer are saved
 RUN(NAME nullify_01 LABELS gfortran fortran llvm)
