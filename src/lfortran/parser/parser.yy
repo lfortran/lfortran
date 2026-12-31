@@ -73,6 +73,14 @@ void yyerror(YYLTYPE *yyloc, LCompilers::LFortran::Parser &p,
         }                                                               \
     while (0)
 
+// The default YYMAXDEPTH (10000) in Bison is too small for long statements
+// whose leading keyword is also a valid identifier (e.g. `allocate(...)`,
+// `deallocate(...)`, `if (...)`), where the GLR parser must keep the statement
+// and array-assignment parses alive in parallel until the closing `)`.
+// YYINITDEPTH stays at 200 and Bison expands on demand, so normal parses incur
+// no extra memory cost.
+#define YYMAXDEPTH 1000000
+
 } // code
 
 
