@@ -3985,6 +3985,23 @@ public:
         }
     }
 
+    void append_struct_member_coargs(std::string &r, const struct_member_t &m) {
+        if (m.n_coargs == 0 && m.n_cokw == 0) return;
+        r.append("[");
+        for (size_t j = 0; j < m.n_coargs; j++) {
+            this->visit_coarrayarg(m.m_coargs[j]);
+            r.append(s);
+            if (j < m.n_coargs - 1) r.append(", ");
+        }
+        if (m.n_coargs > 0 && m.n_cokw > 0) r.append(", ");
+        for (size_t j = 0; j < m.n_cokw; j++) {
+            this->visit_keyword(m.m_cokw[j]);
+            r.append(s);
+            if (j < m.n_cokw - 1) r.append(", ");
+        }
+        r.append("]");
+    }
+
     void visit_FuncCallOrArray(const FuncCallOrArray_t &x) {
         std::string r;
         if (x.n_member > 0) {
@@ -4010,6 +4027,7 @@ public:
                     }
                     r.append(")");
                 }
+                append_struct_member_coargs(r, x.m_member[i]);
                 r.append("%");
             }
         }
@@ -4078,6 +4096,7 @@ public:
                     }
                     r.append(")");
                 }
+                append_struct_member_coargs(r, x.m_member[i]);
                 r.append("%");
             }
         }
@@ -4310,6 +4329,7 @@ public:
                     }
                     r.append(")");
                 }
+                append_struct_member_coargs(r, x.m_member[i]);
                 r.append("%");
             }
         }
