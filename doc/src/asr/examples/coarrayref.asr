@@ -97,6 +97,8 @@
                   :star :CodimensionExpr
                 )
               ]
+              :stat nil
+              :team nil
               :type (Integer
                 :kind 4
               )

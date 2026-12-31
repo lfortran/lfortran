@@ -214,6 +214,8 @@
                   :star :CodimensionExpr
                 )
               ]
+              :stat nil
+              :team nil
               :type (StructType
                 :data_member_types [
                   (Integer
