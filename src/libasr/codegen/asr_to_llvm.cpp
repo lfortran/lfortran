@@ -4211,7 +4211,8 @@ public:
             "members_set_up", before->getParent());
         builder->CreateBr(done_bb);
         llvm::Type *i1 = llvm::Type::getInt1Ty(context);
-        std::string done_name = ptr->getName().str() + ".members_set_up";
+        std::string done_name = (storage != nullptr ? storage->getName() : ptr->getName()).str()
+            + ".members_set_up";
         LCOMPILERS_ASSERT(module->getNamedGlobal(done_name) == nullptr);
         llvm::GlobalVariable *done = new llvm::GlobalVariable(*module, i1, false,
             linkage, llvm::ConstantInt::getFalse(context), done_name);
@@ -4240,7 +4241,7 @@ public:
         std::set<llvm::Value*> seen;
         for(struct_global& st : struct_global_members_details) {
             if (!all && !st.defined_here) continue;
-            if (!seen.insert(st.ptr).second) continue;
+            if (!seen.insert(st.ptr->stripPointerCasts()).second) continue;
             set_up_global_once(st.ptr, [&]() {
                 allocate_array_members_of_struct(ASR::down_cast<ASR::Struct_t>(st.type_declaration),
                     st.ptr, ASRUtils::symbol_type(st.type_declaration), false, true,
@@ -4250,7 +4251,7 @@ public:
         struct_global_members_details.clear();
         for(struct_array_global& st : struct_array_global_members_details) {
             if (!all && !st.defined_here) continue;
-            if (!seen.insert(st.ptr).second) continue;
+            if (!seen.insert(st.ptr->stripPointerCasts()).second) continue;
             set_up_global_once(st.ptr, [&]() {
                 allocate_array_members_of_struct_arrays(st.type_declaration, st.ptr, st.var_type);
             });

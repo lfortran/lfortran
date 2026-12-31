@@ -5346,7 +5346,7 @@ end module
     auto function_calls = [](const llvm::Function &fn, const std::string &substr) {
         for (const llvm::BasicBlock &bb : fn) {
             for (const llvm::Instruction &inst : bb) {
-                const auto *call = llvm::dyn_cast<llvm::CallBase>(&inst);
+                const auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
                 if (!call || !call->getCalledFunction()) continue;
                 if (call->getCalledFunction()->getName().str().find(substr)
                         != std::string::npos) {
