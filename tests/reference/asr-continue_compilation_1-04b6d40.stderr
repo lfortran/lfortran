@@ -2892,6 +2892,18 @@ semantic error: Private namelist `nml_pub` cannot be imported
 7816 |     use cc1_priv_nml_reexport_default, only: nml_pub  ! {Error} Private namelist `nml_pub` cannot be imported
      |                                              ^^^^^^^ 
 
+semantic error: Expected initialization expression for kind
+    --> tests/errors/continue_compilation_1.f90:7927:11
+     |
+7927 | character(kind=*) function cc1_prefix_only_kind_star()  ! {Error} Expected initialization expression for kind
+     |           ^^^^^^ 
+
+semantic error: kind 3 is not supported for character, only 1 and 4 are
+    --> tests/errors/continue_compilation_1.f90:7931:11
+     |
+7931 | character(kind=3) function cc1_prefix_kind_3()  ! {Error} kind 3 is not supported for character, only 1 and 4 are
+     |           ^^^^^^ 
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |

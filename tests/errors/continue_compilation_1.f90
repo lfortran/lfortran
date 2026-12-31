@@ -7923,3 +7923,11 @@ subroutine cc1_associate_component_of_element(w)
         q(1) = "x"
     end associate
 end subroutine cc1_associate_component_of_element
+
+character(kind=*) function cc1_prefix_only_kind_star()  ! {Error} Expected initialization expression for kind
+    cc1_prefix_only_kind_star = "a"
+end function
+
+character(kind=3) function cc1_prefix_kind_3()  ! {Error} kind 3 is not supported for character, only 1 and 4 are
+    cc1_prefix_kind_3 = "a"
+end function
