@@ -5275,6 +5275,7 @@ end submodule
     const llvm::GlobalVariable *ctors = m.getNamedGlobal("llvm.global_ctors");
     REQUIRE(ctors != nullptr);
     bool found_tu_ctor = false;
+    int tu_ctor_priority = -1;
     const llvm::Constant *arr = ctors->getInitializer();
     for (unsigned i = 0; i < arr->getNumOperands(); i++) {
         const llvm::Constant *elem = arr->getAggregateElement(i);
@@ -5282,9 +5283,12 @@ end submodule
             elem->getAggregateElement(1u)->stripPointerCasts());
         if (fn && fn->getName().str().find("__lfortran_global_init_tu_") != std::string::npos) {
             found_tu_ctor = true;
+            tu_ctor_priority = llvm::cast<llvm::ConstantInt>(
+                elem->getAggregateElement(0u))->getSExtValue();
         }
     }
     CHECK(found_tu_ctor);
+    CHECK(tu_ctor_priority == 65534);
     for (const llvm::GlobalVariable &g : m.globals()) {
         CAPTURE(g.getName().str());
         CHECK(g.getName().str().find('@') == std::string::npos);
@@ -5321,7 +5325,7 @@ contains
 end module
 )";
 
-    auto find_tu_ctor = [](const llvm::Module &m) -> const llvm::Function* {
+    auto find_tu_ctor = [](const llvm::Module &m, int *priority = nullptr) -> const llvm::Function* {
         const llvm::GlobalVariable *ctors = m.getNamedGlobal("llvm.global_ctors");
         if (ctors == nullptr) return nullptr;
         const llvm::Constant *arr = ctors->getInitializer();
@@ -5330,6 +5334,10 @@ end module
             const llvm::Function *fn = llvm::dyn_cast<llvm::Function>(
                 elem->getAggregateElement(1u)->stripPointerCasts());
             if (fn && fn->getName().str().find("__lfortran_global_init_tu_") != std::string::npos) {
+                if (priority != nullptr) {
+                    *priority = llvm::cast<llvm::ConstantInt>(
+                        elem->getAggregateElement(0u))->getSExtValue();
+                }
                 return fn;
             }
         }
@@ -5379,8 +5387,10 @@ end module
             LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
                 e.get_target_config(), al, lpm, co, "", "", "", lm);
         REQUIRE(res.ok);
-        const llvm::Function *tu_ctor = find_tu_ctor(*res.result->m_m);
+        int ctor_priority = -1;
+        const llvm::Function *tu_ctor = find_tu_ctor(*res.result->m_m, &ctor_priority);
         REQUIRE(tu_ctor != nullptr);
+        CHECK(ctor_priority == 65535);
         CHECK(function_calls(*tu_ctor, "__lfortran_global_init_coarray_ctor_a"));
     }
 
@@ -5412,8 +5422,10 @@ end module
         REQUIRE(res.ok);
 
         llvm::Module &m = *res.result->m_m;
-        const llvm::Function *tu_ctor = find_tu_ctor(m);
+        int ctor_priority = -1;
+        const llvm::Function *tu_ctor = find_tu_ctor(m, &ctor_priority);
         REQUIRE(tu_ctor != nullptr);
+        CHECK(ctor_priority == 65535);
         CHECK(function_calls(*tu_ctor, "__lfortran_global_init_coarray_ctor_b"));
         const llvm::Function *mod_b_init = m.getFunction(
             "__module_14_coarray_ctor_b___lfortran_global_init_coarray_ctor_b");

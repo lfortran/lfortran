@@ -14,7 +14,7 @@ target datalayout = "..."
 @string_const_data.1 = private constant [3 x i8] c"abc"
 @string_const.2 = private global %string_descriptor { i8* getelementptr inbounds ([3 x i8], [3 x i8]* @string_const_data.1, i32 0, i32 0), i64 3 }
 @__module_24_global_struct_setup_01_m_x.members_set_up = global i1 false
-@llvm.global_ctors = appending global [2 x { i32, void ()*, i8* }] [{ i32, void ()*, i8* } { i32 65534, void ()* @_lfortran_global_struct_members_setup, i8* null }, { i32, void ()*, i8* } { i32 65535, void ()* @__lfortran_global_init_tu_global_struct_setup_01_m, i8* null }]
+@llvm.global_ctors = appending global [2 x { i32, void ()*, i8* }] [{ i32, void ()*, i8* } { i32 65533, void ()* @_lfortran_global_struct_members_setup, i8* null }, { i32, void ()*, i8* } { i32 65534, void ()* @__lfortran_global_init_tu_global_struct_setup_01_m, i8* null }]
 
 define internal void @__lfortran_global_init_tu_global_struct_setup_01_m() {
 .entry:

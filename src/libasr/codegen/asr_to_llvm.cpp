@@ -4158,11 +4158,19 @@ public:
     // interactive cell has no main() and nothing runs its constructors: its
     // setup function calls the initializer (see
     // `emit_interactive_global_setup`).
+    //
+    // Coarray-enabled translation units may invoke `prif_init()` in their
+    // startup initializer; giving non-coarray translation units (such as a
+    // Fortran PRIF implementation and its submodules) a higher priority
+    // (65534 < 65535) ensures their startup initializers run before any
+    // coarray startup initializer on targets that sort cross-object
+    // constructor priorities (ELF, COFF).
     void emit_global_init_ctor(const ASR::TranslationUnit_t &x) {
         if (compiler_options.interactive) return;
         llvm::Function *init_fn = get_global_init_function(x);
         if (init_fn == nullptr) return;
-        llvm::appendToGlobalCtors(*module, init_fn, 65535);
+        int priority = compiler_options.po.coarray ? 65535 : 65534;
+        llvm::appendToGlobalCtors(*module, init_fn, priority);
     }
 
     // Emit `setup` of the members of the derived type global `ptr` so that it
@@ -4255,9 +4263,9 @@ public:
     // entry of every locally defined initializer so member setup always
     // precedes initialization without running twice. When the translation unit
     // has no `Program_t`, also register the helper as a static constructor
-    // (running before the translation unit's own initializer at priority
-    // 65535); when a `Program_t` is present, `main()` calls the same helper
-    // directly.
+    // (priority 65533, running before non-coarray TU initializers at 65534 and
+    // coarray TU initializers at 65535); when a `Program_t` is present,
+    // `main()` calls the same helper directly.
     void emit_global_struct_members_ctor(const ASR::TranslationUnit_t &x,
             bool has_program) {
         global_struct_members_setup_fn = nullptr;
@@ -4305,7 +4313,7 @@ public:
         builder->CreateRetVoid();
         builder->ClearInsertionPoint();
         if (!has_program) {
-            llvm::appendToGlobalCtors(*module, F, 65534);
+            llvm::appendToGlobalCtors(*module, F, 65533);
         }
 
         // Make every locally defined initializer in this translation unit
