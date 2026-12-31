@@ -7619,6 +7619,10 @@ RUN(NAME cpp_pre_185 LABELS gfortran llvm_omp
 RUN(NAME cpp_pre_186 LABELS llvm
     EXTRA_ARGS --cpp)
 
+RUN(NAME cpp_pre_187 LABELS gfortran llvm llvm_omp
+    EXTRA_ARGS --cpp --openmp
+    GFORTRAN_ARGS -cpp -fopenmp)
+
 RUN(NAME cpp_pre_175 LABELS gfortran llvm
     EXTRA_ARGS --cpp
     INCLUDE_PATH cpp_pre_175_include
