@@ -11873,6 +11873,71 @@ std::pair<int64_t, int64_t>
         return {offset, struct_type->m_is_packed ? 1 : max_align};
     }
 
+    int64_t compute_struct_member_offset(ASR::Struct_t* struct_type,
+                                         ASR::symbol_t* target_member) {
+        target_member = ASRUtils::symbol_get_past_external(target_member);
+        int64_t offset = 0;
+
+        if (struct_type->m_parent != nullptr) {
+            ASR::symbol_t* parent_sym = ASRUtils::symbol_get_past_external(
+                struct_type->m_parent);
+            if (parent_sym == nullptr || !ASR::is_a<ASR::Struct_t>(*parent_sym)) {
+                return -1;
+            }
+            ASR::Struct_t* parent_struct = ASR::down_cast<ASR::Struct_t>(parent_sym);
+            int64_t parent_off = compute_struct_member_offset(parent_struct, target_member);
+            if (parent_off >= 0) return parent_off;
+            auto [size, align] = compute_struct_type_size_align(parent_struct);
+            (void)align;
+            if (size < 0) return -1;
+            offset += size;
+        }
+
+        for (size_t i = 0; i < struct_type->n_members; i++) {
+            ASR::symbol_t* member_sym = struct_type->m_symtab->get_symbol(
+                struct_type->m_members[i]);
+            member_sym = ASRUtils::symbol_get_past_external(member_sym);
+            if (member_sym == nullptr || !ASR::is_a<ASR::Variable_t>(*member_sym)) {
+                return -1;
+            }
+            ASR::Variable_t* member_var = ASR::down_cast<ASR::Variable_t>(member_sym);
+            ASR::ttype_t* member_type = member_var->m_type;
+            ASR::symbol_t* member_struct = member_var->m_type_declaration == nullptr
+                ? nullptr
+                : ASRUtils::symbol_get_past_external(member_var->m_type_declaration);
+            std::pair<int64_t, int64_t> member_layout;
+            if (ASRUtils::is_character(*member_type)) {
+                member_layout = compute_character_member_size_align(
+                    struct_type, member_type);
+            } else if (member_struct != nullptr && ASR::is_a<ASR::Struct_t>(*member_struct) &&
+                    !ASR::is_a<ASR::Pointer_t>(*member_type) &&
+                    !ASR::is_a<ASR::Allocatable_t>(*member_type) &&
+                    ASR::is_a<ASR::StructType_t>(*type_get_past_array(member_type))) {
+                member_layout = compute_struct_type_size_align(
+                    ASR::down_cast<ASR::Struct_t>(member_struct));
+                if (member_layout.first < 0) return -1;
+                if (ASR::is_a<ASR::Array_t>(*member_type)) {
+                    int64_t n_elem = get_fixed_size_of_array(member_type);
+                    if (n_elem < 0) return -1;
+                    member_layout.first *= n_elem;
+                }
+            } else {
+                member_layout = compute_struct_member_size_align(member_type);
+            }
+            int64_t size = member_layout.first;
+            int64_t align = member_layout.second;
+            if (size < 0) return -1;
+            if (!struct_type->m_is_packed) {
+                offset = ((offset + align - 1) / align) * align;
+            }
+            if (member_sym == target_member) {
+                return offset;
+            }
+            offset += size;
+        }
+        return -1;
+    }
+
 int64_t get_struct_expr_byte_size(ASR::expr_t* expr) {
         if (expr == nullptr) {
             return -1;

@@ -3036,6 +3036,12 @@ std::pair<int64_t, int64_t> compute_type_size_align(ASR::ttype_t* type);
     std::pair<int64_t, int64_t>
     compute_struct_type_size_align(ASR::Struct_t* struct_type);
 
+    // Byte offset of `target_member` within `struct_type` (including inherited
+    // members from `m_parent`), matching `compute_struct_type_size_align`.
+    // Returns -1 when it cannot be resolved.
+    int64_t compute_struct_member_offset(ASR::Struct_t* struct_type,
+                                         ASR::symbol_t* target_member);
+
     // Byte size of the declared derived type of a struct expression, or -1
     // when it cannot be resolved. An ASR::StructType_t lists only the
     // components a type declares itself, so for an extended type it omits
