@@ -8475,6 +8475,11 @@ asr = true
 filename = "asr/verify/storage_size_noncharacter_argument.asr"
 asr = true
 
+# The result of TRANSFER is a descriptor string, not a C character.
+[[test]]
+filename = "asr/verify/bitcast_string_physical_type.asr"
+asr = true
+
 [[test]]
 filename = "asr/verify/call_rank_mismatch.asr"
 asr = true

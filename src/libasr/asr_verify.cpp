@@ -4419,6 +4419,10 @@ public:
         require(!ASR::is_a<ASR::Pointer_t>(*x.m_type) &&
                 !ASR::is_a<ASR::Allocatable_t>(*x.m_type),
             "BitCast result type must not be Pointer or Allocatable");
+        require_id(!ASRUtils::is_character(*x.m_type) ||
+                ASRUtils::is_descriptorString(x.m_type),
+            "asr.verify.bit_cast.string_physical_type",
+            "BitCast result of type String must have the physical type DescriptorString");
     }
 
     void visit_ArrayPhysicalCast(const ASR::ArrayPhysicalCast_t& x) {

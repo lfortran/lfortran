@@ -30042,6 +30042,13 @@ public:
         } else {
             type = ASRUtils::duplicate_type(al, mold_type, &new_dims);
         }
+        if( ASRUtils::is_character(*type) && !ASRUtils::is_descriptorString(type) ) {
+            // MOLD consists of C characters (CChar), but the result is returned
+            // as a string view, which is a descriptor string.
+            type = ASRUtils::with_changed<ASR::String_t>(al, type, [](ASR::String_t& str) {
+                str.m_physical_type = ASR::DescriptorString;
+            });
+        }
         ASR::expr_t *transfer_value = nullptr, *source_value = ASRUtils::expr_value(source),
             *mold_value = ASRUtils::expr_value(mold), *size_value = nullptr;
         if(size) size_value = ASRUtils::expr_value(size);
