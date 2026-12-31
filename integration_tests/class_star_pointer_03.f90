@@ -11,11 +11,13 @@ program class_star_pointer_03
 
     character(2), target :: a(4)
     character(2), target :: a2(2, 3)
+    character(2), target :: a_big(100)
     integer, target :: iv(4)
     type(sub_t), target :: sv(3)
     class(*), pointer :: p(:)
     class(*), pointer :: p2(:, :)
     class(base_t), pointer :: bp(:)
+    integer :: i, s
 
     a = ["ab", "cd", "ef", "gh"]
 
@@ -129,5 +131,75 @@ program class_star_pointer_03
         error stop 40
     end select
 
+    ! Escaping pointer from subroutine (`intent(out)`): section and whole array
+    a = ["ab", "cd", "ef", "gh"]
+    call bind_section(a, p)
+    call clobber_stack(s)
+    if (s == 0) error stop 41
+    select type (p)
+    type is (character(len=*))
+        if (size(p) /= 2) error stop 42
+        if (len(p) /= 2) error stop 43
+        if (p(1) /= "ab" .or. p(2) /= "ef") error stop 44
+        p(1) = "zz"
+    class default
+        error stop 45
+    end select
+    if (a(1) /= "zz" .or. a(2) /= "cd" .or. a(3) /= "ef" .or. a(4) /= "gh") error stop 46
+
+    call bind_whole(a, p)
+    call clobber_stack(s)
+    if (s == 0) error stop 47
+    select type (p)
+    type is (character(len=*))
+        if (size(p) /= 4) error stop 48
+        if (len(p) /= 2) error stop 49
+        if (p(1) /= "zz" .or. p(2) /= "cd" .or. p(3) /= "ef" .or. p(4) /= "gh") error stop 50
+        p(4) = "ww"
+    class default
+        error stop 51
+    end select
+    if (a(4) /= "ww") error stop 52
+
+    ! Repeated reassignment in a loop (must not stack overflow or leak unboundedly)
+    a_big = "ok"
+    a_big(1) = "s1"
+    a_big(100) = "e9"
+    do i = 1, 10000
+        p => a_big(:)
+    end do
+    select type (p)
+    type is (character(len=*))
+        if (size(p) /= 100) error stop 53
+        if (len(p) /= 2) error stop 54
+        if (p(1) /= "s1" .or. p(50) /= "ok" .or. p(100) /= "e9") error stop 55
+    class default
+        error stop 56
+    end select
+
     print *, "ok"
+
+contains
+
+    subroutine bind_section(arr, ptr)
+        character(2), target, intent(inout) :: arr(:)
+        class(*), pointer, intent(out) :: ptr(:)
+        ptr => arr(1:4:2)
+    end subroutine bind_section
+
+    subroutine bind_whole(arr, ptr)
+        character(2), target, intent(inout) :: arr(:)
+        class(*), pointer, intent(out) :: ptr(:)
+        ptr => arr
+    end subroutine bind_whole
+
+    subroutine clobber_stack(res)
+        integer, intent(out) :: res
+        integer :: buf(4096)
+        integer :: k
+        do k = 1, 4096
+            buf(k) = k * 37
+        end do
+        res = buf(1) + buf(4096)
+    end subroutine clobber_stack
 end program class_star_pointer_03
