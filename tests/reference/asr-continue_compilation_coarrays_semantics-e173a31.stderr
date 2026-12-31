@@ -171,3 +171,33 @@ semantic error: variable `not_coarray_l` of type `lock_type` must be a coarray
    |
 77 |         type(lock_type) :: not_coarray_l
    |                            ^^^^^^^^^^^^^ 
+
+semantic error: `event` argument of `event_query` must be a scalar of type `event_type` from `iso_fortran_env`, found integer
+  --> tests/errors/continue_compilation_coarrays_semantics.f90:86:26
+   |
+86 |         call event_query(i, c)
+   |                          ^ 
+
+semantic error: `event` argument of `event_query` must not be coindexed
+  --> tests/errors/continue_compilation_coarrays_semantics.f90:88:26
+   |
+88 |         call event_query(ev[1], c)
+   |                          ^^^^^ 
+
+semantic error: `count` argument of `event_query` must be a scalar integer of default or larger kind, found integer(2)
+  --> tests/errors/continue_compilation_coarrays_semantics.f90:90:30
+   |
+90 |         call event_query(ev, c2)
+   |                              ^^ 
+
+semantic error: `stat` argument of `event_query` must not be coindexed
+  --> tests/errors/continue_compilation_coarrays_semantics.f90:92:33
+   |
+92 |         call event_query(ev, c, i[1])
+   |                                 ^^^^ 
+
+semantic error: `stat` argument of `event_query` must be a scalar integer of kind 2 or larger, found integer(1)
+  --> tests/errors/continue_compilation_coarrays_semantics.f90:94:33
+   |
+94 |         call event_query(ev, c, s1)
+   |                                 ^^ 

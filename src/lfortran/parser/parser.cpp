@@ -2398,6 +2398,8 @@ void Parser::handle_yyerror(const Location &loc, const std::string &msg)
                 message =  "Token '" + token_str + "' (of type '" + token2text(token) + "') is unexpected here";
             }
         }
+    } else if (msg == "memory exhausted") {
+        message = "Internal Compiler Error: parser memory exhausted";
     } else {
         message = "Internal Compiler Error: parser returned unknown error";
     }

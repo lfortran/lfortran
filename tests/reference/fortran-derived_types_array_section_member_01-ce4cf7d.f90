@@ -1,15 +1,15 @@
 program derived_types_array_section_member_01
 implicit none
 type :: sub_t
-    integer(4), dimension(:), allocatable :: buf
     integer(4) :: z
+    integer(4), dimension(:), allocatable :: buf
 end type sub_t
 type :: big_t
-    integer(4), dimension(:), allocatable :: a
+    integer(4) :: x
     integer(4), dimension(2) :: b
     character(len=4, kind=1) :: s
     type(sub_t) :: sub
-    integer(4) :: x
+    integer(4), dimension(:), allocatable :: a
 end type big_t
 type(big_t), dimension(3) :: __libasr_created__array_item_
 integer(4), dimension(:), allocatable :: __libasr_created__array_item_1

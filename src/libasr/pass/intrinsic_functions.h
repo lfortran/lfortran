@@ -1899,12 +1899,12 @@ namespace StorageSize {
                 // is what the backends build the layout from.
                 size_bytes = ASRUtils::get_struct_expr_byte_size(args[0]);
             }
-            if (size_bytes <= 0) {
+            if (size_bytes < 0) {
                 auto [type_size_bytes, _align] = ASRUtils::compute_type_size_align(type);
                 (void)_align;
                 size_bytes = type_size_bytes;
             }
-            if (size_bytes > 0) {
+            if (size_bytes >= 0) {
                 return ASRUtils::make_IntegerConstant_util(al, loc, size_bytes * 8, t1);
             }
             return ASRUtils::make_IntegerConstant_util(al, loc, 32, t1);
@@ -2275,10 +2275,8 @@ namespace OutOfRange
     static ASR::expr_t* eval_OutOfRange(Allocator& al, const Location& loc,
         ASR::ttype_t* return_type, Vec<ASR::expr_t*>& args, diag::Diagnostics& /*diag*/){
         ASRUtils::ASRBuilder b(al, loc);
-        long long max_val_int = 0;
-        long long min_val_int = 0;
-        double max_val_float = 0.0;
-        double min_val_float = 0.0;
+        int64_t max_val_int = 0;
+        int64_t min_val_int = 0;
 
         ASR::ttype_t* arg_type_1 = expr_type(args[0]);
         ASR::ttype_t* arg_type_2 = expr_type(args[1]);
@@ -2292,70 +2290,58 @@ namespace OutOfRange
         }
         switch (kind_2) {
             case 1:
-                max_val_int = 127;
-                min_val_int = -128;
+                max_val_int = std::numeric_limits<int8_t>::max();
+                min_val_int = std::numeric_limits<int8_t>::min();
                 break;
             case 2:
-                max_val_int = 32767;
-                min_val_int = -32768;
+                max_val_int = std::numeric_limits<int16_t>::max();
+                min_val_int = std::numeric_limits<int16_t>::min();
                 break;
             case 4:
-                max_val_int = 2147483647;
-                min_val_int = -2147483648LL;
-                max_val_float = 3.4028234663852886e+38;
-                min_val_float = -3.4028234663852886e+38;
+                max_val_int = std::numeric_limits<int32_t>::max();
+                min_val_int = std::numeric_limits<int32_t>::min();
                 break;
             case 8:
-                max_val_int = 9223372036854775807;
-                min_val_int = -9223372036854775807;
-                max_val_float = 1.7976931348623157e+308;
-                min_val_float = -1.7976931348623157e+308;
+                max_val_int = std::numeric_limits<int64_t>::max();
+                min_val_int = std::numeric_limits<int64_t>::min();
                 break;
         }
         if (is_integer(*arg_type_1)) {
-            if (kind_1 == 16 || (is_integer(*arg_type_2) && kind_2 == 16)) {
-                lf_int128 v128 = ASRUtils::extract_int128_value(args[0]);
-                if (is_integer(*arg_type_2)) {
-                    if (kind_2 == 16) {
-                        return b.bool_t(0, return_type);
-                    }
-                    bool oor = lf_i128_cmp(v128, lf_i128_from_i64(max_val_int)) > 0
-                        || lf_i128_cmp(v128, lf_i128_from_i64(min_val_int)) < 0;
-                    return b.bool_t(oor, return_type);
-                }
-                // Every integer(16) value fits within real(4)/real(8)/real(10)/real(16).
+            if (is_real(*arg_type_2)) {
+                // Every integer(1/2/4/8/16) value fits within real(4/8/10/16).
                 return b.bool_t(0, return_type);
             }
+            if (kind_1 == 16 || kind_2 == 16) {
+                if (kind_2 == 16) {
+                    return b.bool_t(0, return_type);
+                }
+                lf_int128 v128 = ASRUtils::extract_int128_value(args[0]);
+                bool oor = lf_i128_cmp(v128, lf_i128_from_i64(max_val_int)) > 0
+                    || lf_i128_cmp(v128, lf_i128_from_i64(min_val_int)) < 0;
+                return b.bool_t(oor, return_type);
+            }
             int64_t value = ASR::down_cast<ASR::IntegerConstant_t>(args[0])->m_n;
-            if (is_integer(*arg_type_2)) {
-                if (value > max_val_int || value < min_val_int) {
-                    return b.bool_t(1, return_type);
-                }
-            } else if (is_real(*arg_type_2)) {
-                if ((double) value > max_val_float || (double) value < min_val_float) {
-                    return b.bool_t(1, return_type);
-                }
+            if (value > max_val_int || value < min_val_int) {
+                return b.bool_t(1, return_type);
             }
         } else if (is_real(*arg_type_1)) {
             double value = ASRUtils::real_constant_get_double(
                 ASR::down_cast<ASR::RealConstant_t>(args[0]));
             if (is_integer(*arg_type_2)) {
-                if (kind_2 == 16) {
-                    if (!std::isfinite(value)) {
-                        return b.bool_t(1, return_type);
-                    }
-                    bool round = ASR::down_cast<ASR::LogicalConstant_t>(args[2])->m_value;
-                    double int_value = round ? std::round(value) : std::trunc(value);
-                    bool oor = int_value < -std::ldexp(1.0, 127) || int_value >= std::ldexp(1.0, 127);
-                    return b.bool_t(oor, return_type);
+                if (!std::isfinite(value)) {
+                    return b.bool_t(1, return_type);
                 }
                 bool round = ASR::down_cast<ASR::LogicalConstant_t>(args[2])->m_value;
                 double int_value = round ? std::round(value) : std::trunc(value);
-                if (int_value > (double) max_val_int || int_value < (double) min_val_int) {
-                    return b.bool_t(1, return_type);
-                }
+                double limit = std::ldexp(1.0, kind_2 * 8 - 1);
+                bool oor = int_value < -limit || int_value >= limit;
+                return b.bool_t(oor, return_type);
             } else if (is_real(*arg_type_2)) {
-                if (value > max_val_float || value < min_val_float) {
+                if (!std::isfinite(value) || kind_1 <= kind_2) {
+                    return b.bool_t(0, return_type);
+                }
+                double max_f32 = static_cast<double>(std::numeric_limits<float>::max());
+                if (value > max_f32 || value < -max_f32) {
                     return b.bool_t(1, return_type);
                 }
             }
@@ -2376,111 +2362,161 @@ namespace OutOfRange
 
         auto result = declare(fn_name, return_type, ReturnVar);
 
-        ASR::expr_t* max_val = nullptr;
-        ASR::expr_t* min_val = nullptr;
-        ASR::expr_t* max_val_real = nullptr;
-        ASR::expr_t* min_val_real = nullptr;
-        ASR::expr_t* max_trunc_real = nullptr;
-        ASR::expr_t* min_trunc_real = nullptr;
-        ASR::expr_t* max_round_real = nullptr;
-        ASR::expr_t* min_round_real = nullptr;
         int kind1 = extract_kind_from_ttype_t(arg_types[0]);
         int kind2 = extract_kind_from_ttype_t(arg_types[1]);
-        ASR::ttype_t* real_bound_type = is_real(*arg_types[0]) ? arg_types[0] : real64;
 
         if (is_integer(*arg_types[1])) {
-            if (kind2 == 1) {
-                max_val = b.i64(127);
-                min_val = b.i64(-128);
-                max_trunc_real = b.f_t(128.0, real_bound_type);
-                min_trunc_real = b.f_t(-129.0, real_bound_type);
-                max_round_real = b.f_t(127.5, real_bound_type);
-                min_round_real = b.f_t(-128.5, real_bound_type);
-            } else if (kind2 == 2) {
-                max_val = b.i64(32767);
-                min_val = b.i64(-32768);
-                max_trunc_real = b.f_t(32768.0, real_bound_type);
-                min_trunc_real = b.f_t(-32769.0, real_bound_type);
-                max_round_real = b.f_t(32767.5, real_bound_type);
-                min_round_real = b.f_t(-32768.5, real_bound_type);
-            } else if (kind2 == 4) {
-                max_val = b.i64(2147483647);
-                min_val = b.i64(-2147483648LL);
-                max_val_real = b.f_t(2147483647.0, real_bound_type);
-                min_val_real = b.f_t(-2147483648.0, real_bound_type);
-            } else if (kind2 == 8) {
-                max_val = b.i64(9223372036854775807);
-                min_val = b.i64(-9223372036854775807);
-                max_val_real = b.f_t(9223372036854775807.0, real_bound_type);
-                min_val_real = b.f_t(-9223372036854775807.0, real_bound_type);
-            } else if (kind2 == 16) {
-                ASR::ttype_t* i128_t = b.int_type(16);
-                max_val = ASRUtils::make_IntegerConstant_i16(al, loc, lf_i128_max(), i128_t);
-                min_val = ASRUtils::make_IntegerConstant_i16(al, loc, lf_i128_min(), i128_t);
-                max_val_real = b.f_t(std::ldexp(1.0, 127), real_bound_type);
-                min_val_real = b.f_t(-std::ldexp(1.0, 127), real_bound_type);
-            }
-
             if (is_integer(*arg_types[0])) {
-                if (kind1 == 16 || kind2 == 16) {
-                    ASR::ttype_t* i128_t = b.int_type(16);
-                    ASR::expr_t* value = kind1 == 16 ? args[0] : b.i2i_t(args[0], i128_t);
-                    ASR::expr_t* max_v128 = kind2 == 16 ? max_val : b.i2i_t(max_val, i128_t);
-                    ASR::expr_t* min_v128 = kind2 == 16 ? min_val : b.i2i_t(min_val, i128_t);
-                    body.push_back(al,
-                        b.If(b.Or(b.Gt(value, max_v128), b.Lt(value, min_v128)),
-                        { b.Assignment(result, b.bool_t(true, return_type)) },
-                        { b.Assignment(result, b.bool_t(false, return_type)) }));
+                if (kind1 <= kind2) {
+                    body.push_back(al, b.Assignment(result, b.bool_t(false, return_type)));
                 } else {
-                    ASR::expr_t* value = kind1 == 8 ? args[0] : b.i2i_t(args[0], int64);
-                    body.push_back(al,
-                        b.If(b.Or(b.Gt(value, max_val), b.Lt(value, min_val)),
-                        { b.Assignment(result, b.bool_t(true, return_type)) },
-                        { b.Assignment(result, b.bool_t(false, return_type)) }));
+                    ASR::expr_t* max_val = nullptr;
+                    ASR::expr_t* min_val = nullptr;
+                    if (kind2 == 1) {
+                        max_val = b.i64(std::numeric_limits<int8_t>::max());
+                        min_val = b.i64(std::numeric_limits<int8_t>::min());
+                    } else if (kind2 == 2) {
+                        max_val = b.i64(std::numeric_limits<int16_t>::max());
+                        min_val = b.i64(std::numeric_limits<int16_t>::min());
+                    } else if (kind2 == 4) {
+                        max_val = b.i64(std::numeric_limits<int32_t>::max());
+                        min_val = b.i64(std::numeric_limits<int32_t>::min());
+                    } else if (kind2 == 8) {
+                        max_val = b.i64(std::numeric_limits<int64_t>::max());
+                        min_val = b.i64(std::numeric_limits<int64_t>::min());
+                    }
+                    if (kind1 == 16) {
+                        ASR::ttype_t* i128_t = b.int_type(16);
+                        ASR::expr_t* max_v128 = b.i2i_t(max_val, i128_t);
+                        ASR::expr_t* min_v128 = b.i2i_t(min_val, i128_t);
+                        body.push_back(al,
+                            b.If(b.Or(b.Gt(args[0], max_v128), b.Lt(args[0], min_v128)),
+                            { b.Assignment(result, b.bool_t(true, return_type)) },
+                            { b.Assignment(result, b.bool_t(false, return_type)) }));
+                    } else {
+                        ASR::expr_t* value = kind1 == 8 ? args[0] : b.i2i_t(args[0], int64);
+                        body.push_back(al,
+                            b.If(b.Or(b.Gt(value, max_val), b.Lt(value, min_val)),
+                            { b.Assignment(result, b.bool_t(true, return_type)) },
+                            { b.Assignment(result, b.bool_t(false, return_type)) }));
+                    }
                 }
             } else {
-                if (max_trunc_real && min_trunc_real && max_round_real && min_round_real) {
-                    body.push_back(al,
-                        b.If(args[2],
-                        { b.If(b.Or(b.GtE(args[0], max_round_real), b.LtE(args[0], min_round_real)),
-                            { b.Assignment(result, b.bool_t(true, return_type)) },
-                            { b.Assignment(result, b.bool_t(false, return_type)) }) },
-                        { b.If(b.Or(b.GtE(args[0], max_trunc_real), b.LtE(args[0], min_trunc_real)),
-                            { b.Assignment(result, b.bool_t(true, return_type)) },
-                            { b.Assignment(result, b.bool_t(false, return_type)) }) }));
-                } else if (kind2 == 16) {
-                    body.push_back(al,
-                        b.If(b.Not(b.And(b.GtE(args[0], min_val_real), b.Lt(args[0], max_val_real))),
-                            { b.Assignment(result, b.bool_t(true, return_type)) },
-                            { b.Assignment(result, b.bool_t(false, return_type)) }));
+                // Real X with Integer MOLD:
+                // Use ordered in-range checks so NaN and +-Inf evaluate to
+                // false (and therefore out_of_range returns true).
+                auto emit_in_range = [&](ASR::expr_t* in_range_cond) {
+                    return b.If(in_range_cond,
+                        { b.Assignment(result, b.bool_t(false, return_type)) },
+                        { b.Assignment(result, b.bool_t(true, return_type)) });
+                };
+                ASR::ttype_t* real_bound_type = arg_types[0];
+                int prec = (kind1 == 4) ? 24 : (kind1 == 8) ? 53 : (kind1 == 10) ? 64 : 113;
+                int int_bits = kind2 * 8;
+                if (int_bits > prec) {
+                    // Every real(kind1) value near +-2^(int_bits-1) is already
+                    // an exact integer, so truncation and rounding agree.
+                    double lim = std::ldexp(1.0, int_bits - 1);
+                    ASR::expr_t* lo = b.f_t(-lim, real_bound_type);
+                    ASR::expr_t* hi = b.f_t(lim, real_bound_type);
+                    body.push_back(al, emit_in_range(
+                        b.And(b.GtE(args[0], lo), b.Lt(args[0], hi))));
+                } else if (int_bits == prec) {
+                    // real(10) (64-bit significand) with integer(8):
+                    // -2^63 is the last representable value below 0 (next is -2^63 - 1),
+                    // while 2^63 - 0.5 is exact and truncates in-range / rounds out-of-range.
+                    double lim = std::ldexp(1.0, 63);
+                    ASR::expr_t* lo = b.f_t(-lim, real_bound_type);
+                    ASR::expr_t* hi_trunc = b.f_t(lim, real_bound_type);
+                    lf_float128 hi_round_128 = _lfortran_f128_sub(
+                        ASRUtils::real16_pow2(63), _lfortran_f128_from_double(0.5));
+                    ASR::expr_t* hi_round = ASRUtils::make_RealConstant_r10(
+                        al, loc, _lfortran_f128_to_long_double(hi_round_128), real_bound_type);
+                    body.push_back(al, b.If(args[2],
+                        { emit_in_range(b.And(b.GtE(args[0], lo), b.Lt(args[0], hi_round))) },
+                        { emit_in_range(b.And(b.GtE(args[0], lo), b.Lt(args[0], hi_trunc))) }));
                 } else {
-                    body.push_back(al,
-                        b.If(b.Or(b.Gt(args[0], max_val_real), b.Lt(args[0], min_val_real)),
-                            { b.Assignment(result, b.bool_t(true, return_type)) },
-                            { b.Assignment(result, b.bool_t(false, return_type)) }));
+                    // int_bits < prec: all four open-interval bounds
+                    // (-(2^(N-1)+1), 2^(N-1)) for trunc and
+                    // (-(2^(N-1)+0.5), 2^(N-1)-0.5) for round are exact.
+                    ASR::expr_t* lo_trunc = nullptr;
+                    ASR::expr_t* hi_trunc = nullptr;
+                    ASR::expr_t* lo_round = nullptr;
+                    ASR::expr_t* hi_round = nullptr;
+                    if (int_bits <= 32) {
+                        double lim = std::ldexp(1.0, int_bits - 1);
+                        lo_trunc = b.f_t(-(lim + 1.0), real_bound_type);
+                        hi_trunc = b.f_t(lim, real_bound_type);
+                        lo_round = b.f_t(-(lim + 0.5), real_bound_type);
+                        hi_round = b.f_t(lim - 0.5, real_bound_type);
+                    } else {
+                        // int_bits == 64 with real(16)
+                        lf_float128 lim = ASRUtils::real16_pow2(63);
+                        lf_float128 one = _lfortran_f128_from_double(1.0);
+                        lf_float128 half = _lfortran_f128_from_double(0.5);
+                        lo_trunc = ASRUtils::make_RealConstant_r16(al, loc,
+                            _lfortran_f128_neg(_lfortran_f128_add(lim, one)), real_bound_type);
+                        hi_trunc = ASRUtils::make_RealConstant_r16(al, loc,
+                            lim, real_bound_type);
+                        lo_round = ASRUtils::make_RealConstant_r16(al, loc,
+                            _lfortran_f128_neg(_lfortran_f128_add(lim, half)), real_bound_type);
+                        hi_round = ASRUtils::make_RealConstant_r16(al, loc,
+                            _lfortran_f128_sub(lim, half), real_bound_type);
+                    }
+                    body.push_back(al, b.If(args[2],
+                        { emit_in_range(b.And(b.Gt(args[0], lo_round), b.Lt(args[0], hi_round))) },
+                        { emit_in_range(b.And(b.Gt(args[0], lo_trunc), b.Lt(args[0], hi_trunc))) }));
                 }
             }
         } else if (is_real(*arg_types[1])) {
-            if (kind2 == 4) {
-                if (kind1 == 4) {
-                    max_val = b.f32(3.4028235e+38f);
-                    min_val = b.f32(-3.4028235e+38f);
-                    body.push_back(al, b.If(b.Or(b.Gt(args[0], max_val), b.Lt(args[0], min_val)),
-                     { b.Assignment(result, b.bool_t(true, return_type)) },
-                     { b.Assignment(result, b.bool_t(false, return_type)) }));
-                } else if (kind1 == 8) {
-                    max_val = b.f64(3.4028235e+38f);
-                    min_val = b.f64(-3.4028235e+38f);
-                    body.push_back(al, b.If(b.Or(b.Gt(args[0], max_val), b.Lt(args[0], min_val)),
-                    { b.Assignment(result, b.bool_t(true, return_type))},
-                    { b.Assignment(result, b.bool_t(false, return_type))}));
+            if (is_integer(*arg_types[0]) || kind1 <= kind2) {
+                // Every integer fits in any real, and every real(kind1)
+                // (including +-Inf and NaN) fits in real(kind2) when kind1 <= kind2.
+                body.push_back(al, b.Assignment(result, b.bool_t(false, return_type)));
+            } else {
+                // Real X with narrower Real MOLD: out of range iff X is finite
+                // and |X| > huge(mold). NaN and +-Inf return .false.
+                ASR::ttype_t* x_type = arg_types[0];
+                ASR::expr_t* huge_mold = nullptr;
+                ASR::expr_t* neg_huge_mold = nullptr;
+                if (kind2 == 4) {
+                    double m = static_cast<double>(std::numeric_limits<float>::max());
+                    huge_mold = b.f_t(m, x_type);
+                    neg_huge_mold = b.f_t(-m, x_type);
+                } else if (kind2 == 8) {
+                    double m = std::numeric_limits<double>::max();
+                    huge_mold = b.f_t(m, x_type);
+                    neg_huge_mold = b.f_t(-m, x_type);
+                } else if (kind2 == 10) {
+                    lf_float128 m = _lfortran_f128_from_long_double(
+                        std::numeric_limits<long double>::max());
+                    huge_mold = ASRUtils::make_RealConstant_r16(al, loc, m, x_type);
+                    neg_huge_mold = ASRUtils::make_RealConstant_r16(
+                        al, loc, _lfortran_f128_neg(m), x_type);
                 }
-            } else if (kind2 == 8) {
-                max_val = b.f64(1.7976931348623157e+308);
-                min_val = b.f64(-1.7976931348623157e+308);
-                body.push_back(al, b.If( b.Or(b.Gt(b.i2i_t(args[0], arg_types[1]), max_val), b.Lt(b.i2i_t(args[0], arg_types[1]), min_val)),
-                { b.Assignment(result, b.bool_t(true, return_type)) },
-            { b.Assignment(result, b.bool_t(false, return_type)) }));
+                ASR::expr_t* huge_x = nullptr;
+                ASR::expr_t* neg_huge_x = nullptr;
+                if (kind1 == 8) {
+                    double hx = std::numeric_limits<double>::max();
+                    huge_x = b.f64(hx);
+                    neg_huge_x = b.f64(-hx);
+                } else if (kind1 == 10) {
+                    long double hx = std::numeric_limits<long double>::max();
+                    huge_x = ASRUtils::make_RealConstant_r10(al, loc, hx, x_type);
+                    neg_huge_x = ASRUtils::make_RealConstant_r10(al, loc, -hx, x_type);
+                } else if (kind1 == 16) {
+                    lf_float128 hx = _lfortran_float128_from_str(
+                        "1.18973149535723176508575932662800702e4932");
+                    huge_x = ASRUtils::make_RealConstant_r16(al, loc, hx, x_type);
+                    neg_huge_x = ASRUtils::make_RealConstant_r16(
+                        al, loc, _lfortran_f128_neg(hx), x_type);
+                }
+                ASR::expr_t* oor_cond = b.Or(
+                    b.And(b.Gt(args[0], huge_mold), b.LtE(args[0], huge_x)),
+                    b.And(b.Lt(args[0], neg_huge_mold), b.GtE(args[0], neg_huge_x)));
+                body.push_back(al, b.If(oor_cond,
+                    { b.Assignment(result, b.bool_t(true, return_type)) },
+                    { b.Assignment(result, b.bool_t(false, return_type)) }));
             }
         }
 
@@ -6485,6 +6521,9 @@ namespace Merge {
         std::string type_name = is_struct_type_arg
             ? ASRUtils::symbol_name(type_decl)
             : get_type_code(ASRUtils::extract_type(arg_types[0]));
+        int64_t char_kind = ASRUtils::is_character(*arg_types[0])
+            ? ASRUtils::get_string_type(arg_types[0])->m_kind : 1;
+        if (char_kind != 1) type_name += "_kind" + std::to_string(char_kind);
         std::string new_name = "_lcompilers_merge_" + type_name
             + "_" + get_type_code(ASRUtils::extract_type(arg_types[2]));
         declare_basic_variables(new_name);
@@ -6496,9 +6535,12 @@ namespace Merge {
             LCOMPILERS_ASSERT(
                 ASRUtils::is_character(*arg_types[1]) &&
                 ASRUtils::is_character(*return_type))
-            tsource_type = b.String(nullptr, ASR::AssumedLength);
-            fsource_type = b.String(nullptr, ASR::AssumedLength);
-            return_type  = b.allocatable(b.String(nullptr, ASR::DeferredLength));
+            tsource_type = b.String(nullptr, ASR::AssumedLength,
+                ASR::DescriptorString, char_kind);
+            fsource_type = b.String(nullptr, ASR::AssumedLength,
+                ASR::DescriptorString, char_kind);
+            return_type  = b.allocatable(b.String(nullptr, ASR::DeferredLength,
+                ASR::DescriptorString, char_kind));
         } else {
             tsource_type = ASRUtils::duplicate_type(al,
                 ASRUtils::extract_type(arg_types[0]));

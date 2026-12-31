@@ -63,6 +63,11 @@ private:
     static bool subroutine_dummy_intent_given(const ASR::Function_t &f,
         const ASR::Variable_t &v, diag::Diagnostics &diag);
 
+    // C1599: the local variables in `scope`, that of the procedure or of a
+    // construct in it, and in the constructs nested in it are not saved
+    static bool locals_not_saved(const ASR::Function_t &f,
+        const SymbolTable &scope, diag::Diagnostics &diag);
+
     // C1599: a local variable has no save attribute, also none implied
     static bool local_not_saved(const ASR::Function_t &f,
         const ASR::Variable_t &v, diag::Diagnostics &diag);

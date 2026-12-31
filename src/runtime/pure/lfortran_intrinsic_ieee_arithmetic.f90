@@ -890,9 +890,13 @@ module lfortran_intrinsic_ieee_arithmetic
         type(ieee_round_type), intent(in) :: round_value
         real(real32), intent(in), optional :: x
         logical :: r
-        ! TODO: Query actual hardware/system support
-        ! For now, assume all rounding modes are supported
-        r = .true.
+        interface
+            pure integer(4) function c_ieee_support_rounding(mode) &
+                    bind(c, name="_lfortran_ieee_support_rounding")
+                integer(4), value, intent(in) :: mode
+            end function
+        end interface
+        r = (c_ieee_support_rounding(round_value%value) /= 0)
     end function
 
     pure function dpieee_support_rounding(round_value, x) result(r)
@@ -900,7 +904,13 @@ module lfortran_intrinsic_ieee_arithmetic
         type(ieee_round_type), intent(in) :: round_value
         real(real64), intent(in) :: x
         logical :: r
-        r = .true.
+        interface
+            pure integer(4) function c_ieee_support_rounding(mode) &
+                    bind(c, name="_lfortran_ieee_support_rounding")
+                integer(4), value, intent(in) :: mode
+            end function
+        end interface
+        r = (c_ieee_support_rounding(round_value%value) /= 0)
     end function
 
     ! ========================================================================
@@ -910,16 +920,24 @@ module lfortran_intrinsic_ieee_arithmetic
     ! IEEE_GET_ROUNDING_MODE
     subroutine ieee_get_rounding_mode(round_value)
         type(ieee_round_type), intent(out) :: round_value
-        ! TODO: Implement using C binding to get actual rounding mode
-        ! For now, return default (round to nearest)
-        round_value = ieee_nearest
+        interface
+            integer(4) function c_ieee_get_rounding_mode() &
+                    bind(c, name="_lfortran_ieee_get_rounding_mode")
+            end function
+        end interface
+        round_value = ieee_round_type(c_ieee_get_rounding_mode())
     end subroutine
 
     ! IEEE_SET_ROUNDING_MODE
     subroutine ieee_set_rounding_mode(round_value)
         type(ieee_round_type), intent(in) :: round_value
-        ! TODO: Implement using C binding to set actual rounding mode
-        ! This requires calling fesetround() from C
+        interface
+            subroutine c_ieee_set_rounding_mode(mode) &
+                    bind(c, name="_lfortran_ieee_set_rounding_mode")
+                integer(4), value, intent(in) :: mode
+            end subroutine
+        end interface
+        call c_ieee_set_rounding_mode(round_value%value)
     end subroutine
 
     ! ========================================================================
@@ -1326,7 +1344,13 @@ module lfortran_intrinsic_ieee_arithmetic
         type(ieee_round_type), intent(in) :: round_value
         real(10), intent(in) :: x
         logical :: r
-        r = .true.
+        interface
+            pure integer(4) function c_ieee_support_rounding(mode) &
+                    bind(c, name="_lfortran_ieee_support_rounding")
+                integer(4), value, intent(in) :: mode
+            end function
+        end interface
+        r = (c_ieee_support_rounding(round_value%value) /= 0)
     end function
 
     elemental function qpieee_value(x, cls) result(y)
@@ -1624,7 +1648,13 @@ module lfortran_intrinsic_ieee_arithmetic
         type(ieee_round_type), intent(in) :: round_value
         real(real128), intent(in) :: x
         logical :: r
-        r = .true.
+        interface
+            pure integer(4) function c_ieee_support_rounding(mode) &
+                    bind(c, name="_lfortran_ieee_support_rounding")
+                integer(4), value, intent(in) :: mode
+            end function
+        end interface
+        r = (c_ieee_support_rounding(round_value%value) /= 0)
     end function
 
 end module

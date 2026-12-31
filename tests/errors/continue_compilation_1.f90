@@ -7865,3 +7865,105 @@ subroutine cc1_unmerged_errors()
     use cc1_unmerged_procedure, only: cc1_unmerged
     print *, cc1_unmerged(1)  ! {Error} no specific procedure of the generic 'cc1_unmerged' matches the arguments
 end subroutine cc1_unmerged_errors
+
+! An EXIT statement with a construct name may not leave a DO CONCURRENT
+! construct either, whichever construct it names.
+subroutine exit_with_construct_name_1(v, k)
+    implicit none
+    class(*), intent(in) :: v
+    integer, intent(in) :: k
+    integer :: i, j, n
+    st: select type (v)
+    type is (integer)
+        do concurrent (i = 1:3)
+            if (i == 2) exit st  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+        end do
+    end select st
+    bl: block
+        do concurrent (i = 1:3)
+            if (i == 2) exit bl  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+        end do
+    end block bl
+    co: if (k > 0) then
+        do concurrent (i = 1:3)
+            if (i == 2) exit co  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+        end do
+    end if co
+    ca: select case (k)
+    case (1)
+        do concurrent (i = 1:3)
+            if (i == 2) exit ca  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+        end do
+    end select ca
+    lo: do n = 1, 3
+        do concurrent (i = 1:3)
+            if (i == 2) exit lo  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+        end do
+    end do lo
+    dc: do concurrent (i = 1:3)
+        if (i == 2) exit dc  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+        do concurrent (j = 1:3)
+            if (j == 2) exit dc  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+        end do
+        inner: do n = 1, 3
+            if (n == i) exit inner
+        end do inner
+    end do dc
+end subroutine
+
+subroutine cc1_associate_component_of_element(w)
+    type :: cc1_acoe_item
+        character(6) :: c
+    end type cc1_acoe_item
+    type :: cc1_acoe_box
+        type(cc1_acoe_item) :: a(3)
+    end type cc1_acoe_box
+    type(cc1_acoe_box) :: w(:)
+    associate (q => w%a(2)%c)  ! {Error} a character component of an element of an array component of an array is not supported yet as a selector in ASSOCIATE
+        q(1) = "x"
+    end associate
+end subroutine cc1_associate_component_of_element
+
+character(kind=*) function cc1_prefix_only_kind_star()  ! {Error} Expected initialization expression for kind
+    cc1_prefix_only_kind_star = "a"
+end function
+
+character(kind=3) function cc1_prefix_kind_3()  ! {Error} kind 3 is not supported for character, only 1 and 4 are
+    cc1_prefix_kind_3 = "a"
+end function
+
+! An element of the initial value does not fit in the integer kind
+subroutine cc1_array_conversion_overflow()
+    integer(1), parameter :: k1(2) = [300.5, 1.0]  ! {Error} Overflow in conversion from 'real(4)' to 'integer(1)'
+    integer, save :: k4(2) = [(1.0e10, 0.0), (1.0, 2.0)]  ! {Error} Overflow in conversion from 'complex(4)' to 'integer(4)'
+    integer(2) :: k2(2) = [32767.5, -32768.5]
+    integer(2) :: k3(2)
+    parameter (k3 = [1.0, 7.0e4])  ! {Error} Overflow in conversion from 'real(4)' to 'integer(2)'
+end subroutine
+
+! The passed-object dummy argument cannot be a dummy procedure.
+module cc1_pass_procedure_m
+    type :: cc1_pass_t
+    contains
+        procedure, pass(f) :: go => cc1_pass_go  ! {Error} Passed object dummy argument f type does not match function argument
+    end type
+contains
+    subroutine cc1_pass_go(f, x)
+        interface
+            subroutine f()
+            end subroutine
+        end interface
+        class(cc1_pass_t), intent(in) :: x
+    end subroutine
+end module
+
+subroutine cc1_transfer_empty_mold(n, x)
+    type :: cc1_empty_t
+    end type
+    integer, intent(in) :: n
+    integer, intent(in) :: x(n)
+    type(cc1_empty_t) :: e(3)
+    print *, size(transfer(1.0, e))  ! {Error} array mold of `transfer` must not have a storage size of zero when the source has a storage size greater than zero
+    print *, size(transfer([1, 2], e, 2))  ! {Error} array mold of `transfer` must not have a storage size of zero when the source has a storage size greater than zero
+    print *, size(transfer(e, e)), size(transfer(x, e))
+end subroutine cc1_transfer_empty_mold
