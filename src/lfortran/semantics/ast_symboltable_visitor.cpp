@@ -159,6 +159,12 @@ public:
         }
     };
 
+    static bool has_program_lifetime(ScopingUnitKind kind) {
+        return kind == ScopingUnitKind::Program
+            || kind == ScopingUnitKind::Module
+            || kind == ScopingUnitKind::Submodule;
+    }
+
     struct ScopingUnitScope {
         SymbolTableVisitor &v;
         ScopingUnitKind enclosing;
@@ -166,10 +172,12 @@ public:
         ScopingUnitScope(SymbolTableVisitor &v_, ScopingUnitKind kind) : v(v_) {
             enclosing = v.scoping_unit_kind;
             v.scoping_unit_kind = kind;
+            v.in_program_or_module_specification = has_program_lifetime(kind);
         }
 
         ~ScopingUnitScope() {
             v.scoping_unit_kind = enclosing;
+            v.in_program_or_module_specification = has_program_lifetime(enclosing);
         }
     };
     ScopingUnitKind scoping_unit_kind = ScopingUnitKind::Other;

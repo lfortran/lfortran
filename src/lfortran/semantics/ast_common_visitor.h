@@ -3461,6 +3461,9 @@ public:
     std::map<std::pair<SymbolTable*, std::string>, ASR::symbol_t*>
         specific_intrinsic_wrappers;
     bool is_body_visitor = false;
+    // Whether the specification part of the main program or of a module or
+    // submodule is being visited, but not that of a procedure in it
+    bool in_program_or_module_specification = false;
     // True while an executable statement other than DATA is visited, outside
     // the specification part of a BLOCK construct in it. A reference there is
     // evaluated only when the statement is executed.
@@ -34905,6 +34908,16 @@ public:
             ImpliedDoLoopValuesVisitor(std::vector<ASR::symbol_t*>& loop_vars, bool &contain_loop_vars) :
                 loop_vars(loop_vars), contain_loop_vars(contain_loop_vars) {}
 
+            // An operand with a constant value, such as `size([(i, k=1,3)])`,
+            // is constant whichever variables it contains
+            void visit_expr(const ASR::expr_t &x) {
+                if (ASRUtils::is_value_constant(ASRUtils::expr_value(
+                        const_cast<ASR::expr_t*>(&x)))) {
+                    return;
+                }
+                ASR::BaseWalkVisitor<ImpliedDoLoopValuesVisitor>::visit_expr(x);
+            }
+
             void visit_Var(const ASR::Var_t &x) {
                 ASR::symbol_t* sym = x.m_v;
                 if (std::find(loop_vars.begin(), loop_vars.end(), sym) != loop_vars.end()) {
@@ -35386,6 +35399,19 @@ public:
         // reuses the variable of an enclosing one (not conforming, but
         // accepted), so that the enclosing loop still runs to its end.
         ASR::symbol_t* own_sym = inferred_sym;
+        // The initial value of a variable of the main program or of a module
+        // is assigned by a loop at the start of the program, like that of a
+        // statement, unless it is a constant.
+        if (!own_sym && in_array_constructor && in_program_or_module_specification
+                && !is_derived_type) {
+            own_sym = declare_implied_do_variable(idl_var_name_lower,
+                x.base.base.loc);
+            if (own_sym) {
+                // Not accessible where the module is used
+                ASR::down_cast<ASR::Variable_t>(own_sym)->m_access =
+                    ASR::accessType::Private;
+            }
+        }
         if (!own_sym && is_body_visitor && (in_array_constructor
                 || std::find(implied_do_variables.begin(),
                     implied_do_variables.end(), idl_var_name_lower)
