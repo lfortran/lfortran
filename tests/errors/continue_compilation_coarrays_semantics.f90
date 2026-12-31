@@ -5,7 +5,6 @@ program continue_compilation_coarrays_semantics
     integer :: i[*], s, x, ia(2) = 1
     type(event_type) :: ev[*], e[*]
     type(notify_type) :: n[*], ns(2)[*]
-    integer, allocatable :: mv_a(:)[:], mv_b(:)[:,:], mv_c(:)
     type(team_type) :: t
     integer :: b[*]
     integer(atomic_int_kind) :: a[*], ca(3)[*], v
@@ -59,10 +58,6 @@ program continue_compilation_coarrays_semantics
     ! until_count is not an integer
     notify wait(n, until_count=1.5)
 
-    ! move_alloc of coarrays of different coranks
-    call move_alloc(mv_a, mv_b)
-    ! move_alloc of a coarray to a variable that is not a coarray
-    call move_alloc(mv_a, mv_c)
     ! NOTIFY= is not in the image selector of the variable of an assignment
     x = i[1, notify=n]
     ! the variable of NOTIFY= is not of type notify_type
@@ -99,3 +94,23 @@ program continue_compilation_coarrays_semantics
         call event_query(ev, c, s1)
     end block
 end program
+
+subroutine move_alloc_errors(din, dout)
+    implicit none
+    integer, allocatable, intent(in) :: din(:)[:]
+    integer, allocatable, intent(inout) :: dout(:)[:]
+    integer, allocatable :: mv_a(:)[:], mv_b(:)[:,:], mv_c(:)
+    integer, allocatable :: ms[:], mt[:]
+    ! different coranks
+    call move_alloc(mv_a, mv_b)
+    ! a coarray and a variable that is not a coarray
+    call move_alloc(mv_a, mv_c)
+    ! coindexed arguments
+    call move_alloc(ms[1], mt)
+    call move_alloc(ms, mt[1])
+    ! an INTENT(IN) dummy argument
+    call move_alloc(din, mv_a)
+    call move_alloc(mv_a, din)
+    ! an INTENT(INOUT) dummy argument is fine
+    call move_alloc(dout, mv_a)
+end subroutine move_alloc_errors
