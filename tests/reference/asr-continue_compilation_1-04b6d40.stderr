@@ -2904,6 +2904,30 @@ semantic error: kind 3 is not supported for character, only 1 and 4 are
 7931 | character(kind=3) function cc1_prefix_kind_3()  ! {Error} kind 3 is not supported for character, only 1 and 4 are
      |           ^^^^^^ 
 
+semantic error: Overflow in conversion from 'real(4)' to 'integer(1)'
+    --> tests/errors/continue_compilation_1.f90:7937:38
+     |
+7937 |     integer(1), parameter :: k1(2) = [300.5, 1.0]  ! {Error} Overflow in conversion from 'real(4)' to 'integer(1)'
+     |                                      ^^^^^^^^^^^^ 
+
+semantic error: Overflow in conversion from 'complex(4)' to 'integer(4)'
+    --> tests/errors/continue_compilation_1.f90:7938:30
+     |
+7938 |     integer, save :: k4(2) = [(1.0e10, 0.0), (1.0, 2.0)]  ! {Error} Overflow in conversion from 'complex(4)' to 'integer(4)'
+     |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: Assuming implicit save attribute for variable declaration [--warnings=implicit-save]
+    --> tests/errors/continue_compilation_1.f90:7939:19
+     |
+7939 |     integer(2) :: k2(2) = [32767.5, -32768.5]
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: add explicit save attribute or parameter attribute or initialize in a separate statement
+
+semantic error: Overflow in conversion from 'real(4)' to 'integer(2)'
+    --> tests/errors/continue_compilation_1.f90:7941:21
+     |
+7941 |     parameter (k3 = [1.0, 7.0e4])  ! {Error} Overflow in conversion from 'real(4)' to 'integer(2)'
+     |                     ^^^^^^^^^^^^ 
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |
