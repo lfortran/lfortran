@@ -7290,8 +7290,9 @@ public:
     // of the main program is known to run once, in one thread, from its start.
     // A procedure can be entered by several threads at a time, through ENTRY,
     // or branch past the DATA statement. A module can be used where no main
-    // program calls its startup initializer: by a procedure of another file, a
-    // C program or a library. So their arrays need static values.
+    // program runs: by a C program or a library. So their arrays get their
+    // values as constants, and a backend can choose how to lay them out (see
+    // `store_large_constants_at_startup`).
     bool should_runtime_init_large_data_array(ASR::Variable_t* v) {
         if (!v || in_block_data || v->m_common_block != nullptr
                 || v->m_storage == ASR::storage_typeType::Parameter
