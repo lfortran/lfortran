@@ -5222,6 +5222,201 @@ r
     CHECK(r.result.f32 == 3);
 }
 
+// Which arrays keep their initial value as static data, and that the optimizer
+// does not turn the others into static data again
+TEST_CASE("Large constant arrays are stored at startup") {
+    const std::string source = R"(
+module large_constants_m
+    use iso_c_binding, only: c_int
+    implicit none
+    integer, parameter :: n = 400000
+    integer :: i
+    integer :: one(n), runs(n), small(1000), many(n), zeros(n)
+    data one(7) /3/
+    data runs /200000*3, 200000*4/
+    data small /1000*3/
+    data (many(i), i = 1, 2050) /1025*1, 1025*2/
+    data (many(i), i = 3001, 5100) /REPEATED/
+    data zeros /n*0/
+    integer(c_int), bind(c, name="large_c") :: large_c(n)
+    data large_c /n*3/
+    integer, save :: tp(n)
+    !$omp threadprivate(tp)
+    data tp /n*3/
+contains
+    integer function f(i)
+        integer, intent(in) :: i
+        integer :: local(n)
+        data local /n*3/
+        f = local(i) + one(i) + runs(i) + small(i) + many(i) + zeros(i) + large_c(i) + tp(i)
+        local(i) = i
+    end function
+end module
+)";
+    std::string values;
+    for (int i = 0; i < 1050; i++) values += (i ? ", &\n1, 2" : "1, 2");
+    std::string code = source;
+    code.replace(code.find("REPEATED"), 8, values);
+
+    for (bool fast : {false, true}) {
+        CAPTURE(fast);
+        CompilerOptions cu;
+        cu.openmp = true;
+        cu.po.openmp = true;
+        cu.po.fast = fast;
+        cu.po.export_public_symbols = true;
+        cu.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        FortranEvaluator e(cu);
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "input";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(code.size()));
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::diag::Diagnostics diagnostics;
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res
+            = e.get_llvm2(code, lm, lpm, diagnostics);
+        REQUIRE(res.ok);
+        llvm::Module &m = *res.result->m_m;
+        if (fast) {
+            LCompilers::LLVMEvaluator(cu).opt(m);
+        }
+        std::map<std::string, bool> zero;
+        for (const llvm::GlobalVariable &g : m.globals()) {
+            const std::string global = g.getName().str();
+            CHECK(global.find("zeros.first") == std::string::npos);
+            if (!g.hasInitializer() || g.isConstant()
+                    || !g.getValueType()->isArrayTy()) continue;
+            for (const std::string name : {"one", "runs", "small", "many",
+                    "zeros", "large_c", "tp", "local"}) {
+                if (global.size() >= name.size() && global.compare(
+                        global.size() - name.size(), name.size(), name) == 0) {
+                    zero[name] = g.getInitializer()->isNullValue();
+                }
+            }
+        }
+        CHECK(zero == std::map<std::string, bool>{{"one", true}, {"runs", true},
+            {"zeros", true}, {"local", true}, {"small", false}, {"many", false},
+            {"large_c", false}, {"tp", false}});
+        const llvm::GlobalVariable *ctors = m.getNamedGlobal("llvm.global_ctors");
+        REQUIRE(ctors != nullptr);
+        const llvm::Constant *ctor = ctors->getInitializer()->getAggregateElement(0u);
+        REQUIRE(ctor != nullptr);
+        CHECK(llvm::cast<llvm::ConstantInt>(ctor->getAggregateElement(0u))
+            ->getSExtValue() == 101);
+    }
+}
+
+// A program and a library that contain the same module can share its variables,
+// so what tells that a variable is initialized has to be shared with it.
+TEST_CASE("Flags of initialized module variables have the linkage of the variables") {
+    const std::string module_source = R"(
+module shared_flags_m
+    implicit none
+    integer :: d(400000)
+    data d(7) /3/
+end module
+)";
+    const std::string program_source = R"(
+program p
+    use shared_flags_m
+    implicit none
+    print *, d(7)
+end program
+)";
+    for (bool has_program : {false, true}) {
+        CAPTURE(has_program);
+        const std::string code = module_source + (has_program ? program_source : "");
+        CompilerOptions cu;
+        cu.po.fast = true;
+        cu.po.export_public_symbols = true;
+        cu.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        FortranEvaluator e(cu);
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "input";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(code.size()));
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::diag::Diagnostics diagnostics;
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res
+            = e.get_llvm2(code, lm, lpm, diagnostics);
+        REQUIRE(res.ok);
+        int flags = 0;
+        for (const llvm::GlobalVariable &g : res.result->m_m->globals()) {
+            if (g.isConstant() || !g.getValueType()->isIntegerTy()) continue;
+            const std::string name = g.getName().str();
+            CAPTURE(name);
+            CHECK(name.find("shared_flags_m") != std::string::npos);
+            CHECK(name.find(".initialized") != std::string::npos);
+            CHECK_FALSE(g.hasLocalLinkage());
+            flags++;
+        }
+        // The values of `d`
+        CHECK(flags == 1);
+    }
+}
+
+// No static constructors run for a cell, so constants have to be static data.
+TEST_CASE("FortranEvaluator large initialized arrays") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+    FortranEvaluator e(cu);
+    LCompilers::Result<FortranEvaluator::EvalResult> r = e.evaluate2(R"(
+module large_data_m
+    integer, parameter :: n = 400000
+    integer :: g(n)
+    data g /n*3/
+contains
+    integer function h()
+        integer :: a(n)
+        data a /n*4/
+        h = a(n)
+        a(n) = a(n) + 1
+    end function
+end module
+)");
+    CHECK(r.ok);
+    r = e.evaluate2("use large_data_m");
+    CHECK(r.ok);
+    auto check_integer = [&](const std::string &code, int32_t expected) {
+        LCompilers::Result<FortranEvaluator::EvalResult> v = e.evaluate2(code);
+        REQUIRE(v.ok);
+        CHECK(v.result.type == FortranEvaluator::EvalResult::integer4);
+        CHECK(v.result.i32 == expected);
+    };
+    check_integer("g(n)", 3);
+    check_integer("h()", 4);
+    // A later cell does not initialize them again
+    r = e.evaluate2("g(n) = 7");
+    CHECK(r.ok);
+    check_integer("g(n)", 7);
+    check_integer("h()", 5);
+
+    r = e.evaluate2(R"(
+integer function f()
+    integer :: a(400000)
+    data a /400000*8/
+    f = a(400000)
+end function
+)");
+    CHECK(r.ok);
+    check_integer("f()", 8);
+    // A new definition of the function has data of its own
+    r = e.evaluate2(R"(
+integer function f()
+    integer :: a(400000)
+    data a /400000*9/
+    f = a(400000)
+end function
+)");
+    CHECK(r.ok);
+    check_integer("f()", 9);
+}
+
 TEST_CASE("c_long_double is the kind of C long double of the target") {
     // The values of __LDBL_MANT_DIG__ in clang: 64 -> 10, 53 -> 8, 113 -> 16
     std::vector<std::pair<std::string, int>> triples = {
