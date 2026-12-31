@@ -7121,16 +7121,27 @@ public:
         ASR::Variable_t* v = ASRUtils::expr_to_variable_or_null(object);
         if (!v) return false;
         if (v->m_symbolic_value == nullptr) return false;
+        // The static storage of a common block gets the values that any
+        // program unit gives its variables
+        if (v->m_common_block != nullptr) return true;
         ASR::symbol_t* owner = ASRUtils::get_asr_owner(&v->base);
         if (owner && ASR::is_a<ASR::Program_t>(*owner)) {
-            // Also of a variable in a common block, whose static storage
-            // gets the value
             return v->m_storage != ASR::storage_typeType::Parameter;
         }
         return is_data_saved_local_owner(owner)
             && (v->m_storage == ASR::storage_typeType::Save
-                || v->m_storage == ASR::storage_typeType::Threadprivate)
-            && v->m_common_block == nullptr;
+                || v->m_storage == ASR::storage_typeType::Threadprivate);
+    }
+
+    // Whether DATA gives a pointer in a common block the value null(). That
+    // needs neither an assignment, which each call of a procedure would
+    // repeat, nor an initial value: the storage of a common block is zero
+    // where no program unit initializes it, which is a disassociated pointer.
+    static bool is_common_null_pointer(ASR::expr_t* object, ASR::expr_t* value) {
+        ASR::Variable_t* v = ASR::is_a<ASR::Var_t>(*object)
+            ? ASRUtils::expr_to_variable_or_null(object) : nullptr;
+        return v && v->m_common_block != nullptr
+            && ASR::is_a<ASR::PointerNullConstant_t>(*value);
     }
 
     // The elements of an array that an array section in a DATA statement
@@ -9553,7 +9564,7 @@ public:
                 ? ASRUtils::expr_to_variable_or_null(ASR::down_cast<ASR::ArrayItem_t>(object)->m_v)
                 : ASRUtils::expr_to_variable_or_null(object);
             push_data_runtime_stmts(target_var, {assign_stmt}, x.base.base.loc);
-        } else {
+        } else if (!is_common_null_pointer(object, expression_value)) {
             ASR::stmt_t* assoc_stmt = ASRUtils::STMT(ASRUtils::make_Associate_t_util(al, x.base.base.loc, object, expression_value)); 
             current_body->push_back(al, assoc_stmt);
         }
