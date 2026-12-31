@@ -11806,6 +11806,34 @@ static std::pair<int64_t, int64_t> compute_character_member_size_align(
     }
 }
 
+static std::pair<int64_t, int64_t> compute_struct_member_layout(
+        ASR::Struct_t* struct_type, ASR::Variable_t* member_var) {
+    ASR::ttype_t* member_type = member_var->m_type;
+    ASR::symbol_t* member_struct = member_var->m_type_declaration == nullptr
+        ? nullptr
+        : ASRUtils::symbol_get_past_external(member_var->m_type_declaration);
+    if (ASRUtils::is_character(*member_type)) {
+        return compute_character_member_size_align(struct_type, member_type);
+    }
+    if (member_struct != nullptr && ASR::is_a<ASR::Struct_t>(*member_struct) &&
+            !ASR::is_a<ASR::Pointer_t>(*member_type) &&
+            !ASR::is_a<ASR::Allocatable_t>(*member_type) &&
+            ASR::is_a<ASR::StructType_t>(*type_get_past_array(member_type))) {
+        // A component of derived type is laid out from its own declared
+        // type, which is the only place its inherited components live.
+        auto member_layout = compute_struct_type_size_align(
+            ASR::down_cast<ASR::Struct_t>(member_struct));
+        if (member_layout.first < 0) return {-1, -1};
+        if (ASR::is_a<ASR::Array_t>(*member_type)) {
+            int64_t n_elem = get_fixed_size_of_array(member_type);
+            if (n_elem < 0) return {-1, -1};
+            member_layout.first *= n_elem;
+        }
+        return member_layout;
+    }
+    return compute_struct_member_size_align(member_type);
+}
+
 std::pair<int64_t, int64_t>
     compute_struct_type_size_align(ASR::Struct_t* struct_type) {
         int64_t offset = 0;
@@ -11831,34 +11859,8 @@ std::pair<int64_t, int64_t>
             if (member_sym == nullptr || !ASR::is_a<ASR::Variable_t>(*member_sym)) {
                 return {-1, -1};
             }
-            ASR::Variable_t* member_var = ASR::down_cast<ASR::Variable_t>(member_sym);
-            ASR::ttype_t* member_type = member_var->m_type;
-            ASR::symbol_t* member_struct = member_var->m_type_declaration == nullptr
-                ? nullptr
-                : ASRUtils::symbol_get_past_external(member_var->m_type_declaration);
-            std::pair<int64_t, int64_t> member_layout;
-            if (ASRUtils::is_character(*member_type)) {
-                member_layout = compute_character_member_size_align(
-                    struct_type, member_type);
-            } else if (member_struct != nullptr && ASR::is_a<ASR::Struct_t>(*member_struct) &&
-                    !ASR::is_a<ASR::Pointer_t>(*member_type) &&
-                    !ASR::is_a<ASR::Allocatable_t>(*member_type) &&
-                    ASR::is_a<ASR::StructType_t>(*type_get_past_array(member_type))) {
-                // A component of derived type is laid out from its own declared
-                // type, which is the only place its inherited components live.
-                member_layout = compute_struct_type_size_align(
-                    ASR::down_cast<ASR::Struct_t>(member_struct));
-                if (member_layout.first < 0) return {-1, -1};
-                if (ASR::is_a<ASR::Array_t>(*member_type)) {
-                    int64_t n_elem = get_fixed_size_of_array(member_type);
-                    if (n_elem < 0) return {-1, -1};
-                    member_layout.first *= n_elem;
-                }
-            } else {
-                member_layout = compute_struct_member_size_align(member_type);
-            }
-            int64_t size = member_layout.first;
-            int64_t align = member_layout.second;
+            auto [size, align] = compute_struct_member_layout(
+                struct_type, ASR::down_cast<ASR::Variable_t>(member_sym));
             if (size < 0) return {-1, -1};
             if (!struct_type->m_is_packed) {
                 offset = ((offset + align - 1) / align) * align;
@@ -11900,32 +11902,8 @@ std::pair<int64_t, int64_t>
             if (member_sym == nullptr || !ASR::is_a<ASR::Variable_t>(*member_sym)) {
                 return -1;
             }
-            ASR::Variable_t* member_var = ASR::down_cast<ASR::Variable_t>(member_sym);
-            ASR::ttype_t* member_type = member_var->m_type;
-            ASR::symbol_t* member_struct = member_var->m_type_declaration == nullptr
-                ? nullptr
-                : ASRUtils::symbol_get_past_external(member_var->m_type_declaration);
-            std::pair<int64_t, int64_t> member_layout;
-            if (ASRUtils::is_character(*member_type)) {
-                member_layout = compute_character_member_size_align(
-                    struct_type, member_type);
-            } else if (member_struct != nullptr && ASR::is_a<ASR::Struct_t>(*member_struct) &&
-                    !ASR::is_a<ASR::Pointer_t>(*member_type) &&
-                    !ASR::is_a<ASR::Allocatable_t>(*member_type) &&
-                    ASR::is_a<ASR::StructType_t>(*type_get_past_array(member_type))) {
-                member_layout = compute_struct_type_size_align(
-                    ASR::down_cast<ASR::Struct_t>(member_struct));
-                if (member_layout.first < 0) return -1;
-                if (ASR::is_a<ASR::Array_t>(*member_type)) {
-                    int64_t n_elem = get_fixed_size_of_array(member_type);
-                    if (n_elem < 0) return -1;
-                    member_layout.first *= n_elem;
-                }
-            } else {
-                member_layout = compute_struct_member_size_align(member_type);
-            }
-            int64_t size = member_layout.first;
-            int64_t align = member_layout.second;
+            auto [size, align] = compute_struct_member_layout(
+                struct_type, ASR::down_cast<ASR::Variable_t>(member_sym));
             if (size < 0) return -1;
             if (!struct_type->m_is_packed) {
                 offset = ((offset + align - 1) / align) * align;

@@ -9497,3 +9497,7 @@ semantics_only_cc = true
 [[test]]
 filename = "../integration_tests/data_main_program_03.f90"
 llvm = true
+
+[[test]]
+filename = "errors/coarray_coindexed_component_err_01.f90"
+semantics_only_cc = true

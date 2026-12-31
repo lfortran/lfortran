@@ -2,22 +2,28 @@
 program coarrays_148
     implicit none
     type :: inner
+        integer :: pad
         real :: r
     end type
     type :: box
         integer :: x
         integer :: y(3)
         type(inner) :: in
+        type(inner) :: in_arr(3)
     end type
     type(box) :: b[*]
     type(box) :: arr(2)[*]
     type(box), allocatable :: c[:]
     integer :: v, s(2), all_y(3)
-    real :: rv
+    real :: rv, r_arr(3)
 
     b%x = 10
     b%y = [1, 2, 3]
+    b%in%pad = -1
     b%in%r = 2.5
+    b%in_arr(1)%pad = 101; b%in_arr(1)%r = 1.25
+    b%in_arr(2)%pad = 102; b%in_arr(2)%r = 2.25
+    b%in_arr(3)%pad = 103; b%in_arr(3)%r = 3.25
     arr(1)%x = 100
     arr(2)%x = 200
     arr(1)%y = [4, 5, 6]
@@ -50,6 +56,12 @@ program coarrays_148
     if (abs(rv - 2.5) > 1e-6) error stop 9
     b[1]%in%r = 9.5
     if (abs(b%in%r - 9.5) > 1e-6) error stop 10
+
+    r_arr = b[1]%in_arr%r
+    if (any(abs(r_arr - [1.25, 2.25, 3.25]) > 1e-6)) error stop 21
+    b[1]%in_arr%r = [4.5, 5.5, 6.5]
+    if (any(abs(b%in_arr%r - [4.5, 5.5, 6.5]) > 1e-6)) error stop 22
+    if (any(b%in_arr%pad /= [101, 102, 103])) error stop 23
 
     v = arr(2)[1]%x
     if (v /= 200) error stop 11

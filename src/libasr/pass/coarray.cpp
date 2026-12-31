@@ -4038,13 +4038,28 @@ class PRIFInterface {
                 ASR::expr_t *step = chain[k - 1];
                 if (ASR::is_a<ASR::StructInstanceMember_t>(*step)) {
                     ASR::StructInstanceMember_t *sim = ASR::down_cast<ASR::StructInstanceMember_t>(step);
+                    if (!last_was_array_select && r.extents.empty() &&
+                            ASRUtils::is_array(ASRUtils::expr_type(base_expr))) {
+                        apply_array_step(base_expr, nullptr, 0, false, dummy_strides);
+                        dummy_strides = nullptr;
+                    }
                     ASR::symbol_t *struct_sym = ASRUtils::get_struct_sym_from_struct_expr(base_expr);
                     if (struct_sym) struct_sym = ASRUtils::symbol_get_past_external(struct_sym);
                     if (!struct_sym || !ASR::is_a<ASR::Struct_t>(*struct_sym)) {
                         throw LCompilersException("coarray lowering: cannot resolve derived type of coindexed component");
                     }
+                    ASR::Struct_t *parent_struct = ASR::down_cast<ASR::Struct_t>(struct_sym);
+                    ASR::symbol_t *member_sym = ASRUtils::symbol_get_past_external(sim->m_m);
+                    if (member_sym && ASR::is_a<ASR::Variable_t>(*member_sym)) {
+                        ASR::ttype_t *member_type = ASR::down_cast<ASR::Variable_t>(member_sym)->m_type;
+                        if (ASRUtils::is_character(*member_type) &&
+                                !ASRUtils::is_inline_character_struct_member(parent_struct, member_type)) {
+                            throw LCompilersException(
+                                "coarray lowering: non-inline character component of a coindexed derived type is not supported yet");
+                        }
+                    }
                     int64_t field_off = ASRUtils::compute_struct_member_offset(
-                        ASR::down_cast<ASR::Struct_t>(struct_sym), sim->m_m);
+                        parent_struct, sim->m_m);
                     if (field_off < 0) {
                         throw LCompilersException("coarray lowering: unsupported derived-type component in coindexed designator");
                     }

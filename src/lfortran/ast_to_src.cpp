@@ -2138,6 +2138,7 @@ public:
                 }
                 r += ")";
             }
+            append_struct_member_coargs(r, x.m_member[i]);
             r.append("%");
         }
         r.append(x.m_name);

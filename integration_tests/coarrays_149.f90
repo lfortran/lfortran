@@ -2,18 +2,20 @@
 program coarrays_149
     implicit none
     type :: inner
+        integer :: pad
         real :: r
     end type
     type :: box
         integer :: x
         integer :: y(3)
         type(inner) :: in
+        type(inner) :: in_arr(3)
     end type
     type(box), save :: b[*]
     type(box), save :: arr(2)[*]
     type(box), allocatable :: c[:]
     integer :: me, n, next, prev, v, s(2), all_y(3)
-    real :: rv
+    real :: rv, r_arr(3)
 
     me = this_image()
     n = num_images()
@@ -22,7 +24,11 @@ program coarrays_149
 
     b%x = 10 * me
     b%y = [10 * me + 1, 10 * me + 2, 10 * me + 3]
+    b%in%pad = -me
     b%in%r = real(me) + 0.5
+    b%in_arr(1)%pad = 1000 + me; b%in_arr(1)%r = real(me) + 1.25
+    b%in_arr(2)%pad = 2000 + me; b%in_arr(2)%r = real(me) + 2.25
+    b%in_arr(3)%pad = 3000 + me; b%in_arr(3)%r = real(me) + 3.25
     arr(1)%x = 100 * me + 1
     arr(2)%x = 100 * me + 2
     arr(1)%y = [me, me + 1, me + 2]
@@ -44,6 +50,8 @@ program coarrays_149
     if (any(all_y /= [10 * next + 1, 10 * next + 2, 10 * next + 3])) error stop 4
     rv = b[next]%in%r
     if (abs(rv - (real(next) + 0.5)) > 1e-6) error stop 5
+    r_arr = b[next]%in_arr%r
+    if (any(abs(r_arr - [real(next) + 1.25, real(next) + 2.25, real(next) + 3.25]) > 1e-6)) error stop 17
     v = arr(2)[next]%x
     if (v /= 100 * next + 2) error stop 6
     v = arr(2)[next]%y(3)
@@ -59,6 +67,7 @@ program coarrays_149
     b[next]%x = 700 + me
     b[next]%y(2:3) = [800 + me, 900 + me]
     b[next]%in%r = real(me) + 10.5
+    b[next]%in_arr%r = [real(me) + 11.5, real(me) + 12.5, real(me) + 13.5]
     arr(2)[next]%x = 300 + me
     arr(2)[next]%y(3) = 400 + me
     c[next]%x = 600 + me
@@ -68,6 +77,8 @@ program coarrays_149
     if (b%x /= 700 + prev) error stop 11
     if (b%y(1) /= 10 * me + 1 .or. b%y(2) /= 800 + prev .or. b%y(3) /= 900 + prev) error stop 12
     if (abs(b%in%r - (real(prev) + 10.5)) > 1e-6) error stop 13
+    if (any(abs(b%in_arr%r - [real(prev) + 11.5, real(prev) + 12.5, real(prev) + 13.5]) > 1e-6)) error stop 18
+    if (any(b%in_arr%pad /= [1000 + me, 2000 + me, 3000 + me])) error stop 19
     if (arr(2)%x /= 300 + prev) error stop 14
     if (arr(2)%y(3) /= 400 + prev) error stop 15
     if (c%x /= 600 + prev) error stop 16
