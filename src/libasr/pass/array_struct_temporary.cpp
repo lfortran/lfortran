@@ -7382,6 +7382,9 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         if( inside_where && where_assignments_in_place != nullptr &&
                 where_assignments_in_place->count(&xx.base) > 0 ) {
             add_elementwise_operations(xx.m_value, operations_read_in_place);
+            reads_target_only_in_place(al, xx.m_target, lhs_array_var,
+                xx.m_value, target_operands_read_in_place,
+                dummies_sharing_actual);
         }
         visit_expr(*xx.m_value);
         // Handle case where LHS is StructInstanceMember over an array
@@ -11619,6 +11622,12 @@ public:
     // (see is_evaluated_in_place)
     std::set<ASR::stmt_t*> assignments_in_place;
 
+    // Those whose value also reads the target itself when it is not a whole
+    // array designator, such as `f(1:n) = f(1:n) + 1`. They are evaluated in
+    // place too, but the statements of a construct are ordered as if their
+    // value were evaluated before it.
+    std::set<ASR::stmt_t*> assignments_reading_target_section;
+
     // Allocatable assignments created by save() whose allocation is deferred
     // until ReplaceExprWithTemporaryVisitor has simplified their subexpressions.
     std::set<ASR::stmt_t*> saved_allocatable_assignments;
@@ -11809,12 +11818,14 @@ private:
     // the storage of the array assignment target `target` other than at
     // the element being assigned. Only `target` itself, as a whole array
     // designator read by elementwise operations, is accessed at that
-    // element.
+    // element. With `own_value`, `expr` is the value assigned to `target`,
+    // which may also read a `target` that is not a whole array designator,
+    // such as the section `f(1:n)`, at that element.
     static bool may_access_other_elements(ASR::expr_t* expr,
-            ASR::expr_t* target) {
+            ASR::expr_t* target, bool own_value = false) {
         ASR::expr_t* x = get_past_defined_operation(
             ASRUtils::get_past_array_physical_cast(expr));
-        if( is_whole_array_designator(x) &&
+        if( (own_value || is_whole_array_designator(x)) &&
                 is_same_designator_as_target(x, target) ) {
             return false;
         }
@@ -11833,7 +11844,8 @@ private:
             }
             for( size_t i = 0; i < call->n_args; i++ ) {
                 if( call->m_args[i].m_value != nullptr &&
-                        may_access_other_elements(call->m_args[i].m_value, target) ) {
+                        may_access_other_elements(call->m_args[i].m_value, target,
+                            own_value) ) {
                     return true;
                 }
             }
@@ -11842,7 +11854,8 @@ private:
         bool other = false;
         if( ASRUtils::ElementwiseReduction::is_elementwise_operation_of(x,
                 [&](ASR::expr_t* operand) {
-                    other = other || may_access_other_elements(operand, target);
+                    other = other || may_access_other_elements(operand, target,
+                        own_value);
                     return true;
                 }, true, true) ) {
             return other;
@@ -11861,7 +11874,8 @@ private:
     // operations of its value in the loop of the construct, rather than
     // before it. The value of an assignment to a vector subscript is
     // evaluated into a temporary before the construct.
-    static bool is_evaluated_in_place(const ASR::Assignment_t& x) {
+    static bool is_evaluated_in_place(const ASR::Assignment_t& x,
+            bool own_value = false) {
         if( x.m_overloaded != nullptr || x.m_move_allocation ||
                 !ASRUtils::is_array(ASRUtils::expr_type(x.m_target)) ||
                 ASRUtils::is_simd_array(x.m_target) ||
@@ -11879,7 +11893,7 @@ private:
         return ((ASR::is_a<ASR::Var_t>(*var) &&
                 is_unaliased_variable(ASR::down_cast<ASR::Var_t>(var)->m_v)) ||
                 get_unaliased_assignment_root(x.m_target, component) != nullptr) &&
-            !may_access_other_elements(x.m_value, x.m_target);
+            !may_access_other_elements(x.m_value, x.m_target, own_value);
     }
 
     void find_assignments_in_place(ASR::stmt_t** stmts, size_t n) {
@@ -11888,9 +11902,13 @@ private:
                 ASR::Where_t* x = ASR::down_cast<ASR::Where_t>(stmts[i]);
                 find_assignments_in_place(x->m_body, x->n_body);
                 find_assignments_in_place(x->m_orelse, x->n_orelse);
-            } else if( is_array_stmt(stmts, i) && is_evaluated_in_place(
-                    *ASR::down_cast<ASR::Assignment_t>(stmts[i])) ) {
-                assignments_in_place.insert(stmts[i]);
+            } else if( is_array_stmt(stmts, i) ) {
+                ASR::Assignment_t* x = ASR::down_cast<ASR::Assignment_t>(stmts[i]);
+                if( is_evaluated_in_place(*x) ) {
+                    assignments_in_place.insert(stmts[i]);
+                } else if( is_evaluated_in_place(*x, true) ) {
+                    assignments_reading_target_section.insert(stmts[i]);
+                }
             }
         }
     }
@@ -15174,6 +15192,9 @@ void pass_array_struct_temporary(Allocator &al, ASR::TranslationUnit_t &unit,
         where_array_call_orderer.saved_allocatable_assignments);
     function_argument_copy_back.visit_TranslationUnit(unit);
     where_array_call_orderer.visit_TranslationUnit(unit);
+    where_array_call_orderer.assignments_in_place.insert(
+        where_array_call_orderer.assignments_reading_target_section.begin(),
+        where_array_call_orderer.assignments_reading_target_section.end());
     InitialiseExprWithTarget init_expr_with_target(exprs_with_target);
     init_expr_with_target.visit_TranslationUnit(unit);
     TransformVariableInitialiser a(al, exprs_with_target);

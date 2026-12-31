@@ -1773,6 +1773,11 @@ fortran = true
 pass = "array_struct_temporary,array_op"
 
 [[test]]
+filename = "array_op_where_section.f90"
+fortran = true
+pass = "array_struct_temporary"
+
+[[test]]
 filename = "array16.f90"
 run = true
 

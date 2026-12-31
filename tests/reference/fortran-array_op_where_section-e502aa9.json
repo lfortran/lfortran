@@ -1,0 +1,13 @@
+{
+    "basename": "fortran-array_op_where_section-e502aa9",
+    "cmd": "lfortran --pass=array_struct_temporary --show-fortran --no-color {infile} -o {outfile} --no-error-banner  --line=-1 --column=-1",
+    "infile": "tests/array_op_where_section.f90",
+    "infile_hash": "919ed097f381e878d9096095a733d0973066dc175f2342815ccbeb90",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "fortran-array_op_where_section-e502aa9.f90",
+    "stdout_hash": "8d9d179b929849572091f116a1f48281e83e1a77f37c69dc6a127788",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}
