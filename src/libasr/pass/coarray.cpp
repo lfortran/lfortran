@@ -2435,55 +2435,33 @@ class PRIFInterface {
         //     integer(c_int), intent(in) :: image_num
         //     type(prif_coarray_handle), intent(in) :: coarray_handle
         //     integer(c_size_t), intent(in) :: offset
-        ASR::symbol_t* get_or_create_prif_event_post_sub(const Location &loc) {
+        // With `direct_var` false, prif_event_post_indirect, which has
+        //     integer(c_intptr_t), intent(in) :: event_var_ptr
+        // in place of `coarray_handle` and `offset`.
+        ASR::symbol_t* get_or_create_prif_event_post_sub(const Location &loc,
+                bool direct_var = true) {
             SymbolTable *global_scope = unit.m_symtab;
-            std::string sym_name = get_mangled_name("prif", "prif_event_post");
+            std::string sym_name = get_mangled_name("prif",
+                direct_var ? "prif_event_post" : "prif_event_post_indirect");
             if (ASR::symbol_t *existing = global_scope->get_symbol(sym_name)) {
                 return existing;
             }
             SymbolTable *fn_symtab = al.make_new<SymbolTable>(global_scope);
             ASRUtils::ASRBuilder b(al, loc);
-            ASR::symbol_t *handle_sym = get_or_create_prif_coarray_handle_struct(loc);
 
             Vec<ASR::expr_t*> args; args.reserve(al, 6);
             args.push_back(al, b.Variable(fn_symtab, "image_num", int32,
                 ASR::intentType::In, nullptr, ASR::abiType::Source, false));
-            args.push_back(al, make_struct_var(fn_symtab, loc, "coarray_handle",
-                handle_sym, ASR::intentType::In, ASR::presenceType::Required, false));
-            args.push_back(al, b.Variable(fn_symtab, "offset", int64,
-                ASR::intentType::In, nullptr, ASR::abiType::Source, false));
-            declare_prif_status_args(fn_symtab, loc, args);
-
-            ASR::asr_t *fn = ASRUtils::make_Function_t_util(
-                al, loc, fn_symtab, s2c(al, sym_name), nullptr, 0,
-                args.p, args.n, nullptr, 0, nullptr,
-                ASR::abiType::Source, ASR::accessType::Public,
-                ASR::deftypeType::Interface,
-                s2c(al, sym_name),
-                false, false, false, false, false, nullptr, 0,
-                false, false, false, nullptr);
-            global_scope->add_symbol(sym_name, ASR::down_cast<ASR::symbol_t>(fn));
-            return ASR::down_cast<ASR::symbol_t>(fn);
-        }
-
-        // subroutine prif_event_post_indirect(image_num, event_var_ptr,
-        //                                     stat, errmsg, errmsg_alloc)
-        //     integer(c_int), intent(in) :: image_num
-        //     integer(c_intptr_t), intent(in) :: event_var_ptr
-        ASR::symbol_t* get_or_create_prif_event_post_indirect_sub(const Location &loc) {
-            SymbolTable *global_scope = unit.m_symtab;
-            std::string sym_name = get_mangled_name("prif", "prif_event_post_indirect");
-            if (ASR::symbol_t *existing = global_scope->get_symbol(sym_name)) {
-                return existing;
+            if (direct_var) {
+                ASR::symbol_t *handle_sym = get_or_create_prif_coarray_handle_struct(loc);
+                args.push_back(al, make_struct_var(fn_symtab, loc, "coarray_handle",
+                    handle_sym, ASR::intentType::In, ASR::presenceType::Required, false));
+                args.push_back(al, b.Variable(fn_symtab, "offset", int64,
+                    ASR::intentType::In, nullptr, ASR::abiType::Source, false));
+            } else {
+                args.push_back(al, b.Variable(fn_symtab, "event_var_ptr", int64,
+                    ASR::intentType::In, nullptr, ASR::abiType::Source, false));
             }
-            SymbolTable *fn_symtab = al.make_new<SymbolTable>(global_scope);
-            ASRUtils::ASRBuilder b(al, loc);
-
-            Vec<ASR::expr_t*> args; args.reserve(al, 5);
-            args.push_back(al, b.Variable(fn_symtab, "image_num", int32,
-                ASR::intentType::In, nullptr, ASR::abiType::Source, false));
-            args.push_back(al, b.Variable(fn_symtab, "event_var_ptr", int64,
-                ASR::intentType::In, nullptr, ASR::abiType::Source, false));
             declare_prif_status_args(fn_symtab, loc, args);
 
             ASR::asr_t *fn = ASRUtils::make_Function_t_util(
@@ -2594,7 +2572,7 @@ class PRIFInterface {
             } else {
                 a.m_value = get_initial_image_index_var(loc); args.push_back(al, a);
                 a.m_value = address_of(loc, event_var); args.push_back(al, a);
-                post_sub = get_or_create_prif_event_post_indirect_sub(loc);
+                post_sub = get_or_create_prif_event_post_sub(loc, /*direct_var=*/false);
             }
             ASR::expr_t *errmsg_alloc = nullptr;
             select_errmsg_arg(errmsg, errmsg_alloc);
