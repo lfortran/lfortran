@@ -15375,6 +15375,65 @@ end module sepcomp_reset_b
     std::remove("sepcomp_reset_a.mod");
 }
 
+TEST_CASE("Exporting public symbols exports intent_out_reset for module structs") {
+    const char *mod_src = R"(module export_reset_mod
+    implicit none
+    type :: t_export
+        integer :: i = 7
+    end type
+contains
+    subroutine set_i(x, v)
+        class(t_export), intent(inout) :: x
+        integer, intent(in) :: v
+        x%i = v
+    end subroutine
+end module export_reset_mod
+)";
+
+    auto find_defined_fn_substr = [](llvm::Module &m, const std::string &substr) -> llvm::Function* {
+        for (llvm::Function &f : m) {
+            if (!f.isDeclaration() && f.getName().str().find(substr) != std::string::npos) {
+                return &f;
+            }
+        }
+        return nullptr;
+    };
+
+    for (bool fast : {false, true}) {
+        CAPTURE(fast);
+        Allocator al(1024*1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.po.export_public_symbols = true;
+        co.po.fast = fast;
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "export_reset_mod.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(mod_src)));
+        LCompilers::LFortran::AST::TranslationUnit_t* ast = TRY(
+            LCompilers::LFortran::parse(al, mod_src, diagnostics, co));
+        LCompilers::ASR::TranslationUnit_t* asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *ast, diagnostics, nullptr,
+                false, co, lm));
+
+        LCompilers::LLVMEvaluator e(co);
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res =
+            LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+                e.get_target_config(), al, lpm, co, "", "", "", lm);
+        REQUIRE(res.ok);
+
+        llvm::Function *reset_fn = find_defined_fn_substr(
+            *res.result->m_m, "__module_16_export_reset_mod___libasr_intent_out_reset_t_export");
+        REQUIRE(reset_fn != nullptr);
+        CHECK(reset_fn->hasExternalLinkage());
+    }
+}
+
 TEST_CASE("intent(out) reset of a scalar array default is a loop") {
     // Each array component defaults to one value for its 1001 elements;
     // storing them one by one would take over 1000 instructions for each.
