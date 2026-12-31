@@ -19191,10 +19191,11 @@ static bool is_character_read_target(const ReadTarget *t)
     return t->type_code == 0 || t->type_code == 8;
 }
 
-// A scalar target whose type its edit descriptor `edit` cannot read, such as a
-// character item for a numeric descriptor, or a real item for I. This is an
-// error condition: it sets IOSTAT, or else ends the program.
-static bool read_target_type_mismatch(int32_t *iostat, const ReadTarget *t,
+// A scalar or array target of type `type_code`, which its edit descriptor
+// `edit` cannot read, such as a character item for a numeric descriptor, or a
+// real item for I. This is an error condition: it sets IOSTAT, or else ends the
+// program.
+static bool read_target_type_mismatch(int32_t *iostat, int32_t type_code,
         const char *edit)
 {
     if (iostat) {
@@ -19202,10 +19203,10 @@ static bool read_target_type_mismatch(int32_t *iostat, const ReadTarget *t,
         return false;
     }
     fprintf(stderr, "Runtime Error: formatted READ of %s item with %s edit descriptor\n",
-        is_character_read_target(t) ? "a character"
-            : is_formatted_read_logical(t->type_code) ? "a logical"
-            : is_formatted_read_integer(t->type_code) ? "an integer"
-            : is_formatted_read_complex(t->type_code) ? "a complex" : "a real",
+        type_code == 0 || type_code == 8 ? "a character"
+            : is_formatted_read_logical(type_code) ? "a logical"
+            : is_formatted_read_integer(type_code) ? "an integer"
+            : is_formatted_read_complex(type_code) ? "a complex" : "a real",
         edit);
     error_exit();
 }
@@ -19360,9 +19361,8 @@ static bool handle_read_A(InputSource *inputSource, va_list *args, int width, bo
             return true;
         }
         if (!is_formatted_read_numeric(arr_cont->elem_tc)) {
-            if (iostat) *iostat = 5010;
             arr_cont->active = false;
-            return false;
+            return read_target_type_mismatch(iostat, arr_cont->elem_tc, "an A");
         }
         if (!read_character_target(inputSource, width, advance_no, iostat, chunk,
                 consumed_newline, pad_no, (char*)array_read_target(arr_cont),
@@ -19424,8 +19424,7 @@ static bool handle_read_A(InputSource *inputSource, va_list *args, int width, bo
         }
         if (!start_array_read(arr_cont, is_formatted_read_numeric, type_code,
                 data_ptr, n_elems, rank, extents, strides)) {
-            if (iostat) *iostat = 5010;
-            return false;
+            return read_target_type_mismatch(iostat, type_code, "an A");
         }
         if (!read_character_target(inputSource, width, advance_no, iostat, chunk,
                 consumed_newline, pad_no, (char*)array_read_target(arr_cont),
@@ -19439,11 +19438,11 @@ static bool handle_read_A(InputSource *inputSource, va_list *args, int width, bo
 
     if (!is_character_read_target(&t)) {
         if (!is_formatted_read_numeric(t.type_code)) {
-            return read_target_type_mismatch(iostat, &t, "an A");
+            return read_target_type_mismatch(iostat, t.type_code, "an A");
         }
         size_t item_bytes = formatted_read_component_size(t.type_code);
         if (item_bytes == 0) {
-            return read_target_type_mismatch(iostat, &t, "an A");
+            return read_target_type_mismatch(iostat, t.type_code, "an A");
         }
         if (!read_character_target(inputSource, width, advance_no, iostat, chunk,
                 consumed_newline, pad_no, (char*)t.ptr, (int64_t)item_bytes, 1)) {
@@ -19487,9 +19486,8 @@ static bool handle_read_L(InputSource *inputSource, va_list *args, int width, bo
 {
     if (arr_cont->active) {
         if (arr_cont->is_char || !is_formatted_read_l_item(arr_cont->elem_tc)) {
-            if (iostat) *iostat = 5010;
             arr_cont->active = false;
-            return false;
+            return read_target_type_mismatch(iostat, arr_cont->elem_tc, "an L");
         }
         return read_logical_array_component(inputSource, width, advance_no,
             iostat, chunk, consumed_newline, pad_no, arr_cont);
@@ -19509,14 +19507,13 @@ static bool handle_read_L(InputSource *inputSource, va_list *args, int width, bo
         }
         if (!start_array_read(arr_cont, is_formatted_read_l_item, type_code,
                 data_ptr, n_elems, rank, extents, strides)) {
-            if (iostat) *iostat = 5010;
-            return false;
+            return read_target_type_mismatch(iostat, type_code, "an L");
         }
         return read_logical_array_component(inputSource, width, advance_no,
             iostat, chunk, consumed_newline, pad_no, arr_cont);
     }
     if (!is_formatted_read_l_item(t.type_code)) {
-        return read_target_type_mismatch(iostat, &t, "an L");
+        return read_target_type_mismatch(iostat, t.type_code, "an L");
     }
     int32_t type_code = t.type_code;
     void* log_ptr = t.ptr;
@@ -19578,9 +19575,8 @@ static bool handle_read_I(InputSource *inputSource, va_list *args, int width, bo
 {
     if (arr_cont->active) {
         if (arr_cont->is_char || !is_formatted_read_integer(arr_cont->elem_tc)) {
-            if (iostat) *iostat = 5010;
             arr_cont->active = false;
-            return false;
+            return read_target_type_mismatch(iostat, arr_cont->elem_tc, "an I");
         }
         return read_integer_array_component(inputSource, width, advance_no,
             iostat, chunk, consumed_newline, pad_no, blank_mode, arr_cont);
@@ -19599,14 +19595,13 @@ static bool handle_read_I(InputSource *inputSource, va_list *args, int width, bo
         }
         if (!start_array_read(arr_cont, is_formatted_read_integer, elem_tc,
                 data_ptr, n_elems, rank, extents, strides)) {
-            if (iostat) *iostat = 5010;
-            return false;
+            return read_target_type_mismatch(iostat, elem_tc, "an I");
         }
         return read_integer_array_component(inputSource, width, advance_no,
             iostat, chunk, consumed_newline, pad_no, blank_mode, arr_cont);
     }
     if (!is_formatted_read_l_item(t.type_code)) {
-        return read_target_type_mismatch(iostat, &t, "an I");
+        return read_target_type_mismatch(iostat, t.type_code, "an I");
     }
     int32_t type_code = t.type_code;
     void* int_ptr = t.ptr;
@@ -19658,9 +19653,8 @@ static bool handle_read_BOZ(InputSource *inputSource, va_list *args, int width, 
 {
     if (arr_cont->active) {
         if (arr_cont->is_char || !is_formatted_read_numeric(arr_cont->elem_tc)) {
-            if (iostat) *iostat = 5010;
             arr_cont->active = false;
-            return false;
+            return read_target_type_mismatch(iostat, arr_cont->elem_tc, "a B, O or Z");
         }
         return read_boz_array_component(inputSource, width, advance_no, iostat,
             chunk, consumed_newline, pad_no, blank_mode, base, arr_cont);
@@ -19679,14 +19673,13 @@ static bool handle_read_BOZ(InputSource *inputSource, va_list *args, int width, 
         }
         if (!start_array_read(arr_cont, is_formatted_read_numeric, elem_tc,
                 data_ptr, n_elems, rank, extents, strides)) {
-            if (iostat) *iostat = 5010;
-            return false;
+            return read_target_type_mismatch(iostat, elem_tc, "a B, O or Z");
         }
         return read_boz_array_component(inputSource, width, advance_no, iostat,
             chunk, consumed_newline, pad_no, blank_mode, base, arr_cont);
     }
     if (is_character_read_target(&t)) {
-        return read_target_type_mismatch(iostat, &t, "a B, O or Z");
+        return read_target_type_mismatch(iostat, t.type_code, "a B, O or Z");
     }
     int32_t type_code = t.type_code;
     void* int_ptr = t.ptr;
@@ -19780,9 +19773,8 @@ static bool handle_read_real(InputSource *inputSource, va_list *args, int width,
 
     if (arr_cont->active) {
         if (arr_cont->is_char || !is_formatted_read_numeric(arr_cont->elem_tc)) {
-            if (iostat) *iostat = 5010;
             arr_cont->active = false;
-            return false;
+            return read_target_type_mismatch(iostat, arr_cont->elem_tc, "an F, E, D or G");
         }
         return read_real_array_component(inputSource, read_width, advance_no,
             iostat, chunk, consumed_newline, pad_no, blank_mode, scale_factor,
@@ -19803,8 +19795,7 @@ static bool handle_read_real(InputSource *inputSource, va_list *args, int width,
         }
         if (!start_array_read(arr_cont, is_formatted_read_numeric, elem_tc,
                 data_ptr, n_elems, rank, extents, strides)) {
-            if (iostat) *iostat = 5010;
-            return false;
+            return read_target_type_mismatch(iostat, elem_tc, "an F, E, D or G");
         }
         return read_real_array_component(inputSource, read_width, advance_no,
             iostat, chunk, consumed_newline, pad_no, blank_mode, scale_factor,
@@ -19813,7 +19804,7 @@ static bool handle_read_real(InputSource *inputSource, va_list *args, int width,
 
     // Scalar path
     if (!is_formatted_read_numeric(t.type_code)) {
-        return read_target_type_mismatch(iostat, &t, "an F, E, D or G");
+        return read_target_type_mismatch(iostat, t.type_code, "an F, E, D or G");
     }
     int32_t type_code = t.type_code;
     void* real_ptr = t.ptr;
