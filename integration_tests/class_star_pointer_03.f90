@@ -1,0 +1,133 @@
+program class_star_pointer_03
+    implicit none
+
+    type :: base_t
+        integer :: x = 0
+    end type
+
+    type, extends(base_t) :: sub_t
+        integer :: y = 0
+    end type
+
+    character(2), target :: a(4)
+    character(2), target :: a2(2, 3)
+    integer, target :: iv(4)
+    type(sub_t), target :: sv(3)
+    class(*), pointer :: p(:)
+    class(*), pointer :: p2(:, :)
+    class(base_t), pointer :: bp(:)
+
+    a = ["ab", "cd", "ef", "gh"]
+
+    ! Full character array section (issue #22425)
+    p => a(:)
+    if (.not. associated(p)) error stop 1
+    if (size(p) /= 4) error stop 2
+    select type (p)
+    type is (character(len=*))
+        if (size(p) /= 4) error stop 3
+        if (len(p) /= 2) error stop 4
+        if (p(1) /= "ab" .or. p(2) /= "cd" .or. p(3) /= "ef" .or. p(4) /= "gh") error stop 5
+    class default
+        error stop 6
+    end select
+
+    ! Contiguous character sub-section
+    p => a(2:3)
+    if (size(p) /= 2) error stop 7
+    select type (p)
+    type is (character(len=*))
+        if (size(p) /= 2) error stop 8
+        if (len(p) /= 2) error stop 9
+        if (p(1) /= "cd" .or. p(2) /= "ef") error stop 10
+    class default
+        error stop 11
+    end select
+
+    ! Non-contiguous (strided) character section + writeback mutation
+    p => a(1:4:2)
+    select type (p)
+    type is (character(len=*))
+        if (size(p) /= 2) error stop 12
+        if (len(p) /= 2) error stop 13
+        if (p(1) /= "ab" .or. p(2) /= "ef") error stop 14
+        p(2) = "xy"
+    class default
+        error stop 15
+    end select
+    if (a(1) /= "ab" .or. a(2) /= "cd" .or. a(3) /= "xy" .or. a(4) /= "gh") error stop 16
+
+    ! Negative-stride character section
+    p => a(4:1:-2)
+    select type (p)
+    type is (character(len=*))
+        if (size(p) /= 2) error stop 17
+        if (len(p) /= 2) error stop 18
+        if (p(1) /= "gh" .or. p(2) /= "cd") error stop 19
+    class default
+        error stop 20
+    end select
+
+    ! Whole character array (not a section)
+    p => a
+    select type (p)
+    type is (character(len=*))
+        if (size(p) /= 4) error stop 21
+        if (len(p) /= 2) error stop 22
+        if (p(1) /= "ab" .or. p(2) /= "cd" .or. p(3) /= "xy" .or. p(4) /= "gh") error stop 23
+    class default
+        error stop 24
+    end select
+
+    ! Zero-sized character section
+    p => a(2:1)
+    select type (p)
+    type is (character(len=*))
+        if (size(p) /= 0) error stop 25
+        if (len(p) /= 2) error stop 26
+    class default
+        error stop 27
+    end select
+
+    ! 2D strided character array section
+    a2 = reshape(["11", "21", "12", "22", "13", "23"], [2, 3])
+    p2 => a2(:, 1:3:2)
+    select type (p2)
+    type is (character(len=*))
+        if (any(shape(p2) /= [2, 2])) error stop 28
+        if (len(p2) /= 2) error stop 29
+        if (p2(1, 1) /= "11" .or. p2(2, 1) /= "21") error stop 30
+        if (p2(1, 2) /= "13" .or. p2(2, 2) /= "23") error stop 31
+    class default
+        error stop 32
+    end select
+
+    ! Non-character (integer) strided section to class(*) pointer
+    iv = [10, 20, 30, 40]
+    p => iv(1:4:2)
+    select type (p)
+    type is (integer)
+        if (size(p) /= 2) error stop 33
+        if (p(1) /= 10 .or. p(2) /= 30) error stop 34
+        p(2) = 99
+    class default
+        error stop 35
+    end select
+    if (iv(3) /= 99) error stop 36
+
+    ! Derived-type strided section to class(base_t) pointer
+    sv(1) = sub_t(1, 10)
+    sv(2) = sub_t(2, 20)
+    sv(3) = sub_t(3, 30)
+    bp => sv(1:3:2)
+    select type (bp)
+    type is (sub_t)
+        if (size(bp) /= 2) error stop 37
+        if (bp(1)%x /= 1 .or. bp(1)%y /= 10) error stop 38
+        if (bp(2)%x /= 3 .or. bp(2)%y /= 30) error stop 39
+    class default
+        error stop 40
+    end select
+
+    print *, "ok"
+end program class_star_pointer_03
