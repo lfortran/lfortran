@@ -2928,6 +2928,12 @@ semantic error: Overflow in conversion from 'real(4)' to 'integer(2)'
 7941 |     parameter (k3 = [1.0, 7.0e4])  ! {Error} Overflow in conversion from 'real(4)' to 'integer(2)'
      |                     ^^^^^^^^^^^^ 
 
+semantic error: Passed object dummy argument f type does not match function argument
+    --> tests/errors/continue_compilation_1.f90:7948:9
+     |
+7948 |         procedure, pass(f) :: go => cc1_pass_go  ! {Error} Passed object dummy argument f type does not match function argument
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |
