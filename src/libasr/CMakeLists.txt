@@ -96,6 +96,7 @@ set(SRC
     pass/pass_list_expr.cpp
     pass/pass_compare.cpp
     pass/unique_symbols.cpp
+    pass/value_array_copy.cpp
     pass/intent_out_deallocate.cpp
     pass/promote_allocatable_to_nonallocatable.cpp
     pass/conditional_expr.cpp

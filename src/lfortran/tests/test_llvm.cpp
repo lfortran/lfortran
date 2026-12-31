@@ -16064,3 +16064,106 @@ end program
         CHECK(ir.find("ms@") == std::string::npos);
     }
 }
+
+TEST_CASE("FORALL inside ASSOCIATE avoids temporary when non-aliasing") {
+    auto compile_ir = [](const std::string &source) -> std::string {
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        LCompilers::FortranEvaluator e(co);
+        LCompilers::LocationManager lm;
+        {
+            LCompilers::LocationManager::FileLocations fl;
+            fl.in_filename = "input.f90";
+            lm.files.push_back(fl);
+            lm.file_ends.push_back(source.size());
+        }
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::diag::Diagnostics diagnostics;
+        auto llvm_res = e.get_llvm(source, lm, lpm, diagnostics);
+        REQUIRE(llvm_res.ok);
+        return llvm_res.result;
+    };
+
+    // Non-aliasing associate names (whole struct, component, chained) must NOT
+    // allocate FORALL temporaries.
+    const std::string non_aliasing = R"(
+module forall_assoc_no_temp
+  implicit none
+  type :: params
+    real(8), allocatable :: a(:,:)
+  end type
+contains
+  subroutine assoc_struct(p, x, t)
+    type(params), intent(in) :: p
+    real(8), intent(in) :: x
+    real(8), intent(inout) :: t(9,9)
+    integer :: i, j
+    associate (q => p)
+      forall (i=1:9, j=1:9) t(i,j) = t(i,j) + x * q%a(i,j)
+    end associate
+  end subroutine
+
+  subroutine assoc_component(p, x, t)
+    type(params), intent(in) :: p
+    real(8), intent(in) :: x
+    real(8), intent(inout) :: t(9,9)
+    integer :: i, j
+    associate (a => p%a)
+      forall (i=1:9, j=1:9) t(i,j) = t(i,j) + x * a(i,j)
+    end associate
+  end subroutine
+
+  subroutine assoc_chained(p, x, t)
+    type(params), intent(in) :: p
+    real(8), intent(in) :: x
+    real(8), intent(inout) :: t(9,9)
+    integer :: i, j
+    associate (q1 => p)
+      associate (q2 => q1)
+        forall (i=1:9, j=1:9) t(i,j) = t(i,j) + x * q2%a(i,j)
+      end associate
+    end associate
+  end subroutine
+end module
+)";
+    std::string ir_no_temp = compile_ir(non_aliasing);
+    CHECK(ir_no_temp.find("libasr_forall_") == std::string::npos);
+    CHECK(ir_no_temp.find("_lfortran_malloc") == std::string::npos);
+
+    // Aliasing associate name (shifted index) MUST still use a temporary.
+    const std::string aliasing = R"(
+module forall_assoc_temp
+  implicit none
+contains
+  subroutine assoc_alias(t)
+    real(8), intent(inout) :: t(9)
+    integer :: i
+    associate (u => t)
+      forall (i=2:9) t(i) = u(i-1)
+    end associate
+  end subroutine
+end module
+)";
+    std::string ir_temp = compile_ir(aliasing);
+    CHECK(ir_temp.find("_lfortran_malloc") != std::string::npos);
+
+    // Associate name bound to a Fortran pointer MUST still use a temporary.
+    const std::string ptr_selector = R"(
+module forall_assoc_ptr
+  implicit none
+contains
+  subroutine assoc_ptr(ptr, t)
+    real(8), pointer, intent(in) :: ptr(:)
+    real(8), intent(inout), target :: t(9)
+    integer :: i
+    associate (u => ptr)
+      forall (i=2:9) t(i) = u(i-1)
+    end associate
+  end subroutine
+end module
+)";
+    std::string ir_ptr = compile_ir(ptr_selector);
+    CHECK(ir_ptr.find("_lfortran_malloc") != std::string::npos);
+}

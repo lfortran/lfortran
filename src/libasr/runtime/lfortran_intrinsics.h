@@ -246,6 +246,7 @@ LFORTRAN_API double _lfortran_dfix(double x);
 LFORTRAN_API float _lfortran_cphase(float_complex_t x);
 LFORTRAN_API double _lfortran_zphase(double_complex_t x);
 LFORTRAN_API int _lfortran_str_compare(char *s1, int64_t s1_len, char *s2, int64_t s2_len);
+LFORTRAN_API int _lfortran_str_compare_kind(char *s1, int64_t s1_len, char *s2, int64_t s2_len, int32_t kind);
 LFORTRAN_API int _lfortran_str_compare_c(const char *s1, const char *s2);
 LFORTRAN_API char* _lfortran_float_to_str8_alloc(lfortran_allocator_t* al, double num);
 LFORTRAN_API char* _lfortran_float_to_str4_alloc(lfortran_allocator_t* al, float num);
@@ -718,6 +719,15 @@ LFORTRAN_API void _lfortran_ieee_next_afterq(const void *x, const void *y,
                                              void *r);
 LFORTRAN_API void _lfortran_ieee_next_after10(const void *x, const void *y,
                                               void *r);
+LFORTRAN_API int32_t _lfortran_ieee_get_rounding_mode(void);
+LFORTRAN_API void _lfortran_ieee_set_rounding_mode(int32_t mode);
+LFORTRAN_API int32_t _lfortran_ieee_support_rounding(int32_t mode);
+LFORTRAN_API int32_t _lfortran_ieee_get_halting_mode(int32_t flag);
+LFORTRAN_API void _lfortran_ieee_set_halting_mode(int32_t flag, int32_t halting);
+LFORTRAN_API int32_t _lfortran_ieee_support_halting(int32_t flag);
+LFORTRAN_API int32_t _lfortran_ieee_get_flag(int32_t flag);
+LFORTRAN_API void _lfortran_ieee_set_flag(int32_t flag, int32_t value);
+LFORTRAN_API int32_t _lfortran_ieee_support_flag(int32_t flag);
 
 // Copy-in/copy-out helpers for passing a non-contiguous assumed-type
 // (type(*)) array descriptor to an assumed-size type(*) buf(*) dummy.

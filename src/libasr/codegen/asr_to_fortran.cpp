@@ -1428,9 +1428,8 @@ public:
         }
         bool old_in_struct_member_declaration = in_struct_member_declaration;
         in_struct_member_declaration = true;
-        std::vector<std::string> var_order = ASRUtils::determine_variable_declaration_order(x.m_symtab);
-        for (auto &item : var_order) {
-            ASR::symbol_t* var_sym = x.m_symtab->get_symbol(item);
+        for (size_t i = 0; i < x.n_members; i++) {
+            ASR::symbol_t* var_sym = x.m_symtab->get_symbol(x.m_members[i]);
             if (is_a<ASR::Variable_t>(*var_sym)) {
                 visit_symbol(*var_sym);
                 r += src;
@@ -3122,6 +3121,7 @@ public:
             SET_INTRINSIC_SUBROUTINE_NAME(CoMin, "co_min")
             SET_INTRINSIC_SUBROUTINE_NAME(AtomicDefine, "atomic_define")
             SET_INTRINSIC_SUBROUTINE_NAME(AtomicRef, "atomic_ref")
+            SET_INTRINSIC_SUBROUTINE_NAME(EventQuery, "event_query")
             SET_INTRINSIC_SUBROUTINE_NAME(Tokenize, "tokenize")
             default : {
                 throw LCompilersException("IntrinsicImpureSubroutine: `"
@@ -3401,16 +3401,43 @@ public:
         src = r;
     }
 
+    // A component without a value is zero, blank or not associated. One of a
+    // derived type is left out, and the components after it are named.
     void visit_StructConstant(const ASR::StructConstant_t &x) {
-        std::string r = ASRUtils::symbol_name(x.m_dt_sym);
-        r += "(";
-        for(size_t i = 0; i < x.n_args; i++) {
-            visit_expr(*x.m_args[i].m_value);
-            r += src;
-            if (i < x.n_args - 1) r += ", ";
+        std::vector<ASR::symbol_t*> members;
+        for (ASR::Struct_t *type = ASR::down_cast<ASR::Struct_t>(
+                ASRUtils::symbol_get_past_external(x.m_dt_sym)); type != nullptr;
+                type = ASRUtils::get_struct_parent(type)) {
+            for (size_t i = 0; i < type->n_members; i++) {
+                members.insert(members.begin() + i,
+                    type->m_symtab->get_symbol(type->m_members[i]));
+            }
         }
-        r += ")";
-        src = r;
+        LCOMPILERS_ASSERT(members.size() == x.n_args);
+        std::string r;
+        bool named = false;
+        for (size_t i = 0; i < x.n_args; i++) {
+            ASR::ttype_t *type = ASRUtils::symbol_type(members[i]);
+            if (x.m_args[i].m_value != nullptr) {
+                visit_expr(*x.m_args[i].m_value);
+            } else if (ASRUtils::is_allocatable_or_pointer(type)) {
+                src = "null()";
+            } else if (ASRUtils::is_logical(*type)) {
+                src = ".false.";
+            } else if (ASRUtils::is_character(*type)) {
+                src = "''";
+            } else if (ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(type))) {
+                named = true;
+                continue;
+            } else {
+                src = "0";
+            }
+            if (!r.empty()) r += ", ";
+            if (named) r += std::string(ASRUtils::symbol_name(members[i])) + " = ";
+            r += src;
+        }
+        src = std::string(ASRUtils::symbol_name(x.m_dt_sym)) + "(" + r + ")";
+        last_expr_precedence = Precedence::Ext;
     }
 
     // void visit_EnumConstructor(const ASR::EnumConstructor_t &x) {}

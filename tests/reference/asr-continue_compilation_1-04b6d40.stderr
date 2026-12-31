@@ -2892,6 +2892,48 @@ semantic error: Private namelist `nml_pub` cannot be imported
 7816 |     use cc1_priv_nml_reexport_default, only: nml_pub  ! {Error} Private namelist `nml_pub` cannot be imported
      |                                              ^^^^^^^ 
 
+semantic error: Expected initialization expression for kind
+    --> tests/errors/continue_compilation_1.f90:7927:11
+     |
+7927 | character(kind=*) function cc1_prefix_only_kind_star()  ! {Error} Expected initialization expression for kind
+     |           ^^^^^^ 
+
+semantic error: kind 3 is not supported for character, only 1 and 4 are
+    --> tests/errors/continue_compilation_1.f90:7931:11
+     |
+7931 | character(kind=3) function cc1_prefix_kind_3()  ! {Error} kind 3 is not supported for character, only 1 and 4 are
+     |           ^^^^^^ 
+
+semantic error: Overflow in conversion from 'real(4)' to 'integer(1)'
+    --> tests/errors/continue_compilation_1.f90:7937:38
+     |
+7937 |     integer(1), parameter :: k1(2) = [300.5, 1.0]  ! {Error} Overflow in conversion from 'real(4)' to 'integer(1)'
+     |                                      ^^^^^^^^^^^^ 
+
+semantic error: Overflow in conversion from 'complex(4)' to 'integer(4)'
+    --> tests/errors/continue_compilation_1.f90:7938:30
+     |
+7938 |     integer, save :: k4(2) = [(1.0e10, 0.0), (1.0, 2.0)]  ! {Error} Overflow in conversion from 'complex(4)' to 'integer(4)'
+     |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: Assuming implicit save attribute for variable declaration [--warnings=implicit-save]
+    --> tests/errors/continue_compilation_1.f90:7939:19
+     |
+7939 |     integer(2) :: k2(2) = [32767.5, -32768.5]
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: add explicit save attribute or parameter attribute or initialize in a separate statement
+
+semantic error: Overflow in conversion from 'real(4)' to 'integer(2)'
+    --> tests/errors/continue_compilation_1.f90:7941:21
+     |
+7941 |     parameter (k3 = [1.0, 7.0e4])  ! {Error} Overflow in conversion from 'real(4)' to 'integer(2)'
+     |                     ^^^^^^^^^^^^ 
+
+semantic error: Passed object dummy argument f type does not match function argument
+    --> tests/errors/continue_compilation_1.f90:7948:9
+     |
+7948 |         procedure, pass(f) :: go => cc1_pass_go  ! {Error} Passed object dummy argument f type does not match function argument
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |
@@ -9437,6 +9479,66 @@ semantic error: no specific procedure of the generic 'cc1_unmerged' matches the 
      |
 7866 |     print *, cc1_unmerged(1)  ! {Error} no specific procedure of the generic 'cc1_unmerged' matches the arguments
      |              ^^^^^^^^^^^^^^^ 
+
+semantic error: `exit` statements cannot leave a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:7879:25
+     |
+7879 |             if (i == 2) exit st  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+     |                         ^^^^^^^ 
+
+semantic error: `exit` statements cannot leave a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:7884:25
+     |
+7884 |             if (i == 2) exit bl  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+     |                         ^^^^^^^ 
+
+semantic error: `exit` statements cannot leave a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:7889:25
+     |
+7889 |             if (i == 2) exit co  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+     |                         ^^^^^^^ 
+
+semantic error: `exit` statements cannot leave a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:7895:25
+     |
+7895 |             if (i == 2) exit ca  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+     |                         ^^^^^^^ 
+
+semantic error: `exit` statements cannot leave a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:7900:25
+     |
+7900 |             if (i == 2) exit lo  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+     |                         ^^^^^^^ 
+
+semantic error: `exit` statements cannot leave a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:7904:21
+     |
+7904 |         if (i == 2) exit dc  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+     |                     ^^^^^^^ 
+
+semantic error: `exit` statements cannot leave a `do concurrent` loop
+    --> tests/errors/continue_compilation_1.f90:7906:25
+     |
+7906 |             if (j == 2) exit dc  ! {Error} `exit` statements cannot leave a `do concurrent` loop
+     |                         ^^^^^^^ 
+
+semantic error: a character component of an element of an array component of an array is not supported yet as a selector in ASSOCIATE
+    --> tests/errors/continue_compilation_1.f90:7922:21
+     |
+7922 |     associate (q => w%a(2)%c)  ! {Error} a character component of an element of an array component of an array is not supported yet as a selector in ASSOCIATE
+     |                     ^^^^^^^^ 
+
+semantic error: array mold of `transfer` must not have a storage size of zero when the source has a storage size greater than zero
+    --> tests/errors/continue_compilation_1.f90:7966:33
+     |
+7966 |     print *, size(transfer(1.0, e))  ! {Error} array mold of `transfer` must not have a storage size of zero when the source has a storage size greater than zero
+     |                                 ^ 
+
+semantic error: array mold of `transfer` must not have a storage size of zero when the source has a storage size greater than zero
+    --> tests/errors/continue_compilation_1.f90:7967:36
+     |
+7967 |     print *, size(transfer([1, 2], e, 2))  ! {Error} array mold of `transfer` must not have a storage size of zero when the source has a storage size greater than zero
+     |                                    ^ 
 
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9

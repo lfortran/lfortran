@@ -2622,6 +2622,7 @@ public:
         {"co_broadcast", IntrinsicSignature({"a", "source_image", "stat", "errmsg"}, 2, 4)},
         {"atomic_define", IntrinsicSignature({"atom", "value", "stat"}, 2, 3)},
         {"atomic_ref", IntrinsicSignature({"value", "atom", "stat"}, 2, 3)},
+        {"event_query", IntrinsicSignature({"event", "count", "stat"}, 2, 3)},
         {"move_alloc", IntrinsicSignature({"from", "to", "stat", "errmsg"}, 2, 4)},
         {"mvbits", IntrinsicSignature({"from", "frompos", "len", "to", "topos"}, 5, 5)},
         {"modulo", IntrinsicSignature({"a", "p"}, 2, 2)},
@@ -4480,6 +4481,26 @@ public:
                 return;
             }
         }
+    }
+
+    // Reports an error if `init_expr`, the initial value of a declaration, is
+    // the conversion of a constant array with an element that is not
+    // representable in the integer type
+    void check_array_conversion_overflow(ASR::expr_t *init_expr) {
+        if (!ImplicitCastRules::is_overflowing_array_cast(al, init_expr)) {
+            return;
+        }
+        ASR::expr_t *arg = ASR::down_cast<ASR::Cast_t>(init_expr)->m_arg;
+        diag.add(Diagnostic(
+            "Overflow in conversion from '" +
+            ASRUtils::type_to_str_fortran_symbol(
+                ASRUtils::extract_type(ASRUtils::expr_type(arg)), nullptr, true) +
+            "' to '" + ASRUtils::type_to_str_fortran_symbol(
+                ASRUtils::extract_type(ASRUtils::expr_type(init_expr)), nullptr, true) + "'",
+            Level::Error, Stage::Semantic, {
+                Label("", {arg->base.loc})
+            }));
+        throw SemanticAbort();
     }
 
     static bool is_valid_fortran_identifier(const std::string &name) {
@@ -14478,6 +14499,7 @@ public:
                                                     if (ASRUtils::expr_value(init_val)) {
                                                         ImplicitCastRules::set_converted_value(al, x.base.base.loc,
                                                             &init_val, ASRUtils::expr_type(init_val), v->m_type, diag);
+                                                        check_array_conversion_overflow(init_val);
                                                     }
                                                 }
                                                 v->m_symbolic_value = init_val;
@@ -18571,6 +18593,7 @@ public:
                         }
                         ImplicitCastRules::set_converted_value(al, x.base.base.loc, &init_expr, init_type, type, diag);
                         LCOMPILERS_ASSERT(init_expr != nullptr);
+                        check_array_conversion_overflow(init_expr);
                         if (!check_and_cast_proc_ptr_initializer(type,
                                 type_declaration, init_expr, init_type)) {
                             throw SemanticAbort();
@@ -29798,6 +29821,17 @@ public:
                                 Level::Error, Stage::Semantic, {Label("", {size->base.loc})}));
             throw SemanticAbort();
         }
+        if( ASRUtils::is_array(mold_type) &&
+                ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(mold_type)) &&
+                ASRUtils::get_expr_element_byte_size(mold) == 0 &&
+                ASRUtils::get_expr_element_byte_size(source) > 0 &&
+                (!ASRUtils::is_array(ASRUtils::expr_type(source)) ||
+                    ASRUtils::get_fixed_size_of_array(ASRUtils::expr_type(source)) > 0) ) {
+            diag.add(Diagnostic("array mold of `transfer` must not have a storage size "
+                                "of zero when the source has a storage size greater than zero",
+                                Level::Error, Stage::Semantic, {Label("", {mold->base.loc})}));
+            throw SemanticAbort();
+        }
         Vec<ASR::dimension_t> new_dims;
         new_dims.reserve(al, 1);
         if( size ) {
@@ -29819,7 +29853,7 @@ public:
                 int64_t src_bytes = src_is_poly ? -1 : ASRUtils::get_type_byte_size(src_elem);
                 if( !src_is_poly && ASR::is_a<ASR::StructType_t>(*src_elem) ) {
                     int64_t struct_bytes = ASRUtils::get_struct_expr_byte_size(source);
-                    if( struct_bytes > 0 ) {
+                    if( struct_bytes >= 0 ) {
                         src_bytes = struct_bytes;
                     }
                 }
@@ -29842,7 +29876,7 @@ public:
                 ASR::expr_t* src_len_expr = nullptr;
                 // If compile time size known, assign mold for better memory usage
                 // Else, mold-size is set to default(64) for runtime-sized sources or dynamically calculated
-                if( ASRUtils::is_array(src_type) ) {
+                if( ASRUtils::is_array(src_type) && src_bytes != 0 ) {
                     int64_t n_elem = ASRUtils::get_fixed_size_of_array(src_type);
                     if( n_elem > 0 && src_bytes > 0 ) {
                         src_bytes = n_elem * src_bytes;
@@ -29921,7 +29955,8 @@ public:
                 ASR::ttype_t* mold_elem = ASRUtils::extract_type(mold_type);
                 if( src_bytes >= 0 && mold_bytes > 0 ) {
                     result_size = (src_bytes + mold_bytes - 1) / mold_bytes;
-                } else if( src_bytes == 0 && ASR::is_a<ASR::String_t>(*src_elem) ) {
+                } else if( src_bytes == 0 || (mold_bytes == 0 &&
+                           ASR::is_a<ASR::StructType_t>(*mold_elem)) ) {
                     result_size = 0;
                 } else if( (src_bytes >= 0 || src_len_expr) &&
                            (mold_bytes > 0 || (mold_bytes < 0 &&
@@ -31084,7 +31119,7 @@ public:
     void is_coarray_or_atomic(std::string intrinsic_name, const Location& loc){
         std::vector<std::string> coarray_intrinsics, atomic_intrinsics;
         coarray_intrinsics = {"co_reduce", "failed_images",
-            "image_status", "stopped_images", "event_query"};
+            "image_status", "stopped_images"};
         atomic_intrinsics = {"atomic_add", "atomic_and", "atomic_cas", "atomic_define", "atomic_fetch_add", "atomic_fetch_and",
             "atomic_fetch_or", "atomic_fetch_xor", "atomic_or", "atomic_ref", "atomic_xor"};
         if (std::find(coarray_intrinsics.begin(), coarray_intrinsics.end(), intrinsic_name) != coarray_intrinsics.end()) {

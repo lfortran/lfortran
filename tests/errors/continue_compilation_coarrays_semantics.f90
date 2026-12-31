@@ -81,4 +81,21 @@ program continue_compilation_coarrays_semantics
         type(notify_type) :: not_coarray_n
         type(lock_type) :: not_coarray_l
     end block
+
+    ! event_query
+    block
+        integer :: c
+        integer(2) :: c2
+        integer(1) :: s1
+        ! the event argument is not of type event_type
+        call event_query(i, c)
+        ! the event argument is coindexed
+        call event_query(ev[1], c)
+        ! the kind of count is smaller than default integer
+        call event_query(ev, c2)
+        ! stat is coindexed
+        call event_query(ev, c, i[1])
+        ! the decimal exponent range of stat is below four
+        call event_query(ev, c, s1)
+    end block
 end program

@@ -3466,20 +3466,25 @@ public:
 
     llvm::Value* lfortran_str_cmp(
         llvm::Value* left_arg, llvm::Value* left_arg_len,
-        llvm::Value* right_arg, llvm::Value* right_arg_len)
+        llvm::Value* right_arg, llvm::Value* right_arg_len, int kind=1)
     {
         std::string runtime_func_name = "_lfortran_str_compare";
+        std::vector<llvm::Type*> arg_types = {
+            character_type, llvm_utils->i64,
+            character_type, llvm_utils->i64};
+        std::vector<llvm::Value*> args = {left_arg, left_arg_len, right_arg, right_arg_len};
+        if (kind != 1) {
+            runtime_func_name = "_lfortran_str_compare_kind";
+            arg_types.push_back(llvm_utils->i32);
+            args.push_back(llvm::ConstantInt::get(llvm_utils->i32, kind));
+        }
         llvm::Function *fn = LLVM::get_or_declare_function(*module, runtime_func_name,
-                llvm_utils->i32, {
-                    character_type, llvm_utils->i64,
-                    character_type, llvm_utils->i64
-                });
+                llvm_utils->i32, arg_types);
         fn->setOnlyReadsMemory();
         fn->setDoesNotThrow();
 #if LLVM_VERSION_MAJOR >= 9
         fn->addFnAttr(llvm::Attribute::WillReturn);
 #endif
-        std::vector<llvm::Value*> args = {left_arg, left_arg_len, right_arg, right_arg_len};
         return builder->CreateCall(fn, args);
     }
 
@@ -15374,6 +15379,16 @@ public:
         }
         for (llvm::Function &fn: *module) {
             if (fn.isDeclaration()) continue;
+            if (fn.hasFnAttribute(llvm::Attribute::OptimizeNone)) {
+                for (llvm::BasicBlock &bb : fn) {
+                    for (llvm::Instruction &inst : bb) {
+                        if (llvm::isa<llvm::FPMathOperator>(&inst)) {
+                            inst.setFastMathFlags(llvm::FastMathFlags());
+                        }
+                    }
+                }
+                continue;
+            }
             fn.addFnAttr("no-nans-fp-math", "true");
             fn.addFnAttr("no-infs-fp-math", "true");
             fn.addFnAttr("no-signed-zeros-fp-math", "true");
@@ -15732,84 +15747,6 @@ public:
         // The host variables are bound before any declaration is evaluated,
         // since a declaration may depend on them.
         bind_host_associated_variables(x);
-    }
-
-    // Array dummy arguments with the VALUE attribute. This runs after all
-    // arguments have been registered in llvm_symtab and the locals
-    // initialized on entry have been set (setup_entry_values), so that
-    // variable-size dimension lengths can be evaluated. This emits a local
-    // buffer and memcpy of the caller's data so callee modifications do not
-    // affect the caller. Supports both fixed-size and runtime-size
-    // PointerArray (explicit-shape) arguments.
-    void copy_value_array_args(const ASR::Function_t &x) {
-        for (size_t i = 0; i < x.n_args; i++) {
-            ASR::symbol_t* sym = ASRUtils::symbol_get_past_external(
-                ASR::down_cast<ASR::Var_t>(x.m_args[i])->m_v);
-            if (!ASR::is_a<ASR::Variable_t>(*sym)) continue;
-            ASR::Variable_t* arg = ASR::down_cast<ASR::Variable_t>(sym);
-            if (!arg->m_value_attr) continue;
-            if (ASRUtils::get_FunctionType(x)->m_abi == ASR::abiType::BindC) continue;
-            if (ASR::is_a<ASR::CPtr_t>(*arg->m_type)) continue;
-            if (!ASRUtils::is_array(arg->m_type)) continue;
-            ASR::Array_t* array_t = ASR::down_cast<ASR::Array_t>(
-                ASRUtils::type_get_past_allocatable_pointer(arg->m_type));
-            if (array_t->m_physical_type != ASR::array_physical_typeType::PointerArray) continue;
-            uint64_t h = get_hash((ASR::asr_t*)arg);
-            if (llvm_symtab.find(h) == llvm_symtab.end()) continue;
-            llvm::Value* current_ptr = llvm_symtab[h];
-            if (!current_ptr->getType()->isPointerTy()) continue;
-            llvm::Type* el_type = llvm_utils->get_el_type(
-                nullptr, array_t->m_type, module.get());
-            uint64_t el_size_bytes = module->getDataLayout().getTypeAllocSize(el_type);
-            std::string name = std::string(arg->m_name) + "_value";
-            if (ASRUtils::is_fixed_size_array(array_t->m_dims, array_t->n_dims)) {
-                int64_t size = ASRUtils::get_fixed_size_of_array(
-                    array_t->m_dims, array_t->n_dims);
-                llvm::Type* arr_type = llvm::ArrayType::get(el_type, size);
-                llvm::Value* local_copy_arr = builder->CreateAlloca(
-                    arr_type, nullptr, name);
-                uint64_t total_bytes = el_size_bytes * (uint64_t)size;
-                builder->CreateMemCpy(
-                    local_copy_arr, llvm::MaybeAlign(),
-                    current_ptr, llvm::MaybeAlign(),
-                    total_bytes);
-                llvm::Value* zero = llvm::ConstantInt::get(
-                    context, llvm::APInt(32, 0));
-                llvm::Value* data_ptr = llvm_utils->CreateInBoundsGEP2(
-                    arr_type, local_copy_arr, {zero, zero});
-                llvm_symtab[h] = data_ptr;
-            } else {
-                // Runtime-size array: compute total element count from m_dims.
-                llvm::Type* i64_ty = llvm::Type::getInt64Ty(context);
-                llvm::Value* num_elements = llvm::ConstantInt::get(i64_ty, 1);
-                int64_t ptr_loads_copy = ptr_loads;
-                for (size_t d = 0; d < array_t->n_dims; d++) {
-                    ASR::expr_t* m_length = array_t->m_dims[d].m_length;
-                    if (m_length == nullptr) {
-                        num_elements = nullptr;
-                        break;
-                    }
-                    ptr_loads = 2 - !LLVM::is_llvm_pointer(
-                        *ASRUtils::expr_type(m_length));
-                    this->visit_expr_wrapper(m_length, true);
-                    llvm::Value* dim_len = tmp;
-                    dim_len = builder->CreateSExtOrTrunc(dim_len, i64_ty);
-                    num_elements = builder->CreateMul(num_elements, dim_len);
-                }
-                ptr_loads = ptr_loads_copy;
-                if (num_elements == nullptr) continue;
-                llvm::Value* local_copy = builder->CreateAlloca(
-                    el_type, num_elements, name);
-                llvm::Value* total_bytes = builder->CreateMul(
-                    num_elements,
-                    llvm::ConstantInt::get(i64_ty, el_size_bytes));
-                builder->CreateMemCpy(
-                    local_copy, llvm::MaybeAlign(),
-                    current_ptr, llvm::MaybeAlign(),
-                    total_bytes);
-                llvm_symtab[h] = local_copy;
-            }
-        }
     }
 
     template <typename T>
@@ -17273,7 +17210,6 @@ public:
 
         setup_bindc_string_descriptor_dummies(x);
         setup_entry_values(x);
-        copy_value_array_args(x);
 
         for( auto& sym: x.m_symtab->get_scope() ) {
             if( !ASR::is_a<ASR::Variable_t>(*sym.second) ) {
@@ -25060,7 +24996,8 @@ public:
             phi->addIncoming(slow_res, slow_bb);
             tmp = phi;
         } else {
-            tmp = lfortran_str_cmp(left, left_len, right, right_len);
+            // Semantics makes sure that both sides have the same kind
+            tmp = lfortran_str_cmp(left, left_len, right, right_len, left_str->m_kind);
         }
         switch (x.m_op) {
             case (ASR::cmpopType::Eq) : {
@@ -39941,6 +39878,30 @@ public:
     void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
         DeallocateStringsScope _scope(this);
         if (compiler_options.emit_debug_info) debug_emit_loc(x);
+        if (compiler_options.po.fast
+                || compiler_options.po.opt_level != OptLevel::O0) {
+            const ASR::symbol_t *callee_sym = ASRUtils::symbol_get_past_external(x.m_name);
+            if (callee_sym && ASRUtils::is_intrinsic_symbol(callee_sym)
+                    && ASR::is_a<ASR::Function_t>(*callee_sym)) {
+                const char *fn_name = ASR::down_cast<ASR::Function_t>(callee_sym)->m_name;
+                if (std::strcmp(fn_name, "ieee_set_rounding_mode") == 0
+                        || std::strcmp(fn_name, "ieee_get_flag") == 0
+                        || std::strcmp(fn_name, "ieee_set_flag") == 0
+                        || std::strcmp(fn_name, "ieee_set_modes") == 0
+                        || std::strcmp(fn_name, "ieee_get_status") == 0
+                        || std::strcmp(fn_name, "ieee_set_status") == 0) {
+                    if (llvm::BasicBlock *bb = builder->GetInsertBlock()) {
+                        if (llvm::Function *caller = bb->getParent()) {
+                            caller->removeFnAttr(llvm::Attribute::AlwaysInline);
+                            caller->removeFnAttr(llvm::Attribute::OptimizeForSize);
+                            caller->removeFnAttr(llvm::Attribute::MinSize);
+                            caller->addFnAttr(llvm::Attribute::NoInline);
+                            caller->addFnAttr(llvm::Attribute::OptimizeNone);
+                        }
+                    }
+                }
+            }
+        }
         if( ASRUtils::is_intrinsic_optimization(x.m_name) ) {
             ASR::Function_t* routine = ASR::down_cast<ASR::Function_t>(
                         ASRUtils::symbol_get_past_external(x.m_name));
