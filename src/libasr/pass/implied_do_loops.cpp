@@ -3945,7 +3945,7 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
         ASR::expr_t* read_value_before(ASR::expr_t* x, ASR::ttype_t* type,
                 std::vector<ASR::stmt_t*>& stmts) {
             ASRUtils::ASRBuilder b(al, x->base.loc);
-            int64_t value;
+            int64_t value = 0;
             if (ASRUtils::extract_value(ASRUtils::expr_value(x), value)) {
                 return b.i_t(value, type);
             }
