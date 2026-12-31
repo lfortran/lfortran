@@ -125,7 +125,8 @@ declare void @_lfortran_strcpy_alloc(i8*, i8**, i64*, i8, i8, i8*, i64, i32)
 
 declare i8* @_lfortran_get_default_allocator()
 
-define internal void @_lfortran_global_struct_members_setup() {
+; Function Attrs: noinline
+define internal void @_lfortran_global_struct_members_setup() #0 {
 .entry:
   %0 = call i8* @_lfortran_get_default_allocator()
   %i = alloca i32, align 4
@@ -194,7 +195,7 @@ ifcont4:                                          ; preds = %else3, %then2
   br label %ifcont6
 
 else5:                                            ; preds = %loop.body
-  call void @_lfortran_strcpy_alloc(i8* %0, i8** %12, i64* %13, i8 0, i8 0, i8* %14, i64 3, i32 1) #2
+  call void @_lfortran_strcpy_alloc(i8* %0, i8** %12, i64* %13, i8 0, i8 0, i8* %14, i64 3, i32 1) #3
   br label %ifcont6
 
 ifcont6:                                          ; preds = %else5, %ifcont4
@@ -213,11 +214,12 @@ members_set_up:                                   ; preds = %.entry, %loop.end
 declare i8* @_lfortran_malloc_alloc(i8*, i64)
 
 ; Function Attrs: argmemonly nounwind willreturn
-declare void @llvm.memmove.p0i8.p0i8.i64(i8* nocapture, i8* nocapture readonly, i64, i1 immarg) #0
+declare void @llvm.memmove.p0i8.p0i8.i64(i8* nocapture, i8* nocapture readonly, i64, i1 immarg) #1
 
 ; Function Attrs: argmemonly nounwind willreturn writeonly
-declare void @llvm.memset.p0i8.i64(i8* nocapture writeonly, i8, i64, i1 immarg) #1
+declare void @llvm.memset.p0i8.i64(i8* nocapture writeonly, i8, i64, i1 immarg) #2
 
-attributes #0 = { argmemonly nounwind willreturn }
-attributes #1 = { argmemonly nounwind willreturn writeonly }
-attributes #2 = { cold }
+attributes #0 = { noinline }
+attributes #1 = { argmemonly nounwind willreturn }
+attributes #2 = { argmemonly nounwind willreturn writeonly }
+attributes #3 = { cold }

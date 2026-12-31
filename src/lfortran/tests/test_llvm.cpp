@@ -5210,31 +5210,39 @@ program p
     print *, n, v, scalar%k, array(2)%k
 end program
 )";
-    CompilerOptions cu;
-    cu.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
-    FortranEvaluator e(cu);
-    LCompilers::LocationManager lm;
-    LCompilers::LocationManager::FileLocations fl;
-    fl.in_filename = "input";
-    lm.files.push_back(fl);
-    lm.file_ends.push_back(LCompilers::LFortran::source_offset(code.size()));
-    LCompilers::PassManager lpm;
-    lpm.use_default_passes();
-    LCompilers::diag::Diagnostics diagnostics;
-    LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res
-        = e.get_llvm2(code, lm, lpm, diagnostics);
-    REQUIRE(res.ok);
-    llvm::Function *main = res.result->m_m->getFunction("main");
-    REQUIRE(main != nullptr);
-    int allocas = 0;
-    for (llvm::BasicBlock &block : *main) {
-        for (llvm::Instruction &instruction : block) {
-            if (!llvm::isa<llvm::AllocaInst>(instruction)) continue;
-            CHECK(&block == &main->getEntryBlock());
-            allocas++;
+    for (bool fast : {false, true}) {
+        CAPTURE(fast);
+        CompilerOptions cu;
+        cu.po.fast = fast;
+        cu.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        FortranEvaluator e(cu);
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "input";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(code.size()));
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::diag::Diagnostics diagnostics;
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res
+            = e.get_llvm2(code, lm, lpm, diagnostics);
+        REQUIRE(res.ok);
+        llvm::Function *setup = res.result->m_m->getFunction(
+            "_lfortran_global_struct_members_setup");
+        REQUIRE(setup != nullptr);
+        CHECK(setup->hasFnAttribute(llvm::Attribute::NoInline));
+        llvm::Function *main = res.result->m_m->getFunction("main");
+        REQUIRE(main != nullptr);
+        int allocas = 0;
+        for (llvm::BasicBlock &block : *main) {
+            for (llvm::Instruction &instruction : block) {
+                if (!llvm::isa<llvm::AllocaInst>(instruction)) continue;
+                CHECK(&block == &main->getEntryBlock());
+                allocas++;
+            }
         }
+        CHECK(allocas >= 2);
     }
-    CHECK(allocas >= 2);
 }
 
 TEST_CASE("Submodule startup initializers mangle '@' out of LLVM symbol names") {

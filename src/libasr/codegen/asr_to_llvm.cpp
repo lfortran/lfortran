@@ -4301,6 +4301,9 @@ public:
         llvm::Function *F = llvm::Function::Create(function_type,
             llvm::Function::InternalLinkage, "_lfortran_global_struct_members_setup",
             module.get());
+        // Inlined into the entry block of main(), its branch would move
+        // the allocas after it out of that block.
+        F->addFnAttr(llvm::Attribute::NoInline);
         builder->SetInsertPoint(llvm::BasicBlock::Create(context, ".entry", F));
         builder->SetCurrentDebugLocation(nullptr);
         emit_global_struct_members_setup();
