@@ -155,9 +155,12 @@ ASR::Function_t *select_final_procedure(ASR::Struct_t *st, int rank) {
 //   (`deftype == Implementation`) to avoid changing their internal ownership
 //   conventions.
 //
-// - A scalar polymorphic dummy is cleaned up and default-initialized
-//   according to its dynamic type, by calling a binding that every derived
-//   type gets for it (add_reset_bindings).
+// - A polymorphic dummy is cleaned up and default-initialized according to
+//   its dynamic type, by calling a binding that every derived type gets for
+//   it (add_reset_bindings). An array dummy calls it for every element.
+//
+// - The final subroutines that apply to a polymorphic array dummy itself, not
+//   to components of its elements, are not called yet (#14078).
 class IntentOutDeallocateVisitor : public ASR::BaseWalkVisitor<IntentOutDeallocateVisitor>
 {
     Allocator &al;
@@ -236,6 +239,21 @@ class IntentOutDeallocateVisitor : public ASR::BaseWalkVisitor<IntentOutDealloca
             s = ASR::down_cast<ASR::Struct_t>(parent);
         }
         return true;
+    }
+
+    // Whether `st` or an ancestor has a final subroutine that can apply to an
+    // array of the type: one with an array dummy argument or an elemental one.
+    static bool struct_hierarchy_has_array_finalizer(ASR::Struct_t* st) {
+        constexpr int max_rank = 15; // F2018 5.4.6
+        while (st != nullptr) {
+            for (int rank = 1; rank <= max_rank; rank++) {
+                if (select_final_procedure(st, rank) != nullptr) return true;
+            }
+            if (st->m_parent == nullptr) return false;
+            st = ASR::down_cast<ASR::Struct_t>(
+                ASRUtils::symbol_get_past_external(st->m_parent));
+        }
+        return false;
     }
 
     static bool struct_hierarchy_has_finalizer(ASR::Struct_t* st) {
@@ -1103,6 +1121,71 @@ class IntentOutDeallocateVisitor : public ASR::BaseWalkVisitor<IntentOutDealloca
             al, loc, nullptr, is_present, present_body.p, present_body.n, nullptr, 0));
     }
 
+    // The body of the reset procedure of `st`; see add_reset_bindings.
+    void emit_reset_body(
+            ASR::Struct_t* st,
+            ASR::expr_t* self,
+            ASR::expr_t* is_element,
+            SymbolTable* scope,
+            const Location& loc,
+            ASR::ttype_t* logical_type,
+            Vec<ASR::stmt_t*>& out_stmts) {
+        if (struct_hierarchy_has_array_finalizer(st)) {
+            Vec<ASR::stmt_t*> return_body;
+            return_body.reserve(al, 1);
+            return_body.push_back(al, ASRUtils::STMT(
+                ASR::make_Return_t(al, loc)));
+            out_stmts.push_back(al, ASRUtils::STMT(ASR::make_If_t(al, loc,
+                nullptr, is_element, return_body.p, return_body.n, nullptr,
+                0)));
+        }
+        if (!st->m_is_abstract) {
+            Vec<ASR::stmt_t*> object_body;
+            object_body.reserve(al, 1);
+            if (struct_hierarchy_has_finalizer(st)) {
+                emit_final_calls(self, st, scope, loc, object_body);
+            }
+            emit_struct_component_finalize_stmts(self, st, scope, loc,
+                object_body, true);
+            Vec<ASR::stmt_t*> element_body;
+            element_body.reserve(al, 1);
+            emit_struct_component_finalize_stmts(self, st, scope, loc,
+                element_body);
+            if (object_body.size() > 0 || element_body.size() > 0) {
+                out_stmts.push_back(al, ASRUtils::STMT(ASR::make_If_t(al, loc,
+                    nullptr, is_element, element_body.p, element_body.n,
+                    object_body.p, object_body.n)));
+            }
+        }
+        emit_struct_cleanup_stmts(self, st, scope, loc, logical_type,
+            out_stmts);
+        emit_struct_default_init_stmts(self, st, scope, loc, out_stmts);
+    }
+
+    // Call the reset binding `binding` of the declared type of the polymorphic
+    // `object`, which dispatches on its dynamic type; see add_reset_bindings.
+    ASR::stmt_t* make_reset_call(
+            ASR::symbol_t* binding,
+            ASR::expr_t* object,
+            bool is_element,
+            SymbolTable* scope,
+            const Location& loc,
+            ASR::ttype_t* logical_type) {
+        ASR::symbol_t* local_binding = ASRUtils::import_symbol(al, binding,
+            scope, ASR::accessType::Private, "1_");
+        Vec<ASR::call_arg_t> args;
+        args.reserve(al, 2);
+        ASR::call_arg_t arg;
+        arg.loc = loc;
+        arg.m_value = object;
+        args.push_back(al, arg);
+        arg.m_value = ASRUtils::EXPR(ASR::make_LogicalConstant_t(al, loc,
+            is_element, logical_type));
+        args.push_back(al, arg);
+        return ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+            local_binding, local_binding, args.p, args.n, object, false));
+    }
+
 public:
     IntentOutDeallocateVisitor(Allocator& al_) : al(al_) {}
 
@@ -1112,6 +1195,14 @@ public:
     // allocatable components and applies its default initialization. Each
     // type's binding overrides its parent's, so a call through a polymorphic
     // object reaches the one of its dynamic type.
+    //
+    // The second argument of the procedure tells whether the object is an
+    // element of an array that is being reset. The final subroutines of the
+    // type then apply to the array, not to the element (F2018 7.5.6.2), so
+    // only the finalizable components of the element are finalized. If the
+    // type has a final subroutine that can apply to an array, nothing is done:
+    // it has to run before the components are reset, and it is not called yet
+    // (#14078).
     //
     // A type gets the binding in every unit that sees it, whether or not the
     // unit has a polymorphic entity or an intent(out) dummy: any unit can
@@ -1227,24 +1318,28 @@ public:
             fn_scope->add_symbol("self", self);
             ASR::expr_t* self_expr = ASRUtils::EXPR(
                 ASR::make_Var_t(al, loc, self));
+            ASR::ttype_t* logical_type = ASRUtils::TYPE(
+                ASR::make_Logical_t(al, loc, 4));
+            ASR::symbol_t* is_element = ASR::down_cast<ASR::symbol_t>(
+                ASRUtils::make_Variable_t_util(al, loc, fn_scope,
+                    s2c(al, "is_element"), nullptr, 0, ASR::intentType::In,
+                    nullptr, nullptr, ASR::storage_typeType::Default,
+                    logical_type, nullptr, ASR::abiType::Source,
+                    ASR::accessType::Public, ASR::presenceType::Required,
+                    false));
+            fn_scope->add_symbol("is_element", is_element);
+            ASR::expr_t* is_element_expr = ASRUtils::EXPR(
+                ASR::make_Var_t(al, loc, is_element));
             Vec<ASR::stmt_t*> body;
             body.reserve(al, 1);
             if (!defined_elsewhere) {
-                if (!st->m_is_abstract) {
-                    if (struct_hierarchy_has_finalizer(st)) {
-                        emit_final_calls(self_expr, st, fn_scope, loc, body);
-                    }
-                    emit_struct_component_finalize_stmts(self_expr, st, fn_scope,
-                        loc, body, true);
-                }
-                emit_struct_cleanup_stmts(self_expr, st, fn_scope, loc,
-                    ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), body);
-                emit_struct_default_init_stmts(self_expr, st, fn_scope, loc,
-                    body);
+                emit_reset_body(st, self_expr, is_element_expr, fn_scope,
+                    loc, logical_type, body);
             }
             Vec<ASR::expr_t*> args;
-            args.reserve(al, 1);
+            args.reserve(al, 2);
             args.push_back(al, self_expr);
+            args.push_back(al, is_element_expr);
             ASR::abiType proc_abi = defined_elsewhere
                 ? ASR::abiType::ExternalUndefined : ASR::abiType::Source;
             ASR::accessType proc_access = is_separate_mod
@@ -1465,19 +1560,8 @@ public:
             Vec<ASR::stmt_t*> cleanup;
             cleanup.reserve(al, 1);
             if (reset_binding != reset_bindings.end()) {
-                ASR::symbol_t* local_binding = ASRUtils::import_symbol(al,
-                    reset_binding->second, xx.m_symtab,
-                    ASR::accessType::Private, "1_");
-                Vec<ASR::call_arg_t> call_args;
-                call_args.reserve(al, 1);
-                ASR::call_arg_t call_arg;
-                call_arg.loc = loc;
-                call_arg.m_value = var_expr;
-                call_args.push_back(al, call_arg);
-                cleanup.push_back(al, ASRUtils::STMT(
-                    ASR::make_SubroutineCall_t(al, loc, local_binding,
-                        local_binding, call_args.p, call_args.n, var_expr,
-                        false)));
+                cleanup.push_back(al, make_reset_call(reset_binding->second,
+                    var_expr, false, xx.m_symtab, loc, logical_type));
             } else {
                 bool has_finalizer =
                     struct_hierarchy_has_finalizer(struct_type);
@@ -1533,22 +1617,39 @@ public:
 
             // Fortran 2018 8.5.10: an `intent(out)` dummy of a type with
             // default initialization is default-initialized on entry,
-            // element by element for an array dummy.  A polymorphic
-            // dummy is initialized with the defaults of its declared
-            // type; the components that a dynamic extension type adds
-            // need the dynamic type, which this pass cannot see, and are
-            // left alone -- which is what a scalar polymorphic
-            // `intent(out)` dummy already does.
+            // element by element for an array dummy.  7.5.6.3 requires it
+            // to be finalized before that.
             //
-            // 7.5.6.3 requires the dummy to be finalized before that, but
-            // which final procedures run is decided by the dynamic type,
-            // so the component finalization below is emitted only for a
-            // non-polymorphic dummy.
+            // For a polymorphic dummy, both are decided by the dynamic
+            // type, so its reset binding does them.  The binding does
+            // nothing if the type has a final subroutine for arrays
+            // (see add_reset_bindings), so the components of the declared
+            // type are reset here in any case, which has no further effect
+            // on an element that the binding has reset.
             bool is_polymorphic = ASRUtils::is_class_type(
                 ASRUtils::type_get_past_array(arg_var->m_type));
 
             Vec<ASR::stmt_t*> cleanup;
             cleanup.reserve(al, 1);
+            auto reset_binding = is_polymorphic
+                ? reset_bindings.find(struct_type) : reset_bindings.end();
+            // An assumed-size dummy cannot be polymorphic (C839), and an
+            // assumed-rank one cannot be indexed.
+            ASR::array_physical_typeType phys =
+                ASRUtils::extract_physical_type(arg_var->m_type);
+            if (reset_binding != reset_bindings.end() &&
+                    !struct_hierarchy_has_array_finalizer(struct_type) &&
+                    phys != ASR::array_physical_typeType::
+                        UnboundedPointerArray &&
+                    phys != ASR::array_physical_typeType::AssumedRankArray) {
+                emit_per_element_stmts(var_expr_full, "_intent_out_reset_idx_",
+                    xx.m_symtab, loc, cleanup,
+                    [&](ASR::expr_t* elem_ref, Vec<ASR::stmt_t*>& body) {
+                        body.push_back(al, make_reset_call(
+                            reset_binding->second, elem_ref, true,
+                            xx.m_symtab, loc, logical_type));
+                    });
+            }
             emit_array_of_struct_entry_stmts(var_expr_full, struct_type,
                 n_dims, xx.m_symtab, loc, logical_type, is_polymorphic,
                 cleanup);

@@ -64,7 +64,7 @@ FINALIZE_SYMTABLE_outer:                          ; preds = %return
   ret void
 }
 
-define internal void @outer.__libasr_intent_out_reset_frame(%frame.4_class* %self) {
+define internal void @outer.__libasr_intent_out_reset_frame(%frame.4_class* %self, i32* %is_element) {
 .entry:
   br label %return
 
