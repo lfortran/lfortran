@@ -650,6 +650,8 @@ RUN(NAME stack_array_automatic_elements LABELS gfortran llvm
 # On macOS CMake uses `-dynamiclib` instead, and Windows needs an import library.
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     RUN(NAME shared_library_01 LABELS gfortran llvm SHARED_LIBRARY_FILES shared_library_01_lib.f90)
+    # The program and the library both contain the module, and share its variables.
+    RUN(NAME shared_library_02 LABELS gfortran llvm ISOLATE_MODULES EXTRAFILES shared_library_02_mod.f90 SHARED_LIBRARY_FILES shared_library_02_mod.f90 shared_library_02_lib.f90)
 endif()
 
 RUN(NAME procedure_pointer_array_01 LABELS gfortran llvm)
@@ -1641,6 +1643,8 @@ RUN(NAME global_init_10 LABELS gfortran llvm EXTRAFILES global_init_10_s.f90 glo
 RUN(NAME global_init_11 LABELS gfortran llvm EXTRAFILES global_init_11_m2.f90 global_init_11_m1.f90 EXTRA_ARGS --separate-compilation)
 RUN(NAME global_init_12 LABELS gfortran llvm EXTRAFILES global_init_12_s.f90 global_init_12_m.f90 EXTRA_ARGS --separate-compilation --all-mangling --mangle-underscore)
 RUN(NAME global_init_13 LABELS gfortran llvm EXTRAFILES global_init_13_m2.f90 EXTRA_ARGS --separate-compilation)
+RUN(NAME global_init_14 LABELS gfortran llvm)
+RUN(NAME global_init_15 LABELS llvm EXTRAFILES global_init_15_mod.f90 EXTRA_ARGS --separate-compilation) # leading-underscore identifiers are an LFortran extension
 RUN(NAME pointer_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME pointer_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME pointer_03 LABELS gfortran llvm fortran)
@@ -6985,6 +6989,7 @@ RUN(NAME data_large_saved_01 LABELS gfortran llvm)
 RUN(NAME data_large_saved_02 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME data_large_module_01 LABELS gfortran llvm EXTRAFILES data_large_module_01_mod.f90 data_large_module_01_ext.f90 EXTRA_ARGS --separate-compilation)
 RUN(NAME data_large_module_02 LABELS gfortran llvm EXTRAFILES data_large_module_02c.c EXTRA_ARGS --separate-compilation) # C main program
+RUN(NAME data_large_module_03 LABELS gfortran llvm EXTRAFILES data_large_module_03c.c) # C main program, declaration initializers
 
 RUN(NAME save_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME save_02 LABELS lean gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
@@ -9031,6 +9036,8 @@ RUN(NAME coarrays_126 EXTRA_ARGS --coarray=true) # coindexed reference to an ass
 RUN(NAME coarrays_130 EXTRA_ARGS --coarray=true) # coindexed reference to an associate name of a coarray component
 RUN(NAME coarrays_140 EXTRA_ARGS --coarray=true) # the bounds of an array coarray that do not fit in 4 bytes
 RUN(NAME coarrays_145 EXTRA_ARGS --coarray=true) # a coindexed reference to a saved coarray declared in a BLOCK
+RUN(NAME coarrays_146 EXTRA_ARGS --coarray=true --separate-compilation EXTRAFILES coarrays_146_m.f90 coarrays_146_ext.f90 NUM_IMAGES=2) # data of modules with saved coarrays that the program does not use
+RUN(NAME coarrays_148 EXTRA_ARGS --coarray=true --separate-compilation EXTRAFILES coarrays_148_a.f90 coarrays_148_b.f90 coarrays_148_ext.f90 NUM_IMAGES=2) # separately compiled coarray modules with private saved coarrays
 
 # A GPU backend offloads every `do concurrent` (see doc/src/gpu_offloading.md).
 # A loop that uses a construct on the unsupported list of the device -- a

@@ -242,7 +242,9 @@ public:
 };
 
 bool is_module_interface_root(const ASR::symbol_t *s, const ASR::Module_t &m) {
-    if (m.m_global_init && std::string(symbol_name(const_cast<ASR::symbol_t*>(s))) == m.m_global_init) {
+    std::string name = symbol_name(const_cast<ASR::symbol_t*>(s));
+    if ((m.m_global_init && name == m.m_global_init)
+            || startswith(name, "__lfortran_global_init_")) {
         return true;
     }
     switch (s->type) {
