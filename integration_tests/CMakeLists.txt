@@ -2164,6 +2164,7 @@ RUN(NAME sizeof_01 LABELS gfortran llvm)
 RUN(NAME sizeof_02 LABELS gfortran llvm)
 RUN(NAME sizeof_03 LABELS gfortran llvm) # objects without any storage
 RUN(NAME empty_type_size_01 LABELS gfortran llvm) # sizeof, storage_size and transfer of types without components, alone and in other types
+RUN(NAME zero_size_component_01 LABELS gfortran llvm) # sizeof, storage_size and transfer of types with array components without elements
 RUN(NAME iso_c_binding_04 LABELS gfortran llvm)
 RUN(NAME submodule_45 LABELS gfortran llvm)
 RUN(NAME submodule_46 LABELS gfortran llvm)
