@@ -9528,6 +9528,18 @@ semantic error: a character component of an element of an array component of an 
 7922 |     associate (q => w%a(2)%c)  ! {Error} a character component of an element of an array component of an array is not supported yet as a selector in ASSOCIATE
      |                     ^^^^^^^^ 
 
+semantic error: array mold of `transfer` must not have a storage size of zero when the source has a storage size greater than zero
+    --> tests/errors/continue_compilation_1.f90:7966:33
+     |
+7966 |     print *, size(transfer(1.0, e))  ! {Error} array mold of `transfer` must not have a storage size of zero when the source has a storage size greater than zero
+     |                                 ^ 
+
+semantic error: array mold of `transfer` must not have a storage size of zero when the source has a storage size greater than zero
+    --> tests/errors/continue_compilation_1.f90:7967:36
+     |
+7967 |     print *, size(transfer([1, 2], e, 2))  ! {Error} array mold of `transfer` must not have a storage size of zero when the source has a storage size greater than zero
+     |                                    ^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

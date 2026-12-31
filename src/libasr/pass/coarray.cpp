@@ -614,7 +614,7 @@ class PRIFInterface {
                     ASRUtils::type_get_past_pointer(ttype)));
             auto [size_bytes, _align] = ASRUtils::compute_type_size_align(base_type);
             (void)_align;
-            if (size_bytes <= 0) {
+            if (size_bytes < 0) {
                 throw LCompilersException(
                     "get_size_in_bytes_expr: runtime-sized types "
                     "are not supported in coarray lowering");

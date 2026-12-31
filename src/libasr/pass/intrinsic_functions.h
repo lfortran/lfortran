@@ -1899,12 +1899,12 @@ namespace StorageSize {
                 // is what the backends build the layout from.
                 size_bytes = ASRUtils::get_struct_expr_byte_size(args[0]);
             }
-            if (size_bytes <= 0) {
+            if (size_bytes < 0) {
                 auto [type_size_bytes, _align] = ASRUtils::compute_type_size_align(type);
                 (void)_align;
                 size_bytes = type_size_bytes;
             }
-            if (size_bytes > 0) {
+            if (size_bytes >= 0) {
                 return ASRUtils::make_IntegerConstant_util(al, loc, size_bytes * 8, t1);
             }
             return ASRUtils::make_IntegerConstant_util(al, loc, 32, t1);

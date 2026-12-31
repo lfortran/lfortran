@@ -3031,7 +3031,8 @@ std::pair<int64_t, int64_t> compute_type_size_align(ASR::ttype_t* type);
 
     // Compute the LLVM layout for a declared derived type. StructType_t carries
     // only its component types, while Struct_t also records an inherited parent
-    // that LLVM lowers as the first, inlined field.
+    // that LLVM lowers as the first, inlined field. A type without components
+    // has the size 0, as in LLVM.
     std::pair<int64_t, int64_t>
     compute_struct_type_size_align(ASR::Struct_t* struct_type);
 

@@ -29821,6 +29821,17 @@ public:
                                 Level::Error, Stage::Semantic, {Label("", {size->base.loc})}));
             throw SemanticAbort();
         }
+        if( ASRUtils::is_array(mold_type) &&
+                ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(mold_type)) &&
+                ASRUtils::get_expr_element_byte_size(mold) == 0 &&
+                ASRUtils::get_expr_element_byte_size(source) > 0 &&
+                (!ASRUtils::is_array(ASRUtils::expr_type(source)) ||
+                    ASRUtils::get_fixed_size_of_array(ASRUtils::expr_type(source)) > 0) ) {
+            diag.add(Diagnostic("array mold of `transfer` must not have a storage size "
+                                "of zero when the source has a storage size greater than zero",
+                                Level::Error, Stage::Semantic, {Label("", {mold->base.loc})}));
+            throw SemanticAbort();
+        }
         Vec<ASR::dimension_t> new_dims;
         new_dims.reserve(al, 1);
         if( size ) {
@@ -29842,7 +29853,7 @@ public:
                 int64_t src_bytes = src_is_poly ? -1 : ASRUtils::get_type_byte_size(src_elem);
                 if( !src_is_poly && ASR::is_a<ASR::StructType_t>(*src_elem) ) {
                     int64_t struct_bytes = ASRUtils::get_struct_expr_byte_size(source);
-                    if( struct_bytes > 0 ) {
+                    if( struct_bytes >= 0 ) {
                         src_bytes = struct_bytes;
                     }
                 }
@@ -29865,7 +29876,7 @@ public:
                 ASR::expr_t* src_len_expr = nullptr;
                 // If compile time size known, assign mold for better memory usage
                 // Else, mold-size is set to default(64) for runtime-sized sources or dynamically calculated
-                if( ASRUtils::is_array(src_type) ) {
+                if( ASRUtils::is_array(src_type) && src_bytes != 0 ) {
                     int64_t n_elem = ASRUtils::get_fixed_size_of_array(src_type);
                     if( n_elem > 0 && src_bytes > 0 ) {
                         src_bytes = n_elem * src_bytes;
@@ -29944,7 +29955,8 @@ public:
                 ASR::ttype_t* mold_elem = ASRUtils::extract_type(mold_type);
                 if( src_bytes >= 0 && mold_bytes > 0 ) {
                     result_size = (src_bytes + mold_bytes - 1) / mold_bytes;
-                } else if( src_bytes == 0 && ASR::is_a<ASR::String_t>(*src_elem) ) {
+                } else if( src_bytes == 0 || (mold_bytes == 0 &&
+                           ASR::is_a<ASR::StructType_t>(*mold_elem)) ) {
                     result_size = 0;
                 } else if( (src_bytes >= 0 || src_len_expr) &&
                            (mold_bytes > 0 || (mold_bytes < 0 &&
