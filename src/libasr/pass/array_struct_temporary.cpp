@@ -8702,6 +8702,31 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             ASRUtils::extract_physical_type(x.m_type), true);
     }
 
+    // Whether the character source of a TRANSFER to an array is to be evaluated
+    // into a variable. The elements of the result are slices of it, so array_op
+    // would evaluate an expression, as in transfer(trim(s), a), or a function in
+    // a bound or a subscript, as in transfer(s(:len_trim(s)), a), again for each
+    // element.
+    bool is_transfer_string_evaluated_once(const ASR::BitCast_t& x) {
+        ASR::expr_t* source = x.m_source;
+        if (current_body == nullptr || !ASRUtils::is_array(x.m_type) ||
+                !ASRUtils::is_string_only(ASRUtils::expr_type(source)) ||
+                ASRUtils::is_value_constant(ASRUtils::expr_value(source))) {
+            return false;
+        }
+        if (ASR::is_a<ASR::StringSection_t>(*source)) {
+            ASR::StringSection_t* section = ASR::down_cast<ASR::StringSection_t>(source);
+            for (ASR::expr_t* bound: {section->m_start, section->m_end}) {
+                if (bound != nullptr &&
+                        !PassUtils::is_reevaluable_integer_expr(bound, true, true)) {
+                    return true;
+                }
+            }
+            source = section->m_arg;
+        }
+        return get_reevaluable_base_root(source) == nullptr;
+    }
+
     void visit_BitCast(const ASR::BitCast_t& x) {
         ASR::BitCast_t& xx = const_cast<ASR::BitCast_t&>(x);
         bool evaluate_size = is_transfer_size_evaluated_once(x);
@@ -8738,7 +8763,9 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                         original_source, &xx.m_source);
                 }
             }
-        } else if (evaluate_source_first) {
+        } else if (evaluate_source_first || is_transfer_string_evaluated_once(x)) {
+            ASR::expr_t* source = x.m_source;
+            ASR::ttype_t* source_type = ASRUtils::expr_type(source);
             visit_expr(*x.m_source);
             xx.m_source = ASRUtils::is_struct(*ASRUtils::expr_type(x.m_source)) ?
                 create_and_allocate_temporary_variable_for_struct(x.m_source,
@@ -8746,6 +8773,21 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                     exprs_with_target, realloc_lhs) :
                 create_and_declare_temporary_variable_for_scalar(x.m_source,
                     "_transfer_source_", al, current_body, current_scope, exprs_with_target);
+            if (ASRUtils::is_character(*source_type)) {
+                // Without SIZE, the extent of the result is computed from the
+                // length of the source, which is that of the variable now. A
+                // constant length is not part of the extent, but it can be
+                // shared with the type of the elements of the result.
+                ASR::expr_t* length = ASRUtils::get_string_type(source_type)->m_len;
+                if (length == nullptr ||
+                        !ASRUtils::is_value_constant(ASRUtils::expr_value(length))) {
+                    ASR::expr_t* evaluated[] = {xx.m_source, length == nullptr ? nullptr :
+                        ASRUtils::EXPR(ASR::make_StringLen_t(al, source->base.loc,
+                            xx.m_source, ASRUtils::expr_type(length), nullptr))};
+                    xx.m_type = rebind_prepared_actuals_in_type(al, x.m_type,
+                        {source, length}, evaluated);
+                }
+            }
         }
         if (evaluate_source_first) {
             evaluate_transfer_size(xx);
