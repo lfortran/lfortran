@@ -26075,6 +26075,228 @@ LFORTRAN_API void _lfortran_ieee_next_after10(const void *x, const void *y,
 #endif
 }
 
+// IEEE rounding mode codes matching lfortran_intrinsic_ieee_arithmetic:
+// 0 = ieee_nearest, 1 = ieee_to_zero, 2 = ieee_up, 3 = ieee_down, 4 = ieee_other
+LFORTRAN_API int32_t _lfortran_ieee_get_rounding_mode(void)
+{
+#if !defined(COMPILE_TO_WASM)
+    int mode = fegetround();
+#ifdef FE_TONEAREST
+    if (mode == FE_TONEAREST) return 0;
+#endif
+#ifdef FE_TOWARDZERO
+    if (mode == FE_TOWARDZERO) return 1;
+#endif
+#ifdef FE_UPWARD
+    if (mode == FE_UPWARD) return 2;
+#endif
+#ifdef FE_DOWNWARD
+    if (mode == FE_DOWNWARD) return 3;
+#endif
+    return 4;
+#else
+    return 0;
+#endif
+}
+
+LFORTRAN_API void _lfortran_ieee_set_rounding_mode(int32_t mode)
+{
+#if !defined(COMPILE_TO_WASM)
+    switch (mode) {
+#ifdef FE_TONEAREST
+        case 0: (void)fesetround(FE_TONEAREST); break;
+#endif
+#ifdef FE_TOWARDZERO
+        case 1: (void)fesetround(FE_TOWARDZERO); break;
+#endif
+#ifdef FE_UPWARD
+        case 2: (void)fesetround(FE_UPWARD); break;
+#endif
+#ifdef FE_DOWNWARD
+        case 3: (void)fesetround(FE_DOWNWARD); break;
+#endif
+        default: break;
+    }
+#else
+    (void)mode;
+#endif
+}
+
+LFORTRAN_API int32_t _lfortran_ieee_support_rounding(int32_t mode)
+{
+#if !defined(COMPILE_TO_WASM)
+    switch (mode) {
+#ifdef FE_TONEAREST
+        case 0: return 1;
+#endif
+#ifdef FE_TOWARDZERO
+        case 1: return 1;
+#endif
+#ifdef FE_UPWARD
+        case 2: return 1;
+#endif
+#ifdef FE_DOWNWARD
+        case 3: return 1;
+#endif
+        default: return 0;
+    }
+#else
+    return (mode >= 0 && mode <= 3) ? 1 : 0;
+#endif
+}
+
+// IEEE exception flag codes matching lfortran_intrinsic_ieee_exceptions:
+// 1 = ieee_invalid, 2 = ieee_overflow, 3 = ieee_divide_by_zero,
+// 4 = ieee_underflow, 5 = ieee_inexact
+#if !defined(COMPILE_TO_WASM)
+static int _lfortran_ieee_flag_to_fe(int32_t flag)
+{
+    switch (flag) {
+#ifdef FE_INVALID
+        case 1: return FE_INVALID;
+#endif
+#ifdef FE_OVERFLOW
+        case 2: return FE_OVERFLOW;
+#endif
+#ifdef FE_DIVBYZERO
+        case 3: return FE_DIVBYZERO;
+#endif
+#ifdef FE_UNDERFLOW
+        case 4: return FE_UNDERFLOW;
+#endif
+#ifdef FE_INEXACT
+        case 5: return FE_INEXACT;
+#endif
+        default: return 0;
+    }
+}
+#endif
+
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+static unsigned int _lfortran_ieee_flag_to_em(int32_t flag)
+{
+    switch (flag) {
+        case 1: return _EM_INVALID;
+        case 2: return _EM_OVERFLOW;
+        case 3: return _EM_ZERODIVIDE;
+        case 4: return _EM_UNDERFLOW;
+        case 5: return _EM_INEXACT;
+        default: return 0;
+    }
+}
+#endif
+
+LFORTRAN_API int32_t _lfortran_ieee_get_halting_mode(int32_t flag)
+{
+#if defined(__linux__) && defined(__GLIBC__) && !defined(COMPILE_TO_WASM) && !defined(__EMSCRIPTEN__)
+    int fe = _lfortran_ieee_flag_to_fe(flag);
+    if (fe == 0) return 0;
+    int enabled = fegetexcept();
+    return (enabled >= 0 && (enabled & fe) != 0) ? 1 : 0;
+#elif defined(__APPLE__) && defined(__x86_64__) && !defined(COMPILE_TO_WASM)
+    int fe = _lfortran_ieee_flag_to_fe(flag);
+    if (fe == 0) return 0;
+    fenv_t env;
+    if (fegetenv(&env) != 0) return 0;
+    return ((env.__mxcsr & ((unsigned int)fe << 7)) == 0) ? 1 : 0;
+#elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+    unsigned int em = _lfortran_ieee_flag_to_em(flag);
+    if (em == 0) return 0;
+    unsigned int cw = 0;
+    if (_controlfp_s(&cw, 0, 0) != 0) return 0;
+    return ((cw & em) == 0) ? 1 : 0;
+#else
+    (void)flag;
+    return 0;
+#endif
+}
+
+LFORTRAN_API void _lfortran_ieee_set_halting_mode(int32_t flag, int32_t halting)
+{
+#if defined(__linux__) && defined(__GLIBC__) && !defined(COMPILE_TO_WASM) && !defined(__EMSCRIPTEN__)
+    int fe = _lfortran_ieee_flag_to_fe(flag);
+    if (fe == 0) return;
+    if (halting) {
+        (void)feenableexcept(fe);
+    } else {
+        (void)fedisableexcept(fe);
+    }
+#elif defined(__APPLE__) && defined(__x86_64__) && !defined(COMPILE_TO_WASM)
+    int fe = _lfortran_ieee_flag_to_fe(flag);
+    if (fe == 0) return;
+    fenv_t env;
+    if (fegetenv(&env) != 0) return;
+    if (halting) {
+        env.__control &= (unsigned short)(~fe);
+        env.__mxcsr &= ~((unsigned int)fe << 7);
+    } else {
+        env.__control |= (unsigned short)fe;
+        env.__mxcsr |= ((unsigned int)fe << 7);
+    }
+    (void)fesetenv(&env);
+#elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+    unsigned int em = _lfortran_ieee_flag_to_em(flag);
+    if (em == 0) return;
+    unsigned int cw = 0;
+    (void)_controlfp_s(&cw, halting ? 0 : em, em);
+#else
+    (void)flag;
+    (void)halting;
+#endif
+}
+
+LFORTRAN_API int32_t _lfortran_ieee_support_halting(int32_t flag)
+{
+#if ((defined(__linux__) && defined(__GLIBC__) && !defined(__EMSCRIPTEN__)) \
+        || (defined(__APPLE__) && defined(__x86_64__))) \
+    && !defined(COMPILE_TO_WASM)
+    return (_lfortran_ieee_flag_to_fe(flag) != 0) ? 1 : 0;
+#elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+    return (_lfortran_ieee_flag_to_em(flag) != 0) ? 1 : 0;
+#else
+    (void)flag;
+    return 0;
+#endif
+}
+
+LFORTRAN_API int32_t _lfortran_ieee_get_flag(int32_t flag)
+{
+#if !defined(COMPILE_TO_WASM)
+    int fe = _lfortran_ieee_flag_to_fe(flag);
+    if (fe == 0) return 0;
+    return (fetestexcept(fe) != 0) ? 1 : 0;
+#else
+    (void)flag;
+    return 0;
+#endif
+}
+
+LFORTRAN_API void _lfortran_ieee_set_flag(int32_t flag, int32_t value)
+{
+#if !defined(COMPILE_TO_WASM)
+    int fe = _lfortran_ieee_flag_to_fe(flag);
+    if (fe == 0) return;
+    if (value) {
+        (void)feraiseexcept(fe);
+    } else {
+        (void)feclearexcept(fe);
+    }
+#else
+    (void)flag;
+    (void)value;
+#endif
+}
+
+LFORTRAN_API int32_t _lfortran_ieee_support_flag(int32_t flag)
+{
+#if !defined(COMPILE_TO_WASM)
+    return (_lfortran_ieee_flag_to_fe(flag) != 0) ? 1 : 0;
+#else
+    (void)flag;
+    return 0;
+#endif
+}
+
 LFORTRAN_API void* _lfortran_assumed_type_pack(
     void* raw_data, int64_t elem_len, int32_t rank,
     const int64_t* dims, int32_t* is_packed_out)
