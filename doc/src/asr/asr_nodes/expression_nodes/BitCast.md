@@ -31,6 +31,10 @@ as the new type, so transferring a `real(4)` to an `integer(4)` gives its
 representation rather than its value. [Cast](Cast.md) is the node that
 converts.
 
+The backend returns characters as a pointer to the source and a length. A
+result of type `String` therefore has the physical type `DescriptorString`,
+also if that of `mold` is `CChar` (`asr.verify.bit_cast.string_physical_type`).
+
 ## Examples
 
 ```clojure

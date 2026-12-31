@@ -1,0 +1,13 @@
+{
+    "basename": "asr-bitcast_string_physical_type-d7b888e",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/asr/verify/bitcast_string_physical_type.asr",
+    "infile_hash": "47c683450c6c4a58097af7ce8e42f54151579c6da52e8cef43de30ec",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-bitcast_string_physical_type-d7b888e.stderr",
+    "stderr_hash": "65fa6bd23d2441057eda2f0bb9f1e878d84ff4ae14223e174f39da92",
+    "returncode": 2
+}

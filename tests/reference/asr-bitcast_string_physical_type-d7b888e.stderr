@@ -1,0 +1,5 @@
+ASR verify pass error [asr.verify.bit_cast.string_physical_type]: BitCast result of type String must have the physical type DescriptorString
+  --> tests/asr/verify/bitcast_string_physical_type.asr:81:14
+   |
+81 |             (BitCast
+   |              ^^^^^^^ failed here

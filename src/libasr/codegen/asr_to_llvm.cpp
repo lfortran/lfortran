@@ -28943,7 +28943,7 @@ public:
                     // Create a string view representing the whole source byte data
                     // The assignment handler will extract element_length bytes per iteration
                     llvm::Value* const str_view = llvm_utils->create_stringView(
-                        ASR::down_cast<ASR::String_t>(ASRUtils::extract_type(element_type)),
+                        ASRUtils::get_string_type(x.m_type),
                         casted_to_i8, source_length, "bit_cast_expr_return");
                     tmp = str_view;
                 }
@@ -28951,7 +28951,7 @@ public:
             }
             case(ASR::String) : {// Create StringView : data = bitcasted source, length = mold's length
                 llvm::Value* const casted_to_i8 /* i8* */  = builder->CreateBitCast(source_ptr, llvm::Type::getInt8Ty(context)->getPointerTo());
-                llvm::Value* const str_view /*non-owning*/ = llvm_utils->create_stringView(ASRUtils::get_string_type(x.m_mold), 
+                llvm::Value* const str_view /*non-owning*/ = llvm_utils->create_stringView(ASRUtils::get_string_type(x.m_type),
                                                                 casted_to_i8, get_string_length(x.m_mold), "bit_cast_expr_return");
                 tmp = str_view;
             break;
