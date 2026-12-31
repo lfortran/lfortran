@@ -1575,7 +1575,7 @@ TEST_CASE("storage_typeType::Association verification and serialization") {
         body.push_back(al, ASRUtils::STMT(ASR::make_FileRead_t(
             al, loc, 0, unit, nullptr, nullptr, ro_y, nullptr, nullptr,
             nullptr, nullptr, nullptr, 0, nullptr, false, nullptr,
-            nullptr, nullptr, nullptr)));
+            nullptr, nullptr, nullptr, nullptr, 0)));
         ro_guard->m_body = body.p; ro_guard->n_body = body.size();
         rejects("asr.verify.association.definable");
     }

@@ -319,8 +319,20 @@ class ExprVisitor: public ASR::CallReplacerOnExpressionsVisitor<ExprVisitor> {
             ASR::CallReplacerOnExpressionsVisitor<ExprVisitor>::visit_expr(**current_expr);
         }
         current_expr = current_expr_copy;
+        transform_stmts(xx.m_body, xx.n_body);
     }
-    
+
+    void visit_FileReadItem(const ASR::FileReadItem_t& x) {
+        ASR::expr_t** current_expr_copy = current_expr;
+        bool inside_copy = replacer.inside_prohibited_expression;
+        replacer.inside_prohibited_expression = true;
+        current_expr = const_cast<ASR::expr_t**>(&x.m_value);
+        replacer.current_expr = current_expr;
+        this->visit_expr(*x.m_value);
+        replacer.inside_prohibited_expression = inside_copy;
+        current_expr = current_expr_copy;
+    }
+
 };
 
 void pass_replace_with_compile_time_values(
