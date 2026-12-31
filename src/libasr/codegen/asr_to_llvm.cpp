@@ -2046,14 +2046,14 @@ public:
         llvm::GlobalVariable* descriptor;
     };
     std::vector<to_be_allocated_array> allocatable_array_details;
-    struct struct_global { /* A scalar global of a derived type, whose members are set up once, inside `program` or the cell's setup */
+    struct struct_global { /* A scalar global of a derived type, whose members are set up once, at startup or in the cell's setup */
         ASR::symbol_t* type_declaration; // The derived type of the global.
         llvm::Value* ptr; // Corresponds to the global in llvm IR.
         ASR::StructConstant_t* init_sc; // The global's constant initializer, or nullptr.
         bool defined_here; // This translation unit defines the global.
     };
     std::vector<struct_global> struct_global_members_details;
-    struct struct_array_global { /* A module level array of a derived type, whose elements' members are set up once, inside `program` */
+    struct struct_array_global { /* A module level array of a derived type, whose elements' members are set up once, at startup */
         ASR::symbol_t* type_declaration; // The derived type of the module variable.
         llvm::Value* ptr; // Corresponds to the module variable in llvm IR.
         ASR::ttype_t* var_type; // The array type of the module variable.
@@ -4089,7 +4089,7 @@ public:
         prototype_only = false;
 
         if (compiler_options.interactive) {
-            emit_interactive_global_setup();
+            emit_interactive_global_setup(x);
         }
 
         bool has_program = false;
@@ -4101,11 +4101,11 @@ public:
         }
 
         // Without a program, the target's startup sets the derived type
-        // globals up. Under separate compilation, an initializer that is
-        // called from another object file can need them before main() as well,
-        // so the program then calls the same guarded function.
-        if (!compiler_options.interactive
-                && (compiler_options.separate_compilation || !has_program)) {
+        // globals up. A program calls the same function: an initializer that
+        // is called from another object file can need them before main(), and
+        // the branches of the setup do not belong in main(), where they would
+        // move the local variables out of the entry block.
+        if (!compiler_options.interactive) {
             emit_global_struct_members_ctor(x, has_program);
         }
 
@@ -4142,12 +4142,79 @@ public:
                         "`_lcompilers_string_format_fortran()` Return Not Freed");
     }
 
-    // Run the translation unit's own startup initializer before main().
+    // The translation unit's own startup initializer, or nullptr if it has
+    // none. Its LLVM name is not `m_global_init` in an interactive cell, where
+    // it has the prefix of the cell, so it is found by its symbol.
+    llvm::Function* get_global_init_function(const ASR::TranslationUnit_t &x) {
+        if (x.m_global_init == nullptr) return nullptr;
+        ASR::symbol_t *init_sym = x.m_symtab->get_symbol(x.m_global_init);
+        LCOMPILERS_ASSERT(init_sym != nullptr);
+        auto it = llvm_symtab_fn.find(get_hash((ASR::asr_t*)init_sym));
+        LCOMPILERS_ASSERT(it != llvm_symtab_fn.end());
+        return it->second;
+    }
+
+    // Run the translation unit's own startup initializer before main(). An
+    // interactive cell has no main() and nothing runs its constructors: its
+    // setup function calls the initializer (see
+    // `emit_interactive_global_setup`).
     void emit_global_init_ctor(const ASR::TranslationUnit_t &x) {
-        if (x.m_global_init == nullptr) return;
-        llvm::Function *init_fn = module->getFunction(x.m_global_init);
+        if (compiler_options.interactive) return;
+        llvm::Function *init_fn = get_global_init_function(x);
         if (init_fn == nullptr) return;
         llvm::appendToGlobalCtors(*module, init_fn, 65535);
+    }
+
+    // Emit `setup` of the members of the derived type global `ptr` so that it
+    // runs once. The flag belongs to the variable and has its linkage: a
+    // program and a library can both define the same module, and the dynamic
+    // linker can then merge its variables. Setting them up again would undo
+    // the initialization, whose guard is merged in the same way.
+    //
+    // The setup function of an interactive cell runs once, and the caller
+    // guards the storage that every thread has a copy of.
+    template <typename F>
+    void set_up_global_once(llvm::Value *ptr, F setup) {
+        llvm::GlobalVariable *storage = llvm::dyn_cast<llvm::GlobalVariable>(
+            ptr->stripPointerCasts());
+        if (compiler_options.interactive
+                || (storage != nullptr && storage->isThreadLocal())) {
+            setup();
+            return;
+        }
+        llvm::GlobalValue::LinkageTypes linkage = llvm::GlobalValue::ExternalLinkage;
+        if (storage == nullptr || storage->hasLocalLinkage()) {
+            linkage = llvm::GlobalValue::InternalLinkage;
+        } else if (storage->hasCommonLinkage() || storage->hasWeakLinkage()) {
+            linkage = llvm::GlobalValue::WeakODRLinkage;
+        }
+        llvm::BasicBlock *before = builder->GetInsertBlock();
+        llvm::BasicBlock *setup_bb = llvm::BasicBlock::Create(context,
+            "set_up_members", before->getParent());
+        builder->SetInsertPoint(setup_bb);
+        setup();
+        if (setup_bb->empty() && builder->GetInsertBlock() == setup_bb) {
+            // The static initializer describes all the members
+            setup_bb->eraseFromParent();
+            builder->SetInsertPoint(before);
+            return;
+        }
+        llvm::BasicBlock *done_bb = llvm::BasicBlock::Create(context,
+            "members_set_up", before->getParent());
+        builder->CreateBr(done_bb);
+        llvm::Type *i1 = llvm::Type::getInt1Ty(context);
+        std::string done_name = ptr->getName().str() + ".members_set_up";
+        LCOMPILERS_ASSERT(module->getNamedGlobal(done_name) == nullptr);
+        llvm::GlobalVariable *done = new llvm::GlobalVariable(*module, i1, false,
+            linkage, llvm::ConstantInt::getFalse(context), done_name);
+        if (storage != nullptr) {
+            done->setVisibility(storage->getVisibility());
+        }
+        builder->SetInsertPoint(before);
+        builder->CreateCondBr(llvm_utils->CreateLoad2(i1, done), done_bb, setup_bb);
+        builder->SetInsertPoint(setup_bb, setup_bb->begin());
+        builder->CreateStore(llvm::ConstantInt::getTrue(context), done);
+        builder->SetInsertPoint(done_bb);
     }
 
     // Set up, at the builder's insertion point, the members of the derived
@@ -4162,28 +4229,35 @@ public:
     // twice nor too late for code a non-Fortran program calls.
     void emit_global_struct_members_setup() {
         bool all = compiler_options.interactive;
+        std::set<llvm::Value*> seen;
         for(struct_global& st : struct_global_members_details) {
             if (!all && !st.defined_here) continue;
-            allocate_array_members_of_struct(ASR::down_cast<ASR::Struct_t>(st.type_declaration),
-                st.ptr, ASRUtils::symbol_type(st.type_declaration), false, true,
-                false, st.init_sc);
+            if (!seen.insert(st.ptr).second) continue;
+            set_up_global_once(st.ptr, [&]() {
+                allocate_array_members_of_struct(ASR::down_cast<ASR::Struct_t>(st.type_declaration),
+                    st.ptr, ASRUtils::symbol_type(st.type_declaration), false, true,
+                    false, st.init_sc);
+            });
         }
         struct_global_members_details.clear();
         for(struct_array_global& st : struct_array_global_members_details) {
             if (!all && !st.defined_here) continue;
-            allocate_array_members_of_struct_arrays(st.type_declaration, st.ptr, st.var_type);
+            if (!seen.insert(st.ptr).second) continue;
+            set_up_global_once(st.ptr, [&]() {
+                allocate_array_members_of_struct_arrays(st.type_declaration, st.ptr, st.var_type);
+            });
         }
         struct_array_global_members_details.clear();
     }
 
-    // Build the run-once guarded setup helper for derived type globals this
-    // translation unit defines and prepend calls to it at the entry of every
-    // locally defined initializer so member setup always precedes
-    // initialization without running twice. When the translation unit has no
-    // `Program_t`, also register the helper as a static constructor (running
-    // before the translation unit's own initializer at priority 65535); when a
-    // `Program_t` is present under separate compilation, `main()` calls the
-    // same guarded helper directly.
+    // Build the setup helper for derived type globals this translation unit
+    // defines, which sets each of them up once, and prepend calls to it at the
+    // entry of every locally defined initializer so member setup always
+    // precedes initialization without running twice. When the translation unit
+    // has no `Program_t`, also register the helper as a static constructor
+    // (running before the translation unit's own initializer at priority
+    // 65535); when a `Program_t` is present, `main()` calls the same helper
+    // directly.
     void emit_global_struct_members_ctor(const ASR::TranslationUnit_t &x,
             bool has_program) {
         global_struct_members_setup_fn = nullptr;
@@ -4213,29 +4287,21 @@ public:
             struct_array_global_members_details.clear();
             return;
         }
-        llvm::Type *i1_ty = llvm::Type::getInt1Ty(context);
-        llvm::GlobalVariable *done_flag = new llvm::GlobalVariable(
-            *module, i1_ty, false, llvm::GlobalValue::InternalLinkage,
-            llvm::ConstantInt::getFalse(context),
-            "_lfortran_global_struct_members_setup_done");
         llvm::FunctionType *function_type = llvm::FunctionType::get(
             llvm::Type::getVoidTy(context), {}, false);
         llvm::Function *F = llvm::Function::Create(function_type,
             llvm::Function::InternalLinkage, "_lfortran_global_struct_members_setup",
             module.get());
-        global_struct_members_setup_fn = F;
-        llvm::BasicBlock *entry_bb = llvm::BasicBlock::Create(context, ".entry", F);
-        llvm::BasicBlock *init_bb = llvm::BasicBlock::Create(context, ".init", F);
-        llvm::BasicBlock *done_bb = llvm::BasicBlock::Create(context, ".done", F);
-        builder->SetInsertPoint(entry_bb);
+        builder->SetInsertPoint(llvm::BasicBlock::Create(context, ".entry", F));
         builder->SetCurrentDebugLocation(nullptr);
-        llvm::Value *already_done = llvm_utils->CreateLoad2(i1_ty, done_flag);
-        builder->CreateCondBr(already_done, done_bb, init_bb);
-        builder->SetInsertPoint(init_bb);
-        builder->CreateStore(llvm::ConstantInt::getTrue(context), done_flag);
         emit_global_struct_members_setup();
-        builder->CreateBr(done_bb);
-        builder->SetInsertPoint(done_bb);
+        if (F->getEntryBlock().empty()) {
+            // The static initializers describe all the members
+            builder->ClearInsertionPoint();
+            F->eraseFromParent();
+            return;
+        }
+        global_struct_members_setup_fn = F;
         builder->CreateRetVoid();
         builder->ClearInsertionPoint();
         if (!has_program) {
@@ -4246,7 +4312,7 @@ public:
         // self-contained: another object file's startup constructor may call a
         // module's initializer before this object file's `@llvm.global_ctors`
         // entry runs (for example under reverse link order or on targets that
-        // ignore cross-TU constructor priorities). Calling the guarded setup
+        // ignore cross-TU constructor priorities). Calling the setup
         // at entry ensures struct member setup always precedes initialization
         // and never runs again to overwrite initialized values.
         auto prepend_setup_call = [&](llvm::Function *init_fn) {
@@ -4269,9 +4335,7 @@ public:
             if (it == llvm_symtab_fn.end()) continue;
             prepend_setup_call(it->second);
         }
-        if (x.m_global_init != nullptr) {
-            prepend_setup_call(module->getFunction(x.m_global_init));
-        }
+        prepend_setup_call(get_global_init_function(x));
     }
 
     // Whether each thread has to set up its copy of the threadprivate variable
@@ -4591,7 +4655,7 @@ public:
         }
     }
 
-    void emit_interactive_global_setup() {
+    void emit_interactive_global_setup(const ASR::TranslationUnit_t &x) {
         bool arrays = false;
         for (const to_be_allocated_array &array : allocatable_array_details) {
             if (allocatable_array_defined_here(array)) {
@@ -4599,9 +4663,10 @@ public:
                 break;
             }
         }
+        llvm::Function *init_fn = get_global_init_function(x);
         if (struct_global_members_details.empty()
                 && struct_array_global_members_details.empty()
-                && !arrays) {
+                && !arrays && init_fn == nullptr) {
             return;
         }
         llvm::FunctionType *function_type = llvm::FunctionType::get(
@@ -4613,6 +4678,9 @@ public:
         builder->SetCurrentDebugLocation(nullptr);
         emit_global_struct_members_setup();
         emit_allocatable_global_array_setup();
+        if (init_fn != nullptr) {
+            builder->CreateCall(init_fn);
+        }
         builder->CreateRetVoid();
         builder->ClearInsertionPoint();
     }
@@ -12098,8 +12166,6 @@ public:
         }
         if (global_struct_members_setup_fn != nullptr) {
             builder->CreateCall(global_struct_members_setup_fn);
-        } else {
-            emit_global_struct_members_setup();
         }
         emit_threadprivate_setup_calls(x);
         declare_vars(x);
@@ -41871,6 +41937,7 @@ Result<std::unique_ptr<LLVMModule>> asr_to_llvm(ASR::TranslationUnit_t &asr,
     co.po.skip_optimization_func_instantiation = skip_optimization_func_instantiation;
     co.po.skip_bodies_defined_elsewhere = true;
     co.po.static_saved_arrays = true;
+    co.po.startup_initializer = true;
     pass_manager.rtlib = co.rtlib;
     auto t1 = std::chrono::high_resolution_clock::now();
     // A pass reports a hard error by adding it to the diagnostics, so the
