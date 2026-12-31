@@ -6554,6 +6554,8 @@ RUN(NAME read_implied_do_stride_1 LABELS gfortran llvm) # implied-do READ with a
 RUN(NAME internal_file_component_01 LABELS gfortran llvm) # character component of an array of derived type as an internal file and as a format (#21762)
 RUN(NAME read_implied_do_substring_01 LABELS gfortran llvm) # substring items in unformatted and list-directed READ
 RUN(NAME read_implied_do_kind_1 LABELS gfortran llvm) # implied-do READ whose loop variable kind differs from its bounds
+RUN(NAME read_implied_do_last_value_01 LABELS gfortran llvm) # shared loop variable across READ implied-do loops keeps last loop's value (#21561)
+RUN(NAME read_implied_do_large_01 LABELS gfortran llvm) # constant-bound READ implied-do loops with many values do not unroll at compile time
 RUN(NAME read_inline_function_01 LABELS gfortran llvm) # with --fast, a function in the input list of a READ is not called before it
 RUN(NAME read_implied_do_auto_01 LABELS gfortran llvm) # implied-do READ into automatic arrays (#21229)
 RUN(NAME read_array_kinds_01 LABELS gfortran llvm) # scalars, arrays and loops of several integer and logical kinds, without a format
