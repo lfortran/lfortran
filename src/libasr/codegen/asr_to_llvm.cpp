@@ -32553,6 +32553,27 @@ public:
         }
     }
 
+    // The address of the item `item` of a formatted READ. For an allocatable
+    // or pointer scalar, it is the address of its target. A string is given by
+    // its descriptor.
+    llvm::Value* get_formatted_read_address(ASR::expr_t* item) {
+        int64_t ptr_loads_copy = ptr_loads;
+        ptr_loads = 0;
+        bool is_assignment_target_copy = is_assignment_target;
+        is_assignment_target = true;
+        this->visit_expr(*item);
+        is_assignment_target = is_assignment_target_copy;
+        ptr_loads = ptr_loads_copy;
+        ASR::ttype_t* type = ASRUtils::expr_type(item);
+        ASR::ttype_t* val_type = ASRUtils::type_get_past_allocatable_pointer(type);
+        if (ASRUtils::is_allocatable_or_pointer(type) && !ASRUtils::is_array(type)
+                && !ASR::is_a<ASR::String_t>(*val_type)) {
+            return llvm_utils->CreateLoad2(llvm_utils->get_type_from_ttype_t_util(
+                item, val_type, module.get())->getPointerTo(), tmp);
+        }
+        return tmp;
+    }
+
     void emit_formatted_read_item(ASR::expr_t* item, llvm::Value* state,
             llvm::Value* iostat_ptr, llvm::BasicBlock* stop_bb) {
         auto check_stop = [&]() {
@@ -32605,23 +32626,7 @@ public:
         ASR::ttype_t* val_type = ASRUtils::type_get_past_array(
             ASRUtils::type_get_past_allocatable_pointer(expr_type_full));
 
-        int64_t ptr_loads_copy = ptr_loads;
-        ptr_loads = 0;
-        bool is_assignment_target_copy = is_assignment_target;
-        is_assignment_target = true;
-        this->visit_expr(*item);
-        is_assignment_target = is_assignment_target_copy;
-        llvm::Value* var_ptr = tmp;
-        ptr_loads = ptr_loads_copy;
-
-        if (ASR::is_a<ASR::Var_t>(*item) &&
-            ASR::is_a<ASR::Pointer_t>(*ASRUtils::type_get_past_array(expr_type_full)) &&
-            !ASRUtils::is_array(expr_type_full) &&
-            !ASR::is_a<ASR::String_t>(*val_type)) {
-            llvm::Type* llvm_val_type = llvm_utils->get_type_from_ttype_t_util(
-                item, val_type, module.get());
-            var_ptr = llvm_utils->CreateLoad2(llvm_val_type->getPointerTo(), var_ptr);
-        }
+        llvm::Value* var_ptr = get_formatted_read_address(item);
 
         // The items are given as in the call that reads all of them
         std::vector<llvm::Value*> args = {state, nullptr};
@@ -32752,22 +32757,16 @@ public:
                         ASR::down_cast<ASR::ImpliedDoLoop_t>(item), list);
                     continue;
                 }
-                int64_t ptr_loads_copy = ptr_loads;
-                ptr_loads = 0;
-                bool is_assignment_target_copy = is_assignment_target;
-                is_assignment_target = true;
-                this->visit_expr(*item);
-                is_assignment_target = is_assignment_target_copy;
-                ptr_loads = ptr_loads_copy;
+                llvm::Value* item_ptr = get_formatted_read_address(item);
                 ASR::ttype_t* item_type = ASRUtils::expr_type(item);
+                ASR::ttype_t* val_type = ASRUtils::type_get_past_array(
+                    ASRUtils::type_get_past_allocatable_pointer(item_type));
                 if (ASRUtils::is_array(item_type)) {
                     // One scalar target per element, in the same order as a
                     // descriptor array read. The record is then finished by
                     // the single formatted read of this list.
-                    ASR::ttype_t* val_type = ASRUtils::type_get_past_array(
-                        ASRUtils::type_get_past_allocatable_pointer(item_type));
                     std::vector<llvm::Value*> desc;
-                    push_input_array_args(item, val_type, tmp, desc);
+                    push_input_array_args(item, val_type, item_ptr, desc);
                     LCOMPILERS_ASSERT(desc.size() >= 7);
                     llvm::Value* elem_len = llvm::ConstantInt::get(llvm_utils->i64, 0);
                     llvm::Value* char_kind = llvm::ConstantInt::get(llvm_utils->i32, 1);
@@ -32794,7 +32793,7 @@ public:
                     continue;
                 }
                 for (const FormattedReadScalar &t :
-                        get_formatted_read_scalars(item, item_type, tmp)) {
+                        get_formatted_read_scalars(item, val_type, item_ptr)) {
                     // The data pointer of a string may be a temporary: push
                     // the data itself
                     llvm::Value* ptr = t.len ? llvm_utils->CreateLoad2(character_type, t.ptr)
@@ -32914,28 +32913,7 @@ public:
             ASR::ttype_t* val_type = ASRUtils::type_get_past_array(
                 ASRUtils::type_get_past_allocatable_pointer(expr_type_full));
 
-            int64_t ptr_loads_copy = ptr_loads;
-            ptr_loads = 0;
-            bool is_assignment_target_copy = is_assignment_target;
-            is_assignment_target = true;
-            this->visit_expr(*val_expr);
-            is_assignment_target = is_assignment_target_copy;
-            llvm::Value* var_ptr = tmp;
-            ptr_loads = ptr_loads_copy;
-
-            // For a scalar pointer Var (an equivalenced one, for example),
-            // var_ptr is a pointer to the pointer. Load it to get the actual
-            // data address. A pointer string is its own string descriptor,
-            // like a non-pointer string.
-            if (ASR::is_a<ASR::Var_t>(*val_expr) &&
-                ASR::is_a<ASR::Pointer_t>(*ASRUtils::type_get_past_array(expr_type_full)) &&
-                !ASRUtils::is_array(expr_type_full) &&
-                !ASR::is_a<ASR::String_t>(*val_type)) {
-                llvm::Type* llvm_val_type = llvm_utils->get_type_from_ttype_t_util(
-                    val_expr, val_type, module.get());
-                var_ptr = llvm_utils->CreateLoad2(llvm_val_type->getPointerTo(), var_ptr);
-            }
-
+            llvm::Value* var_ptr = get_formatted_read_address(val_expr);
             if (ASRUtils::is_array(expr_type_full)) {
                 push_input_array_args(val_expr, val_type, var_ptr, args);
             } else {

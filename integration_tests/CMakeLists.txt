@@ -6491,6 +6491,7 @@ RUN(NAME read_146 FAIL LABELS llvm) # field after the end of an internal file wi
 RUN(NAME read_108 LABELS gfortran llvm)
 RUN(NAME read_109 LABELS gfortran llvm)
 RUN(NAME read_formatted_array_item_01 LABELS gfortran llvm)
+RUN(NAME read_formatted_pointer_item_01 LABELS gfortran llvm) # allocatable and pointer scalars and components (#15698)
 RUN(NAME read_111 LABELS gfortran llvm)
 RUN(NAME read_112 LABELS gfortran llvm)
 RUN(NAME read_113 LABELS gfortran llvm)
