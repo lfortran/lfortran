@@ -19435,7 +19435,7 @@ public:
             target_type_llvm, new_desc);
         if (target_is_class) {
             llvm::Value* wrapper_ptr = clone_or_reuse_class_array_wrapper(
-                prev_wrapper, wrapper_llvm_type, x.m_value,
+                prev_wrapper, wrapper_llvm_type, target_elem_type, x.m_value,
                 value_data, value_data, value_desc_type, value_desc,
                 /*rank=*/0, /*is_section=*/false);
             // Store wrapper pointer in descriptor's data field.
@@ -19917,10 +19917,12 @@ public:
     // copying so self-association (`p => p`, `p => p(...)`) is safe.
     llvm::Value* clone_or_reuse_class_array_wrapper(
             llvm::Value* old_wrapper, llvm::Type* wrapper_type,
-            ASR::expr_t* value_expr, llvm::Value* src_wrapper,
-            llvm::Value* section_wrapper, llvm::Type* desc_type,
-            llvm::Value* desc, int rank, bool is_section) {
-        if (!ASRUtils::is_unlimited_polymorphic_type(ASRUtils::expr_type(value_expr))) {
+            ASR::ttype_t* target_asr_type, ASR::expr_t* value_expr,
+            llvm::Value* src_wrapper, llvm::Value* section_wrapper,
+            llvm::Type* desc_type, llvm::Value* desc,
+            int rank, bool is_section) {
+        if (!ASRUtils::is_unlimited_polymorphic_type(target_asr_type) ||
+                !ASRUtils::is_unlimited_polymorphic_type(ASRUtils::expr_type(value_expr))) {
             llvm::Value* wrapper_ptr = llvm_utils->reuse_or_alloc_class_array_wrapper(
                 old_wrapper, wrapper_type);
             fill_class_array_wrapper(wrapper_type, wrapper_ptr, value_expr,
@@ -20184,7 +20186,7 @@ public:
                 wrapper_llvm_type->getPointerTo(), data_field);
             int n_dims = ASRUtils::extract_n_dims_from_ttype(target_desc_type);
             llvm::Value* wrapper_ptr = clone_or_reuse_class_array_wrapper(
-                old_wrapper, wrapper_llvm_type, x.m_value,
+                old_wrapper, wrapper_llvm_type, target_elem_type, x.m_value,
                 src_class_wrapper ? src_class_wrapper : section_wrapper,
                 section_wrapper, target_type, target, n_dims, /*is_section=*/true);
             builder->CreateStore(wrapper_ptr, data_field);
@@ -20779,7 +20781,7 @@ public:
                         llvm::Value* old_wrapper = llvm_utils->get_class_array_wrapper(
                             target_desc_type, cur_desc, dst_el_type);
                         dst_first_el_ptr = clone_or_reuse_class_array_wrapper(
-                            old_wrapper, dst_el_type, apc->m_arg,
+                            old_wrapper, dst_el_type, dst_arr_asr_type, apc->m_arg,
                             src_first_el_ptr, src_first_el_ptr,
                             target_desc_type, source_desc_as_target,
                             /*rank=*/0, /*is_section=*/false);
@@ -21097,7 +21099,7 @@ public:
                                         llvm::Value* old_wrapper = llvm_utils->CreateLoad2(
                                             target_el_type->getPointerTo(), target_data_ptr);
                                         llvm::Value* target_wrapper = clone_or_reuse_class_array_wrapper(
-                                            old_wrapper, target_el_type, x.m_value,
+                                            old_wrapper, target_el_type, target_type, x.m_value,
                                             loaded_data_ptr, loaded_data_ptr,
                                             value_array_desc_type, llvm_value,
                                             /*rank=*/0, /*is_section=*/false);
