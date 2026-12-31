@@ -9480,6 +9480,12 @@ semantic error: `exit` statements cannot leave a `do concurrent` loop
 7906 |             if (j == 2) exit dc  ! {Error} `exit` statements cannot leave a `do concurrent` loop
      |                         ^^^^^^^ 
 
+semantic error: a character component of an element of an array component of an array is not supported yet as a selector in ASSOCIATE
+    --> tests/errors/continue_compilation_1.f90:7922:21
+     |
+7922 |     associate (q => w%a(2)%c)  ! {Error} a character component of an element of an array component of an array is not supported yet as a selector in ASSOCIATE
+     |                     ^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |

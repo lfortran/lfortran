@@ -7910,3 +7910,16 @@ subroutine exit_with_construct_name_1(v, k)
         end do inner
     end do dc
 end subroutine
+
+subroutine cc1_associate_component_of_element(w)
+    type :: cc1_acoe_item
+        character(6) :: c
+    end type cc1_acoe_item
+    type :: cc1_acoe_box
+        type(cc1_acoe_item) :: a(3)
+    end type cc1_acoe_box
+    type(cc1_acoe_box) :: w(:)
+    associate (q => w%a(2)%c)  ! {Error} a character component of an element of an array component of an array is not supported yet as a selector in ASSOCIATE
+        q(1) = "x"
+    end associate
+end subroutine cc1_associate_component_of_element
