@@ -36598,23 +36598,25 @@ public:
             if (keyword == "stat") {
                 ASR::expr_t *sv = ASRUtils::get_past_array_physical_cast(value);
                 if (ASRUtils::is_array(value_type) || !ASRUtils::is_integer(*value_type) ||
-                        ASRUtils::extract_kind_from_ttype_t(value_type) != 4 ||
                         !(ASR::is_a<ASR::Var_t>(*sv) || ASR::is_a<ASR::ArrayItem_t>(*sv) ||
                           ASR::is_a<ASR::StructInstanceMember_t>(*sv))) {
                     diag.add(Diagnostic(
-                        "STAT= of an image selector must be a scalar integer variable of default kind",
+                        "STAT= of an image selector must be a scalar integer variable",
+                        Level::Error, Stage::Semantic, {Label("", {kw_loc})}));
+                    throw SemanticAbort();
+                }
+                if (ASRUtils::extract_kind_from_ttype_t(value_type) != 4) {
+                    diag.add(Diagnostic(
+                        "STAT= of an image selector with a non-default integer kind is not supported yet",
                         Level::Error, Stage::Semantic, {Label("", {kw_loc})}));
                     throw SemanticAbort();
                 }
                 selector_stat = value;
             } else {
-                bool is_team = false;
-                ASR::ttype_t *tt = ASRUtils::extract_type(value_type);
-                if (!ASRUtils::is_array(value_type) && ASR::is_a<ASR::StructType_t>(*tt)) {
-                    ASR::symbol_t *ts = ASRUtils::get_struct_sym_from_struct_expr(value);
-                    ts = ts ? ASRUtils::symbol_get_past_external(ts) : nullptr;
-                    is_team = ts && std::string(ASRUtils::symbol_name(ts)) == "team_type";
-                }
+                ASR::symbol_t *ts = ASRUtils::get_struct_sym_from_struct_expr(value);
+                bool is_team = !ASRUtils::is_array(value_type) && ASRUtils::is_struct(*value_type) &&
+                    ts != nullptr && ASRUtils::is_iso_fortran_env_team_type_symbol(
+                        ASRUtils::symbol_parent_symtab(ts), ts);
                 if (!is_team) {
                     diag.add(Diagnostic(
                         "TEAM= of an image selector must be a scalar of type `team_type` from `iso_fortran_env`",

@@ -15,7 +15,6 @@ program coarrays_170
     s = 7
     a(:)[peer, stat=s] = [me, me + 1, me + 2]
     if (s /= 0) error stop
-    sync all
     s = 7
     y = x[peer, stat=s]
     if (s /= 0) error stop
