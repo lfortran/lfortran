@@ -1401,7 +1401,7 @@ TEST_CASE("storage_typeType::Association verification and serialization") {
         Vec<ASR::type_stmt_t*> guards; guards.reserve(al, 1);
         guards.push_back(al, type_stmt);
         auto *select_stmt = ASRUtils::STMT(ASR::make_SelectType_t(
-            al, loc, selector_var, nullptr, guards.p, guards.size(), nullptr, 0));
+            al, loc, nullptr, selector_var, nullptr, guards.p, guards.size(), nullptr, 0));
         Vec<ASR::stmt_t*> outer_body; outer_body.reserve(al, 1);
         outer_body.push_back(al, select_stmt);
         auto *outer_block = ASR::down_cast<ASR::symbol_t>(ASR::make_AssociateBlock_t(

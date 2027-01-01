@@ -5999,6 +5999,18 @@ class BlockLeaveCollector : public ASR::BaseWalkVisitor<BlockLeaveCollector> {
             leave();
         }
 
+        void visit_SelectRank(const ASR::SelectRank_t &x) {
+            enter(x.m_name, false);
+            ASR::BaseWalkVisitor<BlockLeaveCollector>::visit_SelectRank(x);
+            leave();
+        }
+
+        void visit_SelectType(const ASR::SelectType_t &x) {
+            enter(x.m_name, false);
+            ASR::BaseWalkVisitor<BlockLeaveCollector>::visit_SelectType(x);
+            leave();
+        }
+
         void visit_ChangeTeam(const ASR::ChangeTeam_t &x) {
             enter(x.m_name, false);
             ASR::BaseWalkVisitor<BlockLeaveCollector>::visit_ChangeTeam(x);
