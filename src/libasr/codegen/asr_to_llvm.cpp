@@ -4844,6 +4844,7 @@ public:
                     ASR::String_t* str = ASR::down_cast<ASR::String_t>(ASRUtils::extract_type(ASRUtils::expr_type(tmp_expr)));
                     llvm::Value* amount_to_allocate{};
                     if(curr_arg.m_len_expr){ // Visit desired length to be allocated.
+                        DeallocateStringsScope _scope(this);
                         visit_expr_load_wrapper(curr_arg.m_len_expr, 1, true);
                         amount_to_allocate = tmp;
                     } else {
@@ -5013,6 +5014,7 @@ public:
                         && (ASRUtils::is_allocatable(m_source)
                             || ASRUtils::is_pointer(ASRUtils::expr_type(m_source)));
                     if (m_source && source_is_allocatable_or_pointer) {
+                        DeallocateStringsScope _scope(this);
                         llvm::Value* source_ptr = visit_allocatable_or_pointer_source(m_source);
                         if (ASRUtils::is_string_only(ASRUtils::expr_type(m_source))) {
                             source_ptr = llvm_utils->get_string_data(
@@ -5050,6 +5052,7 @@ public:
                             x_arr,
                             curr_arg_m_a_type);
                         if (m_source && !curr_arg.m_type) {
+                            DeallocateStringsScope _scope(this);
                             if (m_source_is_class) {
                                 int64_t saved_ptr_loads = ptr_loads;
                                 ptr_loads = 0;
@@ -5122,18 +5125,22 @@ public:
                         if (is_arg_unlimited_poly && curr_arg.m_type
                                 && ASR::is_a<ASR::String_t>(*curr_arg.m_type)
                                 && curr_arg.m_len_expr) {
-                            int64_t saved_ptr = ptr_loads;
-                            ptr_loads = 2;
-                            visit_expr_wrapper(curr_arg.m_len_expr, true);
-                            ptr_loads = saved_ptr;
-                            char_data_len = builder->CreateSExtOrTrunc(
-                                tmp, llvm::Type::getInt64Ty(context));
+                            {
+                                DeallocateStringsScope _scope(this);
+                                int64_t saved_ptr = ptr_loads;
+                                ptr_loads = 2;
+                                visit_expr_wrapper(curr_arg.m_len_expr, true);
+                                ptr_loads = saved_ptr;
+                                char_data_len = builder->CreateSExtOrTrunc(
+                                    tmp, llvm::Type::getInt64Ty(context));
+                            }
                             char_data = LLVM::lfortran_malloc(
                                 context, *module, *builder, char_data_len);
                             llvm_utils->check_allocation(char_data, char_data_len,
                                 [&]() { llvm_utils->lfortran_free(malloc_ptr); });
                         }
                         if(ASRUtils::is_string_only(dest_asr_type)) { // String type has a state to be cloned.
+                            DeallocateStringsScope _scope(this);
                             // NOTE : dest_asr_type == source_type (They both refelect the type the class will be)
                             this->visit_expr_load_wrapper(m_source, 0);
                             auto* const dest__source_t = llvm_utils->get_type_from_ttype_t_util(m_source, dest_asr_type, module.get());
@@ -5247,6 +5254,7 @@ public:
                             allocate_array_members_of_struct(ASR::down_cast<ASR::Struct_t>(dest_class_sym), x_arr, ASRUtils::symbol_type(dest_class_sym));
                         }
                         if (m_source && !m_source_is_class && !curr_arg.m_type) {
+                            DeallocateStringsScope _scope(this);
                             bool source_by_ref = ASRUtils::is_struct(*dest_asr_type) ||
                                 ASRUtils::is_string_only(dest_asr_type);
                             llvm::Value* src = nullptr; {
