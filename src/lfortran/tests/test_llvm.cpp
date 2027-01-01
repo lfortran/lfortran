@@ -16423,3 +16423,68 @@ end module
     std::string ir_ptr = compile_ir(ptr_selector);
     CHECK(ir_ptr.find("_lfortran_malloc") != std::string::npos);
 }
+
+TEST_CASE("Popcnt lowers to llvm.ctpop without a loop") {
+    const std::string source = R"(
+module popcnt_intr_mod
+    use iso_fortran_env, only: int8, int16, int32, int64
+    implicit none
+contains
+    integer function pc_i8(x)
+        integer(int8), intent(in) :: x
+        pc_i8 = popcnt(x)
+    end function
+
+    integer function pc_i16(x)
+        integer(int16), intent(in) :: x
+        pc_i16 = popcnt(x)
+    end function
+
+    integer function pc_i32(x)
+        integer(int32), intent(in) :: x
+        pc_i32 = popcnt(x)
+    end function
+
+    integer function pc_i64(x)
+        integer(int64), intent(in) :: x
+        pc_i64 = popcnt(x)
+    end function
+end module
+)";
+    auto compile_and_check = [&](bool fast) {
+        Allocator al(64*1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.po.fast = fast;
+        LCompilers::LFortran::AST::TranslationUnit_t* tu = TRY(
+            LCompilers::LFortran::parse(al, source, diagnostics, co));
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations file;
+        file.in_filename = "popcnt_intr_mod.f90";
+        lm.files.push_back(file);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(source.size()));
+        LCompilers::ASR::TranslationUnit_t* asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *tu, diagnostics, nullptr, false,
+                co, lm));
+        LCompilers::LLVMEvaluator e(co);
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>>
+            res = LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+                e.get_target_config(), al, lpm, co, "", "", "", lm);
+        REQUIRE(res.ok);
+        if (fast) {
+            e.opt(*res.result->m_m);
+        }
+        std::string ir = res.result->str();
+        CHECK(ir.find("llvm.ctpop.i8") != std::string::npos);
+        CHECK(ir.find("llvm.ctpop.i16") != std::string::npos);
+        CHECK(ir.find("llvm.ctpop.i32") != std::string::npos);
+        CHECK(ir.find("llvm.ctpop.i64") != std::string::npos);
+        CHECK(ir.find("_lcompilers_popcnt") == std::string::npos);
+    };
+    compile_and_check(false);
+    compile_and_check(true);
+}

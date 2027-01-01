@@ -34,6 +34,7 @@ class ReplaceIntrinsicFunctions: public ASR::BaseExprReplacer<ReplaceIntrinsicFu
     bool& in_debugcheck;
     bool& in_ttype;
     int index_kind;
+    const std::vector<int64_t>& skip_instantiation_ids;
 
     public:
     // The scope the replaced expression stands in, so a helper that names
@@ -43,9 +44,9 @@ class ReplaceIntrinsicFunctions: public ASR::BaseExprReplacer<ReplaceIntrinsicFu
 
     ReplaceIntrinsicFunctions(Allocator& al_, SymbolTable* global_scope_,
     std::map<ASR::symbol_t*, ASRUtils::IntrinsicArrayFunctions>& func2intrinsicid_, bool& in_debugcheck_, bool &in_ttype_,
-    int index_kind_) :
+    int index_kind_, const std::vector<int64_t>& skip_instantiation_ids_) :
         al(al_), global_scope(global_scope_), func2intrinsicid(func2intrinsicid_), in_debugcheck(in_debugcheck_), in_ttype(in_ttype_),
-        index_kind(index_kind_) {}
+        index_kind(index_kind_), skip_instantiation_ids(skip_instantiation_ids_) {}
 
 
     static ASR::expr_t* strip_redundant_string_trim(ASR::expr_t* expr) {
@@ -98,6 +99,15 @@ class ReplaceIntrinsicFunctions: public ASR::BaseExprReplacer<ReplaceIntrinsicFu
         if (x->m_value) {
             *current_expr = x->m_value;
             return;
+        }
+        if (!in_device && !ASRUtils::is_array(x->m_type)) {
+            for (int64_t skip_id : skip_instantiation_ids) {
+                if (x->m_intrinsic_id == skip_id) {
+                    ASR::BaseExprReplacer<ReplaceIntrinsicFunctions>
+                        ::replace_IntrinsicElementalFunction(x);
+                    return;
+                }
+            }
         }
         // Keep the intrinsic identity in device code: host runtime
         // instantiation would leave a call with no device implementation.
@@ -246,9 +256,10 @@ class ReplaceIntrinsicFunctionsVisitor : public ASR::CallReplacerOnExpressionsVi
 
         ReplaceIntrinsicFunctionsVisitor(Allocator& al_, SymbolTable* global_scope_,
             std::map<ASR::symbol_t*, ASRUtils::IntrinsicArrayFunctions>& func2intrinsicid_,
-            int index_kind_, bool skip_bodies_defined_elsewhere_) :
+            int index_kind_, bool skip_bodies_defined_elsewhere_,
+            const std::vector<int64_t>& skip_instantiation_ids_) :
             replacer(al_, global_scope_, func2intrinsicid_, in_debugcheck, in_ttype,
-                index_kind_),
+                index_kind_, skip_instantiation_ids_),
             skip_bodies_defined_elsewhere(skip_bodies_defined_elsewhere_) {}
 
         void visit_Template(const ASR::Template_t& /*x*/) {
@@ -597,7 +608,8 @@ void pass_replace_intrinsic_function(Allocator &al, ASR::TranslationUnit_t &unit
     int index_kind = pass_options.descriptor_index_64 ? 8 : 4;
     std::map<ASR::symbol_t*, ASRUtils::IntrinsicArrayFunctions> func2intrinsicid;
     ReplaceIntrinsicFunctionsVisitor v(al, unit.m_symtab, func2intrinsicid, index_kind,
-        pass_options.skip_bodies_defined_elsewhere);
+        pass_options.skip_bodies_defined_elsewhere,
+        pass_options.skip_optimization_func_instantiation);
     if (pass_options.skip_bodies_defined_elsewhere) {
         v.used_defined_elsewhere =
             PassUtils::procedures_defined_elsewhere_used(unit);

@@ -6273,16 +6273,6 @@ namespace Btest {
 
 namespace Popcnt {
 
-    template <typename T>
-    int compute_count(T mask, int64_t val) {
-        int count = 0;
-        while (mask != 0) {
-            if (val & mask) count++;
-            mask = mask << 1;
-        }
-        return count;
-    }
-
     static ASR::expr_t *eval_Popcnt(Allocator &al, const Location &loc,
             ASR::ttype_t* t1, Vec<ASR::expr_t*> &args, diag::Diagnostics& /*diag*/) {
         int kind = ASRUtils::extract_kind_from_ttype_t(ASR::down_cast<ASR::IntegerConstant_t>(args[0])->m_type);
@@ -6291,16 +6281,14 @@ namespace Popcnt {
             return ASRUtils::make_IntegerConstant_util(al, loc, count, t1);
         }
         int64_t val = static_cast<int64_t>(ASR::down_cast<ASR::IntegerConstant_t>(args[0])->m_n);
-        int64_t mask1 = 1;
-        int32_t mask2 = 1;
+        uint64_t uval = static_cast<uint64_t>(val);
+        if (kind < 8) {
+            uval &= (uint64_t(1) << (kind * 8)) - 1;
+        }
         int count = 0;
-        if (val < 0) {
-            count = kind == 4 ? compute_count(mask2, val) : compute_count(mask1, val);
-        } else {
-            while (val) {
-                count += val & 1;
-                val >>= 1;
-            }
+        while (uval) {
+            count += uval & 1;
+            uval >>= 1;
         }
         return make_ConstantWithType(make_IntegerConstant_t, count, t1, loc);
     }
