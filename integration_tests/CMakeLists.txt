@@ -8065,6 +8065,7 @@ RUN(NAME where_complex_01 LABELS gfortran llvm)
 RUN(NAME struct_copy_shared_01 LABELS gfortran llvm EXTRAFILES struct_copy_shared_01_module.f90 EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME array_section_copy_in_01 LABELS gfortran llvm)
 RUN(NAME allocatable_loop_01 LABELS gfortran llvm)
+RUN(NAME allocatable_loop_02 LABELS gfortran llvm)
 RUN(NAME arena_associate_01 LABELS gfortran llvm) # reallocated in ASSOCIATE
 RUN(NAME arena_associate_02 LABELS gfortran llvm) # nested constructs
 RUN(NAME type_bound_allocatable_dummy_01 LABELS gfortran llvm)

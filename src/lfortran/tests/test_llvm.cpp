@@ -16001,6 +16001,58 @@ end subroutine
             });
     }
 }
+
+TEST_CASE("LLVM reuses a stack slot for a program allocatable allocated in a loop") {
+    const std::string source = R"(
+program k_alloc_dealloc
+    use iso_fortran_env, only: real64
+    implicit none
+    integer, parameter :: n = 1000
+    real(real64), allocatable :: a(:)
+    integer :: i
+    real(real64) :: ck
+    ck = 0.0_real64
+    do i = 1, n
+        allocate(a(16))
+        a(1) = real(i, real64)
+        ck = ck + a(1)
+        deallocate(a)
+    end do
+    if (ck < 0.0_real64) error stop 1
+end program k_alloc_dealloc
+)";
+    for (bool fast: {false, true}) {
+        inspect_definitions(source, fast, {{"main", "main"}},
+            [&](const std::string &, llvm::Function &fn) {
+                size_t slots = 0;
+                for (llvm::Instruction &i: fn.getEntryBlock()) {
+                    auto *slot = llvm::dyn_cast<llvm::AllocaInst>(&i);
+                    if (!slot) continue;
+                    auto *type = llvm::dyn_cast<llvm::ArrayType>(
+                        slot->getAllocatedType());
+                    slots += type && type->getElementType()->isIntegerTy(8) &&
+                        type->getNumElements() == 512;
+                }
+                CHECK(slots == (fast ? 1u : 0u));
+            });
+    }
+    inspect_definitions(source, true, {{"main", "main"}},
+        [](const std::string &, llvm::Function &fn) {
+            size_t alloc_calls = 0;
+            size_t free_calls = 0;
+            for (llvm::BasicBlock &bb: fn) {
+                for (llvm::Instruction &i: bb) {
+                    auto *call = llvm::dyn_cast<llvm::CallBase>(&i);
+                    if (!call || !call->getCalledFunction()) continue;
+                    llvm::StringRef name = call->getCalledFunction()->getName();
+                    if (name == "_lfortran_malloc_alloc") alloc_calls++;
+                    if (name == "_lfortran_free_alloc") free_calls++;
+                }
+            }
+            CHECK(alloc_calls == 0u);
+            CHECK(free_calls == 0u);
+        }, false, true);
+}
 #endif // __EMSCRIPTEN__
 
 TEST_CASE("small fixed-size array section expression temporaries stay on stack") {
