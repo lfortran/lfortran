@@ -472,7 +472,8 @@ class PRIFInterface {
                     ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, ASRUtils::expr_type(return_var))), nullptr)),
                 cptr_type, nullptr));
 
-            ASR::expr_t *size_in_bytes = get_size_in_bytes_expr(loc, return_type);
+            ASR::expr_t *size_in_bytes = get_size_in_bytes_expr(loc, return_type,
+                ASRUtils::get_struct_sym_from_struct_expr(base_expr));
 
             ASR::symbol_t *prif_get_sym = get_or_create_prif_transfer_subroutine(loc, false, false);
 
@@ -618,14 +619,21 @@ class PRIFInterface {
             return b.Mul(offset_elements, size_in_bytes);
         }
 
-        // Gets the size of a single element of the given type.
-        ASR::expr_t* get_size_in_bytes_expr(const Location &loc, ASR::ttype_t *ttype) {
+        // Gets the size of a single element of the given type. For a derived
+        // type, `type_decl` is its declaration: the type alone omits the
+        // components inherited from a parent type.
+        ASR::expr_t* get_size_in_bytes_expr(const Location &loc, ASR::ttype_t *ttype,
+                                            ASR::symbol_t *type_decl) {
             ASR::ttype_t *int64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
             ASR::ttype_t *base_type = ASRUtils::type_get_past_array(
                 ASRUtils::type_get_past_allocatable(
                     ASRUtils::type_get_past_pointer(ttype)));
-            auto [size_bytes, _align] = ASRUtils::compute_type_size_align(base_type);
-            (void)_align;
+            ASR::symbol_t *struct_sym = ASR::is_a<ASR::StructType_t>(*base_type)
+                ? ASRUtils::symbol_get_past_external(type_decl) : nullptr;
+            int64_t size_bytes = struct_sym && ASR::is_a<ASR::Struct_t>(*struct_sym)
+                ? ASRUtils::compute_struct_type_size_align(
+                    ASR::down_cast<ASR::Struct_t>(struct_sym)).first
+                : ASRUtils::compute_type_size_align(base_type).first;
             if (size_bytes < 0) {
                 throw LCompilersException(
                     "get_size_in_bytes_expr: runtime-sized types "
@@ -642,7 +650,8 @@ class PRIFInterface {
             ASRUtils::ASRBuilder b(al, loc);
             ASR::ttype_t *orig_type = original_types[&(var->base)];
             ASR::ttype_t *int64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
-            ASR::expr_t *elem_size = get_size_in_bytes_expr(loc, var->m_type);
+            ASR::expr_t *elem_size = get_size_in_bytes_expr(loc, var->m_type,
+                var->m_type_declaration);
             ASR::ttype_t *array_type =
                 ASRUtils::type_get_past_allocatable(ASRUtils::type_get_past_pointer(orig_type));
             if (!ASR::is_a<ASR::Array_t>(*array_type)) {
@@ -666,7 +675,8 @@ class PRIFInterface {
                                             ASR::expr_t *source = nullptr) {
             ASRUtils::ASRBuilder b(al, loc);
             ASR::ttype_t *int64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
-            ASR::expr_t *elem_size = get_size_in_bytes_expr(loc, var->m_type);
+            ASR::expr_t *elem_size = get_size_in_bytes_expr(loc, var->m_type,
+                var->m_type_declaration);
             ASR::expr_t *total = elem_size;
             if (n_dims > 0 && dims) {
                 for (size_t i = 0; i < n_dims; i++) {
@@ -3626,7 +3636,8 @@ class PRIFInterface {
             ASR::expr_t *coarray_handle = make_prif_handle_expr(loc, handle_base);
             ASR::symbol_t *wrapper = get_or_create_prif_get_wrapper(loc, return_type, base_expr);
 
-            ASR::expr_t *size_in_bytes = get_size_in_bytes_expr(loc, return_type);
+            ASR::expr_t *size_in_bytes = get_size_in_bytes_expr(loc, return_type,
+                ASRUtils::get_struct_sym_from_struct_expr(base_expr));
             ASR::expr_t *offset = compute_offset_bytes(loc, base_expr, size_in_bytes);
 
             Vec<ASR::call_arg_t> args;
@@ -3665,7 +3676,7 @@ class PRIFInterface {
 
             ASR::expr_t *handle_base = get_handle_base_expr(atom->m_var);
             ASR::expr_t *coarray_handle = make_prif_handle_expr(loc, handle_base);
-            ASR::expr_t *size_in_bytes = get_size_in_bytes_expr(loc, int64_type);
+            ASR::expr_t *size_in_bytes = get_size_in_bytes_expr(loc, int64_type, nullptr);
             ASR::expr_t *offset = compute_offset_bytes(loc, atom->m_var, size_in_bytes);
 
             if (is_define && ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(value)) != 8) {
@@ -3938,7 +3949,8 @@ class PRIFInterface {
                 }
                 return b.Mul(b.i2i_t(b.StringLen(base), i64_type(loc)), b.i64(st->m_kind));
             }
-            return get_size_in_bytes_expr(loc, t);
+            return get_size_in_bytes_expr(loc, t,
+                ASRUtils::get_struct_sym_from_struct_expr(base));
         }
 
         struct RemoteRef {
