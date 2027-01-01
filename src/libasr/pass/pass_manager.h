@@ -51,6 +51,7 @@
 #include <libasr/pass/specialize_procedure_arguments.h>
 #include <libasr/pass/specialize_frame_arguments.h>
 #include <libasr/pass/unique_symbols.h>
+#include <libasr/pass/value_array_copy.h>
 #include <libasr/pass/intent_out_deallocate.h>
 #include <libasr/pass/array_struct_temporary.h>
 #include <libasr/pass/function_result_scope.h>
@@ -207,6 +208,7 @@ namespace LCompilers {
             {"gpu_wide_loads", &pass_gpu_wide_loads},
             {"print_struct_type", &pass_replace_print_struct_type},
             {"unique_symbols", &pass_unique_symbols},
+            {"value_array_copy", &pass_value_array_copy},
             {"intent_out_deallocate", &pass_intent_out_deallocate},
             {"promote_allocatable_to_nonallocatable", &pass_promote_allocatable_to_nonallocatable},
             {"gpu_device_allocatable", &pass_promote_device_allocatable},
@@ -451,6 +453,10 @@ namespace LCompilers {
                 // Every pass that can create a startup initializer has run,
                 // so the calls that make them run can be put in now.
                 {"global_init_wire"},
+                // Copy non-bind(C) array VALUE dummies into local allocatable
+                // copies on entry while optional dummies are still optional so
+                // their copies can be guarded with `present()`.
+                {"value_array_copy"},
                 // An intent(out) dummy is finalized, deallocated and
                 // default-initialized on entry only when it is present.  The
                 // pass guards that with `present()`, so it runs while an

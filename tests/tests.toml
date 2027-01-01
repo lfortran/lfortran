@@ -4268,6 +4268,10 @@ filename = "errors/continue_compilation_operator_generic_name.f90"
 semantics_only_cc = true
 
 [[test]]
+filename = "errors/continue_compilation_pure_block.f90"
+semantics_only_cc = true
+
+[[test]]
 filename = "errors/continue_compilation_block_interface.f90"
 semantics_only_cc = true
 
@@ -4937,10 +4941,6 @@ asr = true
 
 [[test]]
 filename = "../integration_tests/implied_do_loops2.f90"
-asr = true
-
-[[test]]
-filename = "../integration_tests/implied_do_loops3.f90"
 asr = true
 
 [[test]]
@@ -7288,10 +7288,7 @@ asr = true
 [[test]]
 filename = "errors/coarray_02.f90"
 asr = true
-
-[[test]]
-filename = "errors/coarray_event_03.f90"
-asr = true
+options = "--coarray=true"
 
 [[test]]
 filename = "errors/atomic_01.f90"
@@ -8240,6 +8237,12 @@ options = "--coarray=true"
 
 [[test]]
 filename = "coarray_sync_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+[[test]]
+filename = "coarray_notify_put_01.f90"
 fortran = true
 pass = "coarray"
 options = "--coarray=true"

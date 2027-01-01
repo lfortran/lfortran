@@ -159,6 +159,9 @@ struct PassOptions {
     // static data. Only the LLVM backend does so; the other code generators
     // need assignments (#20329).
     bool static_saved_arrays = false;
+    // The code generator runs `TranslationUnit::m_global_init` at startup,
+    // before main(). Only the LLVM backend does so.
+    bool startup_initializer = false;
     std::vector<int64_t> skip_optimization_func_instantiation;
     bool module_name_mangling = false;
     bool intrinsic_module_name_mangling = false;

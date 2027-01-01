@@ -5187,6 +5187,263 @@ end module
 #endif
 }
 
+// A local variable outside the entry block is allocated dynamically and has no
+// debug location in part of the program
+TEST_CASE("Setup of derived type globals keeps the locals of main in its entry block") {
+    const std::string code = R"(
+module setup_entry_m
+    implicit none
+    type :: t
+        integer :: k = 4
+        integer, allocatable :: a(:)
+    end type
+    type(t) :: scalar
+    type(t) :: array(2)
+end module
+program p
+    use setup_entry_m
+    implicit none
+    integer :: n
+    real(8) :: v(3)
+    n = 7
+    v = 2.5d0
+    print *, n, v, scalar%k, array(2)%k
+end program
+)";
+    for (bool fast : {false, true}) {
+        CAPTURE(fast);
+        CompilerOptions cu;
+        cu.po.fast = fast;
+        cu.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        FortranEvaluator e(cu);
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "input";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(code.size()));
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::diag::Diagnostics diagnostics;
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res
+            = e.get_llvm2(code, lm, lpm, diagnostics);
+        REQUIRE(res.ok);
+        llvm::Function *setup = res.result->m_m->getFunction(
+            "_lfortran_global_struct_members_setup");
+        REQUIRE(setup != nullptr);
+        CHECK(setup->hasFnAttribute(llvm::Attribute::NoInline));
+        llvm::Function *main = res.result->m_m->getFunction("main");
+        REQUIRE(main != nullptr);
+        int allocas = 0;
+        for (llvm::BasicBlock &block : *main) {
+            for (llvm::Instruction &instruction : block) {
+                if (!llvm::isa<llvm::AllocaInst>(instruction)) continue;
+                CHECK(&block == &main->getEntryBlock());
+                allocas++;
+            }
+        }
+        CHECK(allocas >= 2);
+    }
+}
+
+TEST_CASE("Submodule startup initializers mangle '@' out of LLVM symbol names") {
+    const std::string code = R"(
+module submod_init_a
+    implicit none
+    interface
+        module subroutine submod_init_f(x)
+            integer, intent(out) :: x
+        end subroutine
+    end interface
+end module
+submodule (submod_init_a) submod_init_sub
+    implicit none
+    integer :: arr(400000) = 5
+contains
+    module subroutine submod_init_f(x)
+        integer, intent(out) :: x
+        x = arr(1)
+    end subroutine
+end submodule
+)";
+    CompilerOptions cu;
+    cu.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+    FortranEvaluator e(cu);
+    LCompilers::LocationManager lm;
+    LCompilers::LocationManager::FileLocations fl;
+    fl.in_filename = "input";
+    lm.files.push_back(fl);
+    lm.file_ends.push_back(LCompilers::LFortran::source_offset(code.size()));
+    LCompilers::PassManager lpm;
+    lpm.use_default_passes();
+    LCompilers::diag::Diagnostics diagnostics;
+    LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res
+        = e.get_llvm2(code, lm, lpm, diagnostics);
+    REQUIRE(res.ok);
+    llvm::Module &m = *res.result->m_m;
+    const llvm::GlobalVariable *ctors = m.getNamedGlobal("llvm.global_ctors");
+    REQUIRE(ctors != nullptr);
+    bool found_tu_ctor = false;
+    int tu_ctor_priority = -1;
+    const llvm::Constant *arr = ctors->getInitializer();
+    for (unsigned i = 0; i < arr->getNumOperands(); i++) {
+        const llvm::Constant *elem = arr->getAggregateElement(i);
+        const llvm::Function *fn = llvm::dyn_cast<llvm::Function>(
+            elem->getAggregateElement(1u)->stripPointerCasts());
+        if (fn && fn->getName().str().find("__lfortran_global_init_tu_") != std::string::npos) {
+            found_tu_ctor = true;
+            tu_ctor_priority = llvm::cast<llvm::ConstantInt>(
+                elem->getAggregateElement(0u))->getSExtValue();
+        }
+    }
+    CHECK(found_tu_ctor);
+    CHECK(tu_ctor_priority == 65534);
+    for (const llvm::GlobalVariable &g : m.globals()) {
+        CAPTURE(g.getName().str());
+        CHECK(g.getName().str().find('@') == std::string::npos);
+    }
+    for (const llvm::Function &f : m) {
+        CAPTURE(f.getName().str());
+        CHECK(f.getName().str().find('@') == std::string::npos);
+    }
+}
+
+TEST_CASE("Coarray separate-compilation startup constructors run module initializers") {
+    const char *mod_a_src = R"(
+module coarray_ctor_a
+    implicit none
+    integer, parameter :: n = 400000
+    integer, private, save :: ca[*] = 11
+    integer :: ga(n) = 5
+contains
+    integer function get_ca()
+        get_ca = ca
+    end function
+end module
+)";
+    const char *mod_b_src = R"(
+module coarray_ctor_b
+    use coarray_ctor_a, only: ga, n
+    implicit none
+    integer :: gb(n) = 7
+contains
+    integer function get_loc()
+        integer, save :: loc[*] = 20
+        get_loc = loc
+    end function
+end module
+)";
+
+    auto find_tu_ctor = [](const llvm::Module &m, int *priority = nullptr) -> const llvm::Function* {
+        const llvm::GlobalVariable *ctors = m.getNamedGlobal("llvm.global_ctors");
+        if (ctors == nullptr) return nullptr;
+        const llvm::Constant *arr = ctors->getInitializer();
+        for (unsigned i = 0; i < arr->getNumOperands(); i++) {
+            const llvm::Constant *elem = arr->getAggregateElement(i);
+            const llvm::Function *fn = llvm::dyn_cast<llvm::Function>(
+                elem->getAggregateElement(1u)->stripPointerCasts());
+            if (fn && fn->getName().str().find("__lfortran_global_init_tu_") != std::string::npos) {
+                if (priority != nullptr) {
+                    *priority = llvm::cast<llvm::ConstantInt>(
+                        elem->getAggregateElement(0u))->getSExtValue();
+                }
+                return fn;
+            }
+        }
+        return nullptr;
+    };
+    auto function_calls = [](const llvm::Function &fn, const std::string &substr) {
+        for (const llvm::BasicBlock &bb : fn) {
+            for (const llvm::Instruction &inst : bb) {
+                const auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
+                if (!call || !call->getCalledFunction()) continue;
+                if (call->getCalledFunction()->getName().str().find(substr)
+                        != std::string::npos) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+
+    {
+        Allocator al(1024 * 1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.separate_compilation = true;
+        co.po.separate_compilation = true;
+        co.po.coarray = true;
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "coarray_ctor_a.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(mod_a_src)));
+        LCompilers::LFortran::AST::TranslationUnit_t *ast = TRY(
+            LCompilers::LFortran::parse(al, mod_a_src, diagnostics, co));
+        LCompilers::ASR::TranslationUnit_t *asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *ast, diagnostics, nullptr,
+                false, co, lm));
+        std::ofstream out("coarray_ctor_a.mod", std::ios::binary);
+        out << LCompilers::save_modfile(*asr, lm, true);
+        out.close();
+
+        LCompilers::LLVMEvaluator e(co);
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res =
+            LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+                e.get_target_config(), al, lpm, co, "", "", "", lm);
+        REQUIRE(res.ok);
+        int ctor_priority = -1;
+        const llvm::Function *tu_ctor = find_tu_ctor(*res.result->m_m, &ctor_priority);
+        REQUIRE(tu_ctor != nullptr);
+        CHECK(ctor_priority == 65535);
+        CHECK(function_calls(*tu_ctor, "__lfortran_global_init_coarray_ctor_a"));
+    }
+
+    {
+        Allocator al(1024 * 1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.separate_compilation = true;
+        co.po.separate_compilation = true;
+        co.po.coarray = true;
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "coarray_ctor_b.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(mod_b_src)));
+        LCompilers::LFortran::AST::TranslationUnit_t *ast = TRY(
+            LCompilers::LFortran::parse(al, mod_b_src, diagnostics, co));
+        LCompilers::ASR::TranslationUnit_t *asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *ast, diagnostics, nullptr,
+                false, co, lm));
+        LCompilers::LLVMEvaluator e(co);
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res =
+            LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+                e.get_target_config(), al, lpm, co, "", "", "", lm);
+        REQUIRE(res.ok);
+
+        llvm::Module &m = *res.result->m_m;
+        int ctor_priority = -1;
+        const llvm::Function *tu_ctor = find_tu_ctor(m, &ctor_priority);
+        REQUIRE(tu_ctor != nullptr);
+        CHECK(ctor_priority == 65535);
+        CHECK(function_calls(*tu_ctor, "__lfortran_global_init_coarray_ctor_b"));
+        const llvm::Function *mod_b_init = m.getFunction(
+            "__module_14_coarray_ctor_b___lfortran_global_init_coarray_ctor_b");
+        REQUIRE(mod_b_init != nullptr);
+        CHECK(function_calls(*mod_b_init, "__lfortran_global_init_coarray_ctor_a"));
+    }
+
+    std::remove("coarray_ctor_a.mod");
+}
+
 #endif // __EMSCRIPTEN__
 
 TEST_CASE("FortranEvaluator 1") {
@@ -5220,6 +5477,243 @@ r
     CHECK(r.ok);
     CHECK(r.result.type == FortranEvaluator::EvalResult::real4);
     CHECK(r.result.f32 == 3);
+}
+
+#ifndef __EMSCRIPTEN__
+// Which arrays keep their initial value as static data, and that the optimizer
+// does not turn the others into static data again
+TEST_CASE("Large constant arrays are stored at startup") {
+    const std::string source = R"(
+module large_constants_m
+    use iso_c_binding, only: c_int
+    implicit none
+    integer, parameter :: n = 400000
+    integer :: i
+    integer :: one(n), runs(n), small(1000), many(n), zeros(n)
+    data one(7) /3/
+    data runs /200000*3, 200000*4/
+    data small /1000*3/
+    data (many(i), i = 1, 2050) /1025*1, 1025*2/
+    data (many(i), i = 3001, 5100) /REPEATED/
+    data zeros /n*0/
+    integer(c_int), bind(c, name="large_c") :: large_c(n)
+    data large_c /n*3/
+    integer, save :: tp(n)
+    !$omp threadprivate(tp)
+    data tp /n*3/
+contains
+    integer function f(i)
+        integer, intent(in) :: i
+        integer :: local(n)
+        data local /n*3/
+        f = local(i) + one(i) + runs(i) + small(i) + many(i) + zeros(i) + large_c(i) + tp(i)
+        local(i) = i
+    end function
+end module
+)";
+    std::string values;
+    for (int i = 0; i < 1050; i++) values += (i ? ", &\n1, 2" : "1, 2");
+    std::string code = source;
+    code.replace(code.find("REPEATED"), 8, values);
+
+    for (bool fast : {false, true}) {
+        CAPTURE(fast);
+        CompilerOptions cu;
+        cu.openmp = true;
+        cu.po.openmp = true;
+        cu.po.fast = fast;
+        cu.po.export_public_symbols = true;
+        cu.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        FortranEvaluator e(cu);
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "input";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(code.size()));
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::diag::Diagnostics diagnostics;
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res
+            = e.get_llvm2(code, lm, lpm, diagnostics);
+        REQUIRE(res.ok);
+        llvm::Module &m = *res.result->m_m;
+        if (fast) {
+            LCompilers::LLVMEvaluator(cu).opt(m);
+        }
+        std::map<std::string, bool> zero;
+        for (const llvm::GlobalVariable &g : m.globals()) {
+            const std::string global = g.getName().str();
+            CHECK(global.find("zeros.first") == std::string::npos);
+            if (!g.hasInitializer() || g.isConstant()
+                    || !g.getValueType()->isArrayTy()) continue;
+            for (const std::string name : {"one", "runs", "small", "many",
+                    "zeros", "large_c", "tp", "local"}) {
+                if (global.size() >= name.size() && global.compare(
+                        global.size() - name.size(), name.size(), name) == 0) {
+                    zero[name] = g.getInitializer()->isNullValue();
+                }
+            }
+        }
+        CHECK(zero == std::map<std::string, bool>{{"one", true}, {"runs", true},
+            {"zeros", true}, {"local", true}, {"small", false}, {"many", false},
+            {"large_c", false}, {"tp", false}});
+        const llvm::GlobalVariable *ctors = m.getNamedGlobal("llvm.global_ctors");
+        REQUIRE(ctors != nullptr);
+        const llvm::Constant *ctor = ctors->getInitializer()->getAggregateElement(0u);
+        REQUIRE(ctor != nullptr);
+        CHECK(llvm::cast<llvm::ConstantInt>(ctor->getAggregateElement(0u))
+            ->getSExtValue() == 101);
+    }
+}
+#endif // __EMSCRIPTEN__
+
+// A program and a library that contain the same module can share its variables,
+// so what tells that a variable is initialized has to be shared with it.
+TEST_CASE("Flags of initialized module variables have the linkage of the variables") {
+    const std::string module_source = R"(
+module shared_flags_m
+    implicit none
+    type :: t
+        integer :: k = 4
+        character(len=4) :: s = "dflt"
+    end type
+    type(t), target :: x(2) = t(7, "abc")
+    type :: holder
+        integer, pointer :: p => x(1)%k
+    end type
+    type(holder) :: h_var
+    integer :: a(400000) = 5
+    integer :: d(400000)
+    data d(7) /3/
+end module
+)";
+    const std::string program_source = R"(
+program p
+    use shared_flags_m
+    implicit none
+    print *, x(1)%k, h_var%p, a(1), d(7)
+end program
+)";
+    for (bool has_program : {false, true}) {
+        CAPTURE(has_program);
+        const std::string code = module_source + (has_program ? program_source : "");
+        CompilerOptions cu;
+        cu.po.fast = true;
+        cu.po.export_public_symbols = true;
+        cu.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        FortranEvaluator e(cu);
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "input";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(code.size()));
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::diag::Diagnostics diagnostics;
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res
+            = e.get_llvm2(code, lm, lpm, diagnostics);
+        REQUIRE(res.ok);
+        int flags = 0;
+        for (const llvm::GlobalVariable &g : res.result->m_m->globals()) {
+            const std::string name = g.getName().str();
+            CAPTURE(name);
+            CHECK(name.find(".members_set_up.") == std::string::npos);
+            if (g.isConstant() || !g.getValueType()->isIntegerTy()) continue;
+            CHECK(name.find("shared_flags_m") != std::string::npos);
+            CHECK_FALSE(g.hasLocalLinkage());
+            flags++;
+        }
+        // The members of `x` and `h_var`, the module initializer, and `d`
+        CHECK(flags == 4);
+    }
+}
+
+// No static constructors run for a cell, so constants have to be static data.
+TEST_CASE("FortranEvaluator large initialized arrays") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+    FortranEvaluator e(cu);
+    LCompilers::Result<FortranEvaluator::EvalResult> r = e.evaluate2(R"(
+module large_data_m
+    integer, parameter :: n = 400000
+    integer :: g(n)
+    data g /n*3/
+contains
+    integer function h()
+        integer :: a(n)
+        data a /n*4/
+        h = a(n)
+        a(n) = a(n) + 1
+    end function
+end module
+)");
+    CHECK(r.ok);
+    r = e.evaluate2("use large_data_m");
+    CHECK(r.ok);
+    auto check_integer = [&](const std::string &code, int32_t expected) {
+        LCompilers::Result<FortranEvaluator::EvalResult> v = e.evaluate2(code);
+        REQUIRE(v.ok);
+        CHECK(v.result.type == FortranEvaluator::EvalResult::integer4);
+        CHECK(v.result.i32 == expected);
+    };
+    check_integer("g(n)", 3);
+    check_integer("h()", 4);
+    // A later cell does not initialize them again
+    r = e.evaluate2("g(n) = 7");
+    CHECK(r.ok);
+    check_integer("g(n)", 7);
+    check_integer("h()", 5);
+
+    r = e.evaluate2(R"(
+integer function f()
+    integer :: a(400000)
+    data a /400000*8/
+    f = a(400000)
+end function
+)");
+    CHECK(r.ok);
+    check_integer("f()", 8);
+    // A new definition of the function has data of its own
+    r = e.evaluate2(R"(
+integer function f()
+    integer :: a(400000)
+    data a /400000*9/
+    f = a(400000)
+end function
+)");
+    CHECK(r.ok);
+    check_integer("f()", 9);
+}
+
+// No static constructors run for a cell, so the evaluator has to run the startup
+// initializer of its translation unit.
+TEST_CASE("FortranEvaluator large declaration-initialized arrays") {
+    CompilerOptions cu;
+    cu.interactive = true;
+    cu.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+    FortranEvaluator e(cu);
+    LCompilers::Result<FortranEvaluator::EvalResult> r = e.evaluate2(R"(
+module large_decl_init_m
+    integer, parameter :: n = 400000
+    integer :: d(n) = 5
+end module
+)");
+    CHECK(r.ok);
+    r = e.evaluate2("use large_decl_init_m");
+    CHECK(r.ok);
+    auto check_integer = [&](const std::string &code, int32_t expected) {
+        LCompilers::Result<FortranEvaluator::EvalResult> v = e.evaluate2(code);
+        REQUIRE(v.ok);
+        CHECK(v.result.type == FortranEvaluator::EvalResult::integer4);
+        CHECK(v.result.i32 == expected);
+    };
+    check_integer("d(1)", 5);
+    check_integer("d(n)", 5);
+    // A later cell does not initialize it again
+    r = e.evaluate2("d(n) = 7");
+    CHECK(r.ok);
+    check_integer("d(n)", 7);
 }
 
 TEST_CASE("c_long_double is the kind of C long double of the target") {
@@ -15178,6 +15672,65 @@ end module sepcomp_reset_b
     std::remove("sepcomp_reset_a.mod");
 }
 
+TEST_CASE("Exporting public symbols exports intent_out_reset for module structs") {
+    const char *mod_src = R"(module export_reset_mod
+    implicit none
+    type :: t_export
+        integer :: i = 7
+    end type
+contains
+    subroutine set_i(x, v)
+        class(t_export), intent(inout) :: x
+        integer, intent(in) :: v
+        x%i = v
+    end subroutine
+end module export_reset_mod
+)";
+
+    auto find_defined_fn_substr = [](llvm::Module &m, const std::string &substr) -> llvm::Function* {
+        for (llvm::Function &f : m) {
+            if (!f.isDeclaration() && f.getName().str().find(substr) != std::string::npos) {
+                return &f;
+            }
+        }
+        return nullptr;
+    };
+
+    for (bool fast : {false, true}) {
+        CAPTURE(fast);
+        Allocator al(1024*1024);
+        LCompilers::diag::Diagnostics diagnostics;
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.po.export_public_symbols = true;
+        co.po.fast = fast;
+        LCompilers::LocationManager lm;
+        LCompilers::LocationManager::FileLocations fl;
+        fl.in_filename = "export_reset_mod.f90";
+        lm.files.push_back(fl);
+        lm.file_ends.push_back(LCompilers::LFortran::source_offset(std::strlen(mod_src)));
+        LCompilers::LFortran::AST::TranslationUnit_t* ast = TRY(
+            LCompilers::LFortran::parse(al, mod_src, diagnostics, co));
+        LCompilers::ASR::TranslationUnit_t* asr = TRY(
+            LCompilers::LFortran::ast_to_asr(al, *ast, diagnostics, nullptr,
+                false, co, lm));
+
+        LCompilers::LLVMEvaluator e(co);
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::Result<std::unique_ptr<LCompilers::LLVMModule>> res =
+            LCompilers::asr_to_llvm(*asr, diagnostics, e.get_context(),
+                e.get_target_config(), al, lpm, co, "", "", "", lm);
+        REQUIRE(res.ok);
+
+        llvm::Function *reset_fn = find_defined_fn_substr(
+            *res.result->m_m, "__module_16_export_reset_mod___libasr_intent_out_reset_t_export");
+        REQUIRE(reset_fn != nullptr);
+        CHECK(reset_fn->hasExternalLinkage());
+    }
+}
+
 TEST_CASE("intent(out) reset of a scalar array default is a loop") {
     // Each array component defaults to one value for its 1001 elements;
     // storing them one by one would take over 1000 instructions for each.
@@ -16063,4 +16616,107 @@ end program
         CHECK(ir.find("call void @__module_6_ms_ms__sepm(") != std::string::npos);
         CHECK(ir.find("ms@") == std::string::npos);
     }
+}
+
+TEST_CASE("FORALL inside ASSOCIATE avoids temporary when non-aliasing") {
+    auto compile_ir = [](const std::string &source) -> std::string {
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        LCompilers::FortranEvaluator e(co);
+        LCompilers::LocationManager lm;
+        {
+            LCompilers::LocationManager::FileLocations fl;
+            fl.in_filename = "input.f90";
+            lm.files.push_back(fl);
+            lm.file_ends.push_back(source.size());
+        }
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::diag::Diagnostics diagnostics;
+        auto llvm_res = e.get_llvm(source, lm, lpm, diagnostics);
+        REQUIRE(llvm_res.ok);
+        return llvm_res.result;
+    };
+
+    // Non-aliasing associate names (whole struct, component, chained) must NOT
+    // allocate FORALL temporaries.
+    const std::string non_aliasing = R"(
+module forall_assoc_no_temp
+  implicit none
+  type :: params
+    real(8), allocatable :: a(:,:)
+  end type
+contains
+  subroutine assoc_struct(p, x, t)
+    type(params), intent(in) :: p
+    real(8), intent(in) :: x
+    real(8), intent(inout) :: t(9,9)
+    integer :: i, j
+    associate (q => p)
+      forall (i=1:9, j=1:9) t(i,j) = t(i,j) + x * q%a(i,j)
+    end associate
+  end subroutine
+
+  subroutine assoc_component(p, x, t)
+    type(params), intent(in) :: p
+    real(8), intent(in) :: x
+    real(8), intent(inout) :: t(9,9)
+    integer :: i, j
+    associate (a => p%a)
+      forall (i=1:9, j=1:9) t(i,j) = t(i,j) + x * a(i,j)
+    end associate
+  end subroutine
+
+  subroutine assoc_chained(p, x, t)
+    type(params), intent(in) :: p
+    real(8), intent(in) :: x
+    real(8), intent(inout) :: t(9,9)
+    integer :: i, j
+    associate (q1 => p)
+      associate (q2 => q1)
+        forall (i=1:9, j=1:9) t(i,j) = t(i,j) + x * q2%a(i,j)
+      end associate
+    end associate
+  end subroutine
+end module
+)";
+    std::string ir_no_temp = compile_ir(non_aliasing);
+    CHECK(ir_no_temp.find("libasr_forall_") == std::string::npos);
+    CHECK(ir_no_temp.find("_lfortran_malloc") == std::string::npos);
+
+    // Aliasing associate name (shifted index) MUST still use a temporary.
+    const std::string aliasing = R"(
+module forall_assoc_temp
+  implicit none
+contains
+  subroutine assoc_alias(t)
+    real(8), intent(inout) :: t(9)
+    integer :: i
+    associate (u => t)
+      forall (i=2:9) t(i) = u(i-1)
+    end associate
+  end subroutine
+end module
+)";
+    std::string ir_temp = compile_ir(aliasing);
+    CHECK(ir_temp.find("_lfortran_malloc") != std::string::npos);
+
+    // Associate name bound to a Fortran pointer MUST still use a temporary.
+    const std::string ptr_selector = R"(
+module forall_assoc_ptr
+  implicit none
+contains
+  subroutine assoc_ptr(ptr, t)
+    real(8), pointer, intent(in) :: ptr(:)
+    real(8), intent(inout), target :: t(9)
+    integer :: i
+    associate (u => ptr)
+      forall (i=2:9) t(i) = u(i-1)
+    end associate
+  end subroutine
+end module
+)";
+    std::string ir_ptr = compile_ir(ptr_selector);
+    CHECK(ir_ptr.find("_lfortran_malloc") != std::string::npos);
 }

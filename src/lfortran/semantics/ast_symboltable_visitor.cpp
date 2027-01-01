@@ -159,6 +159,12 @@ public:
         }
     };
 
+    static bool has_program_lifetime(ScopingUnitKind kind) {
+        return kind == ScopingUnitKind::Program
+            || kind == ScopingUnitKind::Module
+            || kind == ScopingUnitKind::Submodule;
+    }
+
     struct ScopingUnitScope {
         SymbolTableVisitor &v;
         ScopingUnitKind enclosing;
@@ -166,10 +172,12 @@ public:
         ScopingUnitScope(SymbolTableVisitor &v_, ScopingUnitKind kind) : v(v_) {
             enclosing = v.scoping_unit_kind;
             v.scoping_unit_kind = kind;
+            v.in_program_or_module_specification = has_program_lifetime(kind);
         }
 
         ~ScopingUnitScope() {
             v.scoping_unit_kind = enclosing;
+            v.in_program_or_module_specification = has_program_lifetime(enclosing);
         }
     };
     ScopingUnitKind scoping_unit_kind = ScopingUnitKind::Other;
@@ -4098,10 +4106,16 @@ public:
                 a_kind = compiler_options.po.default_real_kind;
             }
             int a_len = 1;
+            int char_kind = 1;
             ASR::expr_t* len_expr = nullptr;
 
             if (return_type->m_kind != nullptr) {
-                if (return_type->n_kind == 1) {
+                // `character(kind=4)` has one item too, but no length
+                bool only_character_kind = return_type->n_kind == 1
+                    && return_type->m_type == AST::decl_typeType::TypeCharacter
+                    && return_type->m_kind->m_id != nullptr
+                    && to_lower(return_type->m_kind->m_id) == "kind";
+                if (return_type->n_kind == 1 && !only_character_kind) {
                     if (return_type->m_kind->m_type == AST::kind_item_typeType::Star) {
                         // character(len=*) — assumed-length
                         if (return_type->m_type != AST::decl_typeType::TypeCharacter) {
@@ -4161,8 +4175,16 @@ public:
                         } else if (arg_name == "kind") {
                             visit_expr(*item.m_value);
                             ASR::expr_t* kind_expr = ASRUtils::EXPR(tmp);
-                            a_kind = ASRUtils::extract_kind<SemanticAbort>(
+                            char_kind = ASRUtils::extract_kind<SemanticAbort>(
                                 kind_expr, x.base.base.loc, diag);
+                            if (!ASRUtils::is_supported_character_kind(char_kind)) {
+                                diag.add(diag::Diagnostic(
+                                    "kind " + std::to_string(char_kind) +
+                                    " is not supported for character, only 1 and 4 are",
+                                    diag::Level::Error, diag::Stage::Semantic, {
+                                        diag::Label("", {return_type->m_kind[ki].loc})}));
+                                throw SemanticAbort();
+                            }
                         }
                     }
                 } else {
@@ -4239,7 +4261,7 @@ public:
                     } else if (a_len == -1 && len_expr == nullptr) {
                         len_kind = ASR::string_length_kindType::DeferredLength;
                     }
-                    type = ASRUtils::TYPE(ASR::make_String_t( al, x.base.base.loc, 1,
+                    type = ASRUtils::TYPE(ASR::make_String_t( al, x.base.base.loc, char_kind,
                         len_expr,
                         len_kind,
                         phys_type));
@@ -6351,6 +6373,25 @@ public:
         }
         current_scope = current_scope_copy;
         generic_procedures.clear();
+        name_final_procedures();
+    }
+
+    // A type names its final subroutines as they were declared, before the
+    // procedures were defined. One with the name of a generic interface is
+    // stored with the genericprocedure suffix, so the types of this scope take
+    // that name.
+    void name_final_procedures() {
+        for (auto &item : current_scope->get_scope()) {
+            if (!ASR::is_a<ASR::Struct_t>(*item.second)) continue;
+            ASR::Struct_t *type = ASR::down_cast<ASR::Struct_t>(item.second);
+            for (size_t i = 0; i < type->n_member_functions; i++) {
+                std::string name = std::string(type->m_member_functions[i])
+                    + ASRUtils::genericprocedure_suffix;
+                if (current_scope->get_symbol(name) != nullptr) {
+                    type->m_member_functions[i] = s2c(al, name);
+                }
+            }
+        }
     }
 
     /* 
@@ -6773,10 +6814,11 @@ public:
         } else {
             bool is_pass_arg_name_found = false;
             for (size_t i = 0; i < func->n_args && !is_pass_arg_name_found; i++) {
-                ASR::Variable_t* v = ASRUtils::EXPR2VAR(func->m_args[i]);
-                if (strcmp(v->m_name, pass_arg_name) == 0) {
-                    if (!arg_type_equal_to_class(ASRUtils::EXPR(
-                            ASR::make_Var_t(al, v->base.base.loc, &v->base)), clss_sym)) {
+                ASR::symbol_t* arg = ASR::down_cast<ASR::Var_t>(func->m_args[i])->m_v;
+                if (strcmp(ASRUtils::symbol_name(arg), pass_arg_name) == 0) {
+                    // A dummy procedure can be a Function
+                    if (!ASR::is_a<ASR::Variable_t>(*arg)
+                            || !arg_type_equal_to_class(func->m_args[i], clss_sym)) {
                         diag.add(diag::Diagnostic(
                             "Passed object dummy argument " + std::string(pass_arg_name)
                             + " type does not match function argument",
@@ -6784,6 +6826,7 @@ public:
                                 diag::Label("", {loc})}));
                         throw SemanticAbort();
                     }
+                    ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(arg);
                     // Check for INTENT(IN) POINTER - issue warning but allow compilation
                     if (ASRUtils::is_pointer(v->m_type) &&
                         v->m_intent == ASR::intentType::In) {

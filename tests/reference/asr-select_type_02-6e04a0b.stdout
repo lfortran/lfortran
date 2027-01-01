@@ -761,6 +761,7 @@
                         NoPointerBounds
                     )
                     (SelectType
+                        ()
                         (Var 4 p_or_cp)
                         an
                         [(TypeStmtName

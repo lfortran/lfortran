@@ -4693,27 +4693,26 @@ ASR::symbol_t* resolve_defined_io_procedure(std::string &read_write, ASR::expr_t
             err("Only generic procedures can be used for overloaded read/write statement, found " + std::to_string(orig_sym->type), loc);
         }
     };
-    // The generic interface visible in the scope, then the type-bound generic
-    // of the item's type.
+    // The generic interface visible in the scope, or else one that it hides
+    // in a scope around it (F2023 15.5.5.2), then the type-bound generic of the
+    // item's type.
     ASR::symbol_t* sym = curr_scope->resolve_symbol(read_write);
-    if (sym) {
+    while (sym != nullptr && a_name == nullptr) {
         resolve_generic(sym);
+        if (a_name == nullptr) {
+            sym = host_generic(sym, read_write, false);
+        }
     }
     if (a_name == nullptr && ASR::is_a<ASR::StructType_t>(*arg_type)) {
         ASR::Struct_t* arg_struct = ASR::down_cast<ASR::Struct_t>(ASRUtils::symbol_get_past_external(ASRUtils::get_struct_sym_from_struct_expr(item)));
         // The type-bound generic of the item's type, or else the one it
-        // inherits from an ancestor, then the scopes around the type.
+        // inherits from an ancestor. A generic interface in the scopes around
+        // the type is not used if it is not accessible in `curr_scope`
+        // (F2023 12.6.4.8.2).
         for (ASR::Struct_t* s = arg_struct; s != nullptr && a_name == nullptr;
                 s = s->m_parent ? ASR::down_cast<ASR::Struct_t>(
                     ASRUtils::symbol_get_past_external(s->m_parent)) : nullptr) {
             sym = s->m_symtab->get_symbol(read_write);
-            if (sym) {
-                expr_dt = item;
-                resolve_generic(sym);
-            }
-        }
-        if (a_name == nullptr) {
-            sym = arg_struct->m_symtab->parent->resolve_symbol(read_write);
             if (sym) {
                 expr_dt = item;
                 resolve_generic(sym);
@@ -9356,6 +9355,17 @@ bool get_class_proc_nopass_val(ASR::symbol_t* func_sym) {
     return nopass;
 }
 
+// The index of the dummy argument `name` of `func`, a variable or a dummy
+// procedure, or 0 if there is none.
+static size_t get_dummy_argument_index(const ASR::Function_t &func, const char* name) {
+    for (size_t i = 0; i < func.n_args; i++) {
+        if (strcmp(symbol_name(ASR::down_cast<ASR::Var_t>(func.m_args[i])->m_v), name) == 0) {
+            return i;
+        }
+    }
+    return 0;
+}
+
 size_t get_pass_arg_index(ASR::symbol_t* a_name) {
     ASR::symbol_t* sym = symbol_get_past_external(a_name);
     if (ASR::is_a<ASR::StructMethodDeclaration_t>(*sym)) {
@@ -9364,15 +9374,8 @@ size_t get_pass_arg_index(ASR::symbol_t* a_name) {
         if (clss_proc->m_self_argument == nullptr) {
             return 0;
         }
-        ASR::Function_t* func = ASR::down_cast<ASR::Function_t>(
-            symbol_get_past_external(clss_proc->m_proc));
-        for (size_t i = 0; i < func->n_args; i++) {
-            ASR::Variable_t* v = EXPR2VAR(func->m_args[i]);
-            if (strcmp(v->m_name, clss_proc->m_self_argument) == 0) {
-                return i;
-            }
-        }
-        return 0;
+        return get_dummy_argument_index(*ASR::down_cast<ASR::Function_t>(
+            symbol_get_past_external(clss_proc->m_proc)), clss_proc->m_self_argument);
     } else if (ASR::is_a<ASR::Variable_t>(*sym)) {
         ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(sym);
         if (var->m_self_argument == nullptr) {
@@ -9381,13 +9384,8 @@ size_t get_pass_arg_index(ASR::symbol_t* a_name) {
         if (var->m_type_declaration != nullptr) {
             ASR::symbol_t* decl = symbol_get_past_external(var->m_type_declaration);
             if (ASR::is_a<ASR::Function_t>(*decl)) {
-                ASR::Function_t* func = ASR::down_cast<ASR::Function_t>(decl);
-                for (size_t i = 0; i < func->n_args; i++) {
-                    ASR::Variable_t* v = EXPR2VAR(func->m_args[i]);
-                    if (strcmp(v->m_name, var->m_self_argument) == 0) {
-                        return i;
-                    }
-                }
+                return get_dummy_argument_index(
+                    *ASR::down_cast<ASR::Function_t>(decl), var->m_self_argument);
             }
         }
         return 0;
@@ -11696,7 +11694,7 @@ std::pair<int64_t, int64_t> compute_type_size_align(ASR::ttype_t* type) {
     if (ASR::is_a<ASR::Array_t>(*type)) {
         ASR::Array_t* arr = ASR::down_cast<ASR::Array_t>(type);
         int64_t n_elem = get_fixed_size_of_array(arr->m_dims, arr->n_dims);
-        if (n_elem <= 0) return {-1, -1};
+        if (n_elem < 0) return {-1, -1};
         auto [elem_size, elem_align] = compute_type_size_align(arr->m_type);
         if (elem_size < 0) return {-1, -1};
         return {n_elem * elem_size, elem_align};
@@ -11764,7 +11762,6 @@ std::pair<int64_t, int64_t> compute_type_size_align(ASR::ttype_t* type) {
         }
         // Pad struct to its alignment
         offset = ((offset + max_align - 1) / max_align) * max_align;
-        if (offset == 0) offset = 1;
         return {offset, max_align};
     } else {
         return {-1, -1};
@@ -11801,7 +11798,7 @@ static std::pair<int64_t, int64_t> compute_character_member_size_align(
             return descriptor;
         case ASR::array_physical_typeType::FixedSizeArray: {
             int64_t n_elem = get_fixed_size_of_array(type);
-            if (n_elem <= 0) return {-1, -1};
+            if (n_elem < 0) return {-1, -1};
             return {n_elem * descriptor.first, descriptor.second};
         }
         default:
@@ -11854,7 +11851,7 @@ std::pair<int64_t, int64_t>
                 if (member_layout.first < 0) return {-1, -1};
                 if (ASR::is_a<ASR::Array_t>(*member_type)) {
                     int64_t n_elem = get_fixed_size_of_array(member_type);
-                    if (n_elem <= 0) return {-1, -1};
+                    if (n_elem < 0) return {-1, -1};
                     member_layout.first *= n_elem;
                 }
             } else {
@@ -11873,7 +11870,6 @@ std::pair<int64_t, int64_t>
         if (!struct_type->m_is_packed) {
             offset = ((offset + max_align - 1) / max_align) * max_align;
         }
-        if (offset == 0) offset = 1;
         return {offset, struct_type->m_is_packed ? 1 : max_align};
     }
 
@@ -11899,7 +11895,7 @@ int64_t get_expr_element_byte_size(ASR::expr_t* expr) {
     }
     if (ASR::is_a<ASR::StructType_t>(*elem_type)) {
         int64_t struct_bytes = get_struct_expr_byte_size(expr);
-        if (struct_bytes > 0) {
+        if (struct_bytes >= 0) {
             return struct_bytes;
         }
     }

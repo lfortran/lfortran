@@ -96,6 +96,7 @@ set(SRC
     pass/pass_list_expr.cpp
     pass/pass_compare.cpp
     pass/unique_symbols.cpp
+    pass/value_array_copy.cpp
     pass/intent_out_deallocate.cpp
     pass/promote_allocatable_to_nonallocatable.cpp
     pass/conditional_expr.cpp
@@ -173,6 +174,7 @@ if (WITH_LLVM)
         codegen/asr_to_llvm.cpp
         codegen/llvm_array_utils.cpp
         codegen/llvm_utils.cpp
+        codegen/llvm_startup_constants.cpp
         codegen/llvm_rsqrt.cpp
         codegen/llvm_reductions.cpp
         codegen/llvm_execution_scopes.cpp

@@ -47,7 +47,7 @@
                                 (ExternalSymbol
                                     2
                                     c_bool
-                                    74 c_bool
+                                    84 c_bool
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_bool
@@ -57,7 +57,7 @@
                                 (ExternalSymbol
                                     2
                                     c_funptr
-                                    74 c_funptr
+                                    84 c_funptr
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_funptr
@@ -67,7 +67,7 @@
                                 (ExternalSymbol
                                     2
                                     c_int
-                                    74 c_int
+                                    84 c_int
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_int
@@ -77,7 +77,7 @@
                                 (ExternalSymbol
                                     2
                                     c_intptr_t
-                                    74 c_intptr_t
+                                    84 c_intptr_t
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_intptr_t
@@ -87,7 +87,7 @@
                                 (ExternalSymbol
                                     2
                                     c_long
-                                    74 c_long
+                                    84 c_long
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_long
@@ -97,7 +97,7 @@
                                 (ExternalSymbol
                                     2
                                     c_ptr
-                                    74 c_ptr
+                                    84 c_ptr
                                     lfortran_intrinsic_iso_c_binding
                                     []
                                     c_ptr
@@ -253,6 +253,86 @@
                                     gomp_loop_guided_start
                                     Public
                                 ),
+                            gomp_loop_ordered_dynamic_next:
+                                (ExternalSymbol
+                                    2
+                                    gomp_loop_ordered_dynamic_next
+                                    4 gomp_loop_ordered_dynamic_next
+                                    omp_lib
+                                    []
+                                    gomp_loop_ordered_dynamic_next
+                                    Public
+                                ),
+                            gomp_loop_ordered_dynamic_start:
+                                (ExternalSymbol
+                                    2
+                                    gomp_loop_ordered_dynamic_start
+                                    4 gomp_loop_ordered_dynamic_start
+                                    omp_lib
+                                    []
+                                    gomp_loop_ordered_dynamic_start
+                                    Public
+                                ),
+                            gomp_loop_ordered_guided_next:
+                                (ExternalSymbol
+                                    2
+                                    gomp_loop_ordered_guided_next
+                                    4 gomp_loop_ordered_guided_next
+                                    omp_lib
+                                    []
+                                    gomp_loop_ordered_guided_next
+                                    Public
+                                ),
+                            gomp_loop_ordered_guided_start:
+                                (ExternalSymbol
+                                    2
+                                    gomp_loop_ordered_guided_start
+                                    4 gomp_loop_ordered_guided_start
+                                    omp_lib
+                                    []
+                                    gomp_loop_ordered_guided_start
+                                    Public
+                                ),
+                            gomp_loop_ordered_runtime_next:
+                                (ExternalSymbol
+                                    2
+                                    gomp_loop_ordered_runtime_next
+                                    4 gomp_loop_ordered_runtime_next
+                                    omp_lib
+                                    []
+                                    gomp_loop_ordered_runtime_next
+                                    Public
+                                ),
+                            gomp_loop_ordered_runtime_start:
+                                (ExternalSymbol
+                                    2
+                                    gomp_loop_ordered_runtime_start
+                                    4 gomp_loop_ordered_runtime_start
+                                    omp_lib
+                                    []
+                                    gomp_loop_ordered_runtime_start
+                                    Public
+                                ),
+                            gomp_loop_ordered_static_next:
+                                (ExternalSymbol
+                                    2
+                                    gomp_loop_ordered_static_next
+                                    4 gomp_loop_ordered_static_next
+                                    omp_lib
+                                    []
+                                    gomp_loop_ordered_static_next
+                                    Public
+                                ),
+                            gomp_loop_ordered_static_start:
+                                (ExternalSymbol
+                                    2
+                                    gomp_loop_ordered_static_start
+                                    4 gomp_loop_ordered_static_start
+                                    omp_lib
+                                    []
+                                    gomp_loop_ordered_static_start
+                                    Public
+                                ),
                             gomp_loop_runtime_next:
                                 (ExternalSymbol
                                     2
@@ -291,6 +371,26 @@
                                     omp_lib
                                     []
                                     gomp_loop_static_start
+                                    Public
+                                ),
+                            gomp_ordered_end:
+                                (ExternalSymbol
+                                    2
+                                    gomp_ordered_end
+                                    4 gomp_ordered_end
+                                    omp_lib
+                                    []
+                                    gomp_ordered_end
+                                    Public
+                                ),
+                            gomp_ordered_start:
+                                (ExternalSymbol
+                                    2
+                                    gomp_ordered_start
+                                    4 gomp_ordered_start
+                                    omp_lib
+                                    []
+                                    gomp_ordered_start
                                     Public
                                 ),
                             gomp_parallel:

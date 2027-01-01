@@ -214,6 +214,7 @@
                   :star :CodimensionExpr
                 )
               ]
+              :notify nil
               :type (StructType
                 :data_member_types [
                   (Integer

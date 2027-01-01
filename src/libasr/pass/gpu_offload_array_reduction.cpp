@@ -80,6 +80,10 @@ public:
         for (size_t i = 0; i < x.n_values; i++) mark(x.m_values[i]);
         BaseWalkVisitor::visit_FileRead(x);
     }
+    void visit_FileReadItem(const ASR::FileReadItem_t &x) {
+        mark(x.m_value);
+        BaseWalkVisitor::visit_FileReadItem(x);
+    }
     void visit_BlockCall(const ASR::BlockCall_t &x) {
         ASR::symbol_t *b = ASRUtils::symbol_get_past_external(x.m_m);
         if (!ASR::is_a<ASR::Block_t>(*b) || !blocks.insert(b).second) return;

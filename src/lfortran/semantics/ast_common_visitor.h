@@ -2622,6 +2622,7 @@ public:
         {"co_broadcast", IntrinsicSignature({"a", "source_image", "stat", "errmsg"}, 2, 4)},
         {"atomic_define", IntrinsicSignature({"atom", "value", "stat"}, 2, 3)},
         {"atomic_ref", IntrinsicSignature({"value", "atom", "stat"}, 2, 3)},
+        {"event_query", IntrinsicSignature({"event", "count", "stat"}, 2, 3)},
         {"move_alloc", IntrinsicSignature({"from", "to", "stat", "errmsg"}, 2, 4)},
         {"mvbits", IntrinsicSignature({"from", "frompos", "len", "to", "topos"}, 5, 5)},
         {"modulo", IntrinsicSignature({"a", "p"}, 2, 2)},
@@ -3460,6 +3461,9 @@ public:
     std::map<std::pair<SymbolTable*, std::string>, ASR::symbol_t*>
         specific_intrinsic_wrappers;
     bool is_body_visitor = false;
+    // Whether the specification part of the main program or of a module or
+    // submodule is being visited, but not that of a procedure in it
+    bool in_program_or_module_specification = false;
     // True while an executable statement other than DATA is visited, outside
     // the specification part of a BLOCK construct in it. A reference there is
     // evaluated only when the statement is executed.
@@ -3839,6 +3843,8 @@ public:
     bool array_constructor_has_type_spec = false;
     // The target of the assignment statement being visited
     const AST::expr_t* assignment_target = nullptr;
+    // The variable of the NOTIFY= in the image selector of that target.
+    ASR::expr_t* assignment_notify = nullptr;
     // The variables of the implied do loops whose values are being visited
     std::vector<std::string> implied_do_variables;
 
@@ -4480,6 +4486,26 @@ public:
                 return;
             }
         }
+    }
+
+    // Reports an error if `init_expr`, the initial value of a declaration, is
+    // the conversion of a constant array with an element that is not
+    // representable in the integer type
+    void check_array_conversion_overflow(ASR::expr_t *init_expr) {
+        if (!ImplicitCastRules::is_overflowing_array_cast(al, init_expr)) {
+            return;
+        }
+        ASR::expr_t *arg = ASR::down_cast<ASR::Cast_t>(init_expr)->m_arg;
+        diag.add(Diagnostic(
+            "Overflow in conversion from '" +
+            ASRUtils::type_to_str_fortran_symbol(
+                ASRUtils::extract_type(ASRUtils::expr_type(arg)), nullptr, true) +
+            "' to '" + ASRUtils::type_to_str_fortran_symbol(
+                ASRUtils::extract_type(ASRUtils::expr_type(init_expr)), nullptr, true) + "'",
+            Level::Error, Stage::Semantic, {
+                Label("", {arg->base.loc})
+            }));
+        throw SemanticAbort();
     }
 
     static bool is_valid_fortran_identifier(const std::string &name) {
@@ -7097,16 +7123,27 @@ public:
         ASR::Variable_t* v = ASRUtils::expr_to_variable_or_null(object);
         if (!v) return false;
         if (v->m_symbolic_value == nullptr) return false;
+        // The static storage of a common block gets the values that any
+        // program unit gives its variables
+        if (v->m_common_block != nullptr) return true;
         ASR::symbol_t* owner = ASRUtils::get_asr_owner(&v->base);
         if (owner && ASR::is_a<ASR::Program_t>(*owner)) {
-            // Also of a variable in a common block, whose static storage
-            // gets the value
             return v->m_storage != ASR::storage_typeType::Parameter;
         }
         return is_data_saved_local_owner(owner)
             && (v->m_storage == ASR::storage_typeType::Save
-                || v->m_storage == ASR::storage_typeType::Threadprivate)
-            && v->m_common_block == nullptr;
+                || v->m_storage == ASR::storage_typeType::Threadprivate);
+    }
+
+    // Whether DATA gives a pointer in a common block the value null(). That
+    // needs neither an assignment, which each call of a procedure would
+    // repeat, nor an initial value: the storage of a common block is zero
+    // where no program unit initializes it, which is a disassociated pointer.
+    static bool is_common_null_pointer(ASR::expr_t* object, ASR::expr_t* value) {
+        ASR::Variable_t* v = ASR::is_a<ASR::Var_t>(*object)
+            ? ASRUtils::expr_to_variable_or_null(object) : nullptr;
+        return v && v->m_common_block != nullptr
+            && ASR::is_a<ASR::PointerNullConstant_t>(*value);
     }
 
     // The elements of an array that an array section in a DATA statement
@@ -7269,8 +7306,9 @@ public:
     // of the main program is known to run once, in one thread, from its start.
     // A procedure can be entered by several threads at a time, through ENTRY,
     // or branch past the DATA statement. A module can be used where no main
-    // program calls its startup initializer: by a procedure of another file, a
-    // C program or a library. So their arrays need static values.
+    // program runs: by a C program or a library. So their arrays get their
+    // values as constants, and a backend can choose how to lay them out (see
+    // `store_large_constants_at_startup`).
     bool should_runtime_init_large_data_array(ASR::Variable_t* v) {
         if (!v || in_block_data || v->m_common_block != nullptr
                 || v->m_storage == ASR::storage_typeType::Parameter
@@ -9528,7 +9566,7 @@ public:
                 ? ASRUtils::expr_to_variable_or_null(ASR::down_cast<ASR::ArrayItem_t>(object)->m_v)
                 : ASRUtils::expr_to_variable_or_null(object);
             push_data_runtime_stmts(target_var, {assign_stmt}, x.base.base.loc);
-        } else {
+        } else if (!is_common_null_pointer(object, expression_value)) {
             ASR::stmt_t* assoc_stmt = ASRUtils::STMT(ASRUtils::make_Associate_t_util(al, x.base.base.loc, object, expression_value)); 
             current_body->push_back(al, assoc_stmt);
         }
@@ -14478,6 +14516,7 @@ public:
                                                     if (ASRUtils::expr_value(init_val)) {
                                                         ImplicitCastRules::set_converted_value(al, x.base.base.loc,
                                                             &init_val, ASRUtils::expr_type(init_val), v->m_type, diag);
+                                                        check_array_conversion_overflow(init_val);
                                                     }
                                                 }
                                                 v->m_symbolic_value = init_val;
@@ -18571,6 +18610,7 @@ public:
                         }
                         ImplicitCastRules::set_converted_value(al, x.base.base.loc, &init_expr, init_type, type, diag);
                         LCOMPILERS_ASSERT(init_expr != nullptr);
+                        check_array_conversion_overflow(init_expr);
                         if (!check_and_cast_proc_ptr_initializer(type,
                                 type_declaration, init_expr, init_type)) {
                             throw SemanticAbort();
@@ -29798,6 +29838,17 @@ public:
                                 Level::Error, Stage::Semantic, {Label("", {size->base.loc})}));
             throw SemanticAbort();
         }
+        if( ASRUtils::is_array(mold_type) &&
+                ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(mold_type)) &&
+                ASRUtils::get_expr_element_byte_size(mold) == 0 &&
+                ASRUtils::get_expr_element_byte_size(source) > 0 &&
+                (!ASRUtils::is_array(ASRUtils::expr_type(source)) ||
+                    ASRUtils::get_fixed_size_of_array(ASRUtils::expr_type(source)) > 0) ) {
+            diag.add(Diagnostic("array mold of `transfer` must not have a storage size "
+                                "of zero when the source has a storage size greater than zero",
+                                Level::Error, Stage::Semantic, {Label("", {mold->base.loc})}));
+            throw SemanticAbort();
+        }
         Vec<ASR::dimension_t> new_dims;
         new_dims.reserve(al, 1);
         if( size ) {
@@ -29819,7 +29870,7 @@ public:
                 int64_t src_bytes = src_is_poly ? -1 : ASRUtils::get_type_byte_size(src_elem);
                 if( !src_is_poly && ASR::is_a<ASR::StructType_t>(*src_elem) ) {
                     int64_t struct_bytes = ASRUtils::get_struct_expr_byte_size(source);
-                    if( struct_bytes > 0 ) {
+                    if( struct_bytes >= 0 ) {
                         src_bytes = struct_bytes;
                     }
                 }
@@ -29842,7 +29893,7 @@ public:
                 ASR::expr_t* src_len_expr = nullptr;
                 // If compile time size known, assign mold for better memory usage
                 // Else, mold-size is set to default(64) for runtime-sized sources or dynamically calculated
-                if( ASRUtils::is_array(src_type) ) {
+                if( ASRUtils::is_array(src_type) && src_bytes != 0 ) {
                     int64_t n_elem = ASRUtils::get_fixed_size_of_array(src_type);
                     if( n_elem > 0 && src_bytes > 0 ) {
                         src_bytes = n_elem * src_bytes;
@@ -29921,7 +29972,8 @@ public:
                 ASR::ttype_t* mold_elem = ASRUtils::extract_type(mold_type);
                 if( src_bytes >= 0 && mold_bytes > 0 ) {
                     result_size = (src_bytes + mold_bytes - 1) / mold_bytes;
-                } else if( src_bytes == 0 && ASR::is_a<ASR::String_t>(*src_elem) ) {
+                } else if( src_bytes == 0 || (mold_bytes == 0 &&
+                           ASR::is_a<ASR::StructType_t>(*mold_elem)) ) {
                     result_size = 0;
                 } else if( (src_bytes >= 0 || src_len_expr) &&
                            (mold_bytes > 0 || (mold_bytes < 0 &&
@@ -31084,7 +31136,7 @@ public:
     void is_coarray_or_atomic(std::string intrinsic_name, const Location& loc){
         std::vector<std::string> coarray_intrinsics, atomic_intrinsics;
         coarray_intrinsics = {"co_reduce", "failed_images",
-            "image_status", "stopped_images", "event_query"};
+            "image_status", "stopped_images"};
         atomic_intrinsics = {"atomic_add", "atomic_and", "atomic_cas", "atomic_define", "atomic_fetch_add", "atomic_fetch_and",
             "atomic_fetch_or", "atomic_fetch_xor", "atomic_or", "atomic_ref", "atomic_xor"};
         if (std::find(coarray_intrinsics.begin(), coarray_intrinsics.end(), intrinsic_name) != coarray_intrinsics.end()) {
@@ -34869,6 +34921,16 @@ public:
             ImpliedDoLoopValuesVisitor(std::vector<ASR::symbol_t*>& loop_vars, bool &contain_loop_vars) :
                 loop_vars(loop_vars), contain_loop_vars(contain_loop_vars) {}
 
+            // An operand with a constant value, such as `size([(i, k=1,3)])`,
+            // is constant whichever variables it contains
+            void visit_expr(const ASR::expr_t &x) {
+                if (ASRUtils::is_value_constant(ASRUtils::expr_value(
+                        const_cast<ASR::expr_t*>(&x)))) {
+                    return;
+                }
+                ASR::BaseWalkVisitor<ImpliedDoLoopValuesVisitor>::visit_expr(x);
+            }
+
             void visit_Var(const ASR::Var_t &x) {
                 ASR::symbol_t* sym = x.m_v;
                 if (std::find(loop_vars.begin(), loop_vars.end(), sym) != loop_vars.end()) {
@@ -35350,6 +35412,19 @@ public:
         // reuses the variable of an enclosing one (not conforming, but
         // accepted), so that the enclosing loop still runs to its end.
         ASR::symbol_t* own_sym = inferred_sym;
+        // The initial value of a variable of the main program or of a module
+        // is assigned by a loop at the start of the program, like that of a
+        // statement, unless it is a constant.
+        if (!own_sym && in_array_constructor && in_program_or_module_specification
+                && !is_derived_type) {
+            own_sym = declare_implied_do_variable(idl_var_name_lower,
+                x.base.base.loc);
+            if (own_sym) {
+                // Not accessible where the module is used
+                ASR::down_cast<ASR::Variable_t>(own_sym)->m_access =
+                    ASR::accessType::Private;
+            }
+        }
         if (!own_sym && is_body_visitor && (in_array_constructor
                 || std::find(implied_do_variables.begin(),
                     implied_do_variables.end(), idl_var_name_lower)
@@ -36509,11 +36584,9 @@ public:
                     Level::Error, Stage::Semantic, {Label("", {x.m_cokw[i].loc})}));
                 throw SemanticAbort();
             }
-            diag.add(Diagnostic(
-                "the NOTIFY= specifier of an image selector is not supported yet",
-                Level::Error, Stage::Semantic, {Label("", {x.m_cokw[i].loc})}));
-            throw SemanticAbort();
         }
+        // The variable of a NOTIFY= was resolved by the assignment.
+        ASR::expr_t *notify = (&x.base == assignment_target) ? assignment_notify : nullptr;
         Vec<ASR::coarray_index_t> coindices;
         coindices.reserve(al, x.n_coargs);
         for (size_t i = 0; i < x.n_coargs; i++) {
@@ -36608,7 +36681,7 @@ public:
 
             tmp = ASR::make_CoarrayRef_t(
                 al, loc, base,
-                coindices.p, coindices.n, ASRUtils::expr_type(base), nullptr);
+                coindices.p, coindices.n, notify, ASRUtils::expr_type(base), nullptr);
         } else {
             // Simple coarray access like x[i] or x(i,j)[k]
             ASR::symbol_t *v = current_scope->resolve_symbol(var_name);
@@ -36700,7 +36773,7 @@ public:
                 }
                 tmp = ASR::make_CoarrayRef_t(
                     al, loc, base,
-                    coindices.p, coindices.n, ASRUtils::expr_type(base), nullptr);
+                    coindices.p, coindices.n, notify, ASRUtils::expr_type(base), nullptr);
             } else {
                 // x[k]
                 check_coindexed_array_has_subscripts(f2, var_name, loc);
@@ -36710,7 +36783,7 @@ public:
                         al, loc, associate_component_base, v, ASRUtils::symbol_type(f2), nullptr));
                     tmp = ASR::make_CoarrayRef_t(
                         al, loc, base,
-                        coindices.p, coindices.n, ASRUtils::expr_type(base), nullptr);
+                        coindices.p, coindices.n, notify, ASRUtils::expr_type(base), nullptr);
                 } else {
                     ASR::expr_t *base = ASRUtils::EXPR(ASR::make_Var_t(al, loc, v));
                     // A coindexed object is not a pointer, even when the coarray
@@ -36718,7 +36791,7 @@ public:
                     // TEAM, which is a pointer to the selector's storage.
                     tmp = ASR::make_CoarrayRef_t(
                         al, loc, base,
-                        coindices.p, coindices.n,
+                        coindices.p, coindices.n, notify,
                         ASRUtils::type_get_past_pointer(ASRUtils::expr_type(base)), nullptr);
                 }
             }

@@ -532,6 +532,7 @@
                                             ()
                                         )
                                         [(SelectType
+                                            ()
                                             (Var 8 tmp)
                                             ()
                                             [(TypeStmtName

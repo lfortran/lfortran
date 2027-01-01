@@ -28,7 +28,7 @@ FINALIZE_SYMTABLE_finalize_02:                    ; preds = %return
   ret i32 0
 }
 
-define internal void @finalize_02.__libasr_intent_out_reset_t(%t.3_class* %self) {
+define internal void @finalize_02.__libasr_intent_out_reset_t(%t.3_class* %self, i32* %is_element) {
 .entry:
   br label %return
 
@@ -39,7 +39,7 @@ FINALIZE_SYMTABLE___libasr_intent_out_reset_t:    ; preds = %return
   ret void
 }
 
-define internal void @finalize_02.__libasr_intent_out_reset_tt(%tt.4_class* %self) {
+define internal void @finalize_02.__libasr_intent_out_reset_tt(%tt.4_class* %self, i32* %is_element) {
 .entry:
   br label %return
 

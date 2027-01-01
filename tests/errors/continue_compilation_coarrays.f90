@@ -1,4 +1,4 @@
-program continue_compilation_coarrays; use iso_c_binding, only: c_ptr, c_funptr; use iso_fortran_env, only: team_type
+program continue_compilation_coarrays; use iso_c_binding, only: c_ptr, c_funptr; use iso_fortran_env, only: team_type, event_type
 
     ! Test: coindex notation on non-coarray variable should produce error
     integer :: x
@@ -142,6 +142,11 @@ program continue_compilation_coarrays; use iso_c_binding, only: c_ptr, c_funptr;
         nullify(ct_f)
         ct_f => null()
     end team
+
+    ! events are only supported with --coarray=true -> ERROR
+    type(event_type) :: ev[*]
+    event post(ev)
+    call event_query(ev, ii_k)
 
 end program continue_compilation_coarrays
 

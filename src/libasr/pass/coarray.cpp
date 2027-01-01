@@ -144,15 +144,15 @@ class PRIFInterface {
             return ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym));
         }
 
-        ASR::symbol_t* get_or_create_prif_get_subroutine(const Location &loc, std::string symbol_name = "") {
+        // The subroutine `prif_get`, `prif_put` or `prif_put_with_notify`
+        // that transfers a contiguous block of bytes.
+        ASR::symbol_t* get_or_create_prif_transfer_subroutine(const Location &loc,
+                bool is_put, bool has_notify) {
+            // NOTIFY= is only for puts.
+            LCOMPILERS_ASSERT(!(has_notify && !is_put));
             SymbolTable *global_scope = unit.m_symtab;
-
-            if (symbol_name.empty()) {
-                symbol_name = get_mangled_name("prif", "prif_get");
-            }
-            else {
-                symbol_name = get_mangled_name("prif", symbol_name);
-            }
+            std::string symbol_name = get_mangled_name("prif",
+                std::string(is_put ? "prif_put" : "prif_get") + (has_notify ? "_with_notify" : ""));
 
             if (global_scope->get_symbol(symbol_name)) {
                 return global_scope->get_symbol(symbol_name);
@@ -187,6 +187,18 @@ class PRIFInterface {
             args.push_back(al, offset);
             args.push_back(al, current_image_buffer);
             args.push_back(al, size_in_bytes);
+            if (has_notify) {
+                // The variable of the NOTIFY=, a coarray of notify_type, as
+                // its handle and the offset of the element.
+                ASR::expr_t *notify_handle = make_struct_var(
+                    fn_symtab, loc, "notify_coarray_handle", handle_sym,
+                    ASR::intentType::In, ASR::presenceType::Required, false);
+                ASR::expr_t *notify_offset = b.Variable(fn_symtab, "notify_offset", int64_type,
+                                                        ASR::intentType::In, nullptr,
+                                                        ASR::abiType::Source, false);
+                args.push_back(al, notify_handle);
+                args.push_back(al, notify_offset);
+            }
             declare_prif_status_args(fn_symtab, loc, args);
 
             ASR::asr_t *fn = ASRUtils::make_Function_t_util(
@@ -462,7 +474,7 @@ class PRIFInterface {
 
             ASR::expr_t *size_in_bytes = get_size_in_bytes_expr(loc, return_type);
 
-            ASR::symbol_t *prif_get_sym = get_or_create_prif_get_subroutine(loc);
+            ASR::symbol_t *prif_get_sym = get_or_create_prif_transfer_subroutine(loc, false, false);
 
             ASR::symbol_t *image_num_sym = declare_variable(
                 fn_symtab, loc, "image_num", int32_type, ASR::intentType::Local, nullptr,
@@ -614,7 +626,7 @@ class PRIFInterface {
                     ASRUtils::type_get_past_pointer(ttype)));
             auto [size_bytes, _align] = ASRUtils::compute_type_size_align(base_type);
             (void)_align;
-            if (size_bytes <= 0) {
+            if (size_bytes < 0) {
                 throw LCompilersException(
                     "get_size_in_bytes_expr: runtime-sized types "
                     "are not supported in coarray lowering");
@@ -2514,6 +2526,42 @@ class PRIFInterface {
             return ASR::down_cast<ASR::symbol_t>(fn);
         }
 
+        // subroutine prif_event_query(event_var_ptr, count, stat)
+        //     type(c_ptr), intent(in) :: event_var_ptr
+        //     integer(c_int64_t), intent(out) :: count
+        //     integer(c_int), intent(out), optional :: stat
+        ASR::symbol_t* get_or_create_prif_event_query_sub(const Location &loc) {
+            SymbolTable *global_scope = unit.m_symtab;
+            std::string sym_name = get_mangled_name("prif", "prif_event_query");
+            if (ASR::symbol_t *existing = global_scope->get_symbol(sym_name)) {
+                return existing;
+            }
+            SymbolTable *fn_symtab = al.make_new<SymbolTable>(global_scope);
+            ASRUtils::ASRBuilder b(al, loc);
+
+            Vec<ASR::expr_t*> args; args.reserve(al, 3);
+            args.push_back(al, b.Variable(fn_symtab, "event_var_ptr", b.CPtr(),
+                ASR::intentType::In, nullptr, ASR::abiType::Source, false));
+            args.push_back(al, b.Variable(fn_symtab, "count", int64,
+                ASR::intentType::Out, nullptr, ASR::abiType::Source, false));
+            ASR::symbol_t *stat_sym = declare_variable(
+                fn_symtab, loc, "stat", int32, ASR::intentType::Out, nullptr,
+                ASR::abiType::Source, ASR::accessType::Public,
+                ASR::presenceType::Optional, false);
+            args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, stat_sym)));
+
+            ASR::asr_t *fn = ASRUtils::make_Function_t_util(
+                al, loc, fn_symtab, s2c(al, sym_name), nullptr, 0,
+                args.p, args.n, nullptr, 0, nullptr,
+                ASR::abiType::Source, ASR::accessType::Public,
+                ASR::deftypeType::Interface,
+                s2c(al, sym_name),
+                false, false, false, false, false, nullptr, 0,
+                false, false, false, nullptr);
+            global_scope->add_symbol(sym_name, ASR::down_cast<ASR::symbol_t>(fn));
+            return ASR::down_cast<ASR::symbol_t>(fn);
+        }
+
         // The index, in the initial team, of the executing image. It does not
         // change while the program runs, so the program queries it once at
         // startup and every use reads this hidden global. Being bind(C) and
@@ -2616,6 +2664,52 @@ class PRIFInterface {
             return ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
                 wait_sub, nullptr,
                 args.p, args.n, nullptr, false));
+        }
+
+        // EVENT_QUERY (event, count [, stat]), lowered to prif_event_query on
+        // the address of `event`, which is not coindexed. PRIF returns the
+        // count as integer(c_int64_t) and the status as integer(c_int), so a
+        // count or a stat of another kind receives it through a temporary.
+        void make_prif_event_query_stmts(const Location &loc, ASR::expr_t *event_var,
+                ASR::expr_t *count, ASR::expr_t *stat, SymbolTable *scope,
+                Vec<ASR::stmt_t*> &out) {
+            ASRUtils::ASRBuilder b(al, loc);
+            ASR::ttype_t *event_type = ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(event_var));
+            ASR::expr_t *event_var_ptr = ASRUtils::EXPR(ASR::make_PointerToCPtr_t(al, loc,
+                ASRUtils::EXPR(ASR::make_GetPointer_t(al, loc, event_var,
+                    ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, event_type)), nullptr)),
+                b.CPtr(), nullptr));
+            ASR::ttype_t *count_type = ASRUtils::expr_type(count);
+            ASR::expr_t *count_arg = count;
+            if (ASRUtils::extract_kind_from_ttype_t(count_type) != 8) {
+                count_arg = ASRUtils::EXPR(ASR::make_Var_t(al, loc, declare_variable(
+                    scope, loc, "__event_query_count", int64, ASR::intentType::Local,
+                    nullptr, ASR::abiType::Source, ASR::accessType::Public,
+                    ASR::presenceType::Required, false)));
+            }
+            ASR::expr_t *stat_arg = stat;
+            if (stat && ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(stat)) != 4) {
+                stat_arg = ASRUtils::EXPR(ASR::make_Var_t(al, loc, declare_variable(
+                    scope, loc, "__event_query_stat", int32, ASR::intentType::Local,
+                    nullptr, ASR::abiType::Source, ASR::accessType::Public,
+                    ASR::presenceType::Required, false)));
+            }
+            Vec<ASR::call_arg_t> args; args.reserve(al, 3);
+            ASR::call_arg_t a; a.loc = loc;
+            a.m_value = event_var_ptr; args.push_back(al, a);
+            a.m_value = count_arg; args.push_back(al, a);
+            a.m_value = stat_arg; args.push_back(al, a);
+            out.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+                get_or_create_prif_event_query_sub(loc), nullptr,
+                args.p, args.n, nullptr, false)));
+            if (count_arg != count) {
+                out.push_back(al, b.Assignment(count, b.i2i_t(count_arg, count_type)));
+            }
+            if (stat_arg != stat) {
+                out.push_back(al, b.Assignment(stat,
+                    b.i2i_t(stat_arg, ASRUtils::expr_type(stat))));
+            }
         }
 
         // Whether `var` has the SAVE attribute. F2023 8.5.16: a variable
@@ -3868,6 +3962,10 @@ class PRIFInterface {
             ASR::ttype_t *elem_type = nullptr; // scalar type of an element
             std::vector<ASR::expr_t*> extents; // integer(8), one per transferred dim
             std::vector<ASR::expr_t*> strides; // integer(8) bytes
+            // The NOTIFY= of a put: the handle of the notify coarray and the
+            // offset, in bytes, of the element in it.
+            ASR::expr_t *notify_handle = nullptr;
+            ASR::expr_t *notify_offset = nullptr;
         };
 
         // The remote designator `designator`. Its subscripts are evaluated
@@ -4077,17 +4175,23 @@ class PRIFInterface {
             Vec<ASR::call_arg_t> args; args.reserve(al, 11);
             ASR::call_arg_t a; a.loc = loc;
             if (r.extents.empty()) {
-                ASR::symbol_t *sub = get_or_create_prif_get_subroutine(loc,
-                    is_put ? "prif_put" : "prif_get");
+                ASR::symbol_t *sub = get_or_create_prif_transfer_subroutine(loc,
+                    is_put, r.notify_handle != nullptr);
                 a.m_value = img; args.push_back(al, a);
                 a.m_value = r.handle; args.push_back(al, a);
                 a.m_value = r.offset; args.push_back(al, a);
                 a.m_value = buf; args.push_back(al, a);
                 a.m_value = r.elem_size; args.push_back(al, a);
+                if (r.notify_handle) {
+                    a.m_value = r.notify_handle; args.push_back(al, a);
+                    a.m_value = r.notify_offset; args.push_back(al, a);
+                }
                 for (int k = 0; k < 3; k++) { a.m_value = nullptr; args.push_back(al, a); }
                 return ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc, sub, nullptr,
                     args.p, args.n, nullptr, false));
             }
+            // prif_put_strided_with_notify is not used yet.
+            LCOMPILERS_ASSERT(!r.notify_handle);
             std::vector<ASR::expr_t*> local_strides;
             ASR::expr_t *ls = r.elem_size;
             for (size_t i = 0; i < r.extents.size(); i++) {
@@ -4157,6 +4261,12 @@ class PRIFInterface {
         void lower_coindexed_write(const Location &loc, ASR::CoarrayRef_t *x,
                 ASR::expr_t *value, SymbolTable *scope, Vec<ASR::stmt_t*> &out) {
             RemoteRef r = analyze_coindexed(loc, x->m_var, scope, out);
+            if (x->m_notify) {
+                // The notify coarray is on the image the cosubscripts select.
+                RemoteRef n = analyze_coindexed(loc, x->m_notify, scope, out);
+                r.notify_handle = n.handle;
+                r.notify_offset = n.offset;
+            }
             ASR::expr_t *img = emit_image_num(loc, r.handle, x->m_coindices,
                 x->n_coindices, scope, out);
             ASR::expr_t *buffer = make_transfer_buffer(loc, r, scope, out);
@@ -5902,6 +6012,18 @@ class BlockLeaveCollector : public ASR::BaseWalkVisitor<BlockLeaveCollector> {
             leave();
         }
 
+        void visit_SelectRank(const ASR::SelectRank_t &x) {
+            enter(x.m_name, false);
+            ASR::BaseWalkVisitor<BlockLeaveCollector>::visit_SelectRank(x);
+            leave();
+        }
+
+        void visit_SelectType(const ASR::SelectType_t &x) {
+            enter(x.m_name, false);
+            ASR::BaseWalkVisitor<BlockLeaveCollector>::visit_SelectType(x);
+            leave();
+        }
+
         void visit_ChangeTeam(const ASR::ChangeTeam_t &x) {
             enter(x.m_name, false);
             ASR::BaseWalkVisitor<BlockLeaveCollector>::visit_ChangeTeam(x);
@@ -6297,7 +6419,11 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                 } else if (m_body[i]->type == ASR::stmtType::IntrinsicImpureSubroutine) {
                     ASR::IntrinsicImpureSubroutine_t *x = ASR::down_cast<ASR::IntrinsicImpureSubroutine_t>(m_body[i]);
                     std::string intrinsic_name = ASRUtils::get_intrinsic_subroutine_name(x->m_sub_intrinsic_id);
-                    if (intrinsic_name == "AtomicDefine" || intrinsic_name == "AtomicRef") {
+                    if (intrinsic_name == "EventQuery") {
+                        replacer.prif.make_prif_event_query_stmts(x->base.base.loc,
+                            x->m_args[0], x->m_args[1], x->n_args >= 3 ? x->m_args[2] : nullptr,
+                            current_scope, body);
+                    } else if (intrinsic_name == "AtomicDefine" || intrinsic_name == "AtomicRef") {
                         bool is_define = intrinsic_name == "AtomicDefine";
                         ASR::expr_t *atom = x->m_args[is_define ? 0 : 1];
                         ASR::expr_t *value = x->m_args[is_define ? 1 : 0];
@@ -6750,15 +6876,24 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
         }
 
         // An input item is defined by the READ statement.
+        void define_input_item(ASR::expr_t *item) {
+            ASR::expr_t *e = ASRUtils::get_past_array_physical_cast(item);
+            if (ASR::is_a<ASR::CoarrayRef_t>(*e)) {
+                replacer.defined_refs[ASR::down_cast<ASR::CoarrayRef_t>(e)] =
+                    CoarrayPrifReplacer::WriteBack::AfterStatement;
+            }
+        }
+
         void visit_FileRead(const ASR::FileRead_t &x) {
             for (size_t i = 0; i < x.n_values; i++) {
-                ASR::expr_t *e = ASRUtils::get_past_array_physical_cast(x.m_values[i]);
-                if (ASR::is_a<ASR::CoarrayRef_t>(*e)) {
-                    replacer.defined_refs[ASR::down_cast<ASR::CoarrayRef_t>(e)] =
-                        CoarrayPrifReplacer::WriteBack::AfterStatement;
-                }
+                define_input_item(x.m_values[i]);
             }
             ASR::CallReplacerOnExpressionsVisitor<CoarrayPrifVisitor>::visit_FileRead(x);
+        }
+
+        void visit_FileReadItem(const ASR::FileReadItem_t &x) {
+            define_input_item(x.m_value);
+            ASR::CallReplacerOnExpressionsVisitor<CoarrayPrifVisitor>::visit_FileReadItem(x);
         }
 
         // A coindexed internal file is defined by the WRITE statement.
