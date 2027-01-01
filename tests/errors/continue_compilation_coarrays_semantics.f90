@@ -5,6 +5,7 @@ program continue_compilation_coarrays_semantics
     integer :: i[*], s, x, ia(2) = 1
     type(event_type) :: ev[*], e[*]
     type(notify_type) :: n[*], ns(2)[*]
+    integer :: ia_arr(2)[*]
     type(team_type) :: t
     integer :: b[*]
     integer(atomic_int_kind) :: a[*], ca(3)[*], v
@@ -66,9 +67,8 @@ program continue_compilation_coarrays_semantics
     i[1, notify=n[2]] = 1
     ! the variable of NOTIFY= is an array
     i[1, notify=ns] = 1
-    ! a valid NOTIFY= is not supported yet
-    i[1, notify=n] = 1
-    i[1, notify=ns(2)] = 1
+    ! the variable of the assignment is an array, not supported yet
+    ia_arr(1:2)[1, notify=n] = 1
 
     ! not coarrays (F2023 C1604 and C1612)
     block
@@ -114,3 +114,24 @@ subroutine move_alloc_errors(din, dout)
     ! an INTENT(INOUT) dummy argument is fine
     call move_alloc(dout, mv_a)
 end subroutine move_alloc_errors
+
+subroutine notify_component_errors(nc)
+    use iso_fortran_env, only: notify_type
+    implicit none
+    type :: t_with_notify
+        type(notify_type) :: nv
+        type(notify_type) :: nva(3)
+    end type
+    type :: t_with_coarray
+        type(notify_type), allocatable :: cn(:)[:]
+    end type
+    type(t_with_coarray), intent(in) :: nc(2)
+    type(t_with_notify), save :: c[*]
+    integer, save :: v[*]
+    ! a notify_type component of a derived type coarray
+    v[1, notify=c%nv] = 1
+    ! a coarray component of a derived type that is not a coarray
+    v[1, notify=nc(1)%cn(1)] = 1
+    ! an element of an array component
+    v[1, notify=c%nva(3)] = 1
+end subroutine notify_component_errors

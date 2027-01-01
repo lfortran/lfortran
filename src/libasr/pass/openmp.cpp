@@ -5286,6 +5286,10 @@ class ParallelRegionVisitor :
                 visit_OMPCritical(x);
                 break;
 
+                case ASR::omp_region_typeType::Ordered:
+                visit_OMPOrdered(x);
+                break;
+
                 case ASR::omp_region_typeType::Barrier:
                 visit_OMPBarrier(x);
                 break;
@@ -5770,6 +5774,7 @@ class ParallelRegionVisitor :
             ASR::schedule_typeType schedule_kind = ASR::schedule_typeType::Static; // Default
             ASR::expr_t* chunk_size = nullptr;
             bool has_schedule_clause = false;
+            bool has_ordered = false;
             // Step 1: Determine collapse levels from clauses (e.g., collapse(2)) and Reduction clauses too
             if(x.m_region == ASR::omp_region_typeType::Do) {
                 for(size_t i=0; i<x.n_clauses; i++){
@@ -5808,6 +5813,8 @@ class ParallelRegionVisitor :
                             ASR::down_cast<ASR::OMPCollapse_t>(clauses_heirarchial[nesting_lvl][j])->m_count, cl)) {
                         collapse_levels = static_cast<int>(cl);
                     }
+                } else if(clauses_heirarchial[nesting_lvl][j]->type == ASR::omp_clauseType::OMPOrdered) {
+                    has_ordered = true;
                 }
             }
             // Step 2: A reduction on a worksharing `do` (the enclosing parallel
@@ -5927,11 +5934,11 @@ class ParallelRegionVisitor :
                 }
             }
 
-            bool is_scheduled_loop = has_schedule_clause && schedule_kind != ASR::schedule_typeType::Auto;
+            bool is_scheduled_loop = has_ordered || (has_schedule_clause && schedule_kind != ASR::schedule_typeType::Auto);
             if (is_scheduled_loop) {
                 // Instead of manual partitioning, use GOMP loop constructs
                 handle_scheduled_loop(heads, schedule_kind, chunk_size, innermost_loop, loc,
-                    last_chunk_flag);
+                    last_chunk_flag, has_ordered);
             } else {
                 // Keep existing manual partitioning logic for default case
                 handle_default_loop_partitioning(heads, innermost_loop, loc,
@@ -5973,7 +5980,8 @@ class ParallelRegionVisitor :
             }
 
             if (is_scheduled_loop) {
-                bool is_static_chunked = schedule_kind == ASR::schedule_typeType::Static
+                bool is_static_chunked = !has_ordered
+                    && schedule_kind == ASR::schedule_typeType::Static
                     && chunk_size != nullptr;
                 if (is_static_chunked) {
                     // schedule(static, chunk) does not start a GOMP loop,
@@ -6158,7 +6166,7 @@ class ParallelRegionVisitor :
         // last iteration of the loop.
         void handle_scheduled_loop(const std::vector<ASR::do_loop_head_t> &heads, ASR::schedule_typeType schedule_kind, ASR::expr_t* chunk_size,
                 ASR::DoLoop_t* innermost_loop, const Location &loc,
-                ASR::expr_t* last_chunk_flag) {
+                ASR::expr_t* last_chunk_flag, bool has_ordered = false) {
             // This function would handle the scheduled loop using GOMP constructs
             ASRUtils::ASRBuilder b(al, loc);
                 ASR::ttype_t* long_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
@@ -6191,8 +6199,10 @@ class ParallelRegionVisitor :
                 // schedule(static, chunk) deals the chunks to the threads in
                 // round-robin order, which GOMP_loop_static_start does not
                 // guarantee (libomp ignores its chunk size), so each thread
-                // walks its own chunks.
-                bool is_static_chunked = schedule_kind == ASR::schedule_typeType::Static
+                // walks its own chunks. Ordered loops must still go through
+                // GOMP_loop_ordered_* so GOMP_ordered_start/end can order them.
+                bool is_static_chunked = !has_ordered
+                    && schedule_kind == ASR::schedule_typeType::Static
                     && chunk_size != nullptr;
                 ASR::expr_t* chunk_var = nullptr;
                 ASR::expr_t* stride_var = nullptr;
@@ -6217,19 +6227,21 @@ class ParallelRegionVisitor :
                 std::string gomp_start_func;
                 std::string gomp_next_func;
                 bool is_runtime = false;
-                
-                if (schedule_kind == ASR::schedule_typeType::Static) {
-                    gomp_start_func = "gomp_loop_static_start";
-                    gomp_next_func = "gomp_loop_static_next";
+                std::string gomp_prefix = has_ordered ? "gomp_loop_ordered_" : "gomp_loop_";
+
+                if (schedule_kind == ASR::schedule_typeType::Static ||
+                        schedule_kind == ASR::schedule_typeType::Auto) {
+                    gomp_start_func = gomp_prefix + "static_start";
+                    gomp_next_func = gomp_prefix + "static_next";
                 } else if (schedule_kind == ASR::schedule_typeType::Dynamic) {
-                    gomp_start_func = "gomp_loop_dynamic_start";
-                    gomp_next_func = "gomp_loop_dynamic_next";
+                    gomp_start_func = gomp_prefix + "dynamic_start";
+                    gomp_next_func = gomp_prefix + "dynamic_next";
                 } else if (schedule_kind == ASR::schedule_typeType::Guided) {
-                    gomp_start_func = "gomp_loop_guided_start";
-                    gomp_next_func = "gomp_loop_guided_next";
+                    gomp_start_func = gomp_prefix + "guided_start";
+                    gomp_next_func = gomp_prefix + "guided_next";
                 } else if (schedule_kind == ASR::schedule_typeType::Runtime) {
-                    gomp_start_func = "gomp_loop_runtime_start";
-                    gomp_next_func = "gomp_loop_runtime_next";
+                    gomp_start_func = gomp_prefix + "runtime_start";
+                    gomp_next_func = gomp_prefix + "runtime_next";
                     is_runtime = true;
                 }
                 
@@ -7929,6 +7941,31 @@ class ParallelRegionVisitor :
             nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
                 import_omp_runtime_symbol(loc, lock ? "gomp_critical_name_end" : "gomp_critical_end"),
                 nullptr, lock_args.p, lock_args.n, nullptr, false)));
+
+            clauses_heirarchial[nesting_lvl].clear();
+            remove_original_statement = true;
+        }
+
+        void visit_OMPOrdered(const ASR::OMPRegion_t &x) {
+            nested_lowered_body = {};
+            Location loc = x.base.base.loc;
+
+            nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+                import_omp_runtime_symbol(loc, "gomp_ordered_start"),
+                nullptr, nullptr, 0, nullptr, false)));
+
+            Vec<ASR::stmt_t*> ordered_body;
+            ordered_body.reserve(al, 1);
+            visit_OMPBody(&x, ordered_body);
+            if (failed()) return;
+
+            for (size_t i = 0; i < ordered_body.size(); i++) {
+                nested_lowered_body.push_back(ordered_body[i]);
+            }
+
+            nested_lowered_body.push_back(ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
+                import_omp_runtime_symbol(loc, "gomp_ordered_end"),
+                nullptr, nullptr, 0, nullptr, false)));
 
             clauses_heirarchial[nesting_lvl].clear();
             remove_original_statement = true;

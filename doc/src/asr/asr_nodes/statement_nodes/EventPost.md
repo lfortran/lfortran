@@ -48,6 +48,7 @@ that image can proceed. It is a segment boundary of the executing image.
         :star :CodimensionExpr
       )
     ]
+    :notify nil
     :type (StructType
       :data_member_types [
         (Integer

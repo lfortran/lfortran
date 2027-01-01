@@ -1212,12 +1212,15 @@ public:
     // module defines and exports them in the module's scope, while any unit
     // that loads the module from its `.mod` file emits only external
     // declarations in the loaded module's scope so that no duplicate private
-    // bodies are emitted into importing object files. Outside separate
-    // compilation, module files are written before this pass and a module's
-    // own object file is empty, so each unit keeps a private procedure in
-    // its translation unit scope.
+    // bodies are emitted into importing object files. The same ownership
+    // applies to modules defined in a unit built with `export_public_symbols`
+    // (such as a shared library), whose consumers load the module with
+    // `m_host_only_object` set and reference the exported reset procedures.
+    // Otherwise, outside separate compilation, module files are written before
+    // this pass and a module's own object file is empty, so each unit keeps a
+    // private procedure in its translation unit scope.
     void add_reset_bindings(ASR::TranslationUnit_t &unit,
-            bool separate_compilation) {
+            bool separate_compilation, bool export_public_symbols) {
         ResetTypeCollector collector;
         collector.visit_TranslationUnit(unit);
         // An interactive cell extends earlier cells whose snapshotted types
@@ -1289,7 +1292,8 @@ public:
             bool is_separate_mod = owner_mod != nullptr
                 && is_in_unit(owner_mod->m_symtab)
                 && !ASRUtils::is_header_only_runtime_module(*owner_mod)
-                && (separate_compilation || owner_mod->m_host_only_object);
+                && (separate_compilation || owner_mod->m_host_only_object
+                    || (export_public_symbols && !owner_mod->m_loaded_from_mod));
             bool defined_elsewhere = is_separate_mod
                 && owner_mod->m_loaded_from_mod;
             SymbolTable* proc_scope = is_separate_mod
@@ -1725,7 +1729,8 @@ void pass_intent_out_deallocate(Allocator &al, ASR::TranslationUnit_t &unit,
                                 const PassOptions &pass_options) {
     // Deallocate intent(out) allocatable arguments at function entry
     IntentOutDeallocateVisitor iod(al);
-    iod.add_reset_bindings(unit, pass_options.separate_compilation);
+    iod.add_reset_bindings(unit, pass_options.separate_compilation,
+        pass_options.export_public_symbols);
     iod.visit_TranslationUnit(unit);
 
     PassUtils::UpdateDependenciesVisitor u(al);

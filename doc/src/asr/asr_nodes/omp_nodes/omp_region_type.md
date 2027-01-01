@@ -30,6 +30,7 @@ omp_region_type
     | Target
     | TargetData
     | OMPFlush
+    | Ordered
 ```
 
 ### Values
@@ -58,6 +59,7 @@ omp_region_type
 | `Target` | `target`: run the body on a device. |
 | `TargetData` | `target data`: map data to a device for the body, without running it there. |
 | `OMPFlush` | `flush`: make the thread's temporary view of memory consistent with memory. The body is empty. |
+| `Ordered` | `ordered`: execute the body in sequential loop-iteration order within an enclosing `ordered` loop. |
 
 ### Return values
 

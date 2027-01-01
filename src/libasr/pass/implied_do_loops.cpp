@@ -2795,9 +2795,7 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
                 VariablesOf(items_read).visit_expr(*array);
                 loop_vars.insert(var);
                 if (bounds_read) {
-                    new_values[i] = array;
-                    after_loop.erase(var);
-                    items_read.insert(var);
+                    return;
                 } else {
                     ASRUtils::ExprStmtDuplicator dup(al);
                     after_loop[var] = b.Add(dup.duplicate_expr(start),
@@ -3711,16 +3709,102 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             return elem;
         }
 
+        // Whether any subscript, section bound/step, or substring bound of
+        // `expr` may depend on a value read by an earlier input item.
+        bool expr_subscripts_depend_on_read_items(ASR::expr_t* expr) {
+            if (!expr) return false;
+            switch (expr->type) {
+                case ASR::exprType::ArraySection: {
+                    ASR::ArraySection_t* sec = ASR::down_cast<ASR::ArraySection_t>(expr);
+                    for (size_t i = 0; i < sec->n_args; i++) {
+                        if ((sec->m_args[i].m_left && may_depend_on_read_items(sec->m_args[i].m_left)) ||
+                                (sec->m_args[i].m_right && may_depend_on_read_items(sec->m_args[i].m_right)) ||
+                                (sec->m_args[i].m_step && may_depend_on_read_items(sec->m_args[i].m_step))) {
+                            return true;
+                        }
+                    }
+                    return expr_subscripts_depend_on_read_items(sec->m_v);
+                }
+                case ASR::exprType::ArrayItem: {
+                    ASR::ArrayItem_t* item = ASR::down_cast<ASR::ArrayItem_t>(expr);
+                    for (size_t i = 0; i < item->n_args; i++) {
+                        if ((item->m_args[i].m_left && may_depend_on_read_items(item->m_args[i].m_left)) ||
+                                (item->m_args[i].m_right && may_depend_on_read_items(item->m_args[i].m_right)) ||
+                                (item->m_args[i].m_step && may_depend_on_read_items(item->m_args[i].m_step))) {
+                            return true;
+                        }
+                    }
+                    return expr_subscripts_depend_on_read_items(item->m_v);
+                }
+                case ASR::exprType::StructInstanceMember:
+                    return expr_subscripts_depend_on_read_items(
+                        ASR::down_cast<ASR::StructInstanceMember_t>(expr)->m_v);
+                case ASR::exprType::StringSection: {
+                    ASR::StringSection_t* s = ASR::down_cast<ASR::StringSection_t>(expr);
+                    if ((s->m_start && may_depend_on_read_items(s->m_start)) ||
+                            (s->m_end && may_depend_on_read_items(s->m_end)) ||
+                            (s->m_step && may_depend_on_read_items(s->m_step))) {
+                        return true;
+                    }
+                    return expr_subscripts_depend_on_read_items(s->m_arg);
+                }
+                case ASR::exprType::StringItem: {
+                    ASR::StringItem_t* s = ASR::down_cast<ASR::StringItem_t>(expr);
+                    if (s->m_idx && may_depend_on_read_items(s->m_idx)) {
+                        return true;
+                    }
+                    return expr_subscripts_depend_on_read_items(s->m_arg);
+                }
+                case ASR::exprType::ComplexRe:
+                    return expr_subscripts_depend_on_read_items(
+                        ASR::down_cast<ASR::ComplexRe_t>(expr)->m_arg);
+                case ASR::exprType::ComplexIm:
+                    return expr_subscripts_depend_on_read_items(
+                        ASR::down_cast<ASR::ComplexIm_t>(expr)->m_arg);
+                case ASR::exprType::ArrayPhysicalCast:
+                    return expr_subscripts_depend_on_read_items(
+                        ASR::down_cast<ASR::ArrayPhysicalCast_t>(expr)->m_arg);
+                default:
+                    return false;
+            }
+        }
+
         // Expand an item of a READ input list that is a vector-subscripted
-        // selection or a component of each element of an array into nested
-        // ImpliedDoLoops over its scalar elements in column-major order, so
-        // that they are read directly into the target array. Its elements are
-        // not contiguous, and an array descriptor cannot describe them all.
+        // selection, a component of each element of an array, or an array
+        // section whose subscripts/bounds depend on an earlier item of the
+        // same READ into nested ImpliedDoLoops over its scalar elements in
+        // column-major order, so that they are evaluated and read in order
+        // without hoisting a section pointer before the READ statement.
         ASR::expr_t* expand_noncontiguous_read_item(ASR::expr_t* expr) {
             std::vector<LoopSpec> loops;
-            ASR::expr_t* result = ASRUtils::is_vector_subscripted_selection(expr)
-                ? index_selection(expr, loops)
-                : index_component_of_array(expr, loops);
+            ASR::expr_t* result = nullptr;
+            if (ASRUtils::is_vector_subscripted_selection(expr)) {
+                result = index_selection(expr, loops);
+            } else if (ASR::is_a<ASR::ArraySection_t>(*expr) &&
+                    expr_subscripts_depend_on_read_items(expr)) {
+                result = index_selection(expr, loops);
+            } else if ((ASR::is_a<ASR::ComplexRe_t>(*expr) ||
+                        ASR::is_a<ASR::ComplexIm_t>(*expr)) &&
+                    ASRUtils::is_array(ASRUtils::expr_type(expr))) {
+                ASR::expr_t* inner = ASR::is_a<ASR::ComplexRe_t>(*expr)
+                    ? ASR::down_cast<ASR::ComplexRe_t>(expr)->m_arg
+                    : ASR::down_cast<ASR::ComplexIm_t>(expr)->m_arg;
+                if (ASR::is_a<ASR::ArraySection_t>(*inner) &&
+                        expr_subscripts_depend_on_read_items(inner)) {
+                    ASR::expr_t* elem = index_selection(inner, loops);
+                    if (elem && !loops.empty()) {
+                        ASR::ttype_t* elem_type = ASRUtils::duplicate_type(al,
+                            ASRUtils::extract_type(ASRUtils::expr_type(expr)));
+                        result = ASR::is_a<ASR::ComplexRe_t>(*expr)
+                            ? ASRUtils::EXPR(ASR::make_ComplexRe_t(
+                                al, expr->base.loc, elem, elem_type, nullptr))
+                            : ASRUtils::EXPR(ASR::make_ComplexIm_t(
+                                al, expr->base.loc, elem, elem_type, nullptr));
+                    }
+                }
+            } else {
+                result = index_component_of_array(expr, loops);
+            }
             if (!result || loops.empty()) {
                 return expr;
             }
@@ -3798,16 +3882,364 @@ class ArrayConstantVisitor : public ASR::CallReplacerOnExpressionsVisitor<ArrayC
             read_items_before.clear();
         }
 
+        // The status of the READ statement that is lowered, or nullptr if an
+        // error in it ends the program.
+        ASR::expr_t* read_status = nullptr;
+
+        // The position of the subscript `i` in the only item `a(i)` of the
+        // loop `(a(i), i=m,n,s)` of a READ, where `a(i)` can have other
+        // subscripts and components before it. -1 if there is none, or if the
+        // array or another subscript can change in the loop.
+        int64_t read_loop_subscript(const ASR::ImpliedDoLoop_t* idl) {
+            if (idl->n_values != 1 || !ASR::is_a<ASR::ArrayItem_t>(*idl->m_values[0]) ||
+                    ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(
+                        ASRUtils::expr_type(idl->m_values[0])))) {
+                return -1;
+            }
+            PassUtils::FunctionCallFinder calls;
+            calls.visit_expr(*idl->m_values[0]);
+            if (calls.found) return -1;
+            std::set<ASR::symbol_t*> changes;
+            changes.insert(ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v);
+            int64_t position = -1;
+            // The subscripts that must not change in the loop
+            std::vector<ASR::expr_t*> subscripts;
+            ASR::expr_t* object = idl->m_values[0];
+            while (!ASR::is_a<ASR::Var_t>(*object)) {
+                if (ASR::is_a<ASR::StructInstanceMember_t>(*object)) {
+                    object = ASR::down_cast<ASR::StructInstanceMember_t>(object)->m_v;
+                    continue;
+                }
+                if (!ASR::is_a<ASR::ArrayItem_t>(*object)) return -1;
+                ASR::ArrayItem_t* item = ASR::down_cast<ASR::ArrayItem_t>(object);
+                for (size_t i = 0; i < item->n_args; i++) {
+                    ASR::expr_t* subscript = item->m_args[i].m_right;
+                    if (position < 0 && object == idl->m_values[0] &&
+                            ASR::is_a<ASR::Var_t>(*subscript) &&
+                            changes.count(ASR::down_cast<ASR::Var_t>(subscript)->m_v) > 0) {
+                        position = i;
+                    } else {
+                        subscripts.push_back(subscript);
+                    }
+                }
+                object = item->m_v;
+            }
+            changes.insert(ASR::down_cast<ASR::Var_t>(object)->m_v);
+            for (ASR::expr_t* subscript : subscripts) {
+                if (references_any(subscript, changes)) return -1;
+            }
+            return position;
+        }
+
+        ASR::expr_t* integer_of_type(ASR::expr_t* x, ASR::ttype_t* type) {
+            type = ASRUtils::type_get_past_allocatable_pointer(type);
+            if (ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(x)) ==
+                    ASRUtils::extract_kind_from_ttype_t(type)) {
+                return x;
+            }
+            return ASRUtils::ASRBuilder(al, x->base.loc).i2i_t(x, type);
+        }
+
+        // `x` with the integer type `type`, evaluated by `stmts` unless it is
+        // a constant.
+        ASR::expr_t* read_value_before(ASR::expr_t* x, ASR::ttype_t* type,
+                std::vector<ASR::stmt_t*>& stmts) {
+            ASRUtils::ASRBuilder b(al, x->base.loc);
+            int64_t value = 0;
+            if (ASRUtils::extract_value(ASRUtils::expr_value(x), value)) {
+                return b.i_t(value, type);
+            }
+            std::string name = current_scope->get_unique_name("__read_value_");
+            ASR::expr_t* var = PassUtils::create_auxiliary_variable(
+                x->base.loc, name, al, current_scope, type);
+            stmts.push_back(b.Assignment(var, integer_of_type(x, type)));
+            return var;
+        }
+
+        // Appends the statements that transfer the input item `item`.
+        void transfer_read_item(ASR::expr_t* item, std::vector<ASR::stmt_t*>& stmts) {
+            const Location& loc = item->base.loc;
+            if (!ASR::is_a<ASR::ImpliedDoLoop_t>(*item)) {
+                stmts.push_back(ASRUtils::STMT(ASR::make_FileReadItem_t(al, loc, item,
+                    nullptr, nullptr)));
+                return;
+            }
+            ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(item);
+            ASRUtils::ASRBuilder b(al, loc);
+            ASRUtils::ExprStmtDuplicator dup(al);
+            ASR::ttype_t* type = ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(idl->m_var));
+            // An item can define a variable of a bound, which is evaluated
+            // once, before the loop
+            auto bound = [&](ASR::expr_t* x) {
+                return x ? read_value_before(x, type, stmts) : b.i_t(1, type);
+            };
+            int64_t position = read_loop_subscript(idl);
+            ASR::expr_t* start = bound(idl->m_start);
+            ASR::expr_t* end = bound(idl->m_end);
+            ASR::expr_t* step = bound(idl->m_increment);
+            if (position >= 0) {
+                // Neither the iteration count nor the distance to the last
+                // element may fit in the type of the variable
+                ASR::ttype_t* count_type = ASRUtils::expr_type(b.i64(0));
+                auto wide = [&](ASR::expr_t* x) {
+                    return integer_of_type(dup.duplicate_expr(x), count_type);
+                };
+                auto element = [&](ASR::expr_t* index) {
+                    ASR::expr_t* item = dup.duplicate_expr(idl->m_values[0]);
+                    ASR::down_cast<ASR::ArrayItem_t>(item)->m_args[position].m_right = index;
+                    return item;
+                };
+                auto compare_bounds = [&](bool upwards) {
+                    ASR::expr_t* left = dup.duplicate_expr(start);
+                    ASR::expr_t* right = dup.duplicate_expr(end);
+                    return upwards ? b.LtE(left, right) : b.GtE(left, right);
+                };
+                ASR::expr_t* not_empty = nullptr;
+                int64_t step_value = 0;
+                if (ASRUtils::extract_value(step, step_value) && step_value != 0) {
+                    not_empty = compare_bounds(step_value > 0);
+                } else {
+                    ASR::expr_t* zero = b.i_t(0, type);
+                    not_empty = b.Or(
+                        b.And(b.Gt(dup.duplicate_expr(step), zero), compare_bounds(true)),
+                        b.And(b.Lt(dup.duplicate_expr(step), zero), compare_bounds(false)));
+                }
+                // The step is not added before the division, which could
+                // overflow
+                std::vector<ASR::stmt_t*> body;
+                ASR::expr_t* one = b.i64(1);
+                ASR::expr_t* count = b.Sub(wide(end), wide(start));
+                ASR::expr_t* last = nullptr;
+                ASR::expr_t* after = nullptr;
+                if (step_value == 1) {
+                    count = b.Add(count, one);
+                    last = dup.duplicate_expr(end);
+                    after = b.Add(dup.duplicate_expr(end), b.i_t(1, type));
+                } else {
+                    auto value_after = [&](ASR::expr_t* n) {
+                        return integer_of_type(b.Add(wide(start), b.Mul(n, wide(step))), type);
+                    };
+                    count = read_value_before(b.Add(b.Div(count, wide(step)), one),
+                        count_type, body);
+                    last = value_after(b.Sub(wide(count), one));
+                    after = value_after(wide(count));
+                }
+                body.push_back(b.Assignment(dup.duplicate_expr(idl->m_var), after));
+                body.push_back(ASRUtils::STMT(ASR::make_FileReadItem_t(al, loc,
+                    element(dup.duplicate_expr(start)), element(last), wide(count))));
+                stmts.push_back(b.Assignment(idl->m_var, dup.duplicate_expr(start)));
+                stmts.push_back(b.If(not_empty, body, {}));
+                return;
+            }
+            std::vector<ASR::stmt_t*> body;
+            transfer_read_items(idl->m_values, idl->n_values, true, body);
+            if (read_status) {
+                body.push_back(b.If(b.NotEq(dup.duplicate_expr(read_status),
+                    b.i32(0)), {b.Exit()}, {}));
+            }
+            stmts.push_back(b.DoLoop(idl->m_var, start, end, body, step));
+        }
+
+        // Whether the integer `x`, a subscript or a bound, can be evaluated
+        // after an error, too. With bounds checking it must not depend on what
+        // the statement reads: it only uses constants and `loop_vars`, the
+        // variables of loops with such bounds.
+        bool can_evaluate_after_error(ASR::expr_t* x,
+                const std::set<ASR::symbol_t*>& loop_vars) {
+            int64_t value;
+            if (!x || ASRUtils::extract_value(ASRUtils::expr_value(x), value)) return true;
+            if (ASR::is_a<ASR::Var_t>(*x)) {
+                ASR::symbol_t* sym = ASR::down_cast<ASR::Var_t>(x)->m_v;
+                if (loop_vars.count(sym) > 0) return true;
+                ASR::symbol_t* var = ASRUtils::symbol_get_past_external(sym);
+                return !pass_options.bounds_checking && ASR::is_a<ASR::Variable_t>(*var) &&
+                    ASR::is_a<ASR::Integer_t>(*ASRUtils::symbol_type(var)) &&
+                    ASR::down_cast<ASR::Variable_t>(var)->m_presence !=
+                        ASR::presenceType::Optional;
+            }
+            if (ASR::is_a<ASR::Cast_t>(*x)) {
+                ASR::Cast_t* cast = ASR::down_cast<ASR::Cast_t>(x);
+                return cast->m_kind == ASR::cast_kindType::IntegerToInteger &&
+                    can_evaluate_after_error(cast->m_arg, loop_vars);
+            }
+            if (!ASR::is_a<ASR::IntegerBinOp_t>(*x)) return false;
+            ASR::IntegerBinOp_t* op = ASR::down_cast<ASR::IntegerBinOp_t>(x);
+            return (op->m_op == ASR::binopType::Add || op->m_op == ASR::binopType::Sub ||
+                    op->m_op == ASR::binopType::Mul) &&
+                can_evaluate_after_error(op->m_left, loop_vars) &&
+                can_evaluate_after_error(op->m_right, loop_vars);
+        }
+
+        // Whether the input item `item` needs no test of the status: the
+        // runtime ignores a transfer after an error, and nothing else of the
+        // item can fail or define a variable. This holds for variables, for
+        // elements of arrays of intrinsic type that are not pointers and, with
+        // bounds checking, have constant bounds, and for loops of such items,
+        // which end after their first iteration.
+        bool can_transfer_after_error(ASR::expr_t* item,
+                std::set<ASR::symbol_t*> loop_vars) {
+            if (ASR::is_a<ASR::Var_t>(*item)) return true;
+            if (ASR::is_a<ASR::ImpliedDoLoop_t>(*item)) {
+                ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(item);
+                for (ASR::expr_t* bound : {idl->m_start, idl->m_end, idl->m_increment}) {
+                    if (!can_evaluate_after_error(bound, loop_vars)) return false;
+                }
+                loop_vars.insert(ASR::down_cast<ASR::Var_t>(idl->m_var)->m_v);
+                for (size_t i = 0; i < idl->n_values; i++) {
+                    if (!can_transfer_after_error(idl->m_values[i], loop_vars)) return false;
+                }
+                return true;
+            }
+            if (!ASR::is_a<ASR::ArrayItem_t>(*item)) return false;
+            ASR::ArrayItem_t* element = ASR::down_cast<ASR::ArrayItem_t>(item);
+            if (!ASR::is_a<ASR::Var_t>(*element->m_v) ||
+                    ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(element->m_type)) ||
+                    ASRUtils::is_pointer(ASRUtils::expr_type(element->m_v)) ||
+                    (pass_options.bounds_checking && !ASRUtils::is_fixed_size_array(
+                        ASRUtils::expr_type(element->m_v)))) {
+                return false;
+            }
+            for (size_t i = 0; i < element->n_args; i++) {
+                if (ASRUtils::is_array(ASRUtils::expr_type(element->m_args[i].m_right)) ||
+                        !can_evaluate_after_error(element->m_args[i].m_right, loop_vars)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // Appends the statements that transfer the items in order. After an
+        // error nothing of a later item is evaluated that could fail.
+        // `no_error` tells whether there is none before the first item.
+        void transfer_read_items(ASR::expr_t** items, size_t n_items, bool no_error,
+                std::vector<ASR::stmt_t*>& stmts) {
+            for (size_t i = 0; i < n_items; i++) {
+                if (!read_status || (i == 0 && no_error) ||
+                        can_transfer_after_error(items[i], {})) {
+                    transfer_read_item(items[i], stmts);
+                    continue;
+                }
+                ASRUtils::ASRBuilder b(al, items[i]->base.loc);
+                ASRUtils::ExprStmtDuplicator dup(al);
+                std::vector<ASR::stmt_t*> item_stmts;
+                transfer_read_item(items[i], item_stmts);
+                stmts.push_back(b.If(b.Eq(dup.duplicate_expr(read_status),
+                    b.i32(0)), item_stmts, {}));
+            }
+        }
+
+        // Turns the input list of an unformatted or list-directed READ into
+        // statements that are executed in the order of the items:
+        //
+        //     read(u, iostat=stat) n, (a(i), i=1,n), (b(i), c(i), i=1,n)
+        //
+        // becomes a FileRead with IOSTAT=status and the body
+        //
+        //     read item n
+        //     if (status == 0) then
+        //         m = n
+        //         i = 1
+        //         if (1 <= m) then
+        //             i = m + 1
+        //             read item a(1), ..., a(m)
+        //         end if
+        //     end if
+        //     if (status == 0) then
+        //         m = n
+        //         do i = 1, m
+        //             read item b(i)
+        //             if (status == 0) read item c(i)
+        //             if (status /= 0) exit
+        //         end do
+        //     end if
+        //
+        // followed by `stat = status`.
+        void lower_read(ASR::FileRead_t& x) {
+            ASRUtils::ASRBuilder b(al, x.base.base.loc);
+            ASRUtils::ExprStmtDuplicator dup(al);
+            ASR::expr_t* iostat = x.m_iostat;
+            ASR::expr_t* read_status_copy = read_status;
+            read_status = nullptr;
+            if (iostat) {
+                // One variable is enough for all the READ statements of a scope
+                std::string name = "__read_status_";
+                if (ASR::symbol_t* status = current_scope->get_symbol(name)) {
+                    read_status = b.Var(status);
+                } else {
+                    read_status = PassUtils::create_auxiliary_variable(
+                        x.base.base.loc, name, al, current_scope,
+                        ASRUtils::expr_type(b.i32(0)));
+                }
+                x.m_iostat = dup.duplicate_expr(read_status);
+                // An item can define a variable of a subscript of IOSTAT=
+                std::vector<ASR::stmt_t*> before;
+                for (ASR::expr_t* object = iostat; !ASR::is_a<ASR::Var_t>(*object);) {
+                    if (ASR::is_a<ASR::StructInstanceMember_t>(*object)) {
+                        object = ASR::down_cast<ASR::StructInstanceMember_t>(object)->m_v;
+                    } else if (ASR::is_a<ASR::ArrayItem_t>(*object)) {
+                        ASR::ArrayItem_t* item = ASR::down_cast<ASR::ArrayItem_t>(object);
+                        for (size_t i = 0; i < item->n_args; i++) {
+                            ASR::expr_t*& subscript = item->m_args[i].m_right;
+                            subscript = read_value_before(subscript,
+                                ASRUtils::expr_type(subscript), before);
+                        }
+                        object = item->m_v;
+                    } else {
+                        break;
+                    }
+                }
+                for (ASR::stmt_t* stmt : before) pass_result.push_back(al, stmt);
+            }
+            std::vector<ASR::stmt_t*> stmts;
+            transfer_read_items(x.m_values, x.n_values, false, stmts);
+            Vec<ASR::stmt_t*> body;
+            body.from_pointer_n_copy(al, stmts.data(), stmts.size());
+            x.m_values = nullptr;
+            x.n_values = 0;
+            x.m_body = body.p;
+            x.n_body = body.size();
+            transform_stmts(x.m_body, x.n_body);
+            if (iostat) {
+                pass_result_after.push_back(al, b.Assignment(iostat,
+                    integer_of_type(read_status, ASRUtils::expr_type(iostat))));
+            }
+            read_status = read_status_copy;
+        }
+
+        void visit_FileReadItem(const ASR::FileReadItem_t &x) {
+            if (x.m_count) return;
+            ASR::expr_t* item = expand_noncontiguous_read_item(x.m_value);
+            if (item == x.m_value) {
+                // Only what is in the item is evaluated. An array constructor
+                // stands for an array substring, which is defined in place.
+                if (!ASR::is_a<ASR::ArrayConstructor_t>(*item)) {
+                    visit_expr(*item);
+                }
+                return;
+            }
+            std::vector<ASR::stmt_t*> stmts;
+            transfer_read_item(item, stmts);
+            for (ASR::stmt_t* stmt : stmts) {
+                pass_result.push_back(al, stmt);
+            }
+            remove_original_statement = true;
+        }
+
         void visit_FileRead(const ASR::FileRead_t &x) {
             if (x.m_overloaded) {
                 this->visit_stmt(*x.m_overloaded);
                 remove_original_statement = false;
                 return;
             }
-            expand_noncontiguous_read(const_cast<ASR::FileRead_t&>(x));
+            if (!x.m_fmt && !x.m_nml && x.n_values > 0) {
+                lower_read(const_cast<ASR::FileRead_t&>(x));
+                return;
+            }
             if (x.m_fmt) {
                 check_nested_implied_do_read(x);
             }
+            expand_noncontiguous_read(const_cast<ASR::FileRead_t&>(x));
             if (x.m_fmt && x.m_unit &&
                     ASRUtils::is_character(*ASRUtils::expr_type(x.m_unit))) {
                 read_internal_implied_do_loops(x);

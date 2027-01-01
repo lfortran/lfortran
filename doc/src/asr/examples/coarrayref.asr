@@ -97,6 +97,7 @@
                   :star :CodimensionExpr
                 )
               ]
+              :notify nil
               :type (Integer
                 :kind 4
               )

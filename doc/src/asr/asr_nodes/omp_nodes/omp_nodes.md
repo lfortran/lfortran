@@ -28,6 +28,7 @@ OMPMap
 OMPNowait
 OMPNumTeams
 OMPNumThreads
+OMPOrdered
 OMPOverwrite
 OMPPrivate
 OMPProcBind

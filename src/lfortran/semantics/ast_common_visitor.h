@@ -3461,6 +3461,9 @@ public:
     std::map<std::pair<SymbolTable*, std::string>, ASR::symbol_t*>
         specific_intrinsic_wrappers;
     bool is_body_visitor = false;
+    // Whether the specification part of the main program or of a module or
+    // submodule is being visited, but not that of a procedure in it
+    bool in_program_or_module_specification = false;
     // True while an executable statement other than DATA is visited, outside
     // the specification part of a BLOCK construct in it. A reference there is
     // evaluated only when the statement is executed.
@@ -3840,6 +3843,8 @@ public:
     bool array_constructor_has_type_spec = false;
     // The target of the assignment statement being visited
     const AST::expr_t* assignment_target = nullptr;
+    // The variable of the NOTIFY= in the image selector of that target.
+    ASR::expr_t* assignment_notify = nullptr;
     // The variables of the implied do loops whose values are being visited
     std::vector<std::string> implied_do_variables;
 
@@ -7118,16 +7123,27 @@ public:
         ASR::Variable_t* v = ASRUtils::expr_to_variable_or_null(object);
         if (!v) return false;
         if (v->m_symbolic_value == nullptr) return false;
+        // The static storage of a common block gets the values that any
+        // program unit gives its variables
+        if (v->m_common_block != nullptr) return true;
         ASR::symbol_t* owner = ASRUtils::get_asr_owner(&v->base);
         if (owner && ASR::is_a<ASR::Program_t>(*owner)) {
-            // Also of a variable in a common block, whose static storage
-            // gets the value
             return v->m_storage != ASR::storage_typeType::Parameter;
         }
         return is_data_saved_local_owner(owner)
             && (v->m_storage == ASR::storage_typeType::Save
-                || v->m_storage == ASR::storage_typeType::Threadprivate)
-            && v->m_common_block == nullptr;
+                || v->m_storage == ASR::storage_typeType::Threadprivate);
+    }
+
+    // Whether DATA gives a pointer in a common block the value null(). That
+    // needs neither an assignment, which each call of a procedure would
+    // repeat, nor an initial value: the storage of a common block is zero
+    // where no program unit initializes it, which is a disassociated pointer.
+    static bool is_common_null_pointer(ASR::expr_t* object, ASR::expr_t* value) {
+        ASR::Variable_t* v = ASR::is_a<ASR::Var_t>(*object)
+            ? ASRUtils::expr_to_variable_or_null(object) : nullptr;
+        return v && v->m_common_block != nullptr
+            && ASR::is_a<ASR::PointerNullConstant_t>(*value);
     }
 
     // The elements of an array that an array section in a DATA statement
@@ -9550,7 +9566,7 @@ public:
                 ? ASRUtils::expr_to_variable_or_null(ASR::down_cast<ASR::ArrayItem_t>(object)->m_v)
                 : ASRUtils::expr_to_variable_or_null(object);
             push_data_runtime_stmts(target_var, {assign_stmt}, x.base.base.loc);
-        } else {
+        } else if (!is_common_null_pointer(object, expression_value)) {
             ASR::stmt_t* assoc_stmt = ASRUtils::STMT(ASRUtils::make_Associate_t_util(al, x.base.base.loc, object, expression_value)); 
             current_body->push_back(al, assoc_stmt);
         }
@@ -34905,6 +34921,16 @@ public:
             ImpliedDoLoopValuesVisitor(std::vector<ASR::symbol_t*>& loop_vars, bool &contain_loop_vars) :
                 loop_vars(loop_vars), contain_loop_vars(contain_loop_vars) {}
 
+            // An operand with a constant value, such as `size([(i, k=1,3)])`,
+            // is constant whichever variables it contains
+            void visit_expr(const ASR::expr_t &x) {
+                if (ASRUtils::is_value_constant(ASRUtils::expr_value(
+                        const_cast<ASR::expr_t*>(&x)))) {
+                    return;
+                }
+                ASR::BaseWalkVisitor<ImpliedDoLoopValuesVisitor>::visit_expr(x);
+            }
+
             void visit_Var(const ASR::Var_t &x) {
                 ASR::symbol_t* sym = x.m_v;
                 if (std::find(loop_vars.begin(), loop_vars.end(), sym) != loop_vars.end()) {
@@ -35386,6 +35412,19 @@ public:
         // reuses the variable of an enclosing one (not conforming, but
         // accepted), so that the enclosing loop still runs to its end.
         ASR::symbol_t* own_sym = inferred_sym;
+        // The initial value of a variable of the main program or of a module
+        // is assigned by a loop at the start of the program, like that of a
+        // statement, unless it is a constant.
+        if (!own_sym && in_array_constructor && in_program_or_module_specification
+                && !is_derived_type) {
+            own_sym = declare_implied_do_variable(idl_var_name_lower,
+                x.base.base.loc);
+            if (own_sym) {
+                // Not accessible where the module is used
+                ASR::down_cast<ASR::Variable_t>(own_sym)->m_access =
+                    ASR::accessType::Private;
+            }
+        }
         if (!own_sym && is_body_visitor && (in_array_constructor
                 || std::find(implied_do_variables.begin(),
                     implied_do_variables.end(), idl_var_name_lower)
@@ -36545,11 +36584,9 @@ public:
                     Level::Error, Stage::Semantic, {Label("", {x.m_cokw[i].loc})}));
                 throw SemanticAbort();
             }
-            diag.add(Diagnostic(
-                "the NOTIFY= specifier of an image selector is not supported yet",
-                Level::Error, Stage::Semantic, {Label("", {x.m_cokw[i].loc})}));
-            throw SemanticAbort();
         }
+        // The variable of a NOTIFY= was resolved by the assignment.
+        ASR::expr_t *notify = (&x.base == assignment_target) ? assignment_notify : nullptr;
         Vec<ASR::coarray_index_t> coindices;
         coindices.reserve(al, x.n_coargs);
         for (size_t i = 0; i < x.n_coargs; i++) {
@@ -36644,7 +36681,7 @@ public:
 
             tmp = ASR::make_CoarrayRef_t(
                 al, loc, base,
-                coindices.p, coindices.n, ASRUtils::expr_type(base), nullptr);
+                coindices.p, coindices.n, notify, ASRUtils::expr_type(base), nullptr);
         } else {
             // Simple coarray access like x[i] or x(i,j)[k]
             ASR::symbol_t *v = current_scope->resolve_symbol(var_name);
@@ -36736,7 +36773,7 @@ public:
                 }
                 tmp = ASR::make_CoarrayRef_t(
                     al, loc, base,
-                    coindices.p, coindices.n, ASRUtils::expr_type(base), nullptr);
+                    coindices.p, coindices.n, notify, ASRUtils::expr_type(base), nullptr);
             } else {
                 // x[k]
                 check_coindexed_array_has_subscripts(f2, var_name, loc);
@@ -36746,7 +36783,7 @@ public:
                         al, loc, associate_component_base, v, ASRUtils::symbol_type(f2), nullptr));
                     tmp = ASR::make_CoarrayRef_t(
                         al, loc, base,
-                        coindices.p, coindices.n, ASRUtils::expr_type(base), nullptr);
+                        coindices.p, coindices.n, notify, ASRUtils::expr_type(base), nullptr);
                 } else {
                     ASR::expr_t *base = ASRUtils::EXPR(ASR::make_Var_t(al, loc, v));
                     // A coindexed object is not a pointer, even when the coarray
@@ -36754,7 +36791,7 @@ public:
                     // TEAM, which is a pointer to the selector's storage.
                     tmp = ASR::make_CoarrayRef_t(
                         al, loc, base,
-                        coindices.p, coindices.n,
+                        coindices.p, coindices.n, notify,
                         ASRUtils::type_get_past_pointer(ASRUtils::expr_type(base)), nullptr);
                 }
             }

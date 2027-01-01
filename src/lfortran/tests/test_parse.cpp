@@ -1737,6 +1737,44 @@ TEST_CASE("cpp: unified macro expander and directive edge cases") {
         CHECK(r.first.result.find("! comment M") != std::string::npos);
     }
 
+    // Nested macros inside macro expansions beginning with directive sentinels
+    // (`!$OMP`, `!$omp`, `!$`, `!$ACC`) are rescanned, while plain `!` comments,
+    // trailing inline `!` comments, and `!$Id:` comments are not expanded.
+    {
+        auto r = preprocess(
+            "#define STRIP(x) UNWRAP x\n"
+            "#define UNWRAP(content) content\n"
+            "#define SIMD_CLAUSE(clauses) !$OMP SIMD STRIP(clauses)\n"
+            "#define SIMD_LOWER(clauses) !$omp simd STRIP(clauses)\n"
+            "#define OMP_PREFIX !$OMP\n"
+            "#define SIMD_NESTED(clauses) OMP_PREFIX SIMD STRIP(clauses)\n"
+            "#define COND_STMT(x) !$ x\n"
+            "#define ACC_LOOP(clauses) !$ACC LOOP STRIP(clauses)\n"
+            "#define BAD 999\n"
+            "#define SIMD_TRAIL(clauses) !$OMP SIMD STRIP(clauses) ! BAD\n"
+            "#define PLAIN_CMT ! BAD\n"
+            "#define RCS_CMT !$Id: BAD\n"
+            "SIMD_CLAUSE((PRIVATE(k)))\n"
+            "SIMD_CLAUSE((PRIVATE(j, k) REDUCTION(+:s)))\n"
+            "SIMD_LOWER((PRIVATE(k)))\n"
+            "SIMD_NESTED((PRIVATE(k)))\n"
+            "COND_STMT(n = BAD)\n"
+            "ACC_LOOP((PRIVATE(k)))\n"
+            "SIMD_TRAIL((PRIVATE(k)))\n"
+            "PLAIN_CMT\n"
+            "RCS_CMT\n");
+        REQUIRE(r.first.ok);
+        CHECK(r.first.result.find("!$OMP SIMD PRIVATE(k)\n") != std::string::npos);
+        CHECK(r.first.result.find("!$OMP SIMD PRIVATE(j, k) REDUCTION(+:s)\n") != std::string::npos);
+        CHECK(r.first.result.find("!$omp simd PRIVATE(k)\n") != std::string::npos);
+        CHECK(r.first.result.find("!$ n = 999\n") != std::string::npos);
+        CHECK(r.first.result.find("!$ACC LOOP PRIVATE(k)\n") != std::string::npos);
+        CHECK(r.first.result.find("!$OMP SIMD PRIVATE(k) ! BAD\n") != std::string::npos);
+        CHECK(r.first.result.find("! BAD\n") != std::string::npos);
+        CHECK(r.first.result.find("!$Id: BAD\n") != std::string::npos);
+        CHECK(r.first.result.find("STRIP(") == std::string::npos);
+    }
+
     // /* comment */ between function-like macro name and '(' is skipped
     {
         auto r = preprocess(

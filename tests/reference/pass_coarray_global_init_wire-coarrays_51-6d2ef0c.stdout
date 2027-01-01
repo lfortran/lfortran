@@ -1974,38 +1974,7 @@
                                     (SymbolTable
                                         15
                                         {
-                                            __lfortran_global_init_done:
-                                                (Variable
-                                                    15
-                                                    __lfortran_global_init_done
-                                                    []
-                                                    Local
-                                                    (LogicalConstant
-                                                        .false.
-                                                        (Logical 4)
-                                                    )
-                                                    (LogicalConstant
-                                                        .false.
-                                                        (Logical 4)
-                                                    )
-                                                    Save
-                                                    (Logical 4)
-                                                    ()
-                                                    Source
-                                                    Private
-                                                    Required
-                                                    .false.
-                                                    .false.
-                                                    .false.
-                                                    ()
-                                                    .false.
-                                                    .false.
-                                                    .false.
-                                                    NotMethod
-                                                    ()
-                                                    []
-                                                    ()
-                                                )
+                                            
                                         })
                                     __lfortran_global_init_coarrays_51_a
                                     (FunctionType
@@ -2082,38 +2051,7 @@
                                     (SymbolTable
                                         16
                                         {
-                                            __lfortran_global_init_done:
-                                                (Variable
-                                                    16
-                                                    __lfortran_global_init_done
-                                                    []
-                                                    Local
-                                                    (LogicalConstant
-                                                        .false.
-                                                        (Logical 4)
-                                                    )
-                                                    (LogicalConstant
-                                                        .false.
-                                                        (Logical 4)
-                                                    )
-                                                    Save
-                                                    (Logical 4)
-                                                    ()
-                                                    Source
-                                                    Private
-                                                    Required
-                                                    .false.
-                                                    .false.
-                                                    .false.
-                                                    ()
-                                                    .false.
-                                                    .false.
-                                                    .false.
-                                                    NotMethod
-                                                    ()
-                                                    []
-                                                    ()
-                                                )
+                                            
                                         })
                                     __lfortran_global_init_coarrays_51_b
                                     (FunctionType

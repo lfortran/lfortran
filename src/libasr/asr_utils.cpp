@@ -11694,7 +11694,7 @@ std::pair<int64_t, int64_t> compute_type_size_align(ASR::ttype_t* type) {
     if (ASR::is_a<ASR::Array_t>(*type)) {
         ASR::Array_t* arr = ASR::down_cast<ASR::Array_t>(type);
         int64_t n_elem = get_fixed_size_of_array(arr->m_dims, arr->n_dims);
-        if (n_elem <= 0) return {-1, -1};
+        if (n_elem < 0) return {-1, -1};
         auto [elem_size, elem_align] = compute_type_size_align(arr->m_type);
         if (elem_size < 0) return {-1, -1};
         return {n_elem * elem_size, elem_align};
@@ -11798,7 +11798,7 @@ static std::pair<int64_t, int64_t> compute_character_member_size_align(
             return descriptor;
         case ASR::array_physical_typeType::FixedSizeArray: {
             int64_t n_elem = get_fixed_size_of_array(type);
-            if (n_elem <= 0) return {-1, -1};
+            if (n_elem < 0) return {-1, -1};
             return {n_elem * descriptor.first, descriptor.second};
         }
         default:
@@ -11851,7 +11851,7 @@ std::pair<int64_t, int64_t>
                 if (member_layout.first < 0) return {-1, -1};
                 if (ASR::is_a<ASR::Array_t>(*member_type)) {
                     int64_t n_elem = get_fixed_size_of_array(member_type);
-                    if (n_elem <= 0) return {-1, -1};
+                    if (n_elem < 0) return {-1, -1};
                     member_layout.first *= n_elem;
                 }
             } else {

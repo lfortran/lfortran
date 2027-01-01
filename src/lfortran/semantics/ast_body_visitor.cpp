@@ -241,6 +241,10 @@ public:
         visit_nested(x.m_name, false, [&]() { Base::visit_SelectRank(x); });
     }
 
+    void visit_SelectType(const ASR::SelectType_t &x) {
+        visit_nested(x.m_name, false, [&]() { Base::visit_SelectType(x); });
+    }
+
     void visit_ChangeTeam(const ASR::ChangeTeam_t &x) {
         visit_nested(x.m_name, false, [&]() { Base::visit_ChangeTeam(x); });
     }
@@ -3378,6 +3382,16 @@ public:
         return true;
     }
 
+    static bool contains_derived_type_item(ASR::expr_t* item) {
+        if (!ASR::is_a<ASR::ImpliedDoLoop_t>(*item)) {
+            return ASR::is_a<ASR::StructType_t>(
+                *ASRUtils::extract_type(ASRUtils::expr_type(item)));
+        }
+        ASR::ImpliedDoLoop_t* idl = ASR::down_cast<ASR::ImpliedDoLoop_t>(item);
+        return std::any_of(idl->m_values, idl->m_values + idl->n_values,
+            contains_derived_type_item);
+    }
+
     // Expands the implied-do loops of a READ input list. The backend does a
     // formatted READ with a nested implied-do loop as one data transfer that
     // runs its loops. So such a READ keeps its list unexpanded if the
@@ -4940,7 +4954,16 @@ public:
                         ASR::down_cast<ASR::ImpliedDoLoop_t>(a_values_vec[i]));
                 }
             }
-            expand_implied_do_loops_for_read(a_values_vec, post_stmts, a_fmt != nullptr);
+            // The implied_do_loops pass lowers the loops of any other READ,
+            // but a defined input procedure is only found for a single item.
+            bool has_derived_type_item = false;
+            for (size_t i = 0; i < a_values_vec.size(); i++) {
+                has_derived_type_item = has_derived_type_item ||
+                    contains_derived_type_item(a_values_vec[i]);
+            }
+            if (a_fmt != nullptr || has_derived_type_item) {
+                expand_implied_do_loops_for_read(a_values_vec, post_stmts, a_fmt != nullptr);
+            }
             if (a_nml) {
                 auto *group = ASR::down_cast<ASR::Namelist_t>(
                     ASRUtils::symbol_get_past_external(a_nml));
@@ -5544,7 +5567,7 @@ public:
                 } else if (_type == AST::decl_stmtType::Read) {
                     tmp = ASR::make_FileRead_t(al, loc, m_label, a_unit, a_fmt, a_iomsg,
                         a_iostat, a_advance, a_size, a_id, a_pos, a_values_vec.p, a_values_vec.size(),
-                        nullptr, formatted, a_nml, a_rec, a_pad, a_decimal);
+                        nullptr, formatted, a_nml, a_rec, a_pad, a_decimal, nullptr, 0);
                     print_statements[tmp] = std::make_pair(&r->base, label);
                 }
                 if (has_read_labels) {
@@ -5769,7 +5792,7 @@ public:
                             dup_or_null(a_id), item_pos, nullptr, 0,
                             multi_unformatted_overloads[vi],
                             false, nullptr, item_rec, dup_or_null(a_pad),
-                            dup_or_null(a_decimal)));
+                            dup_or_null(a_decimal), nullptr, 0));
                     }
                     group_stmts.push_back(al, item_stmt);
                     vi++;
@@ -5807,7 +5830,7 @@ public:
                             dup_or_null(a_id), item_pos, non_dtio_vals.p,
                             non_dtio_vals.size(), nullptr,
                             false, nullptr, item_rec, dup_or_null(a_pad),
-                            dup_or_null(a_decimal)));
+                            dup_or_null(a_decimal), nullptr, 0));
                     }
                     group_stmts.push_back(al, item_stmt);
                     if (non_dtio_i32_iostat_sym != nullptr) {
@@ -5930,7 +5953,7 @@ public:
                a_iostat, a_advance, a_size, a_id, a_pos,
                overloaded_stmt != nullptr ? nullptr : a_values_vec.p,
                overloaded_stmt != nullptr ? 0 : a_values_vec.size(),
-               overloaded_stmt, formatted, a_nml, a_rec, a_pad, a_decimal);
+               overloaded_stmt, formatted, a_nml, a_rec, a_pad, a_decimal, nullptr, 0);
         }
 
         if (separate_leading_blank) {
@@ -9701,52 +9724,7 @@ public:
                     select_rank_body.size(), select_rank_default.p, select_rank_default.size());
     }
 
-    // Whether an EXIT statement in a construct names it
-    class ConstructExitFinder: public AST::BaseWalkVisitor<ConstructExitFinder> {
-        std::string name;
-    public:
-        bool found = false;
-        explicit ConstructExitFinder(const char* construct_name)
-            : name(to_lower(construct_name)) {}
-        void visit_Exit(const AST::Exit_t &x) {
-            found = found || (x.m_stmt_name && to_lower(x.m_stmt_name) == name);
-        }
-    };
-
-    // The SelectType ASR node has no name. A SELECT TYPE construct that an
-    // EXIT statement leaves by its name,
-    //
-    //     name: select type (...)
-    //         ... exit name ...
-    //     end select name
-    //
-    // is represented as the unnamed construct in a BLOCK construct of that
-    // name. Returns false if there is no such EXIT statement.
-    bool visit_exited_select_type(const AST::SelectType_t& x) {
-        if (x.m_stmt_name == nullptr) {
-            return false;
-        }
-        ConstructExitFinder finder(x.m_stmt_name);
-        finder.visit_SelectType(x);
-        if (!finder.found) {
-            return false;
-        }
-        AST::SelectType_t* unnamed = al.make_new<AST::SelectType_t>(x);
-        unnamed->m_label = 0;
-        unnamed->m_stmt_name = nullptr;
-        Vec<AST::decl_stmt_t*> items;
-        items.reserve(al, 1);
-        items.push_back(al, (AST::decl_stmt_t*)&unnamed->base);
-        AST::ast_t* block = AST::make_Block_t(al, x.base.base.loc, 0,
-            x.m_stmt_name, items.p, items.n, nullptr, nullptr);
-        visit_Block(*AST::down_cast2<AST::Block_t>(block));
-        return true;
-    }
-
     void visit_SelectType(const AST::SelectType_t& x) {
-        if (visit_exited_select_type(x)) {
-            return;
-        }
         struct SelectDepth {
             int &depth;
             explicit SelectDepth(int &d) : depth(d) { depth++; }
@@ -10538,7 +10516,8 @@ public:
         }
 
         ASRUtils::order_select_type_guards(select_type_body.p, select_type_body.size());
-        tmp = ASR::make_SelectType_t(al, x.base.base.loc, m_selector, select_assoc_name,
+        tmp = ASR::make_SelectType_t(al, x.base.base.loc, x.m_stmt_name,
+                                     m_selector, select_assoc_name,
                                      select_type_body.p, select_type_body.size(),
                                      select_type_default.p, select_type_default.size());
     }
@@ -12628,8 +12607,25 @@ public:
             AST::CoarrayRef_t *target_ref = AST::down_cast<AST::CoarrayRef_t>(x.m_target);
             for (size_t i = 0; i < target_ref->n_cokw; i++) {
                 if (to_lower(target_ref->m_cokw[i].m_arg) == "notify") {
-                    resolve_event_notify_variable(target_ref->m_cokw[i].m_value,
+                    assignment_notify = resolve_event_notify_variable(
+                        target_ref->m_cokw[i].m_value,
                         target_ref->m_cokw[i].loc, "NOTIFY=", false, "notify_type");
+                    if (assignment_notify) {
+                        // Only a coarray, or an element of an array one: the
+                        // offset of a component is not computed yet.
+                        ASR::expr_t *nv = ASRUtils::get_past_array_physical_cast(assignment_notify);
+                        if (ASR::is_a<ASR::ArrayItem_t>(*nv)) {
+                            nv = ASRUtils::get_past_array_physical_cast(
+                                ASR::down_cast<ASR::ArrayItem_t>(nv)->m_v);
+                        }
+                        if (!ASR::is_a<ASR::Var_t>(*nv)) {
+                            diag.add(Diagnostic(
+                                "NOTIFY= with a component is not supported yet",
+                                Level::Error, Stage::Semantic,
+                                {Label("", {target_ref->m_cokw[i].m_value->base.loc})}));
+                            throw SemanticAbort();
+                        }
+                    }
                 }
             }
         }
@@ -12637,6 +12633,14 @@ public:
         this->visit_expr(*x.m_target);
         assignment_target = nullptr;
         ASR::expr_t *target = ASRUtils::EXPR(tmp);
+        if (assignment_notify && ASR::is_a<ASR::CoarrayRef_t>(*target) &&
+                ASRUtils::is_array(ASRUtils::expr_type(target))) {
+            diag.add(Diagnostic(
+                "NOTIFY= with an array as the variable is not supported yet",
+                Level::Error, Stage::Semantic, {Label("", {x.m_target->base.loc})}));
+            throw SemanticAbort();
+        }
+        assignment_notify = nullptr;
         // A `where` assigns only the elements its mask selects, which the
         // lowering of a coindexed target cannot do yet.
         if (body_enclosing_where != nullptr && ASR::is_a<ASR::CoarrayRef_t>(*target)) {
@@ -18505,6 +18509,28 @@ public:
                 // and does not change what the program means, so it is
                 // not needed to lower the construct.
                 continue;
+            } else if (clause_name == "ordered") {
+                std::string construct = to_lower(x.m_construct_name);
+                if (construct != "do" && construct != "do simd"
+                        && construct != "parallel do"
+                        && construct != "parallel do simd") {
+                    diag.add(Diagnostic(
+                        "the clause ordered is not supported for " + construct,
+                        Level::Error, Stage::Semantic, {Label("", {loc})}));
+                    throw SemanticAbort();
+                }
+                if (lparen != std::string::npos) {
+                    diag.add(Diagnostic(
+                        "the ordered clause with a parameter is not supported yet",
+                        Level::Error, Stage::Semantic, {Label("", {loc})}));
+                    throw SemanticAbort();
+                }
+                clauses.push_back(al, ASR::down_cast<ASR::omp_clause_t>(
+                    ASR::make_OMPOrdered_t(al, loc)));
+                continue;
+            } else if (to_lower(x.m_construct_name) == "ordered" &&
+                    clause == clause_name && clause_name == "threads") {
+                continue;
             } else if (to_lower(x.m_construct_name) == "atomic" &&
                     clause == clause_name &&
                     (clause_name == "read" || clause_name == "write" ||
@@ -19002,6 +19028,8 @@ public:
                     append_omp_end_nowait(x, loc);
                 } else if (LCompilers::startswith(x.m_construct_name, "critical")) {
                     collect_omp_body(ASR::omp_region_typeType::Critical);
+                } else if (LCompilers::startswith(x.m_construct_name, "ordered")) {
+                    collect_omp_body(ASR::omp_region_typeType::Ordered);
                 } else if (LCompilers::startswith(x.m_construct_name, "teams distribute")) {
                     collect_omp_body(ASR::omp_region_typeType::TeamsDistribute);
                 } else if (LCompilers::startswith(x.m_construct_name, "teams")) {
@@ -19201,6 +19229,14 @@ public:
                 body.reserve(al, 0);
                 omp_region_body.push_back(ASRUtils::STMT(
                     ASR::make_OMPRegion_t(al, loc, ASR::omp_region_typeType::Critical, clauses.p, clauses.n, body.p, body.n, ASR::exec_targetType::ExecAuto)));
+            } else if (to_lower(x.m_construct_name) == "ordered") {
+                pragma_nesting_level_2++;
+                Vec<ASR::omp_clause_t*> clauses;
+                clauses = get_clauses(x);
+                Vec<ASR::stmt_t*> body;
+                body.reserve(al, 0);
+                omp_region_body.push_back(ASRUtils::STMT(
+                    ASR::make_OMPRegion_t(al, loc, ASR::omp_region_typeType::Ordered, clauses.p, clauses.n, body.p, body.n, ASR::exec_targetType::ExecAuto)));
             } else if (to_lower(x.m_construct_name) == "flush" ||
                     LCompilers::startswith(to_lower(x.m_construct_name), "flush(")) {
                 std::string construct_name = to_lower(x.m_construct_name);
