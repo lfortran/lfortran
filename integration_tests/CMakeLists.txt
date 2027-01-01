@@ -9037,6 +9037,8 @@ RUN(NAME coarrays_126 EXTRA_ARGS --coarray=true) # coindexed reference to an ass
 RUN(NAME coarrays_130 EXTRA_ARGS --coarray=true) # coindexed reference to an associate name of a coarray component
 RUN(NAME coarrays_140 EXTRA_ARGS --coarray=true) # the bounds of an array coarray that do not fit in 4 bytes
 RUN(NAME coarrays_145 EXTRA_ARGS --coarray=true) # a coindexed reference to a saved coarray declared in a BLOCK
+RUN(NAME coarrays_147 LABELS gfortran llvm GFORTRAN_ARGS -fcoarray=single) # components of coindexed objects
+RUN(NAME coarrays_148 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # components of coindexed objects on other images
 
 # A GPU backend offloads every `do concurrent` (see doc/src/gpu_offloading.md).
 # A loop that uses a construct on the unsupported list of the device -- a

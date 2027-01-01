@@ -437,7 +437,8 @@ coarrayarg = (expr? start, expr? end, codimension_type star)
 
 keyword = (identifier arg, expr value)
 
-struct_member = (identifier name, fnarg* args)
+-- `coargs` and `cokw` are the image selector of a coindexed part, as in `x[1]%a`
+struct_member = (identifier name, fnarg* args, coarrayarg* coargs, keyword* cokw)
 
 bind = Bind(expr* args, keyword* kwargs)
 

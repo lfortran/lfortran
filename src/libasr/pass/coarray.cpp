@@ -565,6 +565,9 @@ class PRIFInterface {
                                           ASR::expr_t *size_in_bytes) {
             ASRUtils::ASRBuilder b(al, loc);
             ASR::ttype_t *int64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
+            if (is_component_of_coarray(base_expr)) {
+                return component_offset_bytes(loc, base_expr);
+            }
             if (ASR::is_a<ASR::Var_t>(*base_expr)) {
                 return b.i2i_t(b.i32(0), int64_type);
             }
@@ -3876,6 +3879,68 @@ class PRIFInterface {
             return ASR::down_cast<ASR::Variable_t>(s)->n_codims > 0 ? s : nullptr;
         }
 
+        // The innermost coarray of the designator `e`: `x` for `x%a%b(i)`,
+        // where `x` is a coarray variable, a coarray component, or an
+        // object that is not a coarray.
+        ASR::expr_t* coarray_root_of(ASR::expr_t *e) {
+            while (true) {
+                e = ASRUtils::get_past_array_physical_cast(e);
+                if (ASR::is_a<ASR::ArraySection_t>(*e)) {
+                    e = ASR::down_cast<ASR::ArraySection_t>(e)->m_v;
+                } else if (ASR::is_a<ASR::ArrayItem_t>(*e)) {
+                    e = ASR::down_cast<ASR::ArrayItem_t>(e)->m_v;
+                } else if (ASR::is_a<ASR::StructInstanceMember_t>(*e) &&
+                        !coarray_component_of(e)) {
+                    e = ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_v;
+                } else {
+                    return e;
+                }
+            }
+        }
+
+        // Whether `e` is a component, or an element or a section of one, of
+        // an object of derived type that is a coarray or an element of one.
+        bool is_component_of_coarray(ASR::expr_t *e) {
+            e = ASRUtils::get_past_array_physical_cast(e);
+            while (ASR::is_a<ASR::ArraySection_t>(*e) || ASR::is_a<ASR::ArrayItem_t>(*e)) {
+                e = ASRUtils::get_past_array_physical_cast(ASR::is_a<ASR::ArraySection_t>(*e)
+                    ? ASR::down_cast<ASR::ArraySection_t>(e)->m_v
+                    : ASR::down_cast<ASR::ArrayItem_t>(e)->m_v);
+            }
+            if (!ASR::is_a<ASR::StructInstanceMember_t>(*e) || coarray_component_of(e)) {
+                return false;
+            }
+            ASR::expr_t *root = coarray_root_of(e);
+            return coarray_variable_of(root) || coarray_component_of(root);
+        }
+
+        // The byte offset of the scalar `designator`, for which
+        // is_component_of_coarray() holds, from the start of its coarray's
+        // storage. It is the difference of two local addresses: a derived
+        // type has the same layout on every image.
+        ASR::expr_t* component_offset_bytes(const Location &loc, ASR::expr_t *designator) {
+            if (ASRUtils::is_array(ASRUtils::expr_type(designator))) {
+                throw LCompilersException("coarray lowering: an array component of a "
+                    "coindexed object is not supported yet");
+            }
+            ASRUtils::ASRBuilder b(al, loc);
+            ASRUtils::ExprStmtDuplicator dup(al);
+            ASR::expr_t *start = dup.duplicate_expr(coarray_root_of(designator));
+            ASR::ttype_t *type = ASRUtils::expr_type(start);
+            if (ASRUtils::is_array(type)) {
+                int rank = ASRUtils::extract_n_dims_from_ttype(type);
+                std::vector<ASR::expr_t*> first;
+                for (int i = 0; i < rank; i++) {
+                    first.push_back(ASRUtils::EXPR(ASR::make_ArrayBound_t(al, loc,
+                        dup.duplicate_expr(start), b.i32(i + 1), i64_type(loc),
+                        ASR::arrayboundType::LBound, nullptr)));
+                }
+                start = b.ArrayItem_01(start, first);
+            }
+            return b.Sub(address_of(loc, dup.duplicate_expr(designator)),
+                address_of(loc, start));
+        }
+
         // The handle of the coarray that the (non-coindexed) designator
         // `e`, a whole coarray, a coarray component, or a subobject of
         // either, belongs to.
@@ -3902,6 +3967,9 @@ class PRIFInterface {
                 ASR::symbol_t *handle_struct = get_or_create_prif_coarray_handle_struct(loc);
                 return ASRUtils::EXPR(ASR::make_StructInstanceMember_t(al, loc, sim->m_v,
                     hmem_use, ASRUtils::make_StructType_t_util(al, loc, handle_struct, true), nullptr));
+            }
+            if (is_component_of_coarray(e)) {
+                return coarray_handle_of(loc, coarray_root_of(e));
             }
             if (ASR::is_a<ASR::Var_t>(*e)) {
                 auto it = coarray_pointer_targets.find(ASR::down_cast<ASR::Var_t>(e)->m_v);
@@ -3947,6 +4015,15 @@ class PRIFInterface {
             ASR::ttype_t *i64 = i64_type(loc);
             RemoteRef r;
             ASR::expr_t *d = ASRUtils::get_past_array_physical_cast(designator);
+            if (is_component_of_coarray(d)) {
+                r.base = d;
+                r.handle = coarray_handle_of(loc, d);
+                r.elem_type = ASRUtils::type_get_past_allocatable_pointer(
+                    ASRUtils::expr_type(d));
+                r.elem_size = element_size_of(loc, d);
+                r.offset = evaluate_once(loc, component_offset_bytes(loc, d), scope, out);
+                return r;
+            }
             ASR::array_index_t *args = nullptr;
             [[maybe_unused]] size_t n_args = 0;
             bool selected = false;
@@ -4236,13 +4313,14 @@ class PRIFInterface {
 
         // Whether the coindexed object `x` can also be read by an expression,
         // a call of a generated function, for a context where the statements
-        // of the general lowering cannot be placed: a scalar element of a
-        // coarray variable that is not a nonallocatable coarray dummy.
+        // of the general lowering cannot be placed: a scalar element, or a
+        // scalar component, of a coarray variable that is not a nonallocatable coarray dummy.
         bool is_simple_coindexed(ASR::CoarrayRef_t *x) {
             if (ASRUtils::is_array(x->m_type)) return false;
             ASR::ttype_t *t = ASRUtils::type_get_past_allocatable_pointer(x->m_type);
             if (ASR::is_a<ASR::String_t>(*t) || ASR::is_a<ASR::StructType_t>(*t)) return false;
             ASR::expr_t *d = ASRUtils::get_past_array_physical_cast(x->m_var);
+            if (is_component_of_coarray(d)) d = coarray_root_of(d);
             if (ASR::is_a<ASR::ArrayItem_t>(*d)) d = ASRUtils::get_past_array_physical_cast(ASR::down_cast<ASR::ArrayItem_t>(d)->m_v);
             ASR::symbol_t *v = coarray_variable_of(d);
             return v && !dummy_aliases.count(v);

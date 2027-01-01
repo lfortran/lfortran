@@ -207,3 +207,39 @@ semantic error: `stat` argument of `event_query` must be a scalar integer of kin
    |
 94 |         call event_query(ev, c, s1)
    |                                 ^^ 
+
+semantic error: Variable 'local' is not a coarray; coindex notation [..] requires a codimension attribute
+   --> tests/errors/continue_compilation_coarrays_semantics.f90:106:13
+    |
+106 |         x = local[1]%val
+    |             ^^^^^^^^^^^^ 
+
+semantic error: Coarray 'pt' has corank 1 but 2 coindices were provided
+   --> tests/errors/continue_compilation_coarrays_semantics.f90:108:13
+    |
+108 |         x = pt[1, 2]%val
+    |             ^^^^^^^^^^^^ 
+
+semantic error: this reference to a component of a coindexed object is not supported yet
+   --> tests/errors/continue_compilation_coarrays_semantics.f90:110:13
+    |
+110 |         x = pt%val[1]%val
+    |             ^^^^^^^^^^^^^ only the first part of the reference can be coindexed
+
+semantic error: this reference to a component of a coindexed object is not supported yet
+   --> tests/errors/continue_compilation_coarrays_semantics.f90:112:14
+    |
+112 |         ia = pt[1]%arr
+    |              ^^^^^^^^^ the reference is an array
+
+semantic error: this reference to a component of a coindexed object is not supported yet
+   --> tests/errors/continue_compilation_coarrays_semantics.f90:113:14
+    |
+113 |         ia = pts(:)[1]%val
+    |              ^^^^^^^^^^^^^ the reference is an array
+
+semantic error: this reference to a component of a coindexed object is not supported yet
+   --> tests/errors/continue_compilation_coarrays_semantics.f90:114:9
+    |
+114 |         pt[1]%name = "abc"
+    |         ^^^^^^^^^^ the component is of type character

@@ -2100,6 +2100,25 @@ public:
         s = r;
     }
 
+    // The image selector of a coindexed part of a structure component, or
+    // nothing if the part is not coindexed
+    std::string format_image_selector(const struct_member_t &x) {
+        if (x.n_coargs == 0 && x.n_cokw == 0) return "";
+        std::string r = "[";
+        for (size_t i=0; i<x.n_coargs; i++) {
+            if (i > 0) r.append(", ");
+            this->visit_coarrayarg(x.m_coargs[i]);
+            r.append(s);
+        }
+        for (size_t i=0; i<x.n_cokw; i++) {
+            if (i > 0 || x.n_coargs > 0) r.append(", ");
+            this->visit_keyword(x.m_cokw[i]);
+            r.append(s);
+        }
+        r.append("]");
+        return r;
+    }
+
     void visit_SubroutineCall(const SubroutineCall_t &x) {
         std::string r = indent;
         r += print_label(x);
@@ -2138,6 +2157,7 @@ public:
                 }
                 r += ")";
             }
+            r.append(format_image_selector(x.m_member[i]));
             r.append("%");
         }
         r.append(x.m_name);
@@ -4010,6 +4030,7 @@ public:
                     }
                     r.append(")");
                 }
+                r.append(format_image_selector(x.m_member[i]));
                 r.append("%");
             }
         }
@@ -4078,6 +4099,7 @@ public:
                     }
                     r.append(")");
                 }
+                r.append(format_image_selector(x.m_member[i]));
                 r.append("%");
             }
         }
@@ -4310,6 +4332,7 @@ public:
                     }
                     r.append(")");
                 }
+                r.append(format_image_selector(x.m_member[i]));
                 r.append("%");
             }
         }

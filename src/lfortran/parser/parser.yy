@@ -2965,6 +2965,10 @@ struct_member_star
 struct_member
     : id "%" { STRUCT_MEMBER1($$, $1); }
     | id "(" fnarray_arg_list_opt ")" "%" { STRUCT_MEMBER2($$, $1, $3); }
+    | id "[" coarray_arg_list "]" "%" {
+            $$ = coindexed_struct_member(p.m_a, $1, empty1(), $3); }
+    | id "(" fnarray_arg_list_opt ")" "[" coarray_arg_list "]" "%" {
+            $$ = coindexed_struct_member(p.m_a, $1, $3, $6); }
     ;
 
 fnarray_arg_list_opt

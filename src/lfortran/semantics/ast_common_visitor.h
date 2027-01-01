@@ -35751,6 +35751,12 @@ public:
     }
 
     void visit_FuncCallOrArray(const AST::FuncCallOrArray_t &x) {
+        if (has_coindexed_part(x.m_member, x.n_member)) {
+            visit_component_of_coindexed(x, [&](const AST::FuncCallOrArray_t &d) {
+                visit_FuncCallOrArray(d);
+            });
+            return;
+        }
         // An actual argument of the form `( cond ? a : b )` is a conditional
         // argument (R1526). It is expanded before the reference is resolved,
         // so that every copy of it is an ordinary procedure reference.
@@ -36530,63 +36536,199 @@ public:
         }
     }
 
-    // Handle CoarrayRef: In single-image mode, x[i] resolves to just x,
-    // and x(i,j)[k] resolves to x(i,j). Cosubscripts are ignored.
-    void visit_CoarrayRef(const AST::CoarrayRef_t &x) {
-        std::string var_name = to_lower(x.m_name);
-        const Location &loc = x.base.base.loc;
-        for (size_t i = 0; i < x.n_cokw; i++) {
-            if (to_lower(x.m_cokw[i].m_arg) != "notify") continue;
-            if (&x.base != assignment_target) {
+    // Lowers the cosubscripts of an image selector. `is_assigned` tells
+    // whether the coindexed object is the variable of an assignment.
+    Vec<ASR::coarray_index_t> lower_image_selector(
+            const AST::coarrayarg_t *m_coargs, size_t n_coargs,
+            const AST::keyword_t *m_cokw, size_t n_cokw, bool is_assigned) {
+        for (size_t i = 0; i < n_cokw; i++) {
+            if (to_lower(m_cokw[i].m_arg) != "notify") continue;
+            if (!is_assigned) {
                 diag.add(Diagnostic(
                     "NOTIFY= may appear only in the image selector of the variable "
                     "of an intrinsic assignment statement",
-                    Level::Error, Stage::Semantic, {Label("", {x.m_cokw[i].loc})}));
+                    Level::Error, Stage::Semantic, {Label("", {m_cokw[i].loc})}));
                 throw SemanticAbort();
             }
             diag.add(Diagnostic(
                 "the NOTIFY= specifier of an image selector is not supported yet",
-                Level::Error, Stage::Semantic, {Label("", {x.m_cokw[i].loc})}));
+                Level::Error, Stage::Semantic, {Label("", {m_cokw[i].loc})}));
             throw SemanticAbort();
         }
         Vec<ASR::coarray_index_t> coindices;
-        coindices.reserve(al, x.n_coargs);
-        for (size_t i = 0; i < x.n_coargs; i++) {
+        coindices.reserve(al, n_coargs);
+        for (size_t i = 0; i < n_coargs; i++) {
             ASR::expr_t* index = nullptr;
-            if (x.m_coargs[i].m_start) {
+            if (m_coargs[i].m_start) {
                 diag.add(diag::Diagnostic(
                     "Cosubscript must be a scalar integer expression",
                     diag::Level::Error, diag::Stage::Semantic,
-                    {diag::Label("Cosubscript cannot be a range or section", {x.m_coargs[i].loc})}
+                    {diag::Label("Cosubscript cannot be a range or section", {m_coargs[i].loc})}
                 ));
                 throw SemanticAbort();
-            } else if (x.m_coargs[i].m_end) {
-                this->visit_expr(*x.m_coargs[i].m_end);
+            } else if (m_coargs[i].m_end) {
+                this->visit_expr(*m_coargs[i].m_end);
                 index = ASRUtils::EXPR(tmp);
-            } else if (x.m_coargs[i].m_star == AST::codimension_typeType::CodimensionStar) {
-                if (i != x.n_coargs - 1) {
+            } else if (m_coargs[i].m_star == AST::codimension_typeType::CodimensionStar) {
+                if (i != n_coargs - 1) {
                     diag.add(diag::Diagnostic(
                         "Assumed-size '*' is only permitted in the last dimension",
                         diag::Level::Error, diag::Stage::Semantic,
-                        {diag::Label("", {x.m_coargs[i].loc})}
+                        {diag::Label("", {m_coargs[i].loc})}
                     ));
                 }
             } else {
                 LCOMPILERS_ASSERT(false);
             }
 
-            ASR::codimension_typeType star = (x.m_coargs[i].m_star == AST::codimension_typeType::CodimensionStar) 
+            ASR::codimension_typeType star = (m_coargs[i].m_star == AST::codimension_typeType::CodimensionStar)
                                                 ? ASR::codimension_typeType::CodimensionStar 
                                                 : ASR::codimension_typeType::CodimensionExpr;
 
             if (index || star == ASR::codimension_typeType::CodimensionStar) {
                 ASR::coarray_index_t ci;
-                ci.loc = x.m_coargs[i].loc;
+                ci.loc = m_coargs[i].loc;
                 ci.m_index = index;
                 ci.m_star = star;
                 coindices.push_back(al, ci);
             }
         }
+        return coindices;
+    }
+
+    // Checks that `sym`, named `name` in the source, is a coarray and that
+    // the cosubscripts match its corank and cobounds.
+    void check_coindexed_coarray(ASR::symbol_t *sym, const std::string &name,
+            const Vec<ASR::coarray_index_t> &coindices, const Location &loc) {
+        if (!ASRUtils::is_coarray(sym)) {
+            diag.add(Diagnostic(
+                "Variable '" + name +
+                "' is not a coarray; coindex notation [..] requires a codimension attribute",
+                Level::Error, Stage::Semantic, {Label("", {loc})}));
+            throw SemanticAbort();
+        }
+        int64_t var_corank = ASRUtils::symbol_corank(sym);
+        ASR::Variable_t* var = ASR::is_a<ASR::Variable_t>(*sym)
+            ? ASR::down_cast<ASR::Variable_t>(sym) : nullptr;
+        if (var && var->n_codims > 0) {
+            var_corank = var->n_codims;
+        }
+        if (var_corank > 0 && (int64_t)coindices.n != var_corank) {
+            diag.add(Diagnostic(
+                "Coarray '" + name + "' has corank " + std::to_string(var_corank) +
+                " but " + std::to_string(coindices.n) + " coindices were provided",
+                Level::Error, Stage::Semantic, {Label("", {loc})}));
+            throw SemanticAbort();
+        }
+        validate_coarray_bounds(var, name, coindices);
+    }
+
+    [[noreturn]] void unsupported_coindexed_component(const std::string &reason,
+            const Location &loc) {
+        diag.add(Diagnostic(
+            "this reference to a component of a coindexed object is not supported yet",
+            Level::Error, Stage::Semantic, {Label(reason, {loc})}));
+        throw SemanticAbort();
+    }
+
+    static bool has_coindexed_part(const AST::struct_member_t *members, size_t n_members) {
+        for (size_t i = 0; i < n_members; i++) {
+            if (members[i].n_coargs > 0 || members[i].n_cokw > 0) return true;
+        }
+        return false;
+    }
+
+    // A component of a coindexed object, as `x[k]%a%b(i)`, is represented by
+    // one CoarrayRef around the whole designator `x%a%b(i)`. The coarray that
+    // the coindices belong to is the innermost one of the designator.
+    // `visit_designator` visits the designator without its image selector.
+    template <typename T, typename F>
+    void visit_component_of_coindexed(const T &x, F visit_designator) {
+        const Location &loc = x.base.base.loc;
+        if (has_coindexed_part(x.m_member + 1, x.n_member - 1)) {
+            unsupported_coindexed_component(
+                "only the first part of the reference can be coindexed", loc);
+        }
+        AST::struct_member_t &part = x.m_member[0];
+        std::string name = to_lower(part.m_name);
+        ASR::symbol_t *sym = current_scope->resolve_symbol(name);
+        if (!sym) {
+            diag.add(Diagnostic("Variable '" + name + "' not found",
+                Level::Error, Stage::Semantic, {Label("", {loc})}));
+            throw SemanticAbort();
+        }
+        sym = ASRUtils::symbol_get_past_external(sym);
+        if (associate_coarray_selector.count(sym) || associate_coarray_unsupported.count(sym)) {
+            unsupported_coindexed_component("`" + name + "` is an associate name", loc);
+        }
+        bool is_assigned = &x.base == assignment_target;
+        Vec<ASR::coarray_index_t> coindices = lower_image_selector(part.m_coargs,
+            part.n_coargs, part.m_cokw, part.n_cokw, is_assigned);
+        check_coindexed_coarray(sym, name, coindices, loc);
+        if (compiler_options.po.coarray && ASRUtils::is_class_type(
+                ASRUtils::extract_type(ASRUtils::symbol_type(sym)))) {
+            unsupported_coindexed_component("`" + name + "` is polymorphic", loc);
+        }
+
+        Vec<AST::struct_member_t> members;
+        members.reserve(al, x.n_member);
+        for (size_t i = 0; i < x.n_member; i++) {
+            members.push_back(al, x.m_member[i]);
+        }
+        members.p[0].m_coargs = nullptr;
+        members.p[0].n_coargs = 0;
+        members.p[0].m_cokw = nullptr;
+        members.p[0].n_cokw = 0;
+        T *designator = al.make_new<T>(x);
+        designator->m_member = members.p;
+        if (is_assigned) assignment_target = &designator->base;
+        visit_designator(*designator);
+        if (is_assigned) assignment_target = &x.base;
+
+        ASR::expr_t *var = ASRUtils::EXPR(tmp);
+        ASR::ttype_t *type = ASRUtils::expr_type(var);
+        if (ASRUtils::is_array(type)) {
+            unsupported_coindexed_component("the reference is an array", loc);
+        }
+        ASR::expr_t *e = var;
+        if (ASR::is_a<ASR::ArrayItem_t>(*e)) {
+            e = ASR::down_cast<ASR::ArrayItem_t>(e)->m_v;
+        }
+        if (!ASR::is_a<ASR::StructInstanceMember_t>(*e)) {
+            unsupported_coindexed_component(
+                "only a component or an element of one can be referenced", loc);
+        }
+        while (!ASR::is_a<ASR::Var_t>(*e)) {
+            if (ASR::is_a<ASR::ArrayItem_t>(*e)) {
+                e = ASR::down_cast<ASR::ArrayItem_t>(e)->m_v;
+            } else if (ASR::is_a<ASR::StructInstanceMember_t>(*e)) {
+                ASR::StructInstanceMember_t *m = ASR::down_cast<ASR::StructInstanceMember_t>(e);
+                // The data of such a component is not in the coarray.
+                if (ASRUtils::is_allocatable_or_pointer(ASRUtils::symbol_type(m->m_m))) {
+                    unsupported_coindexed_component("`" + std::string(ASRUtils::symbol_name(
+                        ASRUtils::symbol_get_past_external(m->m_m))) +
+                        "` is an allocatable or pointer component", loc);
+                }
+                e = m->m_v;
+            } else {
+                unsupported_coindexed_component("", loc);
+            }
+        }
+        // A character component may be stored as a descriptor, whose data is
+        // not in the coarray either.
+        if (compiler_options.po.coarray && ASRUtils::is_character(*type)) {
+            unsupported_coindexed_component("the component is of type character", loc);
+        }
+        tmp = ASR::make_CoarrayRef_t(al, loc, var, coindices.p, coindices.n, type, nullptr);
+    }
+
+    // Handle CoarrayRef: In single-image mode, x[i] resolves to just x,
+    // and x(i,j)[k] resolves to x(i,j). Cosubscripts are ignored.
+    void visit_CoarrayRef(const AST::CoarrayRef_t &x) {
+        std::string var_name = to_lower(x.m_name);
+        const Location &loc = x.base.base.loc;
+        Vec<ASR::coarray_index_t> coindices = lower_image_selector(x.m_coargs,
+            x.n_coargs, x.m_cokw, x.n_cokw, &x.base == assignment_target);
 
         if (x.n_member > 0) {
             // Struct member coarray access like s%x[i] or s%x(j)[i]
@@ -36602,32 +36744,7 @@ public:
             check_component_accessible(v, loc);
             ASR::symbol_t *f2 = ASRUtils::symbol_get_past_external(v);
 
-            // Semantic check: variable must be a coarray
-            if (!ASRUtils::is_coarray(f2)) {
-                diag.add(Diagnostic(
-                    "Variable '" + to_lower(x.m_member[x.n_member - 1].m_name) +
-                    "' is not a coarray; coindex notation [..] requires a codimension attribute",
-                    Level::Error, Stage::Semantic, {Label("", {loc})}));
-                throw SemanticAbort();
-            }
-
-            // Semantic check: number of coindices must match corank
-            int64_t var_corank = ASRUtils::symbol_corank(f2);
-            ASR::Variable_t* var = ASR::is_a<ASR::Variable_t>(*f2)
-                ? ASR::down_cast<ASR::Variable_t>(f2)
-                : nullptr;
-            if (var && var->n_codims > 0) {
-                var_corank = var->n_codims;
-            }
-            if (var_corank > 0 && (int64_t)coindices.n != var_corank) {
-                diag.add(Diagnostic(
-                    "Coarray '" + to_lower(x.m_member[x.n_member - 1].m_name) +
-                    "' has corank " + std::to_string(var_corank) +
-                    " but " + std::to_string(coindices.n) + " coindices were provided",
-                    Level::Error, Stage::Semantic, {Label("", {loc})}));
-                throw SemanticAbort();
-            }
-            validate_coarray_bounds(var, to_lower(x.m_member[x.n_member - 1].m_name), coindices);
+            check_coindexed_coarray(f2, to_lower(x.m_member[x.n_member - 1].m_name), coindices, loc);
 
             ASR::expr_t *base = nullptr;
             if (x.n_args > 0) {
@@ -36682,32 +36799,7 @@ public:
             }
             ASR::symbol_t *f2 = ASRUtils::symbol_get_past_external(v);
 
-            // Semantic check: variable must be a coarray
-            if (!ASRUtils::is_coarray(f2)) {
-                diag.add(Diagnostic(
-                    "Variable '" + var_name +
-                    "' is not a coarray; coindex notation [..] requires a codimension attribute",
-                    Level::Error, Stage::Semantic, {Label("", {loc})}));
-                throw SemanticAbort();
-            }
-
-            // Semantic check: number of coindices must match corank
-            int64_t var_corank = ASRUtils::symbol_corank(f2);
-            ASR::Variable_t* var = ASR::is_a<ASR::Variable_t>(*f2)
-                ? ASR::down_cast<ASR::Variable_t>(f2)
-                : nullptr;
-            if (var && var->n_codims > 0) {
-                var_corank = var->n_codims;
-            }
-            if (var_corank > 0 && (int64_t)coindices.n != var_corank) {
-                diag.add(Diagnostic(
-                    "Coarray '" + var_name + "' has corank " +
-                    std::to_string(var_corank) + " but " +
-                    std::to_string(coindices.n) + " coindices were provided",
-                    Level::Error, Stage::Semantic, {Label("", {loc})}));
-                throw SemanticAbort();
-            }
-            validate_coarray_bounds(var, var_name, coindices);
+            check_coindexed_coarray(f2, var_name, coindices, loc);
 
             if (x.n_args > 0) {
                 // x(i,j)[k]
@@ -40694,6 +40786,11 @@ public:
     void visit_NameUtil(AST::struct_member_t* x_m_member, size_t x_n_member,
                         char* x_m_id, const Location& loc, size_t x_member_count,
                         bool may_be_procedure=false) {
+        // Ignoring the image selector would silently refer to the object on
+        // this image.
+        if (has_coindexed_part(x_m_member, x_member_count)) {
+            unsupported_coindexed_component("", loc);
+        }
         if (x_n_member == 0) {
             ASR::expr_t* expr = ASRUtils::EXPR(resolve_variable(loc,
                 to_lower(x_m_id), may_be_procedure));
@@ -41160,6 +41257,12 @@ public:
     }
 
     void visit_Name(const AST::Name_t &x) {
+        if (has_coindexed_part(x.m_member, x.n_member)) {
+            visit_component_of_coindexed(x, [&](const AST::Name_t &d) {
+                visit_Name(d);
+            });
+            return;
+        }
         dimension_common_array_object(to_lower(x.m_id), x.base.base.loc);
         visit_NameUtil(x.m_member, x.n_member, x.m_id, x.base.base.loc, x.n_member,
             &x.base != assignment_target);

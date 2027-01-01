@@ -167,6 +167,36 @@ public:
             if (i == x.n_member-1) s.append("]");
         }
     }
+    // The image selector is printed only for a coindexed part.
+    void visit_struct_member(const AST::struct_member_t &x) {
+        const std::string separator = indent ? "\n" + indented : " ";
+        s.append("(");
+        s.append(x.m_name);
+        s.append(separator);
+        s.append("[");
+        for (size_t i=0; i<x.n_args; i++) {
+            if (i > 0) s.append(separator);
+            this->visit_fnarg(x.m_args[i]);
+        }
+        s.append("]");
+        if (x.n_coargs > 0 || x.n_cokw > 0) {
+            s.append(separator);
+            s.append("[");
+            for (size_t i=0; i<x.n_coargs; i++) {
+                if (i > 0) s.append(separator);
+                this->visit_coarrayarg(x.m_coargs[i]);
+            }
+            s.append("]");
+            s.append(separator);
+            s.append("[");
+            for (size_t i=0; i<x.n_cokw; i++) {
+                if (i > 0) s.append(separator);
+                this->visit_keyword(x.m_cokw[i]);
+            }
+            s.append("]");
+        }
+        s.append(")");
+    }
     void visit_Num(const Num_t &x) {
         if (use_colors) {
             s.append(color(fg::cyan));

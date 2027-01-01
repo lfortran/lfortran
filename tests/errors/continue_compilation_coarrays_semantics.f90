@@ -93,4 +93,24 @@ program continue_compilation_coarrays_semantics
         ! the decimal exponent range of stat is below four
         call event_query(ev, c, s1)
     end block
+
+    ! components of coindexed objects
+    block
+        type :: point
+            integer :: val, arr(2)
+            character(3) :: name
+        end type
+        type(point), save :: pt[*], pts(2)[*]
+        type(point) :: local
+        ! not a coarray
+        x = local[1]%val
+        ! the corank is 1
+        x = pt[1, 2]%val
+        ! only the first part can be coindexed
+        x = pt%val[1]%val
+        ! not supported yet
+        ia = pt[1]%arr
+        ia = pts(:)[1]%val
+        pt[1]%name = "abc"
+    end block
 end program

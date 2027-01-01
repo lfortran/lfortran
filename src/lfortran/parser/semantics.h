@@ -1804,12 +1804,55 @@ void CONVERT_FNARRAYARG_FNARG(Allocator &al,
             out = p.m_a.make_new<struct_member_t>(); \
             out->m_name = name2char(id); \
             out->m_args = nullptr; \
-            out->n_args = 0;
+            out->n_args = 0; \
+            out->m_coargs = nullptr; \
+            out->n_coargs = 0; \
+            out->m_cokw = nullptr; \
+            out->n_cokw = 0;
 
 #define STRUCT_MEMBER2(out, id, member) \
             out = p.m_a.make_new<struct_member_t>(); \
             out->m_name = name2char(id); \
-            CONVERT_FNARRAYARG_FNARG(p.m_a, *out, member);
+            CONVERT_FNARRAYARG_FNARG(p.m_a, *out, member); \
+            out->m_coargs = nullptr; \
+            out->n_coargs = 0; \
+            out->m_cokw = nullptr; \
+            out->n_cokw = 0;
+
+// Splits an image selector into its cosubscripts and its `keyword=value`
+// specifiers.
+static inline void split_coarray_args(Allocator &al,
+        const Vec<CoarrayArg> &args, Vec<coarrayarg_t> &coargs,
+        Vec<keyword_t> &cokw)
+{
+    coargs.reserve(al, args.size());
+    cokw.reserve(al, args.size());
+    for (auto &item : args) {
+        if (item.keyword) {
+            cokw.push_back(al, item.kw);
+        } else {
+            coargs.push_back(al, item.arg);
+        }
+    }
+}
+
+// A coindexed part of a structure component, `id[coargs]%` or
+// `id(args)[coargs]%`
+static inline struct_member_t* coindexed_struct_member(Allocator &al,
+        const ast_t *id, const Vec<FnArg> &args, const Vec<CoarrayArg> &coargs)
+{
+    struct_member_t *s = al.make_new<struct_member_t>();
+    s->m_name = name2char(id);
+    CONVERT_FNARRAYARG_FNARG(al, *s, args);
+    Vec<coarrayarg_t> coarr;
+    Vec<keyword_t> cokw;
+    split_coarray_args(al, coargs, coarr, cokw);
+    s->m_coargs = coarr.p;
+    s->n_coargs = coarr.size();
+    s->m_cokw = cokw.p;
+    s->n_cokw = cokw.size();
+    return s;
+}
 
 #define NAME1(out, id, member, l) \
             out = make_Name_t(p.m_a, l, \
@@ -2971,16 +3014,8 @@ ast_t* COARRAY(Allocator &al, const ast_t *id,
         }
     }
     Vec<coarrayarg_t> coarr;
-    coarr.reserve(al, coargs.size());
     Vec<keyword_t> coarrkw;
-    coarrkw.reserve(al, coargs.size());
-    for (auto &item : coargs) {
-        if (item.keyword) {
-            coarrkw.push_back(al, item.kw);
-        } else {
-            coarr.push_back(al, item.arg);
-        }
-    }
+    split_coarray_args(al, coargs, coarr, coarrkw);
     return make_CoarrayRef_t(al, l,
         /*char* a_func*/ name2char(id),
         /* struct_member_t* */member.p, /* size_t */member.size(),
