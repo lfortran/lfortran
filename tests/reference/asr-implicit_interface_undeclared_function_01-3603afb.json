@@ -1,0 +1,13 @@
+{
+    "basename": "asr-implicit_interface_undeclared_function_01-3603afb",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/implicit_interface_undeclared_function_01.f90",
+    "infile_hash": "613f544549aa3243d4cf79bfc80079e71e2802467b82a2a15e6829fb",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-implicit_interface_undeclared_function_01-3603afb.stderr",
+    "stderr_hash": "f30baffbaeaa53a499725ecb492893a74778f4642f67472e98bc938d",
+    "returncode": 1
+}

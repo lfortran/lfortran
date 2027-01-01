@@ -1,0 +1,23 @@
+semantic error: 'f' is not declared
+  --> tests/errors/implicit_interface_undeclared_function_01.f90:10:5
+   |
+10 | x = f(1.0d0)  ! {Error} `f` is not declared
+   |     ^^^^^^^^ help: declare it as an array, or as a function, e.g. with 'integer, external :: f'
+
+semantic error: 'a' is not declared
+  --> tests/errors/implicit_interface_undeclared_function_01.f90:15:1
+   |
+15 | a(i) = 2  ! {Error} `a` is not declared
+   | ^^^^ help: declare it as an array, or as a function, e.g. with 'integer, external :: a'
+
+semantic error: 'a' is not declared
+  --> tests/errors/implicit_interface_undeclared_function_01.f90:16:5
+   |
+16 | i = a(1:2)  ! {Error} `a` is not declared
+   |     ^^^^^^ help: declare it as an array, or as a function, e.g. with 'integer, external :: a'
+
+semantic error: 'f' is not declared
+  --> tests/errors/implicit_interface_undeclared_function_01.f90:22:5
+   |
+22 | i = f(i)  ! {Error} `f` is not declared
+   |     ^^^^ help: declare it as an array, or as a function, e.g. with 'integer, external :: f'

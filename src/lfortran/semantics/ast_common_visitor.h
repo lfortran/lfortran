@@ -35952,6 +35952,19 @@ public:
                     type = implicit_dictionary[var_name_first_letter];
                     type_declaration = nullptr;
                 }
+                if (!type && !v && !external_sym && current_body != nullptr
+                        && !is_implicitly_typed(var_name)) {
+                    // The name is not declared, and no implicit typing rule
+                    // gives it a type. Guessing one gives wrong results.
+                    // (A reference in a specification expression is rejected
+                    // below in any case.)
+                    diag.add(Diagnostic("'" + var_name + "' is not declared",
+                        Level::Error, Stage::Semantic, {Label("help: declare "
+                            "it as an array, or as a function, e.g. with "
+                            "'integer, external :: " + var_name + "'",
+                            {x.base.base.loc})}));
+                    throw SemanticAbort();
+                }
                 if (!type) {
                     type = ASRUtils::TYPE(ASR::make_Real_t(al, x.base.base.loc,
                         compiler_options.po.default_real_kind));

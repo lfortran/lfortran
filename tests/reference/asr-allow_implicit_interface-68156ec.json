@@ -2,11 +2,11 @@
     "basename": "asr-allow_implicit_interface-68156ec",
     "cmd": "lfortran --show-asr --implicit-interface --no-color {infile} -o {outfile}",
     "infile": "tests/allow_implicit_interface.f90",
-    "infile_hash": "3d73fa8cc6b2a34329665b09295d1469f049597c7ab7f0c1039e4370",
+    "infile_hash": "3d711f530e4ec36536c1e22d75eb21395d3446db7c49c5d46c1b23d6",
     "outfile": null,
     "outfile_hash": null,
     "stdout": "asr-allow_implicit_interface-68156ec.stdout",
-    "stdout_hash": "6b5ed69f615b37e2f0b4a3bb08a4a28eff4c3cdf0c1eb542b9f27928",
+    "stdout_hash": "616d5acb895e2585604544ea7e3493059fc1d895a50da960b2711187",
     "stderr": null,
     "stderr_hash": null,
     "returncode": 0

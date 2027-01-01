@@ -501,6 +501,10 @@ Allow calling external procedures without an explicit `interface` block
 `--implicit-interface` / `--no-implicit-interface` overrides `--std` in either
 order.
 
+A function must be declared, for example with `integer, external :: f`. With
+`--implicit-typing`, this is not needed in program units without
+`implicit none`.
+
 ### `--implicit-arg-casting`
 
 **Allow implicit argument type casting.** *(Negation: `--no-implicit-arg-casting`)*

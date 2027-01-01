@@ -7192,6 +7192,16 @@ semantics_only_cc = true
 options = "--implicit-interface"
 
 [[test]]
+filename = "errors/implicit_interface_undeclared_function_01.f90"
+semantics_only_cc = true
+options = "--implicit-interface --implicit-typing"
+
+[[test]]
+filename = "errors/implicit_interface_undeclared_function_02.f90"
+semantics_only_cc = true
+options = "--implicit-interface"
+
+[[test]]
 filename = "errors/implicit_interface_procedure_kind.f90"
 semantics_only_cc = true
 options = "--implicit-interface"

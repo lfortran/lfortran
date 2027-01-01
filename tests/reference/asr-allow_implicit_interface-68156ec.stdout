@@ -12,12 +12,37 @@
                                     (SymbolTable
                                         4
                                         {
-                                            
+                                            alnorm_return_var_name:
+                                                (Variable
+                                                    4
+                                                    alnorm_return_var_name
+                                                    []
+                                                    ReturnVar
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Real 4)
+                                                    ()
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                )
                                         })
                                     alnorm
                                     (FunctionType
                                         []
-                                        ()
+                                        (Real 4)
                                         Source
                                         ImplicitInterface
                                         ()
@@ -33,7 +58,7 @@
                                     []
                                     []
                                     []
-                                    ()
+                                    (Var 4 alnorm_return_var_name)
                                     Public
                                     .false.
                                     .false.
