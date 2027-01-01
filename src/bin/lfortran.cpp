@@ -1187,7 +1187,7 @@ int save_mod_files(const LCompilers::ASR::TranslationUnit_t &u,
             LCompilers::SymbolTable *orig_symtab = m->m_symtab->parent;
             m->m_symtab->parent = symtab;
 
-            LCompilers::Location loc;
+            LCompilers::Location loc{};
             LCompilers::ASR::asr_t *asr = LCompilers::ASR::make_TranslationUnit_t(al, loc,
                 symtab, nullptr, 0, nullptr);
             LCompilers::ASR::TranslationUnit_t *tu =
