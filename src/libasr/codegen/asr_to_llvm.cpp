@@ -19434,10 +19434,10 @@ public:
         llvm::Value* target_data_field = arr_descr->get_pointer_to_data(
             target_type_llvm, new_desc);
         if (target_is_class) {
-            llvm::Value* wrapper_ptr = llvm_utils->reuse_or_alloc_class_array_wrapper(
-                prev_wrapper, wrapper_llvm_type);
-            fill_class_array_wrapper(wrapper_llvm_type, wrapper_ptr, x.m_value,
-                value_data);
+            llvm::Value* wrapper_ptr = clone_or_reuse_class_array_wrapper(
+                prev_wrapper, wrapper_llvm_type, target_elem_type, x.m_value,
+                value_data, value_data, value_desc_type, value_desc,
+                /*rank=*/0, /*is_section=*/false);
             // Store wrapper pointer in descriptor's data field.
             builder->CreateStore(wrapper_ptr, target_data_field);
         } else {
@@ -19495,7 +19495,8 @@ public:
     */
     void fill_array_section_descriptor(ASR::expr_t* section_expr,
             llvm::Value* target, llvm::Type* target_type,
-            ASR::ttype_t* target_desc_type) {
+            ASR::ttype_t* target_desc_type,
+            llvm::Value** out_src_class_wrapper = nullptr) {
         ASR::ArraySection_t* array_section = ASR::down_cast<ASR::ArraySection_t>(section_expr);
         ASR::ttype_t* value_array_type = ASRUtils::expr_type(array_section->m_v);
 
@@ -19533,6 +19534,13 @@ public:
             value_desc, "inline_array_section_desc");
         llvm::Type *value_el_type = llvm_utils->get_el_type(array_section->m_v,
               ASRUtils::extract_type(value_array_type), module.get());
+        if (out_src_class_wrapper != nullptr &&
+                ASRUtils::is_class_type(ASRUtils::extract_type(value_array_type)) &&
+                ASRUtils::is_array_physically_descriptor(value_array_type)) {
+            *out_src_class_wrapper = llvm_utils->CreateLoad2(
+                value_el_type->getPointerTo(),
+                arr_descr->get_pointer_to_data(value_desc_type, value_desc));
+        }
         int value_rank = checked_integer_cast<int>(array_section->n_args), target_rank = 0;
         if( ASRUtils::is_character(*target_desc_type)){
             llvm::Value* str_desc = llvm_utils->create_string_descriptor("array_section_string_desc");
@@ -19753,6 +19761,324 @@ public:
                 v->m_parent_symtab->asr_owner)));
     }
 
+    uint64_t get_char_array_wrapper_descs_offset(llvm::Type* wrapper_type) {
+        llvm::DataLayout data_layout(module->getDataLayout());
+        uint64_t wrapper_size = data_layout.getTypeAllocSize(wrapper_type);
+        llvm::Type* str_desc_ty = llvm_utils->string_descriptor;
+#if LLVM_VERSION_MAJOR >= 11
+        uint64_t str_desc_align = data_layout.getABITypeAlign(str_desc_ty).value();
+#else
+        uint64_t str_desc_align = data_layout.getABITypeAlignment(str_desc_ty);
+#endif
+        return ((wrapper_size + str_desc_align - 1) / str_desc_align) * str_desc_align;
+    }
+
+    // Allocates a single heap block containing a `{vptr, data}` class wrapper
+    // followed by a contiguous array of per-element `%string_descriptor`s for a
+    // character array (contiguous or strided) described by `src_desc` and its
+    // flat-buffer `%string_descriptor` `src_str_desc`. Co-locating the wrapper
+    // and descriptor array ensures both survive escaping pointer associations
+    // (e.g. `intent(out)` dummies) and are freed together by
+    // `free_owned_class_array_wrapper` without affecting borrowed targets.
+    // Any previously owned `old_wrapper` is freed first.
+    llvm::Value* alloc_char_array_class_wrapper(
+            llvm::Value* old_wrapper, llvm::Type* wrapper_type,
+            ASR::expr_t* value_expr, llvm::Value* src_str_desc,
+            llvm::Type* src_desc_type, llvm::Value* src_desc,
+            int rank, int64_t char_kind) {
+        llvm_utils->lfortran_free_nocheck(old_wrapper);
+
+        llvm::Type* str_desc_ty = llvm_utils->string_descriptor;
+        llvm::Type* i64_ty = llvm::Type::getInt64Ty(context);
+        llvm::Type* i8_ty = llvm::Type::getInt8Ty(context);
+        llvm::Type* dim_des_ty = arr_descr->get_dimension_descriptor_type(false);
+
+        llvm::Value* base_chars = llvm_utils->CreateLoad2(
+            llvm_utils->i8_ptr,
+            llvm_utils->create_gep2(str_desc_ty, src_str_desc, 0));
+        llvm::Value* char_len = llvm_utils->CreateLoad2(
+            i64_ty,
+            llvm_utils->create_gep2(str_desc_ty, src_str_desc, 1));
+        llvm::Value* elem_bytes = char_kind > 1
+            ? builder->CreateMul(char_len, llvm::ConstantInt::get(i64_ty, char_kind))
+            : char_len;
+
+        llvm::Value* src_offset = builder->CreateSExtOrTrunc(
+            arr_descr->get_offset(src_desc_type, src_desc, true), i64_ty);
+        base_chars = builder->CreateGEP(i8_ty, base_chars,
+            builder->CreateMul(src_offset, elem_bytes));
+
+        llvm::Value* src_dims_arr = arr_descr->get_pointer_to_dimension_descriptor_array(
+            src_desc_type, src_desc);
+        std::vector<llvm::Value*> extents(rank);
+        std::vector<llvm::Value*> strides(rank);
+        llvm::Value* n_elems = llvm::ConstantInt::get(i64_ty, 1);
+        for (int d = 0; d < rank; d++) {
+            llvm::Value* dim_des = llvm_utils->create_ptr_gep2(dim_des_ty, src_dims_arr, d);
+            extents[d] = builder->CreateSExtOrTrunc(
+                arr_descr->get_dimension_size(dim_des, true), i64_ty);
+            strides[d] = builder->CreateSExtOrTrunc(
+                arr_descr->get_stride(dim_des, true), i64_ty);
+            n_elems = builder->CreateMul(n_elems, extents[d]);
+        }
+
+        // Allocate at least 1 descriptor so descs[0].len is always valid
+        // even for zero-sized sections (consolidate_char_descriptors reads it).
+        llvm::Value* one = llvm::ConstantInt::get(i64_ty, 1);
+        llvm::Value* zero = llvm::ConstantInt::get(i64_ty, 0);
+        llvm::Value* alloc_count = builder->CreateSelect(
+            builder->CreateICmpSGT(n_elems, zero), n_elems, one);
+
+        llvm::DataLayout data_layout(module->getDataLayout());
+        uint64_t descs_offset = get_char_array_wrapper_descs_offset(wrapper_type);
+        uint64_t str_desc_size = data_layout.getTypeAllocSize(str_desc_ty);
+        llvm::Value* total_bytes = builder->CreateAdd(
+            llvm::ConstantInt::get(i64_ty, descs_offset),
+            builder->CreateMul(alloc_count, llvm::ConstantInt::get(i64_ty, str_desc_size)));
+        llvm::Value* raw_mem = LLVMArrUtils::lfortran_malloc(
+            context, *module, *builder, total_bytes);
+        llvm::Value* wrapper_ptr = builder->CreateBitCast(
+            raw_mem, wrapper_type->getPointerTo());
+        llvm::Value* descs_i8 = builder->CreateGEP(
+            i8_ty, raw_mem, llvm::ConstantInt::get(i64_ty, descs_offset));
+        llvm::Value* descs = builder->CreateBitCast(
+            descs_i8, str_desc_ty->getPointerTo());
+
+        builder->CreateStore(base_chars, llvm_utils->create_gep2(str_desc_ty, descs, 0));
+        builder->CreateStore(char_len, llvm_utils->create_gep2(str_desc_ty, descs, 1));
+
+        llvm::Value* idx = llvm_utils->CreateAlloca(i64_ty);
+        builder->CreateStore(zero, idx);
+        llvm_utils->create_loop("str_section_expand", [&]() {
+            return builder->CreateICmpSLT(
+                llvm_utils->CreateLoad2(i64_ty, idx), n_elems);
+        }, [&]() {
+            llvm::Value* k = llvm_utils->CreateLoad2(i64_ty, idx);
+            llvm::Value* rem = k;
+            llvm::Value* elem_offset = zero;
+            for (int d = 0; d < rank; d++) {
+                llvm::Value* coord;
+                if (d < rank - 1) {
+                    coord = builder->CreateSRem(rem, extents[d]);
+                    rem = builder->CreateSDiv(rem, extents[d]);
+                } else {
+                    coord = rem;
+                }
+                elem_offset = builder->CreateAdd(
+                    elem_offset, builder->CreateMul(coord, strides[d]));
+            }
+            llvm::Value* byte_offset = builder->CreateMul(elem_offset, elem_bytes);
+            llvm::Value* elem_char = builder->CreateGEP(i8_ty, base_chars, byte_offset);
+            llvm::Value* desc_k = llvm_utils->create_ptr_gep2(str_desc_ty, descs, k);
+            builder->CreateStore(elem_char, llvm_utils->create_gep2(str_desc_ty, desc_k, 0));
+            builder->CreateStore(char_len, llvm_utils->create_gep2(str_desc_ty, desc_k, 1));
+            builder->CreateStore(builder->CreateAdd(k, one), idx);
+        });
+
+        fill_class_array_wrapper(wrapper_type, wrapper_ptr, value_expr, descs_i8);
+        return wrapper_ptr;
+    }
+
+    void set_contiguous_dims_from_source(llvm::Type* target_type, llvm::Value* target,
+            llvm::Type* src_desc_type, llvm::Value* src_desc, int rank) {
+        llvm::Type* idx_type = arr_descr->get_index_type();
+        unsigned idx_bits = idx_type->getIntegerBitWidth();
+        llvm::Type* dim_des_ty = arr_descr->get_dimension_descriptor_type(false);
+        arr_descr->set_rank(target_type, target,
+            llvm::ConstantInt::get(llvm::Type::getInt32Ty(context), rank));
+        builder->CreateStore(
+            llvm::ConstantInt::get(context, llvm::APInt(idx_bits, 0)),
+            arr_descr->get_offset(target_type, target, false));
+        llvm::Value* src_dims_arr = arr_descr->get_pointer_to_dimension_descriptor_array(
+            src_desc_type, src_desc);
+        llvm::Value* dst_dims_arr = arr_descr->get_pointer_to_dimension_descriptor_array(
+            target_type, target);
+        llvm::Value* stride = llvm::ConstantInt::get(context, llvm::APInt(idx_bits, 1));
+        for (int d = 0; d < rank; d++) {
+            llvm::Value* src_dim = llvm_utils->create_ptr_gep2(dim_des_ty, src_dims_arr, d);
+            llvm::Value* dst_dim = llvm_utils->create_ptr_gep2(dim_des_ty, dst_dims_arr, d);
+            llvm::Value* lb = arr_descr->get_lower_bound(src_dim, true);
+            llvm::Value* extent = arr_descr->get_dimension_size(src_dim, true);
+            builder->CreateStore(lb, arr_descr->get_lower_bound(dst_dim, false));
+            builder->CreateStore(extent, arr_descr->get_dimension_size(dst_dim, false));
+            builder->CreateStore(stride, arr_descr->get_stride(dst_dim, false));
+            stride = builder->CreateMul(stride, extent);
+        }
+        arr_descr->update_folded_offset(target_type, target, rank);
+    }
+
+    // Copies a class wrapper from a polymorphic source into a target pointer's
+    // owned wrapper. If `src_wrapper` owns an inline co-located character
+    // `%string_descriptor` array (allocated by `alloc_char_array_class_wrapper`,
+    // detected by `src_wrapper->data == (i8*)src_wrapper + descs_offset`), a
+    // fresh co-located `[wrapper | descs]` block is allocated for the target so
+    // reassociating, nullifying, or finalizing the source does not leave the
+    // target with a dangling `data` pointer. `old_wrapper` is freed AFTER
+    // copying so self-association (`p => p`, `p => p(...)`) is safe.
+    llvm::Value* clone_or_reuse_class_array_wrapper(
+            llvm::Value* old_wrapper, llvm::Type* wrapper_type,
+            ASR::ttype_t* target_asr_type, ASR::expr_t* value_expr,
+            llvm::Value* src_wrapper, llvm::Value* section_wrapper,
+            llvm::Type* desc_type, llvm::Value* desc,
+            int rank, bool is_section) {
+        if (!ASRUtils::is_unlimited_polymorphic_type(target_asr_type) ||
+                !ASRUtils::is_unlimited_polymorphic_type(ASRUtils::expr_type(value_expr))) {
+            llvm::Value* wrapper_ptr = llvm_utils->reuse_or_alloc_class_array_wrapper(
+                old_wrapper, wrapper_type);
+            fill_class_array_wrapper(wrapper_type, wrapper_ptr, value_expr,
+                section_wrapper);
+            return wrapper_ptr;
+        }
+
+        llvm::Value* src_w = builder->CreateBitCast(src_wrapper, wrapper_type->getPointerTo());
+        llvm::Value* sec_w = builder->CreateBitCast(section_wrapper, wrapper_type->getPointerTo());
+        uint64_t descs_offset = get_char_array_wrapper_descs_offset(wrapper_type);
+        llvm::Type* i64_ty = llvm::Type::getInt64Ty(context);
+        llvm::Type* i8_ty = llvm::Type::getInt8Ty(context);
+        llvm::Type* i1_ty = llvm::Type::getInt1Ty(context);
+
+        llvm::Value* is_inline_slot = llvm_utils->CreateAlloca(
+            i1_ty, nullptr, "is_inline_char_wrapper");
+        builder->CreateStore(llvm::ConstantInt::getFalse(context), is_inline_slot);
+        llvm_utils->create_if_else(builder->CreateIsNotNull(src_w), [&]() {
+            llvm::Value* src_w_i8 = builder->CreateBitCast(src_w, llvm_utils->i8_ptr);
+            llvm::Value* expected_descs = builder->CreateGEP(
+                i8_ty, src_w_i8, llvm::ConstantInt::get(i64_ty, descs_offset));
+            llvm::Value* src_data = llvm_utils->CreateLoad2(
+                llvm_utils->i8_ptr, llvm_utils->create_gep2(wrapper_type, src_w, 1));
+            builder->CreateStore(
+                builder->CreateICmpEQ(src_data, expected_descs), is_inline_slot);
+        }, []() {});
+        llvm::Value* is_inline = llvm_utils->CreateLoad2(i1_ty, is_inline_slot);
+
+        llvm::Value* result_slot = llvm_utils->CreateAlloca(
+            wrapper_type->getPointerTo(), nullptr, "cloned_class_array_wrapper");
+        llvm_utils->create_if_else(is_inline, [&]() {
+            llvm::Type* str_desc_ty = llvm_utils->string_descriptor;
+            llvm::DataLayout data_layout(module->getDataLayout());
+            uint64_t str_desc_size = data_layout.getTypeAllocSize(str_desc_ty);
+            llvm::Value* one = llvm::ConstantInt::get(i64_ty, 1);
+            llvm::Value* zero = llvm::ConstantInt::get(i64_ty, 0);
+
+            llvm::Value* src_base_descs_i8 = llvm_utils->CreateLoad2(
+                llvm_utils->i8_ptr, llvm_utils->create_gep2(wrapper_type, src_w, 1));
+            llvm::Value* src_base_descs = builder->CreateBitCast(
+                src_base_descs_i8, str_desc_ty->getPointerTo());
+
+            if (!is_section) {
+                llvm::Value* n_elems = builder->CreateSExtOrTrunc(
+                    arr_descr->get_array_size(desc_type, desc, nullptr, 8), i64_ty);
+                llvm::Value* alloc_count = builder->CreateSelect(
+                    builder->CreateICmpSGT(n_elems, zero), n_elems, one);
+                llvm::Value* descs_bytes = builder->CreateMul(
+                    alloc_count, llvm::ConstantInt::get(i64_ty, str_desc_size));
+                llvm::Value* total_bytes = builder->CreateAdd(
+                    llvm::ConstantInt::get(i64_ty, descs_offset), descs_bytes);
+                llvm::Value* raw_mem = LLVMArrUtils::lfortran_malloc(
+                    context, *module, *builder, total_bytes);
+                llvm::Value* new_w = builder->CreateBitCast(
+                    raw_mem, wrapper_type->getPointerTo());
+                llvm::Value* new_descs_i8 = builder->CreateGEP(
+                    i8_ty, raw_mem, llvm::ConstantInt::get(i64_ty, descs_offset));
+
+                llvm::Value* vptr = llvm_utils->CreateLoad2(llvm_utils->vptr_type,
+                    builder->CreateBitCast(src_w, llvm_utils->vptr_type->getPointerTo()));
+                builder->CreateStore(vptr,
+                    builder->CreateBitCast(new_w, llvm_utils->vptr_type->getPointerTo()));
+                builder->CreateStore(new_descs_i8,
+                    llvm_utils->create_gep2(wrapper_type, new_w, 1));
+                builder->CreateMemCpy(new_descs_i8, llvm::MaybeAlign(8),
+                    src_base_descs_i8, llvm::MaybeAlign(8), descs_bytes);
+
+                llvm_utils->lfortran_free_nocheck(old_wrapper);
+                builder->CreateStore(new_w, result_slot);
+            } else {
+                llvm::Type* dim_des_ty = arr_descr->get_dimension_descriptor_type(false);
+                llvm::Value* dims_arr = arr_descr->get_pointer_to_dimension_descriptor_array(
+                    desc_type, desc);
+                std::vector<llvm::Value*> extents(rank);
+                std::vector<llvm::Value*> strides(rank);
+                llvm::Value* n_elems = one;
+                for (int d = 0; d < rank; d++) {
+                    llvm::Value* dim_des = llvm_utils->create_ptr_gep2(dim_des_ty, dims_arr, d);
+                    extents[d] = builder->CreateSExtOrTrunc(
+                        arr_descr->get_dimension_size(dim_des, true), i64_ty);
+                    strides[d] = builder->CreateSExtOrTrunc(
+                        arr_descr->get_stride(dim_des, true), i64_ty);
+                    n_elems = builder->CreateMul(n_elems, extents[d]);
+                }
+                llvm::Value* alloc_count = builder->CreateSelect(
+                    builder->CreateICmpSGT(n_elems, zero), n_elems, one);
+                llvm::Value* total_bytes = builder->CreateAdd(
+                    llvm::ConstantInt::get(i64_ty, descs_offset),
+                    builder->CreateMul(alloc_count, llvm::ConstantInt::get(i64_ty, str_desc_size)));
+                llvm::Value* raw_mem = LLVMArrUtils::lfortran_malloc(
+                    context, *module, *builder, total_bytes);
+                llvm::Value* new_w = builder->CreateBitCast(
+                    raw_mem, wrapper_type->getPointerTo());
+                llvm::Value* new_descs_i8 = builder->CreateGEP(
+                    i8_ty, raw_mem, llvm::ConstantInt::get(i64_ty, descs_offset));
+                llvm::Value* new_descs = builder->CreateBitCast(
+                    new_descs_i8, str_desc_ty->getPointerTo());
+
+                llvm::Value* vptr = llvm_utils->CreateLoad2(llvm_utils->vptr_type,
+                    builder->CreateBitCast(sec_w, llvm_utils->vptr_type->getPointerTo()));
+                builder->CreateStore(vptr,
+                    builder->CreateBitCast(new_w, llvm_utils->vptr_type->getPointerTo()));
+                builder->CreateStore(new_descs_i8,
+                    llvm_utils->create_gep2(wrapper_type, new_w, 1));
+
+                // Initialize descs[0] from src_base_descs[0] so zero-sized
+                // sections still preserve the element length.
+                builder->CreateStore(
+                    llvm_utils->CreateLoad2(str_desc_ty, src_base_descs), new_descs);
+
+                llvm::Value* sec_descs = builder->CreateBitCast(
+                    llvm_utils->CreateLoad2(llvm_utils->i8_ptr,
+                        llvm_utils->create_gep2(wrapper_type, sec_w, 1)),
+                    str_desc_ty->getPointerTo());
+                llvm::Value* idx = llvm_utils->CreateAlloca(i64_ty);
+                builder->CreateStore(zero, idx);
+                llvm_utils->create_loop("str_class_section_clone", [&]() {
+                    return builder->CreateICmpSLT(
+                        llvm_utils->CreateLoad2(i64_ty, idx), n_elems);
+                }, [&]() {
+                    llvm::Value* k = llvm_utils->CreateLoad2(i64_ty, idx);
+                    llvm::Value* rem = k;
+                    llvm::Value* elem_offset = zero;
+                    for (int d = 0; d < rank; d++) {
+                        llvm::Value* coord;
+                        if (d < rank - 1) {
+                            coord = builder->CreateSRem(rem, extents[d]);
+                            rem = builder->CreateSDiv(rem, extents[d]);
+                        } else {
+                            coord = rem;
+                        }
+                        elem_offset = builder->CreateAdd(
+                            elem_offset, builder->CreateMul(coord, strides[d]));
+                    }
+                    llvm::Value* src_desc_k = llvm_utils->create_ptr_gep2(
+                        str_desc_ty, sec_descs, elem_offset);
+                    llvm::Value* dst_desc_k = llvm_utils->create_ptr_gep2(
+                        str_desc_ty, new_descs, k);
+                    builder->CreateStore(
+                        llvm_utils->CreateLoad2(str_desc_ty, src_desc_k), dst_desc_k);
+                    builder->CreateStore(builder->CreateAdd(k, one), idx);
+                });
+
+                set_contiguous_dims_from_source(desc_type, desc, desc_type, desc, rank);
+                llvm_utils->lfortran_free_nocheck(old_wrapper);
+                builder->CreateStore(new_w, result_slot);
+            }
+        }, [&]() {
+            llvm::Value* reused = llvm_utils->reuse_or_alloc_class_array_wrapper(
+                old_wrapper, wrapper_type);
+            fill_class_array_wrapper(wrapper_type, reused, value_expr, sec_w);
+            builder->CreateStore(reused, result_slot);
+        });
+        return llvm_utils->CreateLoad2(wrapper_type->getPointerTo(), result_slot);
+    }
+
     void handle_array_section_association_to_pointer(const ASR::Associate_t& x,
             llvm::Value* precomputed_target = nullptr) {
         ASR::ttype_t* target_desc_type = ASRUtils::duplicate_type_with_empty_dims(al,
@@ -19762,7 +20088,76 @@ public:
         llvm::Type* target_type = llvm_utils->get_type_from_ttype_t_util(x.m_target, target_desc_type, module.get());
         llvm::Value *target = arr_descr->create_descriptor_alloca(
             target_type, "array_section_descriptor");
-        fill_array_section_descriptor(x.m_value, target, target_type, target_desc_type);
+
+        ASR::ttype_t* target_elem_type = ASRUtils::extract_type(target_desc_type);
+        ASR::ArraySection_t* array_section = ASR::down_cast<ASR::ArraySection_t>(x.m_value);
+        ASR::ttype_t* value_elem_type = ASRUtils::extract_type(
+            ASRUtils::expr_type(array_section->m_v));
+        bool target_is_class = ASRUtils::is_class_type(target_elem_type);
+        bool value_is_class = ASRUtils::is_class_type(value_elem_type);
+
+        if (target_is_class && !value_is_class) {
+            // Build the section descriptor using the concrete value element type,
+            // then wrap it in the polymorphic pointer's owned class wrapper.
+            ASR::ttype_t* value_desc_ttype = ASRUtils::duplicate_type_with_empty_dims(al,
+                ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(x.m_value)),
+                ASR::array_physical_typeType::DescriptorArray, true);
+            llvm::Type* value_desc_type = llvm_utils->get_type_from_ttype_t_util(
+                x.m_value, value_desc_ttype, module.get());
+            llvm::Value* value_desc = arr_descr->create_descriptor_alloca(
+                value_desc_type, "concrete_section_descriptor");
+            fill_array_section_descriptor(x.m_value, value_desc, value_desc_type,
+                value_desc_ttype);
+
+            llvm::Value* target_desc = precomputed_target;
+            if (target_desc == nullptr) {
+                int64_t ptr_loads_copy = ptr_loads;
+                ptr_loads = 0;
+                visit_expr(*x.m_target);
+                target_desc = tmp;
+                ptr_loads = ptr_loads_copy;
+            }
+
+            llvm::Type* wrapper_llvm_type = llvm_utils->get_type_from_ttype_t_util(
+                x.m_target, target_elem_type, module.get());
+            llvm::Value* cur_desc = LLVM::is_llvm_pointer(*ASRUtils::expr_type(x.m_target))
+                ? llvm_utils->CreateLoad2(target_type->getPointerTo(), target_desc)
+                : target_desc;
+            llvm::Type* value_el_type = llvm_utils->get_el_type(
+                x.m_value, value_elem_type, module.get());
+            llvm::Value* value_data = llvm_utils->CreateLoad2(
+                value_el_type->getPointerTo(),
+                arr_descr->get_pointer_to_data(value_desc_type, value_desc));
+            int n_dims = ASRUtils::extract_n_dims_from_ttype(target_desc_type);
+            if (ASR::is_a<ASR::String_t>(*value_elem_type)) {
+                int64_t char_kind = ASRUtils::extract_kind_from_ttype_t(value_elem_type);
+                llvm::Value* old_wrapper = llvm_utils->get_class_array_wrapper(
+                    target_type, cur_desc, wrapper_llvm_type);
+                llvm::Value* wrapper_ptr = alloc_char_array_class_wrapper(
+                    old_wrapper, wrapper_llvm_type, x.m_value,
+                    value_data, value_desc_type, value_desc, n_dims, char_kind);
+                builder->CreateStore(wrapper_ptr,
+                    arr_descr->get_pointer_to_data(target_type, target));
+                set_contiguous_dims_from_source(target_type, target,
+                    value_desc_type, value_desc, n_dims);
+            } else {
+                llvm::Value* wrapper_ptr = llvm_utils->get_or_alloc_class_array_wrapper(
+                    target_type, cur_desc, wrapper_llvm_type);
+                fill_class_array_wrapper(wrapper_llvm_type, wrapper_ptr, x.m_value,
+                    value_data);
+                builder->CreateStore(wrapper_ptr,
+                    arr_descr->get_pointer_to_data(target_type, target));
+                arr_descr->reset_array_details(target_type, target,
+                    value_desc_type, value_desc, n_dims);
+            }
+            store_descriptor_to_pointer_target(x.m_target, target_desc, target,
+                target_type, target_desc_type);
+            return;
+        }
+
+        llvm::Value* src_class_wrapper = nullptr;
+        fill_array_section_descriptor(x.m_value, target, target_type, target_desc_type,
+            (target_is_class && value_is_class) ? &src_class_wrapper : nullptr);
 
         llvm::Value* target_desc = precomputed_target;
         if (target_desc == nullptr) {
@@ -19775,24 +20170,25 @@ public:
         // A polymorphic pointer array owns a heap wrapper, which is freed
         // when the pointer is finalized. A section of a class array gets its
         // own {vptr, data} wrapper on the stack, so it is copied below into
-        // the wrapper the pointer already owns, or into a new one.
-        ASR::ttype_t* target_elem_type = ASRUtils::extract_type(target_desc_type);
-        ASR::ArraySection_t* array_section = ASR::down_cast<ASR::ArraySection_t>(x.m_value);
-        bool own_section_wrapper =
-            ASRUtils::is_class_type(target_elem_type) &&
-            ASRUtils::is_class_type(ASRUtils::extract_type(
-                ASRUtils::expr_type(array_section->m_v)));
+        // the wrapper the pointer already owns, or into a new one (cloning
+        // inline character descriptor arrays so the target owns its own block).
+        bool own_section_wrapper = target_is_class && value_is_class;
         if (own_section_wrapper) {
             llvm::Type* wrapper_llvm_type = llvm_utils->get_type_from_ttype_t_util(
                 x.m_target, target_elem_type, module.get());
             llvm::Value* cur_desc = LLVM::is_llvm_pointer(*ASRUtils::expr_type(x.m_target))
                 ? llvm_utils->CreateLoad2(target_type->getPointerTo(), target_desc)
                 : target_desc;
-            llvm::Value* wrapper_ptr = llvm_utils->get_or_alloc_class_array_wrapper(
+            llvm::Value* old_wrapper = llvm_utils->get_class_array_wrapper(
                 target_type, cur_desc, wrapper_llvm_type);
             llvm::Value* data_field = arr_descr->get_pointer_to_data(target_type, target);
-            fill_class_array_wrapper(wrapper_llvm_type, wrapper_ptr, x.m_value,
-                llvm_utils->CreateLoad2(wrapper_llvm_type->getPointerTo(), data_field));
+            llvm::Value* section_wrapper = llvm_utils->CreateLoad2(
+                wrapper_llvm_type->getPointerTo(), data_field);
+            int n_dims = ASRUtils::extract_n_dims_from_ttype(target_desc_type);
+            llvm::Value* wrapper_ptr = clone_or_reuse_class_array_wrapper(
+                old_wrapper, wrapper_llvm_type, target_elem_type, x.m_value,
+                src_class_wrapper ? src_class_wrapper : section_wrapper,
+                section_wrapper, target_type, target, n_dims, /*is_section=*/true);
             builder->CreateStore(wrapper_ptr, data_field);
         }
         store_descriptor_to_pointer_target(x.m_target, target_desc, target,
@@ -20382,10 +20778,13 @@ public:
                         llvm::Value* cur_desc = LLVM::is_llvm_pointer(*target_type)
                             ? llvm_utils->CreateLoad2(target_desc_type->getPointerTo(), llvm_target)
                             : llvm_target;
-                        dst_first_el_ptr = llvm_utils->get_or_alloc_class_array_wrapper(
+                        llvm::Value* old_wrapper = llvm_utils->get_class_array_wrapper(
                             target_desc_type, cur_desc, dst_el_type);
-                        fill_class_array_wrapper(dst_el_type, dst_first_el_ptr,
-                            apc->m_arg, src_first_el_ptr);
+                        dst_first_el_ptr = clone_or_reuse_class_array_wrapper(
+                            old_wrapper, dst_el_type, dst_arr_asr_type, apc->m_arg,
+                            src_first_el_ptr, src_first_el_ptr,
+                            target_desc_type, source_desc_as_target,
+                            /*rank=*/0, /*is_section=*/false);
                     }
 
                     builder->CreateStore(dst_first_el_ptr,
@@ -20506,16 +20905,13 @@ public:
                                     fill_array_details(llvm_target_type, llvm_target_, wrapper_llvm_type, m_dims, (int)n_dims, false, false);
                                 }
 
-                                // Reuse the existing upoly wrapper of target if exists, otherwise allocate one and use it.
                                 ASR::ttype_t* wrapper_asr_type = ASRUtils::extract_type(target_type_);
                                 llvm::Type* wrapper_llvm_type = llvm_utils->get_type_from_ttype_t_util(
                                     x.m_target, wrapper_asr_type, module.get());
                                 llvm::Value* target_data_ptr = arr_descr->get_pointer_to_data(
                                     llvm_target_type, llvm_target_);
-                                llvm::Value* wrapper_ptr = llvm_utils->reuse_or_alloc_class_array_wrapper(
-                                    llvm_utils->CreateLoad2(wrapper_llvm_type->getPointerTo(), target_data_ptr),
-                                    wrapper_llvm_type);
-                                builder->CreateStore(wrapper_ptr, target_data_ptr);
+                                llvm::Value* old_wrapper = llvm_utils->CreateLoad2(
+                                    wrapper_llvm_type->getPointerTo(), target_data_ptr);
 
                                 // Get pointer to the first element of the concrete RHS array
                                 llvm::Value* value_data_ptr = nullptr;
@@ -20532,6 +20928,7 @@ public:
                                         break;
                                     }
                                     case ASR::array_physical_typeType::FixedSizeArray: {
+                                        LCOMPILERS_ASSERT(!ASR::is_a<ASR::String_t>(*value_elem_asr_type));
                                         llvm::Type* llvm_type = llvm_utils->get_type_from_ttype_t_util(
                                             x.m_value, value_type, module.get());
                                         value_data_ptr = llvm_utils->create_gep2(llvm_type, llvm_value, 0);
@@ -20543,31 +20940,50 @@ public:
                                     }
                                 }
 
-                                fill_class_array_wrapper(wrapper_llvm_type, wrapper_ptr,
-                                    x.m_value, value_data_ptr);
-
-                                // If the RHS has a descriptor, copy its dims + offset over to our new descriptor
-                                if (ASRUtils::extract_physical_type(value_type) == ASR::array_physical_typeType::DescriptorArray) {
+                                if (ASR::is_a<ASR::String_t>(*value_elem_asr_type) &&
+                                        ASRUtils::extract_physical_type(value_type) == ASR::array_physical_typeType::DescriptorArray) {
                                     llvm::Type* const src_array_desc_type = llvm_utils->arr_api->
                                         get_array_type(x.m_value, ASRUtils::type_get_past_allocatable_pointer(value_type),
                                             value_el_type, false);
-                                    llvm::Value* src_dim_ptr = arr_descr->get_pointer_to_dimension_descriptor_array(
-                                        src_array_desc_type, llvm_value);
-                                    llvm::Value* target_dim_ptr = arr_descr->get_pointer_to_dimension_descriptor_array(
-                                        llvm_target_type, llvm_target_);
-                                    llvm::DataLayout data_layout(module->getDataLayout());
-                                    int dim_desc_size = (int)data_layout.getTypeAllocSize(dim_desc_type);
-                                    builder->CreateMemCpy(target_dim_ptr, llvm::MaybeAlign(8), src_dim_ptr, llvm::MaybeAlign(8),
-                                        dim_desc_size*(int)n_dims);
+                                    int64_t char_kind = ASRUtils::extract_kind_from_ttype_t(value_elem_asr_type);
+                                    llvm::Value* wrapper_ptr = alloc_char_array_class_wrapper(
+                                        old_wrapper, wrapper_llvm_type, x.m_value,
+                                        value_data_ptr, src_array_desc_type, llvm_value,
+                                        (int)n_dims, char_kind);
+                                    builder->CreateStore(wrapper_ptr, target_data_ptr);
+                                    set_contiguous_dims_from_source(llvm_target_type, llvm_target_,
+                                        src_array_desc_type, llvm_value, (int)n_dims);
+                                } else {
+                                    // Reuse the existing upoly wrapper of target if exists, otherwise allocate one and use it.
+                                    llvm::Value* wrapper_ptr = llvm_utils->reuse_or_alloc_class_array_wrapper(
+                                        old_wrapper, wrapper_llvm_type);
+                                    builder->CreateStore(wrapper_ptr, target_data_ptr);
+                                    fill_class_array_wrapper(wrapper_llvm_type, wrapper_ptr,
+                                        x.m_value, value_data_ptr);
 
-                                    llvm::Value* src_offset = arr_descr->get_offset(src_array_desc_type, llvm_value, false);
-                                    llvm::Value* target_offset = arr_descr->get_offset(llvm_target_type, llvm_target_, false);
-                                    builder->CreateStore(
-                                        llvm_utils->CreateLoad2(arr_descr->get_index_type(), src_offset),
-                                        target_offset);
-                                    llvm::Value* dest_folded_offset = arr_descr->get_folded_offset(llvm_target_type, llvm_target_, false);
-                                    builder->CreateStore(arr_descr->get_folded_offset(src_array_desc_type, llvm_value, true),
-                                        dest_folded_offset);
+                                    // If the RHS has a descriptor, copy its dims + offset over to our new descriptor
+                                    if (ASRUtils::extract_physical_type(value_type) == ASR::array_physical_typeType::DescriptorArray) {
+                                        llvm::Type* const src_array_desc_type = llvm_utils->arr_api->
+                                            get_array_type(x.m_value, ASRUtils::type_get_past_allocatable_pointer(value_type),
+                                                value_el_type, false);
+                                        llvm::Value* src_dim_ptr = arr_descr->get_pointer_to_dimension_descriptor_array(
+                                            src_array_desc_type, llvm_value);
+                                        llvm::Value* target_dim_ptr = arr_descr->get_pointer_to_dimension_descriptor_array(
+                                            llvm_target_type, llvm_target_);
+                                        llvm::DataLayout data_layout(module->getDataLayout());
+                                        int dim_desc_size = (int)data_layout.getTypeAllocSize(dim_desc_type);
+                                        builder->CreateMemCpy(target_dim_ptr, llvm::MaybeAlign(8), src_dim_ptr, llvm::MaybeAlign(8),
+                                            dim_desc_size*(int)n_dims);
+
+                                        llvm::Value* src_offset = arr_descr->get_offset(src_array_desc_type, llvm_value, false);
+                                        llvm::Value* target_offset = arr_descr->get_offset(llvm_target_type, llvm_target_, false);
+                                        builder->CreateStore(
+                                            llvm_utils->CreateLoad2(arr_descr->get_index_type(), src_offset),
+                                            target_offset);
+                                        llvm::Value* dest_folded_offset = arr_descr->get_folded_offset(llvm_target_type, llvm_target_, false);
+                                        builder->CreateStore(arr_descr->get_folded_offset(src_array_desc_type, llvm_value, true),
+                                            dest_folded_offset);
+                                    }
                                 }
 
                                 if (!LLVM::is_llvm_pointer(*target_type)) {
@@ -20676,16 +21092,18 @@ public:
                                         builder->CreateStore(loaded_data_ptr, target_data_ptr);
                                     } else if (target_is_class) {
                                         // Fill the wrapper the pointer owns from the source:
-                                        // copy the source's wrapper, or wrap the elements of a
+                                        // copy/clone the source's wrapper, or wrap the elements of a
                                         // nonpolymorphic source with the vptr of its declared type.
                                         LCOMPILERS_ASSERT(source_is_class || ASR::is_a<ASR::StructType_t>(
                                             *ASRUtils::extract_type(value_type)));
-                                        llvm::Value* target_wrapper = llvm_utils->reuse_or_alloc_class_array_wrapper(
-                                            llvm_utils->CreateLoad2(target_el_type->getPointerTo(), target_data_ptr),
-                                            target_el_type);
+                                        llvm::Value* old_wrapper = llvm_utils->CreateLoad2(
+                                            target_el_type->getPointerTo(), target_data_ptr);
+                                        llvm::Value* target_wrapper = clone_or_reuse_class_array_wrapper(
+                                            old_wrapper, target_el_type, target_type, x.m_value,
+                                            loaded_data_ptr, loaded_data_ptr,
+                                            value_array_desc_type, llvm_value,
+                                            /*rank=*/0, /*is_section=*/false);
                                         builder->CreateStore(target_wrapper, target_data_ptr);
-                                        fill_class_array_wrapper(target_el_type, target_wrapper,
-                                            x.m_value, loaded_data_ptr);
                                     } else if (ASRUtils::is_character(*target_type)) {
                                         llvm_utils->copy_to_own_string_descriptor(target_array_desc_type,
                                             llvm_target_, target_el_type, loaded_data_ptr);
