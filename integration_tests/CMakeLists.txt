@@ -9082,6 +9082,9 @@ RUN(NAME coarrays_146 EXTRA_ARGS --coarray=true --separate-compilation EXTRAFILE
 RUN(NAME coarrays_147 EXTRA_ARGS --coarray=true) # a large DATA array that is a saved coarray of a procedure
 RUN(NAME coarrays_148 EXTRA_ARGS --coarray=true --separate-compilation EXTRAFILES coarrays_148_a.f90 coarrays_148_b.f90 coarrays_148_ext.f90) # separately compiled modules with private and procedure-local saved coarrays
 RUN(NAME coarrays_150 EXTRA_ARGS --coarray=true) # NOTIFY= in the image selector of an assignment
+RUN(NAME coarrays_151 EXTRA_ARGS --coarray=true) # event post on an event component of a derived-type coarray
+RUN(NAME coarrays_170 EXTRA_ARGS --coarray=true) # STAT= in an image selector
+RUN(NAME coarrays_171 EXTRA_ARGS --coarray=true) # TEAM= in an image selector
 
 # A GPU backend offloads every `do concurrent` (see doc/src/gpu_offloading.md).
 # A loop that uses a construct on the unsupported list of the device -- a

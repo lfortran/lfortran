@@ -36585,6 +36585,47 @@ public:
                 throw SemanticAbort();
             }
         }
+        // STAT= and TEAM= of the image selector.
+        ASR::expr_t *selector_stat = nullptr;
+        ASR::expr_t *selector_team = nullptr;
+        for (size_t i = 0; i < x.n_cokw; i++) {
+            std::string keyword = to_lower(x.m_cokw[i].m_arg);
+            if (keyword != "stat" && keyword != "team") continue;
+            this->visit_expr(*x.m_cokw[i].m_value);
+            ASR::expr_t *value = ASRUtils::EXPR(tmp);
+            ASR::ttype_t *value_type = ASRUtils::expr_type(value);
+            const Location kw_loc = x.m_cokw[i].m_value->base.loc;
+            if (keyword == "stat") {
+                ASR::expr_t *sv = ASRUtils::get_past_array_physical_cast(value);
+                if (ASRUtils::is_array(value_type) || !ASRUtils::is_integer(*value_type) ||
+                        !(ASR::is_a<ASR::Var_t>(*sv) || ASR::is_a<ASR::ArrayItem_t>(*sv) ||
+                          ASR::is_a<ASR::StructInstanceMember_t>(*sv))) {
+                    diag.add(Diagnostic(
+                        "STAT= of an image selector must be a scalar integer variable",
+                        Level::Error, Stage::Semantic, {Label("", {kw_loc})}));
+                    throw SemanticAbort();
+                }
+                if (ASRUtils::extract_kind_from_ttype_t(value_type) != 4) {
+                    diag.add(Diagnostic(
+                        "STAT= of an image selector with a non-default integer kind is not supported yet",
+                        Level::Error, Stage::Semantic, {Label("", {kw_loc})}));
+                    throw SemanticAbort();
+                }
+                selector_stat = value;
+            } else {
+                ASR::symbol_t *ts = ASRUtils::get_struct_sym_from_struct_expr(value);
+                bool is_team = !ASRUtils::is_array(value_type) && ASRUtils::is_struct(*value_type) &&
+                    ts != nullptr && ASRUtils::is_iso_fortran_env_team_type_symbol(
+                        ASRUtils::symbol_parent_symtab(ts), ts);
+                if (!is_team) {
+                    diag.add(Diagnostic(
+                        "TEAM= of an image selector must be a scalar of type `team_type` from `iso_fortran_env`",
+                        Level::Error, Stage::Semantic, {Label("", {kw_loc})}));
+                    throw SemanticAbort();
+                }
+                selector_team = value;
+            }
+        }
         // The variable of a NOTIFY= was resolved by the assignment.
         ASR::expr_t *notify = (&x.base == assignment_target) ? assignment_notify : nullptr;
         Vec<ASR::coarray_index_t> coindices;
@@ -36681,7 +36722,7 @@ public:
 
             tmp = ASR::make_CoarrayRef_t(
                 al, loc, base,
-                coindices.p, coindices.n, notify, ASRUtils::expr_type(base), nullptr);
+                coindices.p, coindices.n, notify, selector_stat, selector_team, ASRUtils::expr_type(base), nullptr);
         } else {
             // Simple coarray access like x[i] or x(i,j)[k]
             ASR::symbol_t *v = current_scope->resolve_symbol(var_name);
@@ -36773,7 +36814,7 @@ public:
                 }
                 tmp = ASR::make_CoarrayRef_t(
                     al, loc, base,
-                    coindices.p, coindices.n, notify, ASRUtils::expr_type(base), nullptr);
+                    coindices.p, coindices.n, notify, selector_stat, selector_team, ASRUtils::expr_type(base), nullptr);
             } else {
                 // x[k]
                 check_coindexed_array_has_subscripts(f2, var_name, loc);
@@ -36783,7 +36824,7 @@ public:
                         al, loc, associate_component_base, v, ASRUtils::symbol_type(f2), nullptr));
                     tmp = ASR::make_CoarrayRef_t(
                         al, loc, base,
-                        coindices.p, coindices.n, notify, ASRUtils::expr_type(base), nullptr);
+                        coindices.p, coindices.n, notify, selector_stat, selector_team, ASRUtils::expr_type(base), nullptr);
                 } else {
                     ASR::expr_t *base = ASRUtils::EXPR(ASR::make_Var_t(al, loc, v));
                     // A coindexed object is not a pointer, even when the coarray
@@ -36791,7 +36832,7 @@ public:
                     // TEAM, which is a pointer to the selector's storage.
                     tmp = ASR::make_CoarrayRef_t(
                         al, loc, base,
-                        coindices.p, coindices.n, notify,
+                        coindices.p, coindices.n, notify, selector_stat, selector_team,
                         ASRUtils::type_get_past_pointer(ASRUtils::expr_type(base)), nullptr);
                 }
             }
