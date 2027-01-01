@@ -10,7 +10,6 @@ program coarrays_175
     block
         integer :: b[*] = 9
         integer :: v(2)[*] = [3, 4]
-        sync all
         if (b[next] /= 9) error stop 3
         if (v(2)[next] /= 4) error stop 4
         sync all
