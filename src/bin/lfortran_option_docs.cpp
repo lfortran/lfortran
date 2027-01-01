@@ -795,7 +795,11 @@ off in `--std=lf`, on in `--std=f23` and `--std=legacy`). Explicit
 R"(Allow calling external procedures without an explicit `interface` block
 (default: off in `--std=lf`, on in `--std=f23` and `--std=legacy`). Explicit
 `--implicit-interface` / `--no-implicit-interface` overrides `--std` in either
-order.)"},
+order.
+
+A function must be declared, for example with `integer, external :: f`. With
+`--implicit-typing`, this is not needed in program units without
+`implicit none`.)"},
 
             {"--implicit-arg-casting",
 R"(Allow implicit type casting of actual arguments to match dummy argument types

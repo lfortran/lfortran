@@ -1,0 +1,11 @@
+semantic error: 'k' is not declared
+ --> tests/errors/implicit_interface_undeclared_function_02.f90:4:5
+  |
+4 | i = k(i)  ! {Error} `k` is not declared
+  |     ^^^^ help: declare it as an array, or as a function, e.g. with 'integer, external :: k'
+
+semantic error: 'k' is not declared
+  --> tests/errors/implicit_interface_undeclared_function_02.f90:10:5
+   |
+10 | i = k(i)  ! {Error} `k` is not declared
+   |     ^^^^ help: declare it as an array, or as a function, e.g. with 'integer, external :: k'

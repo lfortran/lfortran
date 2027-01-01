@@ -35911,6 +35911,7 @@ public:
         bool implicit_call_done = false;
         if (!v || (v && (is_external_procedure || is_explicit_intrinsic))) {
             ASR::symbol_t* external_sym = is_external_procedure ? v : nullptr;
+            bool is_declared = v != nullptr;
             bool is_function = true;
             if ( !is_external_procedure ) {
                 v = intrinsic_as_node(x, is_function);
@@ -35951,6 +35952,31 @@ public:
                      implicit_dictionary[var_name_first_letter] != nullptr ) {
                     type = implicit_dictionary[var_name_first_letter];
                     type_declaration = nullptr;
+                }
+                if (!type && !v && !is_declared && current_body != nullptr
+                        && !is_implicitly_typed(var_name)) {
+                    // The name is not declared, and no implicit typing rule
+                    // gives it a type. Guessing one gives wrong results.
+                    // (A reference in a specification expression is rejected
+                    // below in any case.)
+                    if (is_explicit_intrinsic || var_name == "failed_images"
+                            || var_name == "image_status"
+                            || var_name == "stopped_images") {
+                        // An intrinsic function that LFortran does not have:
+                        // the same errors as without --implicit-interface.
+                        is_coarray_or_atomic(var_name, x.base.base.loc);
+                        diag.add(Diagnostic("Function '" + var_name + "' not "
+                            "found (not user defined nor intrinsic)",
+                            Level::Error, Stage::Semantic, {
+                                Label("", {x.base.base.loc})}));
+                        throw SemanticAbort();
+                    }
+                    diag.add(Diagnostic("'" + var_name + "' is not declared",
+                        Level::Error, Stage::Semantic, {Label("help: declare "
+                            "it as an array, or as a function, e.g. with "
+                            "'integer, external :: " + var_name + "'",
+                            {x.base.base.loc})}));
+                    throw SemanticAbort();
                 }
                 if (!type) {
                     type = ASRUtils::TYPE(ASR::make_Real_t(al, x.base.base.loc,
