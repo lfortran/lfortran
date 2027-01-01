@@ -3743,12 +3743,32 @@ namespace LCompilers {
                         i8_ptr,
                         i64, i32
                     });
+            for (unsigned arg_idx : {1u, 2u, 5u}) {
+#if LLVM_VERSION_MAJOR >= 21
+                fn->addParamAttr(arg_idx, llvm::Attribute::getWithCaptureInfo(
+                    context, llvm::CaptureInfo::none()));
+#else
+                fn->addParamAttr(arg_idx, llvm::Attribute::NoCapture);
+#endif
+            }
             llvm::Value* allocator = get_allocator(module);
             return builder->CreateCall(fn, {
                 allocator,
                 lhs_data, lhs_len,
                 is_lhs_allocatable, is_lhs_deferred,
                 rhs_data, rhs_len, char_kind});
+        };
+
+        auto emit_cold_strcpy_alloc_call = [&]() {
+            if (auto* call = llvm::dyn_cast<llvm::CallInst>(
+                    emit_strcpy_alloc_call())) {
+#if LLVM_VERSION_MAJOR >= 14
+                call->addFnAttr(llvm::Attribute::Cold);
+#else
+                call->addAttribute(llvm::AttributeList::FunctionIndex,
+                    llvm::Attribute::Cold);
+#endif
+            }
         };
 
         if (!is_dest_deferred && !is_dest_allocatable) {
@@ -3781,16 +3801,31 @@ namespace LCompilers {
                 }
                 llvm::Value* dest_is_nonnull = builder->CreateICmpNE(
                     dest_ptr, llvm::ConstantPointerNull::get(i8_ptr));
-                create_if_else(dest_is_nonnull, emit_inline_copy, [&]() {
-                    if (auto* call = llvm::dyn_cast<llvm::CallInst>(
-                            emit_strcpy_alloc_call())) {
-#if LLVM_VERSION_MAJOR >= 14
-                        call->addFnAttr(llvm::Attribute::Cold);
-#else
-                        call->addAttribute(llvm::AttributeList::FunctionIndex,
-                            llvm::Attribute::Cold);
-#endif
-                    }
+                create_if_else(dest_is_nonnull, emit_inline_copy,
+                    emit_cold_strcpy_alloc_call);
+                return nullptr;
+            }
+        }
+
+        if (is_dest_deferred && is_dest_allocatable) {
+            if (auto* ck_const = llvm::dyn_cast<llvm::ConstantInt>(char_kind);
+                ck_const && ck_const->getZExtValue() == 1) {
+                llvm::Value* dest_ptr = CreateLoad2(i8_ptr, lhs_data);
+                llvm::Value* dest_len = CreateLoad2(i64, lhs_len);
+                llvm::Value* dest_is_nonnull = builder->CreateICmpNE(
+                    dest_ptr, llvm::ConstantPointerNull::get(i8_ptr));
+                llvm::Value* same_len = builder->CreateICmpEQ(dest_len, rhs_len);
+                llvm::Value* can_reuse = builder->CreateAnd(dest_is_nonnull, same_len);
+                create_if_else(can_reuse, [&]() {
+                    llvm::Value* zero = llvm::ConstantInt::get(i64, 0);
+                    llvm::Value* has_copy = builder->CreateICmpSGT(rhs_len, zero);
+                    create_if_else(has_copy, [&]() {
+                        builder->CreateMemMove(dest_ptr, llvm::MaybeAlign(1),
+                            rhs_data, llvm::MaybeAlign(1), rhs_len);
+                    }, [](){});
+                }, [&]() {
+                    emit_cold_strcpy_alloc_call();
+                    builder->CreateStore(rhs_len, lhs_len);
                 });
                 return nullptr;
             }

@@ -9897,11 +9897,13 @@ LFORTRAN_API void _lfortran_strcpy_alloc(
         }
         if (*lhs == NULL) {
             *lhs = (char*)ALLOCATOR_ALLOC(al, MAX(rhs_len, 1) * char_kind);
-        } else {
+        } else if (*lhs_len != rhs_len) {
             *lhs = (char*)ALLOCATOR_REALLOC(al, *lhs, MAX(rhs_len, 1) * char_kind);
         }
         *lhs_len = rhs_len;
-        memcpy(*lhs, rhs, rhs_len * char_kind);
+        if (rhs_len > 0) {
+            memcpy(*lhs, rhs, rhs_len * char_kind);
+        }
     } else if(is_lhs_deferred && !is_lhs_allocatable) {
         lfortran_assert(*lhs != NULL, "Runtime Error : Non-allocatable string isn't allocated.")
         _lfortran_copy_str_and_pad(*lhs, *lhs_len, rhs, rhs_len, char_kind);
