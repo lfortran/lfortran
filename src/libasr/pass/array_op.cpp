@@ -5298,7 +5298,10 @@ class ArrayOpVisitor: public ASR::CallReplacerOnExpressionsVisitor<ArrayOpVisito
                 return;
             }
 
-            if (vars.size() == 1 && ASRUtils::is_string_only(src_type)) {
+            // An array result is left for the LLVM backend. A scalar result is
+            // assigned to every element of the target by the loop below.
+            if (vars.size() == 1 && ASRUtils::is_array(bc->m_type) &&
+                    ASRUtils::is_string_only(src_type)) {
                 if (pass_result.size() > 0) {
                     pass_result.push_back(al, const_cast<ASR::stmt_t*>(&(x.base)));
                 }
