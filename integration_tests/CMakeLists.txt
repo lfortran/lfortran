@@ -8283,6 +8283,7 @@ RUN(NAME openmp_147 LABELS gfortran llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_148 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp) # large DATA arrays in procedures called in parallel
 RUN(NAME struct_save_init_threads_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp) # constant initial values of saved structures are static data
 RUN(NAME struct_constant_05 LABELS gfortran llvm) # constant values of recursive derived types
+RUN(NAME struct_constant_06 LABELS gfortran llvm) # constants of a structure with a large and a character component
 RUN(NAME openmp_cpu_time_01 LABELS gfortran llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_nested_parallel_in_do_01 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)
 RUN(NAME openmp_nested_parallel_in_do_02 LABELS gfortran llvm llvm_omp GFORTRAN_ARGS -fopenmp)

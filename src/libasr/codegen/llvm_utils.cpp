@@ -4795,6 +4795,31 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
     }
 
 
+    void LLVMUtils::store_constant(llvm::Constant* value, llvm::Value* dest,
+            llvm::Module& module) {
+        constexpr uint64_t max_store_bytes = 1024;
+        llvm::Type* type = value->getType();
+        uint64_t n_bytes = module.getDataLayout().getTypeAllocSize(type);
+        if (!type->isAggregateType() || n_bytes <= max_store_bytes) {
+            builder->CreateStore(value, dest);
+        } else if (value->isNullValue()) {
+            builder->CreateMemSet(dest, builder->getInt8(0), n_bytes,
+                llvm::MaybeAlign());
+        } else if (!value->needsRelocation()) {
+            builder->CreateMemCpy(dest, llvm::MaybeAlign(),
+                new llvm::GlobalVariable(module, type, true,
+                    llvm::GlobalValue::PrivateLinkage, value, "large_constant"),
+                llvm::MaybeAlign(), n_bytes);
+        } else {
+            uint64_t n_elements = type->isStructTy()
+                ? type->getStructNumElements() : type->getArrayNumElements();
+            for (uint64_t i = 0; i < n_elements; i++) {
+                store_constant(value->getAggregateElement((unsigned) i),
+                    create_gep2(type, dest, (int) i), module);
+            }
+        }
+    }
+
     void LLVMUtils::deepcopy(ASR::expr_t* src_expr, llvm::Value* src, llvm::Value* dest,
                              ASR::ttype_t* asr_dest_type,
                              ASR::ttype_t* asr_src_type, llvm::Module* module,
@@ -4982,7 +5007,7 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                     llvm::Constant* value = llvm::cast<llvm::Constant>(src);
                     if (value->needsRelocation()) {
                         src = CreateAlloca(value->getType());
-                        builder->CreateStore(value, src);
+                        store_constant(value, src, *module);
                     } else {
                         src = new llvm::GlobalVariable(*module, value->getType(), true,
                             llvm::GlobalValue::PrivateLinkage, value, "struct_constant");
