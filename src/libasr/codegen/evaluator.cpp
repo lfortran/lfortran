@@ -138,6 +138,19 @@ LLD_HAS_DRIVER(wasm)
 
 namespace LCompilers {
 
+std::string get_known_cpu_model(const std::string &cpu,
+    bool has_avx2, bool has_avx512f)
+{
+    if (cpu == "generic" || cpu == "goldmont") {
+        if (has_avx512f) {
+            return "skylake-avx512";
+        } else if (has_avx2) {
+            return "haswell";
+        }
+    }
+    return cpu;
+}
+
 namespace {
 
 void initialize_llvm_targets()
@@ -384,18 +397,8 @@ std::string resolve_native_cpu(const llvm::Target &target,
     if (!is_valid_cpu(target, triple, cpu)) {
         return "generic";
     }
-    if (cpu == "generic") {
-        // LLVM reports "generic" for CPUs it does not recognize. Its generic
-        // cost model prefers 512-bit vectors, but known models with the same
-        // instruction set use 256-bit vectors, which is faster for small
-        // loops. Keep the detected features and only switch the CPU model.
-        if (host_has_feature("avx512f")) {
-            return "skylake-avx512";
-        } else if (host_has_feature("avx2")) {
-            return "haswell";
-        }
-    }
-    return cpu;
+    return get_known_cpu_model(cpu, host_has_feature("avx2"),
+        host_has_feature("avx512f"));
 }
 
 std::vector<std::string> get_aarch64_arch_features(

@@ -72,6 +72,15 @@ struct LLVMTargetConfig {
 LLVMTargetConfig resolve_llvm_target_config(
     const CompilerOptions &compiler_options);
 
+// The CPU model to use for a host that LLVM detects as `cpu`. LLVM reports
+// "generic" for CPUs it does not recognize, and LLVM 11 reports "goldmont" for
+// newer Intel CPUs without AVX-512. A real Goldmont has no AVX2, so "goldmont"
+// with AVX2 is a wrong guess. The generic cost model prefers 512-bit vectors,
+// but known models with the same instruction set use 256-bit vectors, which is
+// faster for small loops. Any other name is returned unchanged.
+std::string get_known_cpu_model(const std::string &cpu,
+    bool has_avx2, bool has_avx512f);
+
 class LLVMModule
 {
 public:
