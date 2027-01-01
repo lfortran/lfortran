@@ -9071,6 +9071,7 @@ RUN(NAME coarrays_130 EXTRA_ARGS --coarray=true) # coindexed reference to an ass
 RUN(NAME coarrays_140 EXTRA_ARGS --coarray=true) # the bounds of an array coarray that do not fit in 4 bytes
 RUN(NAME coarrays_145 EXTRA_ARGS --coarray=true) # a coindexed reference to a saved coarray declared in a BLOCK
 RUN(NAME coarrays_147 EXTRA_ARGS --coarray=true NUM_IMAGES=2) # a large DATA array that is a saved coarray of a procedure
+RUN(NAME coarrays_150 EXTRA_ARGS --coarray=true NUM_IMAGES=4) # NOTIFY= in the image selector of an assignment
 
 # A GPU backend offloads every `do concurrent` (see doc/src/gpu_offloading.md).
 # A loop that uses a construct on the unsupported list of the device -- a

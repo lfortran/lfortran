@@ -12647,8 +12647,25 @@ public:
             AST::CoarrayRef_t *target_ref = AST::down_cast<AST::CoarrayRef_t>(x.m_target);
             for (size_t i = 0; i < target_ref->n_cokw; i++) {
                 if (to_lower(target_ref->m_cokw[i].m_arg) == "notify") {
-                    resolve_event_notify_variable(target_ref->m_cokw[i].m_value,
+                    assignment_notify = resolve_event_notify_variable(
+                        target_ref->m_cokw[i].m_value,
                         target_ref->m_cokw[i].loc, "NOTIFY=", false, "notify_type");
+                    if (assignment_notify) {
+                        // Only a coarray, or an element of an array one: the
+                        // offset of a component is not computed yet.
+                        ASR::expr_t *nv = ASRUtils::get_past_array_physical_cast(assignment_notify);
+                        if (ASR::is_a<ASR::ArrayItem_t>(*nv)) {
+                            nv = ASRUtils::get_past_array_physical_cast(
+                                ASR::down_cast<ASR::ArrayItem_t>(nv)->m_v);
+                        }
+                        if (!ASR::is_a<ASR::Var_t>(*nv)) {
+                            diag.add(Diagnostic(
+                                "NOTIFY= with a component is not supported yet",
+                                Level::Error, Stage::Semantic,
+                                {Label("", {target_ref->m_cokw[i].m_value->base.loc})}));
+                            throw SemanticAbort();
+                        }
+                    }
                 }
             }
         }
@@ -12656,6 +12673,14 @@ public:
         this->visit_expr(*x.m_target);
         assignment_target = nullptr;
         ASR::expr_t *target = ASRUtils::EXPR(tmp);
+        if (assignment_notify && ASR::is_a<ASR::CoarrayRef_t>(*target) &&
+                ASRUtils::is_array(ASRUtils::expr_type(target))) {
+            diag.add(Diagnostic(
+                "NOTIFY= with an array as the variable is not supported yet",
+                Level::Error, Stage::Semantic, {Label("", {x.m_target->base.loc})}));
+            throw SemanticAbort();
+        }
+        assignment_notify = nullptr;
         // A `where` assigns only the elements its mask selects, which the
         // lowering of a coindexed target cannot do yet.
         if (body_enclosing_where != nullptr && ASR::is_a<ASR::CoarrayRef_t>(*target)) {
