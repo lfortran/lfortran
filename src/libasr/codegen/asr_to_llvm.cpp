@@ -3507,22 +3507,75 @@ public:
     }
 
     llvm::Value* lfortran_strrepeat(llvm::Value* left_arg, llvm::Value* left_len,
-            llvm::Value* right_arg)
+            llvm::Value* right_arg, int32_t char_kind)
     {
         std::string runtime_func_name = "_lfortran_strrepeat_alloc";
         llvm::Function *fn = LLVM::get_or_declare_function(*module, runtime_func_name,
-                llvm_utils->void_type, {
+                character_type, {
                     character_type,
                     character_type,
                     llvm_utils->i64,
-                    llvm_utils->i32,
-                    character_type->getPointerTo()
+                    llvm_utils->i64,
+                    llvm_utils->i32
                 });
         llvm::Value* allocator = llvm_utils->get_allocator(module.get());
-        llvm::AllocaInst *presult = llvm_utils->CreateAlloca(*builder, character_type);
-        std::vector<llvm::Value*> args = {allocator, left_arg, left_len, right_arg, presult};
+        llvm::Value* kind_val = llvm::ConstantInt::get(context, llvm::APInt(32, char_kind));
+        std::vector<llvm::Value*> args = {allocator, left_arg, left_len, right_arg, kind_val};
+        return builder->CreateCall(fn, args);
+    }
+
+    void lfortran_strrepeat_assign(llvm::Value* lhs_data, llvm::Value* lhs_len,
+            bool is_dest_allocatable, bool is_dest_deferred,
+            llvm::Value* left_arg, llvm::Value* left_len,
+            llvm::Value* right_arg, int32_t char_kind)
+    {
+        std::string runtime_func_name = "_lfortran_strrepeat_assign_alloc";
+        llvm::Function *fn = LLVM::get_or_declare_function(*module, runtime_func_name,
+                llvm_utils->void_type, {
+                    character_type,
+                    character_type->getPointerTo(),
+                    llvm_utils->i64->getPointerTo(),
+                    llvm_utils->i8,
+                    llvm_utils->i8,
+                    character_type,
+                    llvm_utils->i64,
+                    llvm_utils->i64,
+                    llvm_utils->i32
+                });
+        llvm::Value* allocator = llvm_utils->get_allocator(module.get());
+        llvm::Value* alloc_flag = llvm::ConstantInt::get(context, llvm::APInt(8, is_dest_allocatable));
+        llvm::Value* def_flag = llvm::ConstantInt::get(context, llvm::APInt(8, is_dest_deferred));
+        llvm::Value* kind_val = llvm::ConstantInt::get(context, llvm::APInt(32, char_kind));
+        std::vector<llvm::Value*> args = {
+            allocator, lhs_data, lhs_len, alloc_flag, def_flag,
+            left_arg, left_len, right_arg, kind_val
+        };
         builder->CreateCall(fn, args);
-        return llvm_utils->CreateLoad2(character_type, presult);
+    }
+
+    std::tuple<llvm::Value*, llvm::Value*, llvm::Value*> eval_string_repeat_args(
+            const ASR::StringRepeat_t &x) {
+        llvm::Value *left_val, *left_len;
+        std::tie(left_val, left_len) = get_string_data_and_length(x.m_left);
+        this->visit_expr_load_wrapper(x.m_right, 1);
+        llvm::Value *right_val = tmp;
+        bool is_unsigned = ASRUtils::is_unsigned_integer(*ASRUtils::expr_type(x.m_right));
+        if (is_unsigned) {
+            llvm::Type* i64_ty = llvm::Type::getInt64Ty(context);
+            if (right_val->getType()->getPrimitiveSizeInBits() < 64) {
+                right_val = builder->CreateZExt(right_val, i64_ty);
+            } else if (right_val->getType()->getPrimitiveSizeInBits() > 64) {
+                right_val = builder->CreateTrunc(right_val, i64_ty);
+            }
+        } else {
+            right_val = llvm_utils->convert_kind(right_val, llvm::Type::getInt64Ty(context));
+        }
+        llvm::Value* zero_i64 = llvm::ConstantInt::get(context, llvm::APInt(64, 0));
+        llvm::Value* n_clamped = is_unsigned ? right_val :
+            builder->CreateSelect(builder->CreateICmpSLT(right_val, zero_i64), zero_i64, right_val);
+        llvm::Value* left_len_clamped =
+            builder->CreateSelect(builder->CreateICmpSLT(left_len, zero_i64), zero_i64, left_len);
+        return {left_val, left_len_clamped, n_clamped};
     }
 
     llvm::Value* lfortran_str_len(llvm::Type* type, llvm::Value* str, bool use_descriptor=false)
@@ -22425,6 +22478,31 @@ public:
             m_value = ASR::down_cast<ASR::ArraySection_t>(m_value)->m_v;
             value_type = ASRUtils::expr_type(m_value);
         }
+        if (ASR::is_a<ASR::StringRepeat_t>(*m_value) &&
+            !ASR::down_cast<ASR::StringRepeat_t>(m_value)->m_value &&
+            ASRUtils::is_string_only(asr_target_type) &&
+            !ASRUtils::is_inline_character_struct_member(x.m_target) &&
+            ASRUtils::get_string_type(asr_target_type)->m_physical_type == ASR::DescriptorString &&
+            ASRUtils::extract_kind_from_ttype_t(asr_target_type) == ASRUtils::extract_kind_from_ttype_t(asr_value_type)) {
+            ASR::StringRepeat_t* sr = ASR::down_cast<ASR::StringRepeat_t>(m_value);
+            ASR::String_t* dest_str_type = ASR::down_cast<ASR::String_t>(
+                ASRUtils::extract_type(asr_target_type));
+            bool is_dest_allocatable = ASRUtils::is_allocatable(asr_target_type)
+                || (ASR::is_a<ASR::StructInstanceMember_t>(*x.m_target)
+                    && !ASRUtils::is_pointer(asr_target_type)
+                    && !ASRUtils::is_inline_character_struct_member(x.m_target));
+            bool is_dest_deferred = (dest_str_type->m_len_kind == ASR::string_length_kindType::DeferredLength);
+            llvm::Value *left_val, *left_len_clamped, *n_clamped;
+            std::tie(left_val, left_len_clamped, n_clamped) = eval_string_repeat_args(*sr);
+            llvm::Value *lhs_data, *lhs_len;
+            std::tie(lhs_data, lhs_len) = llvm_utils->get_string_length_data(
+                dest_str_type, target, true, true);
+            int32_t char_kind = ASRUtils::extract_kind_from_ttype_t(asr_target_type);
+            lfortran_strrepeat_assign(lhs_data, lhs_len, is_dest_allocatable, is_dest_deferred,
+                left_val, left_len_clamped, n_clamped, char_kind);
+            tmp = nullptr;
+            return;
+        }
         int64_t ptr_loads_copy = ptr_loads;
         if(ASRUtils::is_string_only(value_type)){
             ptr_loads = 0;
@@ -26496,14 +26574,12 @@ public:
             this->visit_expr_wrapper(x.m_value, true);
             return;
         }
-        llvm::Value* left_val, *left_len;
-        std::tie(left_val, left_len) = get_string_data_and_length(x.m_left);
-        this->visit_expr_wrapper(x.m_right, true);
-        llvm::Value *right_val = tmp;
-        tmp = lfortran_strrepeat(left_val, left_len, right_val);
-        right_val = llvm_utils->convert_kind(right_val, llvm::Type::getInt64Ty(context));
+        llvm::Value *left_val, *left_len_clamped, *n_clamped;
+        std::tie(left_val, left_len_clamped, n_clamped) = eval_string_repeat_args(x);
+        int32_t char_kind = ASRUtils::extract_kind_from_ttype_t(x.m_type);
+        tmp = lfortran_strrepeat(left_val, left_len_clamped, n_clamped, char_kind);
         tmp = llvm_utils->create_string_descriptor(tmp,
-            builder->CreateMul(left_len, right_val), "strRepeat_desc");
+            builder->CreateMul(left_len_clamped, n_clamped), "strRepeat_desc");
         strings_to_be_deallocated.push_back(al, tmp);
     }
 

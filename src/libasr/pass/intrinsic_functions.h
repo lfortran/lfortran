@@ -9492,65 +9492,15 @@ namespace Repeat {
     }
 
     static inline ASR::expr_t* instantiate_Repeat(Allocator &al, const Location &loc,
-            SymbolTable *scope, Vec<ASR::ttype_t*>& arg_types, ASR::ttype_t * /*return_type*/,
+            SymbolTable * /*scope*/, Vec<ASR::ttype_t*>& arg_types, ASR::ttype_t * /*return_type*/,
             Vec<ASR::call_arg_t>& new_args, int64_t /*overload_id*/, int /*index_kind*/) {
+        ASRBuilder b(al, loc);
         int char_kind = ASRUtils::extract_kind_from_ttype_t(arg_types[0]);
-        auto func_name = "_lcompilers_optimization_repeat_" + type_to_str_python_expr(arg_types[0], new_args[0].m_value)
-             + "_" + std::to_string(char_kind) + "_" + type_to_str_python_expr(arg_types[1], new_args[1].m_value);
-        if (ASR::symbol_t *s = scope->get_symbol(func_name)) {
-            ASRBuilder b(al, loc);
-            ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(s);
-            return b.Call(s, new_args, ASRUtils::duplicate_type(al, ASRUtils::expr_type(f->m_return_var)), nullptr);
-        }
-        declare_basic_variables(func_name);
-        fill_func_arg("x", b.String(nullptr, ASR::string_length_kindType::AssumedLength,
+        ASR::ttype_t *ret_type = b.allocatable(b.String(nullptr,
+            ASR::string_length_kindType::DeferredLength,
             ASR::string_physical_typeType::DescriptorString, char_kind));
-        fill_func_arg("y", arg_types[1]);
-        auto result = declare(fn_name,
-            b.allocatable(b.String(nullptr, ASR::string_length_kindType::DeferredLength,
-                ASR::string_physical_typeType::DescriptorString, char_kind)), ReturnVar);
-        auto i = declare("i", int32, Local);
-        auto j = declare("j", int32, Local);
-        auto m = declare("m", int32, Local);
-        auto cnt = declare("cnt", int32, Local);
-        /*
-            function repeat_(s, n) result(r)
-                character(len=*), intent(in) :: s
-                integer, intent(in) :: n
-                character(len=n*len(s)) :: r
-                integer :: i, j, m, cnt
-                m = len(s)
-                i = 1
-                j = m
-                cnt = 0
-                do while (cnt < n)
-                    r(i:j) = s(1:len(s))
-                    i = j + 1
-                    j = i + m - 1
-                    cnt = cnt + 1
-                end do
-            end function
-        */
-        body.push_back(al, b.Allocate(result, nullptr, 0, 
-            ASRUtils::EXPR(ASR::make_IntegerBinOp_t(al, loc,
-                ASRUtils::EXPR(ASR::make_StringLen_t(al, loc, args[0], int64, nullptr)),
-                ASR::binopType::Mul, b.i2i_t(args[1], int64), int64, nullptr))));
-        body.push_back(al, b.Assignment(m, b.StringLen(args[0])));
-        body.push_back(al, b.Assignment(i, b.i32(1)));
-        body.push_back(al, b.Assignment(j, m));
-        body.push_back(al, b.Assignment(cnt, b.i32(0)));
-        body.push_back(al, b.While(b.Lt(cnt, CastingUtil::perform_casting(args[1], int32, al, loc)), {
-            b.Assignment(b.StringSection(result, i, j),
-                b.StringSection(args[0], b.i32(1), b.StringLen(args[0]))),
-            b.Assignment(i, b.Add(j, b.i32(1))),
-            b.Assignment(j, b.Sub(b.Add(i, m), b.i32(1))),
-            b.Assignment(cnt, b.Add(cnt, b.i32(1))),
-        }));
-
-        ASR::symbol_t *f_sym = make_ASR_Function_t(fn_name, fn_symtab, dep, args,
-            body, result, ASR::abiType::Source, ASR::deftypeType::Implementation, nullptr);
-        scope->add_symbol(fn_name, f_sym);
-        return b.Call(f_sym, new_args, ASRUtils::duplicate_type(al, ASRUtils::expr_type(result)), nullptr);
+        return ASRUtils::EXPR(ASR::make_StringRepeat_t(al, loc,
+            new_args[0].m_value, new_args[1].m_value, ret_type, nullptr));
     }
 
         static inline void verify_args(const ASR::IntrinsicElementalFunction_t& x, diag::Diagnostics& diagnostics) {

@@ -10181,23 +10181,123 @@ LFORTRAN_API int32_t _lpython_bit_length8(int64_t num)
     return res;
 }
 
-// Repeat the counted string `s` of length `s_len` `n` times. `s` is Fortran
-// character storage and is not guaranteed to be NUL-terminated.
-LFORTRAN_API void _lfortran_strrepeat_alloc(lfortran_allocator_t* al, char* s, int64_t s_len, int32_t n, char** dest)
+static inline void _lfortran_fill_repeat(char* dest, size_t dest_bytes, const char* s, size_t elem_bytes)
 {
-    int64_t f_len = s_len * n;
-    if (f_len < 0)
-        f_len = 0;
-    char* dest_char = (char*)ALLOCATOR_ALLOC(al, f_len + 1);
-    int64_t cntr = 0;
-    if (s_len > 0) {
-        for (int32_t i = 0; i < n; i++) {
-            memcpy(dest_char + cntr, s, s_len);
-            cntr += s_len;
+    if (dest_bytes == 0 || elem_bytes == 0) {
+        return;
+    }
+    if (elem_bytes == 1) {
+        memset(dest, (unsigned char)s[0], dest_bytes);
+        return;
+    }
+    size_t first = dest_bytes < elem_bytes ? dest_bytes : elem_bytes;
+    memcpy(dest, s, first);
+    size_t filled = first;
+    while (filled < dest_bytes) {
+        size_t chunk = dest_bytes - filled;
+        if (chunk > filled) {
+            chunk = filled;
+        }
+        memcpy(dest + filled, dest, chunk);
+        filled += chunk;
+    }
+}
+
+static inline void _lfortran_pad_spaces(char* dest, int64_t start_char, int64_t end_char, int32_t char_kind)
+{
+    int64_t pad_amount = end_char - start_char;
+    if (pad_amount <= 0) {
+        return;
+    }
+    if (char_kind == 1) {
+        memset(dest + start_char, ' ', (size_t)pad_amount);
+    } else if (char_kind == 4) {
+        uint32_t* dest_i32 = (uint32_t*)dest;
+        for (int64_t i = start_char; i < end_char; i++) {
+            dest_i32[i] = 0x20;
+        }
+    } else if (char_kind == 2) {
+        uint16_t* dest_i16 = (uint16_t*)dest;
+        for (int64_t i = start_char; i < end_char; i++) {
+            dest_i16[i] = 0x20;
         }
     }
-    dest_char[cntr] = '\0';
-    *dest = dest_char;
+}
+
+// Repeat the counted string `s` of length `s_len` (characters of size
+// `char_kind` bytes) `n` times. `s` is Fortran character storage and is not
+// guaranteed to be NUL-terminated.
+LFORTRAN_API char* _lfortran_strrepeat_alloc(lfortran_allocator_t* al, char* s, int64_t s_len, int64_t n, int32_t char_kind)
+{
+    int64_t f_len = (s_len > 0 && n > 0) ? s_len * n : 0;
+    size_t byte_len = (size_t)f_len * (size_t)char_kind;
+    size_t alloc_bytes = byte_len > 0 ? byte_len : (size_t)char_kind;
+    char* dest_char = (char*)ALLOCATOR_ALLOC(al, alloc_bytes);
+    if (f_len > 0) {
+        _lfortran_fill_repeat(dest_char, byte_len, s, (size_t)s_len * (size_t)char_kind);
+    }
+    return dest_char;
+}
+
+// Assign `repeat(s, n)` directly into `lhs` without allocating an intermediate
+// temporary buffer when possible.
+LFORTRAN_API void _lfortran_strrepeat_assign_alloc(
+    lfortran_allocator_t* al,
+    char** lhs, int64_t* lhs_len,
+    bool is_lhs_allocatable, bool is_lhs_deferred,
+    char* s, int64_t s_len, int64_t n, int32_t char_kind)
+{
+    int64_t f_len = (s_len > 0 && n > 0) ? s_len * n : 0;
+    size_t elem_bytes = (s_len > 0) ? (size_t)s_len * (size_t)char_kind : 0;
+    if (is_lhs_deferred && is_lhs_allocatable) {
+        size_t byte_len = (size_t)f_len * (size_t)char_kind;
+        size_t alloc_bytes = byte_len > 0 ? byte_len : (size_t)char_kind;
+        if (*lhs != NULL && s != NULL && f_len > 0) {
+            char* lhs_start = *lhs;
+            char* lhs_end = lhs_start + (size_t)(*lhs_len) * (size_t)char_kind;
+            if (s < lhs_end && lhs_start < s + elem_bytes) {
+                char* new_buf = _lfortran_strrepeat_alloc(al, s, s_len, n, char_kind);
+                ALLOCATOR_DEALLOC(al, *lhs);
+                *lhs = new_buf;
+                *lhs_len = f_len;
+                return;
+            }
+        }
+        if (*lhs == NULL) {
+            *lhs = (char*)ALLOCATOR_ALLOC(al, alloc_bytes);
+        } else if (*lhs_len != f_len) {
+            *lhs = (char*)ALLOCATOR_REALLOC(al, *lhs, alloc_bytes);
+        }
+        *lhs_len = f_len;
+        if (f_len > 0) {
+            _lfortran_fill_repeat(*lhs, byte_len, s, elem_bytes);
+        }
+    } else {
+        if (!is_lhs_deferred && is_lhs_allocatable) {
+            if (*lhs == NULL) {
+                *lhs = (char*)ALLOCATOR_ALLOC(al, (size_t)MAX(*lhs_len, 1) * (size_t)char_kind);
+            }
+        } else {
+            lfortran_assert(*lhs != NULL, "Runtime Error : Non-allocatable string isn't allocated.");
+        }
+        int64_t dst_len = *lhs_len;
+        int64_t copy_chars = f_len < dst_len ? f_len : dst_len;
+        if (copy_chars > 0) {
+            size_t copy_bytes = (size_t)copy_chars * (size_t)char_kind;
+            char* lhs_start = *lhs;
+            char* lhs_end = lhs_start + (size_t)dst_len * (size_t)char_kind;
+            if (s != NULL && s < lhs_end && lhs_start < s + elem_bytes) {
+                size_t pattern_bytes = elem_bytes < copy_bytes ? elem_bytes : copy_bytes;
+                char* tmp_pat = (char*)internal_malloc(pattern_bytes);
+                memcpy(tmp_pat, s, pattern_bytes);
+                _lfortran_fill_repeat(*lhs, copy_bytes, tmp_pat, pattern_bytes);
+                internal_free(tmp_pat);
+            } else {
+                _lfortran_fill_repeat(*lhs, copy_bytes, s, elem_bytes);
+            }
+        }
+        _lfortran_pad_spaces(*lhs, copy_chars > 0 ? copy_chars : 0, dst_len, char_kind);
+    }
 }
 
 LFORTRAN_API char* _lfortran_strrepeat_c_alloc(lfortran_allocator_t* al, char* s, int32_t n)
