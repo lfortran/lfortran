@@ -4218,7 +4218,7 @@ class PRIFInterface {
             a.m_value = r.elem_size; args.push_back(al, a);
             a.m_value = i64_array_arg(loc, r.extents); args.push_back(al, a);
             a.m_value = r.stat; args.push_back(al, a);
-                for (int k = 0; k < 2; k++) { a.m_value = nullptr; args.push_back(al, a); }
+            for (int k = 0; k < 2; k++) { a.m_value = nullptr; args.push_back(al, a); }
             ASR::stmt_t *call = ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
                 get_or_create_prif_strided_sub(loc, is_put), nullptr,
                 args.p, args.n, nullptr, false));
