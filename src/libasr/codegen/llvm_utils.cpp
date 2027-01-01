@@ -3743,6 +3743,9 @@ namespace LCompilers {
                         i8_ptr,
                         i64, i32
                     });
+            fn->addParamAttr(1, llvm::Attribute::NoCapture);
+            fn->addParamAttr(2, llvm::Attribute::NoCapture);
+            fn->addParamAttr(5, llvm::Attribute::NoCapture);
             llvm::Value* allocator = get_allocator(module);
             return builder->CreateCall(fn, {
                 allocator,
@@ -3791,6 +3794,38 @@ namespace LCompilers {
                             llvm::Attribute::Cold);
 #endif
                     }
+                });
+                return nullptr;
+            }
+        }
+
+        if (is_dest_deferred && is_dest_allocatable) {
+            if (auto* ck_const = llvm::dyn_cast<llvm::ConstantInt>(char_kind);
+                ck_const && ck_const->getZExtValue() == 1) {
+                llvm::Value* dest_ptr = CreateLoad2(i8_ptr, lhs_data);
+                llvm::Value* dest_len = CreateLoad2(i64, lhs_len);
+                llvm::Value* dest_is_nonnull = builder->CreateICmpNE(
+                    dest_ptr, llvm::ConstantPointerNull::get(i8_ptr));
+                llvm::Value* same_len = builder->CreateICmpEQ(dest_len, rhs_len);
+                llvm::Value* can_reuse = builder->CreateAnd(dest_is_nonnull, same_len);
+                create_if_else(can_reuse, [&]() {
+                    llvm::Value* zero = llvm::ConstantInt::get(i64, 0);
+                    llvm::Value* has_copy = builder->CreateICmpSGT(rhs_len, zero);
+                    create_if_else(has_copy, [&]() {
+                        builder->CreateMemMove(dest_ptr, llvm::MaybeAlign(1),
+                            rhs_data, llvm::MaybeAlign(1), rhs_len);
+                    }, [](){});
+                }, [&]() {
+                    if (auto* call = llvm::dyn_cast<llvm::CallInst>(
+                            emit_strcpy_alloc_call())) {
+#if LLVM_VERSION_MAJOR >= 14
+                        call->addFnAttr(llvm::Attribute::Cold);
+#else
+                        call->addAttribute(llvm::AttributeList::FunctionIndex,
+                            llvm::Attribute::Cold);
+#endif
+                    }
+                    builder->CreateStore(rhs_len, lhs_len);
                 });
                 return nullptr;
             }

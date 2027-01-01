@@ -381,19 +381,45 @@ allocate.end:                                     ; preds = %ifcont11, %allocate
   %68 = load i8*, i8** %67, align 8
   %69 = getelementptr %string_descriptor, %string_descriptor* %__libasr__created__var__2_return_slot, i32 0, i32 1
   %70 = load i64, i64* %69, align 8
-  call void @_lfortran_strcpy_alloc(i8* %2, i8** %65, i64* %66, i8 1, i8 1, i8* %68, i64 %70, i32 1)
+  %71 = load i8*, i8** %65, align 8
+  %72 = load i64, i64* %66, align 8
+  %73 = icmp ne i8* %71, null
+  %74 = icmp eq i64 %72, %70
+  %75 = and i1 %73, %74
+  br i1 %75, label %then13, label %else17
+
+then13:                                           ; preds = %allocate.end
+  %76 = icmp sgt i64 %70, 0
+  br i1 %76, label %then14, label %else15
+
+then14:                                           ; preds = %then13
+  call void @llvm.memmove.p0i8.p0i8.i64(i8* align 1 %71, i8* align 1 %68, i64 %70, i1 false)
+  br label %ifcont16
+
+else15:                                           ; preds = %then13
+  br label %ifcont16
+
+ifcont16:                                         ; preds = %else15, %then14
+  br label %ifcont18
+
+else17:                                           ; preds = %allocate.end
+  call void @_lfortran_strcpy_alloc(i8* %2, i8** %65, i64* %66, i8 1, i8 1, i8* %68, i64 %70, i32 1) #4
+  store i64 %70, i64* %66, align 8
+  br label %ifcont18
+
+ifcont18:                                         ; preds = %else17, %ifcont16
   br label %return
 
-return:                                           ; preds = %allocate.end
+return:                                           ; preds = %ifcont18
   br label %FINALIZE_SYMTABLE_real_dp_to_string
 
 FINALIZE_SYMTABLE_real_dp_to_string:              ; preds = %return
   br label %Finalize_Variable___libasr__created__var__2_return_slot
 
 Finalize_Variable___libasr__created__var__2_return_slot: ; preds = %FINALIZE_SYMTABLE_real_dp_to_string
-  %71 = getelementptr %string_descriptor, %string_descriptor* %__libasr__created__var__2_return_slot, i32 0, i32 0
-  %72 = load i8*, i8** %71, align 8
-  call void @_lfortran_free_alloc(i8* %2, i8* %72)
+  %77 = getelementptr %string_descriptor, %string_descriptor* %__libasr__created__var__2_return_slot, i32 0, i32 0
+  %78 = load i8*, i8** %77, align 8
+  call void @_lfortran_free_alloc(i8* %2, i8* %78)
   ret void
 }
 
@@ -414,10 +440,10 @@ declare i8* @_lfortran_string_malloc_alloc(i8*, i64)
 ; Function Attrs: cold noreturn nounwind
 declare void @_lcompilers_runtime_error_exit(i8*, ...) #0
 
-declare void @_lfortran_strcpy_alloc(i8*, i8**, i64*, i8, i8, i8*, i64, i32)
-
 ; Function Attrs: argmemonly nounwind willreturn
 declare void @llvm.memmove.p0i8.p0i8.i64(i8* nocapture, i8* nocapture readonly, i64, i1 immarg) #1
+
+declare void @_lfortran_strcpy_alloc(i8*, i8** nocapture, i64* nocapture, i8, i8, i8* nocapture, i64, i32)
 
 ; Function Attrs: argmemonly nounwind willreturn writeonly
 declare void @llvm.memset.p0i8.i64(i8* nocapture writeonly, i8, i64, i1 immarg) #2
