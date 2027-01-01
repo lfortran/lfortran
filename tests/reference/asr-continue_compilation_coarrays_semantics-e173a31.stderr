@@ -202,20 +202,56 @@ semantic error: `stat` argument of `event_query` must be a scalar integer of kin
 94 |         call event_query(ev, c, s1)
    |                                 ^^ 
 
-semantic error: NOTIFY= with a component is not supported yet
-   --> tests/errors/continue_compilation_coarrays_semantics.f90:112:17
+semantic error: the arguments of `move_alloc` must have the same corank
+   --> tests/errors/continue_compilation_coarrays_semantics.f90:105:27
     |
-112 |     v[1, notify=c%nv] = 1
+105 |     call move_alloc(mv_a, mv_b)
+    |                           ^^^^ corank 1 and corank 2
+
+semantic error: the arguments of `move_alloc` must have the same corank
+   --> tests/errors/continue_compilation_coarrays_semantics.f90:107:27
+    |
+107 |     call move_alloc(mv_a, mv_c)
+    |                           ^^^^ corank 1 and corank 0
+
+semantic error: `from` argument of `move_alloc` must not be coindexed
+   --> tests/errors/continue_compilation_coarrays_semantics.f90:109:21
+    |
+109 |     call move_alloc(ms[1], mt)
+    |                     ^^^^^ coindexed
+
+semantic error: `to` argument of `move_alloc` must not be coindexed
+   --> tests/errors/continue_compilation_coarrays_semantics.f90:110:25
+    |
+110 |     call move_alloc(ms, mt[1])
+    |                         ^^^^^ coindexed
+
+semantic error: `from` argument of `move_alloc` must not be an INTENT(IN) dummy argument
+   --> tests/errors/continue_compilation_coarrays_semantics.f90:112:21
+    |
+112 |     call move_alloc(din, mv_a)
+    |                     ^^^ INTENT(IN)
+
+semantic error: `to` argument of `move_alloc` must not be an INTENT(IN) dummy argument
+   --> tests/errors/continue_compilation_coarrays_semantics.f90:113:27
+    |
+113 |     call move_alloc(mv_a, din)
+    |                           ^^^ INTENT(IN)
+
+semantic error: NOTIFY= with a component is not supported yet
+   --> tests/errors/continue_compilation_coarrays_semantics.f90:132:17
+    |
+132 |     v[1, notify=c%nv] = 1
     |                 ^^^^ 
 
 semantic error: notify variable of `NOTIFY=` that is not a coarray or a part of one is not supported yet
-   --> tests/errors/continue_compilation_coarrays_semantics.f90:114:17
+   --> tests/errors/continue_compilation_coarrays_semantics.f90:134:17
     |
-114 |     v[1, notify=nc(1)%cn(1)] = 1
+134 |     v[1, notify=nc(1)%cn(1)] = 1
     |                 ^^^^^^^^^^^ 
 
 semantic error: NOTIFY= with a component is not supported yet
-   --> tests/errors/continue_compilation_coarrays_semantics.f90:116:17
+   --> tests/errors/continue_compilation_coarrays_semantics.f90:136:17
     |
-116 |     v[1, notify=c%nva(3)] = 1
+136 |     v[1, notify=c%nva(3)] = 1
     |                 ^^^^^^^^ 

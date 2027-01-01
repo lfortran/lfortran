@@ -3173,6 +3173,48 @@ class PRIFInterface {
                 al, loc, expr, nullptr, bool_type, nullptr));
         }
 
+        // `call move_alloc(from, to[, stat, errmsg])` for allocatable
+        // coarrays (F2023 16.9.137). All images synchronize, `to` is
+        // deallocated when it is allocated, and then it becomes the coarray
+        // of `from`: it takes its handle, its data and its descriptor (so the
+        // bounds), and `from` is left unallocated. The cobounds are in the
+        // handle.
+        void make_move_alloc_coarray_stmts(const Location &loc, ASR::expr_t *from,
+                ASR::expr_t *to, ASR::expr_t *stat, ASR::expr_t *errmsg,
+                Vec<ASR::stmt_t*> &out) {
+            from = ASRUtils::get_past_array_physical_cast(from);
+            to = ASRUtils::get_past_array_physical_cast(to);
+            LCOMPILERS_ASSERT(ASR::is_a<ASR::Var_t>(*from) && ASR::is_a<ASR::Var_t>(*to));
+            auto from_c = get_coarray_companions(ASR::down_cast<ASR::Var_t>(from)->m_v);
+            auto to_c = get_coarray_companions(ASR::down_cast<ASR::Var_t>(to)->m_v);
+            auto var = [&](ASR::symbol_t *s) {
+                return ASRUtils::EXPR(ASR::make_Var_t(al, loc, s));
+            };
+
+            out.push_back(al, make_prif_sync_all_call(loc, stat, errmsg));
+
+            Vec<ASR::stmt_t*> dealloc_body; dealloc_body.reserve(al, 2);
+            make_deallocate_coarray_stmts(loc, to, stat, errmsg, dealloc_body);
+            Vec<ASR::stmt_t*> maybe_dealloc; maybe_dealloc.reserve(al, 1);
+            maybe_dealloc.push_back(al, ASRUtils::STMT(ASR::make_If_t(al, loc, nullptr,
+                make_is_allocated_test(loc, to), dealloc_body.p, dealloc_body.n,
+                nullptr, 0)));
+            append_unless_error(loc, stat, true, maybe_dealloc, out);
+
+            Vec<ASR::stmt_t*> move_body; move_body.reserve(al, 4);
+            move_body.push_back(al, ASRUtils::STMT(ASRUtils::make_Assignment_t_util(al, loc,
+                var(to_c.first), var(from_c.first), nullptr, false, false)));
+            move_body.push_back(al, ASRUtils::STMT(ASRUtils::make_Assignment_t_util(al, loc,
+                var(to_c.second), var(from_c.second), nullptr, false, false)));
+            move_body.push_back(al, ASRUtils::STMT(ASR::make_Associate_t(al, loc, to, from,
+                ASR::pointer_bounds_formType::NoPointerBounds)));
+            Vec<ASR::expr_t*> nullify_vars; nullify_vars.reserve(al, 1);
+            nullify_vars.push_back(al, from);
+            move_body.push_back(al, ASRUtils::STMT(ASR::make_Nullify_t(al, loc,
+                nullify_vars.p, nullify_vars.n)));
+            append_unless_error(loc, stat, true, move_body, out);
+        }
+
         // DEALLOCATE of an allocatable coarray: an unallocated one is an error.
         void make_checked_deallocate_coarray_stmts(const Location &loc,
                 ASR::expr_t *expr, ASR::expr_t *stat, ASR::expr_t *errmsg,
@@ -6487,6 +6529,16 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                                 x->base.base.loc, a, source_image, stat, errmsg));
                         }
                 }
+                    else if (intrinsic_name == "MoveAlloc" &&
+                            replacer.prif.coarray_variable_of(x->m_args[0])) {
+                        // The arguments are from, to, then stat and errmsg when
+                        // present: the bits 1 and 2 of the overload id.
+                        size_t k = 2;
+                        ASR::expr_t *stat = (x->m_overload_id & 1) ? x->m_args[k++] : nullptr;
+                        ASR::expr_t *errmsg = (x->m_overload_id & 2) ? x->m_args[k++] : nullptr;
+                        replacer.prif.make_move_alloc_coarray_stmts(x->base.base.loc,
+                            x->m_args[0], x->m_args[1], stat, errmsg, body);
+                    }
                     else {
                         body.push_back(replacer.al, m_body[i]);
                     }

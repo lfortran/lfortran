@@ -1,0 +1,13 @@
+{
+    "basename": "fortran-coarray_move_alloc_01-96a9d98",
+    "cmd": "lfortran --pass=coarray --show-fortran --no-color {infile} -o {outfile} --no-error-banner  --line=-1 --column=-1 --coarray=true",
+    "infile": "tests/coarray_move_alloc_01.f90",
+    "infile_hash": "0589de1995adbbe05f97316330e475d3cb75451a756a8fdd3c60f83c",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "fortran-coarray_move_alloc_01-96a9d98.f90",
+    "stdout_hash": "885c9ca46606001d492525c60d95d0cb654251fe87a2dee36cfac1cb",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

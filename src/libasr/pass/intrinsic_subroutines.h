@@ -2135,6 +2135,49 @@ namespace MoveAlloc {
                 return false;
             }
         }
+        // Coarrays: neither argument is coindexed, the arguments have the
+        // same corank, and a dummy argument is not INTENT(IN). A coarray
+        // component is not supported yet.
+        int64_t coranks[2] = {0, 0};
+        for (size_t i = 0; i < 2; i++) {
+            ASR::expr_t *e = ASRUtils::get_past_array_physical_cast(move_args[i]);
+            if (ASR::is_a<ASR::CoarrayRef_t>(*e)) {
+                diag.add(diag::Diagnostic(
+                    "`" + arg_names[i] + "` argument of `move_alloc` must not be coindexed",
+                    diag::Level::Error, diag::Stage::Semantic,
+                    {diag::Label("coindexed", { move_args[i]->base.loc })}));
+                return false;
+            }
+            if (ASR::is_a<ASR::Var_t>(*e)) {
+                ASR::symbol_t *sym = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(e)->m_v);
+                if (!ASR::is_a<ASR::Variable_t>(*sym)) continue;
+                ASR::Variable_t *var = ASR::down_cast<ASR::Variable_t>(sym);
+                coranks[i] = var->n_codims;
+                if (var->n_codims > 0 && var->m_intent == ASR::intentType::In) {
+                    diag.add(diag::Diagnostic(
+                        "`" + arg_names[i] + "` argument of `move_alloc` must not be an INTENT(IN) dummy argument",
+                        diag::Level::Error, diag::Stage::Semantic,
+                        {diag::Label("INTENT(IN)", { move_args[i]->base.loc })}));
+                    return false;
+                }
+            } else if (ASR::is_a<ASR::StructInstanceMember_t>(*e) &&
+                    ASRUtils::is_coarray(ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_m)) {
+                diag.add(diag::Diagnostic(
+                    "move_alloc is not yet supported for coarray components",
+                    diag::Level::Error, diag::Stage::Semantic,
+                    {diag::Label("", { move_args[i]->base.loc })}));
+                return false;
+            }
+        }
+        if (coranks[0] != coranks[1]) {
+            diag.add(diag::Diagnostic(
+                "the arguments of `move_alloc` must have the same corank",
+                diag::Level::Error, diag::Stage::Semantic,
+                {diag::Label("corank " + std::to_string(coranks[0]) + " and corank "
+                    + std::to_string(coranks[1]), { to->base.loc })}));
+            return false;
+        }
         ASR::ttype_t* from_type = ASRUtils::expr_type(from);
         ASR::ttype_t* to_type = ASRUtils::expr_type(to);
         auto declared_type_str = [](ASR::expr_t* arg) {
@@ -2215,28 +2258,6 @@ namespace MoveAlloc {
                 diag::Level::Error, diag::Stage::Semantic,
                 {diag::Label("", { loc })}));
             return nullptr;
-        }
-        for (size_t i = 0; i < 2; i++) {
-            ASR::symbol_t *sym = nullptr;
-            ASR::expr_t* expr = args[i];
-            
-            if (expr->type == ASR::exprType::ArrayPhysicalCast) {
-                expr = ASR::down_cast<ASR::ArrayPhysicalCast_t>(expr)->m_arg;
-            }
-            
-            if (expr->type == ASR::exprType::Var) {
-                sym = ASR::down_cast<ASR::Var_t>(expr)->m_v;
-            } else if (expr->type == ASR::exprType::StructInstanceMember) {
-                sym = ASR::down_cast<ASR::StructInstanceMember_t>(expr)->m_m;
-            }
-
-            if (sym && ASRUtils::is_coarray(sym)) {
-                diag.add(diag::Diagnostic(
-                    "move_alloc is not yet supported for coarrays",
-                    diag::Level::Error, diag::Stage::Semantic,
-                    {diag::Label("", { loc })}));
-                return nullptr;
-            }
         }
         if (!check_arguments(args[0], args[1], diag)) {
             return nullptr;
