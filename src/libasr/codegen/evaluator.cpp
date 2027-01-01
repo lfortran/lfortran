@@ -4,6 +4,7 @@
 #include <deque>
 #include <iostream>
 #include <fstream>
+#include <limits>
 #include <optional>
 #include <type_traits>
 
@@ -1491,14 +1492,16 @@ void LLVMEvaluator::save_asm_file(llvm::Module &m, const std::string &filename)
 template <typename T>
 static llvm::Constant *real_array_bits(llvm::Constant *init) {
     if (auto *data = llvm::dyn_cast<llvm::ConstantDataArray>(init)) {
-        return llvm::ConstantDataArray::get(init->getContext(),
-            llvm::ArrayRef<T>(reinterpret_cast<const T*>(
-                data->getRawDataValues().data()), data->getNumElements()));
+        return llvm::ConstantDataArray::getRaw(
+            data->getRawDataValues(), data->getNumElements(),
+            llvm::Type::getIntNTy(init->getContext(), sizeof(T) * 8));
     }
+    if (!llvm::isa<llvm::ConstantArray>(init)) return nullptr;
     llvm::Type *element_type = init->getType()->getArrayElementType();
     uint64_t n = init->getType()->getArrayNumElements();
     unsigned n_parts = element_type->isStructTy()
         ? element_type->getStructNumElements() : 1;
+    if (n > std::numeric_limits<unsigned>::max() / n_parts) return nullptr;
     std::vector<T> bits;
     bits.reserve(n * n_parts);
     for (uint64_t i = 0; i < n; i++) {

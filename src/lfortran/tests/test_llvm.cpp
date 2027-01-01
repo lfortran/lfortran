@@ -47,6 +47,7 @@
 #include <libasr/utils.h>
 #include <lfortran/utils.h>
 
+#include <llvm/ADT/SmallString.h>
 #include <llvm/Analysis/AssumptionCache.h>
 #include <llvm/Analysis/LoopInfo.h>
 #include <llvm/Analysis/ScalarEvolution.h>
@@ -67,6 +68,7 @@
 #include <llvm/IR/Operator.h>
 #include <llvm/IR/Verifier.h>
 #include <llvm/Support/CommandLine.h>
+#include <llvm/Support/FileSystem.h>
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/Target/TargetMachine.h>
 #include <llvm/Target/TargetOptions.h>
@@ -1019,6 +1021,175 @@ define double @f(double %x, double %y, double %z) {
     CAPTURE(assembly);
     CHECK(assembly.find("fmadd") != std::string::npos);
 #endif
+}
+
+TEST_CASE("LLVMEvaluator save_object_file rewrites large real arrays to integers") {
+    LCompilers::LLVMEvaluator evaluator;
+    llvm::LLVMContext &context = evaluator.get_context();
+    llvm::Module module("real_array_bits_test", context);
+
+    llvm::Type *f32_ty = llvm::Type::getFloatTy(context);
+    llvm::Type *f64_ty = llvm::Type::getDoubleTy(context);
+    llvm::Type *i32_ty = llvm::Type::getInt32Ty(context);
+    llvm::Type *i64_ty = llvm::Type::getInt64Ty(context);
+    llvm::StructType *complex8_ty = llvm::StructType::create(
+        context, {f64_ty, f64_ty}, "complex_8");
+
+    constexpr uint64_t n = 1024;
+    std::vector<double> doubles(n, 0.0);
+    doubles[0] = -0.0;
+    doubles[1] = 1.5;
+    doubles[n - 1] = -3.25;
+    llvm::ArrayType *f64_arr_ty = llvm::ArrayType::get(f64_ty, n);
+    auto *real_gv = new llvm::GlobalVariable(
+        module, f64_arr_ty, false, llvm::GlobalValue::InternalLinkage,
+        llvm::ConstantDataArray::get(context, llvm::ArrayRef<double>(doubles)),
+        "real_arr");
+
+    std::vector<float> floats(n, 0.0f);
+    floats[0] = -0.0f;
+    floats[n - 1] = 2.75f;
+    llvm::ArrayType *f32_arr_ty = llvm::ArrayType::get(f32_ty, n);
+    auto *float_gv = new llvm::GlobalVariable(
+        module, f32_arr_ty, true, llvm::GlobalValue::InternalLinkage,
+        llvm::ConstantDataArray::get(context, llvm::ArrayRef<float>(floats)),
+        "float_arr");
+
+    std::vector<llvm::Constant*> complex_elems;
+    complex_elems.reserve(n);
+    for (uint64_t i = 0; i < n; i++) {
+        double re = (i == 0) ? -0.0 : (i == n - 1 ? 4.5 : 0.0);
+        double im = (i == 0) ? 2.25 : (i == n - 1 ? -6.75 : 0.0);
+        complex_elems.push_back(llvm::ConstantStruct::get(
+            complex8_ty, {llvm::ConstantFP::get(f64_ty, re),
+                          llvm::ConstantFP::get(f64_ty, im)}));
+    }
+    llvm::ArrayType *complex_arr_ty = llvm::ArrayType::get(complex8_ty, n);
+    auto *complex_gv = new llvm::GlobalVariable(
+        module, complex_arr_ty, false, llvm::GlobalValue::InternalLinkage,
+        llvm::ConstantArray::get(complex_arr_ty, complex_elems),
+        "complex_arr");
+
+    // Non-ConstantArray initializers (undef, poison, zeroinitializer) and
+    // small arrays must stay untouched without allocating a scratch buffer.
+    constexpr uint64_t big_undef_n = 100000000ULL;
+    llvm::ArrayType *undef_arr_ty = llvm::ArrayType::get(f64_ty, big_undef_n);
+    new llvm::GlobalVariable(
+        module, undef_arr_ty, false, llvm::GlobalValue::InternalLinkage,
+        llvm::UndefValue::get(undef_arr_ty), "undef_arr");
+#if LLVM_VERSION_MAJOR >= 12
+    new llvm::GlobalVariable(
+        module, undef_arr_ty, false, llvm::GlobalValue::InternalLinkage,
+        llvm::PoisonValue::get(undef_arr_ty), "poison_arr");
+#endif
+    new llvm::GlobalVariable(
+        module, f64_arr_ty, false, llvm::GlobalValue::InternalLinkage,
+        llvm::ConstantAggregateZero::get(f64_arr_ty), "zero_arr");
+
+    std::vector<double> small_doubles(16, 1.0);
+    llvm::ArrayType *small_arr_ty = llvm::ArrayType::get(f64_ty, 16);
+    new llvm::GlobalVariable(
+        module, small_arr_ty, false, llvm::GlobalValue::InternalLinkage,
+        llvm::ConstantDataArray::get(
+            context, llvm::ArrayRef<double>(small_doubles)),
+        "small_arr");
+
+    // Add uses of the rewritten globals so replaceAllUsesWith + bitcast is
+    // exercised and validated by llvm::verifyModule.
+    llvm::FunctionType *fn_ty = llvm::FunctionType::get(f64_ty, false);
+    llvm::Function *fn = llvm::Function::Create(
+        fn_ty, llvm::GlobalValue::ExternalLinkage, "use_arrays", &module);
+    llvm::IRBuilder<> builder(llvm::BasicBlock::Create(context, "entry", fn));
+    llvm::Value *zero = llvm::ConstantInt::get(i64_ty, 0);
+    llvm::Value *one = llvm::ConstantInt::get(i64_ty, 1);
+    llvm::Value *r_ptr = builder.CreateInBoundsGEP(
+        f64_arr_ty, real_gv, {zero, one});
+    llvm::Value *r_val = builder.CreateLoad(f64_ty, r_ptr);
+    llvm::Value *f_ptr = builder.CreateInBoundsGEP(
+        f32_arr_ty, float_gv, {zero, zero});
+    llvm::Value *f_val = builder.CreateFPExt(
+        builder.CreateLoad(f32_ty, f_ptr), f64_ty);
+    llvm::Value *c_ptr = builder.CreateInBoundsGEP(
+        complex_arr_ty, complex_gv, {zero, zero, llvm::ConstantInt::get(i32_ty, 1)});
+    llvm::Value *c_val = builder.CreateLoad(f64_ty, c_ptr);
+    builder.CreateRet(builder.CreateFAdd(builder.CreateFAdd(r_val, f_val), c_val));
+
+    llvm::SmallString<128> obj_path;
+    REQUIRE(!llvm::sys::fs::createTemporaryFile(
+        "lfortran_real_array_bits", "o", obj_path));
+    struct TempFileGuard {
+        llvm::SmallString<128> &path;
+        ~TempFileGuard() { llvm::sys::fs::remove(path); }
+    } cleanup{obj_path};
+
+    evaluator.save_object_file(module, std::string(obj_path.begin(), obj_path.end()));
+
+    std::string verify_err;
+    llvm::raw_string_ostream verify_os(verify_err);
+    CHECK_FALSE(llvm::verifyModule(module, &verify_os));
+    INFO(verify_err);
+
+    auto double_bits = [](double v) {
+        uint64_t b = 0;
+        std::memcpy(&b, &v, sizeof(b));
+        return b;
+    };
+    auto float_bits = [](float v) {
+        uint32_t b = 0;
+        std::memcpy(&b, &v, sizeof(b));
+        return b;
+    };
+
+    llvm::GlobalVariable *real_after = module.getNamedGlobal("real_arr");
+    REQUIRE(real_after != nullptr);
+    CHECK(real_after->getValueType() == llvm::ArrayType::get(i64_ty, n));
+    auto *real_cda = llvm::dyn_cast<llvm::ConstantDataArray>(
+        real_after->getInitializer());
+    REQUIRE(real_cda != nullptr);
+    CHECK(real_cda->getElementAsInteger(0) == double_bits(-0.0));
+    CHECK(real_cda->getElementAsInteger(1) == double_bits(1.5));
+    CHECK(real_cda->getElementAsInteger(n - 1) == double_bits(-3.25));
+
+    llvm::GlobalVariable *float_after = module.getNamedGlobal("float_arr");
+    REQUIRE(float_after != nullptr);
+    CHECK(float_after->getValueType() == llvm::ArrayType::get(i32_ty, n));
+    auto *float_cda = llvm::dyn_cast<llvm::ConstantDataArray>(
+        float_after->getInitializer());
+    REQUIRE(float_cda != nullptr);
+    CHECK(float_cda->getElementAsInteger(0) == float_bits(-0.0f));
+    CHECK(float_cda->getElementAsInteger(n - 1) == float_bits(2.75f));
+
+    llvm::GlobalVariable *complex_after = module.getNamedGlobal("complex_arr");
+    REQUIRE(complex_after != nullptr);
+    CHECK(complex_after->getValueType() == llvm::ArrayType::get(i64_ty, 2 * n));
+    auto *complex_cda = llvm::dyn_cast<llvm::ConstantDataArray>(
+        complex_after->getInitializer());
+    REQUIRE(complex_cda != nullptr);
+    CHECK(complex_cda->getElementAsInteger(0) == double_bits(-0.0));
+    CHECK(complex_cda->getElementAsInteger(1) == double_bits(2.25));
+    CHECK(complex_cda->getElementAsInteger(2 * (n - 1)) == double_bits(4.5));
+    CHECK(complex_cda->getElementAsInteger(2 * (n - 1) + 1) == double_bits(-6.75));
+
+    llvm::GlobalVariable *undef_after = module.getNamedGlobal("undef_arr");
+    REQUIRE(undef_after != nullptr);
+    CHECK(undef_after->getValueType() == undef_arr_ty);
+    CHECK(llvm::isa<llvm::UndefValue>(undef_after->getInitializer()));
+
+#if LLVM_VERSION_MAJOR >= 12
+    llvm::GlobalVariable *poison_after = module.getNamedGlobal("poison_arr");
+    REQUIRE(poison_after != nullptr);
+    CHECK(poison_after->getValueType() == undef_arr_ty);
+    CHECK(llvm::isa<llvm::PoisonValue>(poison_after->getInitializer()));
+#endif
+
+    llvm::GlobalVariable *zero_after = module.getNamedGlobal("zero_arr");
+    REQUIRE(zero_after != nullptr);
+    CHECK(zero_after->getValueType() == f64_arr_ty);
+    CHECK(zero_after->getInitializer()->isNullValue());
+
+    llvm::GlobalVariable *small_after = module.getNamedGlobal("small_arr");
+    REQUIRE(small_after != nullptr);
+    CHECK(small_after->getValueType() == small_arr_ty);
 }
 
 TEST_CASE("llvm 1") {
