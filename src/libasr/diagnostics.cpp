@@ -1,4 +1,7 @@
+#include <algorithm>
 #include <iomanip>
+#include <map>
+#include <optional>
 #include <sstream>
 
 #include <libasr/diagnostics.h>
@@ -102,20 +105,72 @@ size_t Diagnostics::apply_warning_controls(
     return promoted;
 }
 
+// A source text with the offset each of its lines starts at
+struct SourceLines {
+    std::string text;
+    std::vector<size_t> starts;
+
+    explicit SourceLines(std::string source) : text{std::move(source)} {
+        starts.push_back(0);
+        for (size_t i = text.find('\n'); i != std::string::npos;
+                i = text.find('\n', i + 1)) {
+            starts.push_back(i + 1);
+        }
+    }
+
+    // The line `n`, counted from 1, or the last line if there are fewer
+    std::string line(uint32_t n) const {
+        if (n == 0) return "";
+        size_t i = std::min<size_t>(n, starts.size()) - 1;
+        size_t end = i + 1 < starts.size() ? starts[i + 1] - 1 : text.size();
+        return text.substr(starts[i], end - starts[i]);
+    }
+};
+
+// Keeps the sources that diagnostics quote, so that rendering many of them
+// reads and splits each source once
+struct SourceCache {
+    // nullopt for a file that cannot be read
+    std::map<std::string, std::optional<SourceLines>> files;
+    std::map<const std::string *, SourceLines> in_memory;
+
+    const SourceLines *file(const std::string &filename) {
+        auto it = files.find(filename);
+        if (it == files.end()) {
+            std::optional<SourceLines> source;
+            std::string text;
+            if (read_file(filename, text)) source.emplace(std::move(text));
+            it = files.emplace(filename, std::move(source)).first;
+        }
+        return it->second ? &*it->second : nullptr;
+    }
+
+    const SourceLines *memory(const std::string *text) {
+        return &in_memory.try_emplace(text, *text).first->second;
+    }
+};
+
+static std::string render_diagnostic_human(Diagnostic &d,
+    const LocationManager &lm, SourceCache &sources, bool use_colors,
+    bool show_stacktrace);
+static std::string render_diagnostic_short(Diagnostic &d,
+    const LocationManager &lm, SourceCache &sources);
+
 std::string Diagnostics::render(LocationManager &lm,
         const CompilerOptions &compiler_options) {
     apply_warning_controls(compiler_options.warning_controls);
+    SourceCache sources;
     std::string out;
     for (auto &d : this->diagnostics) {
         if (!compiler_options.show_style_suggestions && d.level == Level::Style) {
             continue;
         }
         if (compiler_options.error_format == "human") {
-            out += render_diagnostic_human(d, lm, compiler_options.use_colors,
-                compiler_options.show_stacktrace);
+            out += render_diagnostic_human(d, lm, sources,
+                compiler_options.use_colors, compiler_options.show_stacktrace);
             if (&d != &this->diagnostics.back()) out += "\n";
         } else if (compiler_options.error_format == "short") {
-            out += render_diagnostic_short(d, lm);
+            out += render_diagnostic_short(d, lm, sources);
         } else {
             throw LCompilersException("Error format not supported.");
         }
@@ -147,16 +202,6 @@ std::string Diagnostics::render2() {
         if (&d != &this->diagnostics.back()) out += "\n";
     }
     return out;
-}
-
-std::string get_line(std::string str, int n)
-{
-    std::string line;
-    std::stringstream s(str);
-    for (int i=0; i < n; i++) {
-        std::getline(s, line);
-    }
-    return line;
 }
 
 // The text of the file named `filename`, or nullptr when that file has to be
@@ -244,21 +289,18 @@ static void apply_line_directives(diag::Span &s,
     s.filename = directive->filename;
 }
 
-void populate_span(diag::Span &s, const LocationManager &lm,
-        bool skip_output_to_input = false) {
+static void populate_span(diag::Span &s, const LocationManager &lm,
+        SourceCache &sources, bool skip_output_to_input) {
     // An interactive cell is only ever in memory, so the text comes with the
     // location rather than from a file of that name.
     const LocationManager::FileLocations *file;
     const std::string *in_memory = populate_span_linecol(s, lm,
         skip_output_to_input, &file);
-    std::string input;
-    if (in_memory != nullptr) {
+    const SourceLines *source = in_memory != nullptr
+        ? sources.memory(in_memory) : sources.file(s.filename);
+    if (source != nullptr) {
         for (uint32_t i = s.first_line; i <= s.last_line; i++) {
-            s.source_code.push_back(get_line(*in_memory, i));
-        }
-    } else if (read_file(s.filename, input)) {
-        for (uint32_t i = s.first_line; i <= s.last_line; i++) {
-            s.source_code.push_back(get_line(input, i));
+            s.source_code.push_back(source->line(i));
         }
     } else {
         s.source_code.push_back("File not found.\n");
@@ -272,11 +314,12 @@ void populate_span(diag::Span &s, const LocationManager &lm,
 }
 
 // Loop over all labels and their spans, populate all of them
-void populate_spans(diag::Diagnostic &d, const LocationManager &lm) {
+static void populate_spans(diag::Diagnostic &d, const LocationManager &lm,
+        SourceCache &sources) {
     bool skip = has_input_offsets(d);
     for (auto &l : d.labels) {
         for (auto &s : l.spans) {
-            populate_span(s, lm, skip);
+            populate_span(s, lm, sources, skip);
         }
     }
 }
@@ -291,27 +334,40 @@ void populate_spans_linecol(Diagnostic &d, const LocationManager &lm) {
 }
 
 // Fills Diagnostic with span details and renders it
-std::string render_diagnostic_human(Diagnostic &d, const LocationManager &lm,
-        bool use_colors, bool show_stacktrace) {
+static std::string render_diagnostic_human(Diagnostic &d,
+        const LocationManager &lm, SourceCache &sources, bool use_colors,
+        bool show_stacktrace) {
     std::string out;
     if (show_stacktrace) {
         out += error_stacktrace(d.stacktrace);
     }
     // Convert to line numbers and get source code strings
-    populate_spans(d, lm);
+    populate_spans(d, lm, sources);
     // Render the message
     out += render_diagnostic_human(d, use_colors);
     return out;
 }
 
+std::string render_diagnostic_human(Diagnostic &d, const LocationManager &lm,
+        bool use_colors, bool show_stacktrace) {
+    SourceCache sources;
+    return render_diagnostic_human(d, lm, sources, use_colors, show_stacktrace);
+}
+
 // Fills Diagnostic with span details and renders it
-std::string render_diagnostic_short(Diagnostic &d, const LocationManager &lm) {
+static std::string render_diagnostic_short(Diagnostic &d,
+        const LocationManager &lm, SourceCache &sources) {
     std::string out;
     // Convert to line numbers and get source code strings
-    populate_spans(d, lm);
+    populate_spans(d, lm, sources);
     // Render the message
     out += render_diagnostic_short(d);
     return out;
+}
+
+std::string render_diagnostic_short(Diagnostic &d, const LocationManager &lm) {
+    SourceCache sources;
+    return render_diagnostic_short(d, lm, sources);
 }
 
 std::string render_diagnostic_human(const Diagnostic &d, bool use_colors) {
