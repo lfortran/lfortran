@@ -105,13 +105,11 @@ public:
     }
 
     void visit_GenericProcedure(const ASR::GenericProcedure_t &x) {
+        // A generic procedure does not keep its procedures:
+        // UnusedFunctionsVisitor drops the removed ones from its list.
         if (!in_external_module) {
             uint64_t h = get_hash((ASR::asr_t*)&x);
             fn_declarations.insert(h);
-        } else {
-            for (size_t i = 0; i < x.n_procs; i++) {
-                mark_procedure_used(x.m_procs[i]);
-            }
         }
     }
 
@@ -137,10 +135,15 @@ public:
             }
         }
         if (x.m_external != nullptr && ASR::is_a<ASR::Function_t>(*x.m_external)) {
-            if (!in_external_module) {
+            // In an external module, an unused symbol that names a procedure
+            // of an intrinsic module is removed as well. Otherwise the
+            // procedure would be compiled into this object file.
+            bool is_local = is_local_procedure(
+                *ASR::down_cast<ASR::Function_t>(x.m_external));
+            if (!in_external_module || is_local) {
                 uint64_t h = get_hash((ASR::asr_t*)&x);
                 fn_declarations.insert(h);
-                if (is_local_procedure(*ASR::down_cast<ASR::Function_t>(x.m_external))) {
+                if (is_local) {
                     fn_local.insert(h);
                 }
             }
@@ -332,11 +335,11 @@ public:
         if (skip_external_modules
                 && ASRUtils::is_module_defined_separately(x, true)
                 && !ASRUtils::is_header_only_runtime_module(x)) {
-            // Do not record external module procedures or external symbols as
-            // removable declarations, because UnusedFunctionsVisitor skips
-            // external modules. Still walk the full module (variables, structs,
-            // functions, generics, etc.) so any TU-local helper or external
-            // symbol still referenced by this module stays live.
+            // Do not record the procedures of an external module as removable
+            // declarations, nor its external symbols, except those that name a
+            // procedure of an intrinsic module. Still walk the full module
+            // (variables, structs, functions, etc.) so any TU-local helper or
+            // external symbol still referenced by this module stays live.
             bool saved = in_external_module;
             in_external_module = true;
             ASR::BaseWalkVisitor<CollectUnusedFunctionsVisitor>::visit_Module(x);
@@ -446,7 +449,6 @@ private:
 public:
     std::unordered_set<uint64_t> fn_unused;
     size_t n_erased = 0;
-    bool skip_external_modules = false;
 
     UnusedFunctionsVisitor(Allocator &al) : al{al} { }
 
@@ -479,11 +481,6 @@ public:
         remove_unused_fn(x.m_symtab);
     }
     void visit_Module(const ASR::Module_t &x) {
-        if (skip_external_modules
-                && ASRUtils::is_module_defined_separately(x, true)
-                && !ASRUtils::is_header_only_runtime_module(x)) {
-            return;
-        }
         remove_unused_fn(x.m_symtab);
     }
     void visit_Function(const ASR::Function_t &x) {
@@ -549,7 +546,6 @@ void pass_unused_functions(Allocator &al, ASR::TranslationUnit_t &unit,
             }
             UnusedFunctionsVisitor v(al);
             v.fn_unused = std::move(fn_unused);
-            v.skip_external_modules = skip_ext;
             v.visit_TranslationUnit(unit);
             if (!whole_program && v.n_erased == 0) {
                 break;
