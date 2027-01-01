@@ -100,9 +100,11 @@ class ReplaceIntrinsicFunctions: public ASR::BaseExprReplacer<ReplaceIntrinsicFu
             *current_expr = x->m_value;
             return;
         }
-        if (!in_device && !ASRUtils::is_array(x->m_type)) {
+        if (!in_device) {
             for (int64_t skip_id : skip_instantiation_ids) {
-                if (x->m_intrinsic_id == skip_id) {
+                if (x->m_intrinsic_id == skip_id &&
+                        x->m_type != nullptr &&
+                        !ASRUtils::is_array(x->m_type)) {
                     ASR::BaseExprReplacer<ReplaceIntrinsicFunctions>
                         ::replace_IntrinsicElementalFunction(x);
                     return;
