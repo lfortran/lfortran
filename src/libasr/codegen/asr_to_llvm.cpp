@@ -2525,7 +2525,10 @@ public:
         llvm::BasicBlock *loopbody = llvm::BasicBlock::Create(context, loopbody_name);
         llvm::BasicBlock *loopend = llvm::BasicBlock::Create(context, loopend_name);
 
-        push_loop_targets(loophead, loophead_name, loopend, loopend_name);
+        // "loop" only labels the blocks of an unnamed loop: a CYCLE or an EXIT
+        // that names an enclosing construct `loop` must not find it.
+        push_loop_targets(loophead, name ? loophead_name : "",
+            loopend, name ? loopend_name : "");
 
         // head
         start_new_block(loophead); {
@@ -26276,9 +26279,10 @@ public:
         LCOMPILERS_ASSERT(!step_known || step_value != 0);
         bool unit_step = step_known && (step_value == 1 || step_value == -1);
 
-        std::string loop_name = (name && name[0]) ? name : "do_loop";
+        bool is_named = name && name[0];
+        std::string loop_name = is_named ? name : "do_loop";
         // A CYCLE finds the latch of a named loop as `<name>.head`, and an
-        // EXIT its end as `<name>.end`.
+        // EXIT its end as `<name>.end`. They do not find an unnamed loop.
         std::string latch_name = loop_name + ".head";
         std::string end_name = loop_name + ".end";
         llvm::BasicBlock *body_bb = llvm::BasicBlock::Create(context,
@@ -26362,7 +26366,8 @@ public:
             remaining->addIncoming(count_minus_one, prep);
         }
 
-        push_loop_targets(latch, latch_name, end_bb, end_name);
+        push_loop_targets(latch, is_named ? latch_name : "",
+            end_bb, is_named ? end_name : "");
         generate_body();
         pop_loop_targets();
 
