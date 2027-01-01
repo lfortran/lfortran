@@ -556,6 +556,30 @@ static inline bool get_dim_sections(ASR::ttype_t *array_type, int64_t dim,
     return true;
 }
 
+// A constant `dim` must be between 1 and the rank of `mask`. A rank that is
+// not known here is not checked.
+static inline bool check_mask_dim(ASR::expr_t* mask,
+                                  ASR::expr_t* dim,
+                                  const std::string& intrinsic_name,
+                                  diag::Diagnostics& diag)
+{
+    int64_t dim_val = 0;
+    int n_dims = ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(mask));
+    if (!dim || n_dims == 0
+        || !ASRUtils::extract_int64_from_constant(ASRUtils::expr_value(dim), dim_val)
+        || (dim_val > 0 && dim_val <= n_dims)) {
+        return true;
+    }
+    diag.add(diag::Diagnostic("`dim` argument of the `" + intrinsic_name
+                                  + "` intrinsic is out of bounds",
+                              diag::Level::Error,
+                              diag::Stage::Semantic,
+                              { diag::Label("must have 0 < dim <= " + std::to_string(n_dims)
+                                                + " for array of rank " + std::to_string(n_dims),
+                                            { dim->base.loc }) }));
+    return false;
+}
+
 // Folds a reduction of a constant logical `mask` (`args[0]`), such as count,
 // any, all or parity. `reduce` maps the mask elements, in array element
 // order, to the constant of type `element_type`. For a scalar result `t` it
@@ -4993,6 +5017,14 @@ namespace AnyAll {
             return nullptr;
         }
 
+        if (!ArrIntrinsic::check_mask_dim(
+                mask,
+                dim,
+                intrinsic_func_id == ASRUtils::IntrinsicArrayFunctions::Any ? "any" : "all",
+                diag)) {
+            return nullptr;
+        }
+
         ASR::expr_t *value = nullptr;
         Vec<ASR::expr_t*> arg_values; arg_values.reserve(al, 2);
         arg_values.push_back(al, ASRUtils::expr_value(mask));
@@ -7915,6 +7947,9 @@ namespace Count {
             }
             overload_id = id_mask_dim;
         }
+        if (!ArrIntrinsic::check_mask_dim(mask, dim_, "count", diag)) {
+            return nullptr;
+        }
         if (array_rank == 1) {
             overload_id = id_mask;
         }
@@ -8174,6 +8209,9 @@ namespace Parity {
                 return nullptr;
             }
             overload_id = id_mask_dim;
+        }
+        if (!ArrIntrinsic::check_mask_dim(mask, dim_, "parity", diag)) {
+            return nullptr;
         }
         if (array_rank == 1) {
             overload_id = id_mask;

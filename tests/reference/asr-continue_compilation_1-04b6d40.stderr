@@ -9540,6 +9540,78 @@ semantic error: array mold of `transfer` must not have a storage size of zero wh
 7967 |     print *, size(transfer([1, 2], e, 2))  ! {Error} array mold of `transfer` must not have a storage size of zero when the source has a storage size greater than zero
      |                                    ^ 
 
+semantic error: `dim` argument of the `count` intrinsic is out of bounds
+    --> tests/errors/continue_compilation_1.f90:7977:27
+     |
+7977 |     print *, count(m, dim=3)  ! {Error} `dim` argument of the `count` intrinsic is out of bounds
+     |                           ^ must have 0 < dim <= 2 for array of rank 2
+
+semantic error: `dim` argument of the `count` intrinsic is out of bounds
+    --> tests/errors/continue_compilation_1.f90:7978:27
+     |
+7978 |     print *, count(m, dim=0)  ! {Error} `dim` argument of the `count` intrinsic is out of bounds
+     |                           ^ must have 0 < dim <= 2 for array of rank 2
+
+semantic error: `dim` argument of the `count` intrinsic is out of bounds
+    --> tests/errors/continue_compilation_1.f90:7979:23
+     |
+7979 |     print *, count(m, -1)  ! {Error} `dim` argument of the `count` intrinsic is out of bounds
+     |                       ^^ must have 0 < dim <= 2 for array of rank 2
+
+semantic error: `dim` argument of the `count` intrinsic is out of bounds
+    --> tests/errors/continue_compilation_1.f90:7980:27
+     |
+7980 |     print *, count(v, dim=2)  ! {Error} `dim` argument of the `count` intrinsic is out of bounds
+     |                           ^ must have 0 < dim <= 1 for array of rank 1
+
+semantic error: `dim` argument of the `count` intrinsic is out of bounds
+    --> tests/errors/continue_compilation_1.f90:7981:27
+     |
+7981 |     print *, count(p, dim=3)  ! {Error} `dim` argument of the `count` intrinsic is out of bounds
+     |                           ^ must have 0 < dim <= 2 for array of rank 2
+
+semantic error: `dim` argument of the `count` intrinsic is out of bounds
+    --> tests/errors/continue_compilation_1.f90:7982:27
+     |
+7982 |     print *, count(m, dim=d)  ! {Error} `dim` argument of the `count` intrinsic is out of bounds
+     |                           ^ must have 0 < dim <= 2 for array of rank 2
+
+semantic error: `dim` argument of the `count` intrinsic is out of bounds
+    --> tests/errors/continue_compilation_1.f90:7983:27
+     |
+7983 |     print *, count(m, dim=3, kind=8)  ! {Error} `dim` argument of the `count` intrinsic is out of bounds
+     |                           ^ must have 0 < dim <= 2 for array of rank 2
+
+semantic error: `dim` argument of the `parity` intrinsic is out of bounds
+    --> tests/errors/continue_compilation_1.f90:7984:28
+     |
+7984 |     print *, parity(m, dim=3)  ! {Error} `dim` argument of the `parity` intrinsic is out of bounds
+     |                            ^ must have 0 < dim <= 2 for array of rank 2
+
+semantic error: `dim` argument of the `parity` intrinsic is out of bounds
+    --> tests/errors/continue_compilation_1.f90:7985:28
+     |
+7985 |     print *, parity(v, dim=2)  ! {Error} `dim` argument of the `parity` intrinsic is out of bounds
+     |                            ^ must have 0 < dim <= 1 for array of rank 1
+
+semantic error: `dim` argument of the `any` intrinsic is out of bounds
+    --> tests/errors/continue_compilation_1.f90:7986:25
+     |
+7986 |     print *, any(m, dim=3)  ! {Error} `dim` argument of the `any` intrinsic is out of bounds
+     |                         ^ must have 0 < dim <= 2 for array of rank 2
+
+semantic error: `dim` argument of the `any` intrinsic is out of bounds
+    --> tests/errors/continue_compilation_1.f90:7987:25
+     |
+7987 |     print *, any(v, dim=2)  ! {Error} `dim` argument of the `any` intrinsic is out of bounds
+     |                         ^ must have 0 < dim <= 1 for array of rank 1
+
+semantic error: `dim` argument of the `all` intrinsic is out of bounds
+    --> tests/errors/continue_compilation_1.f90:7988:25
+     |
+7988 |     print *, all(m, dim=3)  ! {Error} `dim` argument of the `all` intrinsic is out of bounds
+     |                         ^ must have 0 < dim <= 2 for array of rank 2
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
