@@ -20392,6 +20392,41 @@ public:
         if (ASR::is_a<ASR::Var_t>(*x.m_target) &&
                 ASRUtils::EXPR2VAR(x.m_target)->m_storage ==
                     ASR::storage_typeType::Association) {
+            if (ASRUtils::is_unlimited_polymorphic_type(x.m_target)) {
+                ASR::ttype_t* value_type = ASRUtils::expr_type(x.m_value);
+                visit_expr_load_wrapper(x.m_value, 0);
+                llvm::Value* src_ptr = tmp;
+                if (LLVM::is_llvm_pointer(*value_type)) {
+                    llvm::Type* value_llvm_type = llvm_utils->get_type_from_ttype_t_util(
+                        x.m_value, value_type, module.get());
+                    src_ptr = llvm_utils->CreateLoad2(value_llvm_type, src_ptr);
+                }
+                llvm::Type* wrapper_ty = llvm_utils->get_type_from_ttype_t_util(
+                    x.m_target,
+                    ASRUtils::extract_type(ASRUtils::expr_type(x.m_target)),
+                    module.get());
+                llvm::PointerType* wrapper_ptr_ty = wrapper_ty->getPointerTo();
+                llvm::Value* is_null = builder->CreateICmpEQ(
+                    src_ptr, llvm::ConstantPointerNull::get(
+                        llvm::cast<llvm::PointerType>(src_ptr->getType())));
+                // Snapshot the {vptr, data_ptr} wrapper in an entry-block
+                // stack slot (no heap allocation or free) so reassociating a
+                // pointer selector inside SELECT TYPE cannot alter the alias
+                // (F2018 11.1.3.3).
+                llvm::Value* snapshot = llvm_utils->CreateAlloca(wrapper_ty);
+                llvm::Value* result = llvm_utils->CreateAlloca(wrapper_ptr_ty);
+                llvm_utils->create_if_else(is_null, [&]() {
+                    builder->CreateStore(
+                        llvm::ConstantPointerNull::get(wrapper_ptr_ty), result);
+                }, [&]() {
+                    builder->CreateStore(
+                        llvm_utils->CreateLoad2(wrapper_ty, src_ptr), snapshot);
+                    builder->CreateStore(snapshot, result);
+                });
+                uint64_t hash = get_hash((ASR::asr_t*)ASRUtils::EXPR2VAR(x.m_target));
+                llvm_symtab[hash] = llvm_utils->CreateLoad2(wrapper_ptr_ty, result);
+                return;
+            }
             visit_expr_load_wrapper(x.m_value, 0);
             uint64_t hash = get_hash((ASR::asr_t*)ASRUtils::EXPR2VAR(x.m_target));
             llvm_symtab[hash] = tmp;

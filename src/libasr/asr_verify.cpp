@@ -783,29 +783,129 @@ public:
                 ASR::down_cast<ASR::Var_t>(right)->m_v;
     }
 
-    bool guarded_data_association(const Variable_t &variable, const Cast_t &cast) {
-        auto *scope = variable.m_parent_symtab;
+    static bool same_selector(ASR::expr_t *left, ASR::expr_t *right) {
+        if (!left || !right) return false;
+        if (same_variable(left, right)) return true;
+        if (ASR::is_a<ASR::StructInstanceMember_t>(*left) &&
+                ASR::is_a<ASR::StructInstanceMember_t>(*right)) {
+            auto *l = ASR::down_cast<ASR::StructInstanceMember_t>(left);
+            auto *r = ASR::down_cast<ASR::StructInstanceMember_t>(right);
+            return same_selector(l->m_v, r->m_v) &&
+                ASRUtils::symbol_get_past_external(l->m_m) ==
+                    ASRUtils::symbol_get_past_external(r->m_m);
+        }
+        return false;
+    }
+
+    static bool guard_calls_scope(stmt_t **statements, size_t count,
+            const SymbolTable *scope) {
+        return count == 1 && statements && ASR::is_a<BlockCall_t>(*statements[0]) &&
+            (asr_t*)ASR::down_cast<BlockCall_t>(statements[0])->m_m == scope->asr_owner;
+    }
+
+    template <typename MatchGuard>
+    static bool find_guarded_select_type(stmt_t **body, size_t n,
+            const SymbolTable *scope, MatchGuard &&match_guard) {
+        for (size_t i = 0; i < n; i++) {
+            stmt_t *s = body[i];
+            if (!s) continue;
+            if (ASR::is_a<SelectType_t>(*s)) {
+                auto *selection = ASR::down_cast<SelectType_t>(s);
+                if (match_guard(*selection)) return true;
+                for (size_t j = 0; j < selection->n_body; j++) {
+                    auto *g = selection->m_body[j];
+                    if (ASR::is_a<TypeStmtName_t>(*g)) {
+                        auto *tg = ASR::down_cast<TypeStmtName_t>(g);
+                        if (find_guarded_select_type(tg->m_body, tg->n_body, scope, match_guard)) return true;
+                    } else if (ASR::is_a<TypeStmtType_t>(*g)) {
+                        auto *tg = ASR::down_cast<TypeStmtType_t>(g);
+                        if (find_guarded_select_type(tg->m_body, tg->n_body, scope, match_guard)) return true;
+                    } else if (ASR::is_a<ClassStmt_t>(*g)) {
+                        auto *tg = ASR::down_cast<ClassStmt_t>(g);
+                        if (find_guarded_select_type(tg->m_body, tg->n_body, scope, match_guard)) return true;
+                    }
+                }
+                if (find_guarded_select_type(selection->m_default, selection->n_default, scope, match_guard)) return true;
+            } else if (ASR::is_a<DoLoop_t>(*s)) {
+                auto *d = ASR::down_cast<DoLoop_t>(s);
+                if (find_guarded_select_type(d->m_body, d->n_body, scope, match_guard)) return true;
+                if (find_guarded_select_type(d->m_orelse, d->n_orelse, scope, match_guard)) return true;
+            } else if (ASR::is_a<WhileLoop_t>(*s)) {
+                auto *w = ASR::down_cast<WhileLoop_t>(s);
+                if (find_guarded_select_type(w->m_body, w->n_body, scope, match_guard)) return true;
+                if (find_guarded_select_type(w->m_orelse, w->n_orelse, scope, match_guard)) return true;
+            } else if (ASR::is_a<If_t>(*s)) {
+                auto *f = ASR::down_cast<If_t>(s);
+                if (find_guarded_select_type(f->m_body, f->n_body, scope, match_guard)) return true;
+                if (find_guarded_select_type(f->m_orelse, f->n_orelse, scope, match_guard)) return true;
+            } else if (ASR::is_a<Select_t>(*s)) {
+                auto *sel = ASR::down_cast<Select_t>(s);
+                for (size_t j = 0; j < sel->n_body; j++) {
+                    auto *c = sel->m_body[j];
+                    if (ASR::is_a<CaseStmt_t>(*c)) {
+                        auto *cs = ASR::down_cast<CaseStmt_t>(c);
+                        if (find_guarded_select_type(cs->m_body, cs->n_body, scope, match_guard)) return true;
+                    } else if (ASR::is_a<CaseStmt_Range_t>(*c)) {
+                        auto *cs = ASR::down_cast<CaseStmt_Range_t>(c);
+                        if (find_guarded_select_type(cs->m_body, cs->n_body, scope, match_guard)) return true;
+                    }
+                }
+                if (find_guarded_select_type(sel->m_default, sel->n_default, scope, match_guard)) return true;
+            } else if (ASR::is_a<SelectRank_t>(*s)) {
+                auto *sr = ASR::down_cast<SelectRank_t>(s);
+                for (size_t j = 0; j < sr->n_body; j++) {
+                    auto *r = sr->m_body[j];
+                    if (ASR::is_a<RankExpr_t>(*r)) {
+                        auto *rs = ASR::down_cast<RankExpr_t>(r);
+                        if (find_guarded_select_type(rs->m_body, rs->n_body, scope, match_guard)) return true;
+                    } else if (ASR::is_a<RankStar_t>(*r)) {
+                        auto *rs = ASR::down_cast<RankStar_t>(r);
+                        if (find_guarded_select_type(rs->m_body, rs->n_body, scope, match_guard)) return true;
+                    }
+                }
+                if (find_guarded_select_type(sr->m_default, sr->n_default, scope, match_guard)) return true;
+            }
+        }
+        return false;
+    }
+
+    static bool enclosing_scope_body(const SymbolTable *scope,
+            stmt_t **&body, size_t &n) {
         auto *parent = scope ? scope->parent : nullptr;
         auto *owner = parent ? parent->asr_owner : nullptr;
         if (!owner || !ASR::is_a<symbol_t>(*owner)) return false;
-        stmt_t **body = nullptr;
-        size_t n = 0;
         auto *symbol = ASR::down_cast<symbol_t>(owner);
         if (ASR::is_a<Block_t>(*symbol)) {
             auto *block = ASR::down_cast<Block_t>(symbol);
             body = block->m_body; n = block->n_body;
+            return true;
         } else if (ASR::is_a<AssociateBlock_t>(*symbol)) {
             auto *block = ASR::down_cast<AssociateBlock_t>(symbol);
             body = block->m_body; n = block->n_body;
+            return true;
+        } else if (ASR::is_a<Function_t>(*symbol)) {
+            auto *fn = ASR::down_cast<Function_t>(symbol);
+            body = fn->m_body; n = fn->n_body;
+            return true;
+        } else if (ASR::is_a<Program_t>(*symbol)) {
+            auto *prog = ASR::down_cast<Program_t>(symbol);
+            body = prog->m_body; n = prog->n_body;
+            return true;
         }
+        return false;
+    }
+
+    bool guarded_data_association(const Variable_t &variable, const Cast_t &cast) {
+        auto *scope = variable.m_parent_symtab;
+        stmt_t **body = nullptr;
+        size_t n = 0;
+        if (!enclosing_scope_body(scope, body, n)) return false;
         if (!cast.m_dest || !ASR::is_a<Var_t>(*cast.m_dest) ||
                 ASR::down_cast<Var_t>(cast.m_dest)->m_v != &variable.base) return false;
-        for (size_t i = 0; i < n; i++) {
-            if (!ASR::is_a<SelectType_t>(*body[i])) continue;
-            auto *selection = ASR::down_cast<SelectType_t>(body[i]);
-            if (!same_variable(selection->m_selector, cast.m_arg)) continue;
-            for (size_t j = 0; j < selection->n_body; j++) {
-                auto *guard = selection->m_body[j];
+        return find_guarded_select_type(body, n, scope, [&](const SelectType_t &selection) {
+            if (!same_variable(selection.m_selector, cast.m_arg)) return false;
+            for (size_t j = 0; j < selection.n_body; j++) {
+                auto *guard = selection.m_body[j];
                 symbol_t *declaration = nullptr;
                 stmt_t **statements = nullptr;
                 size_t count = 0;
@@ -818,13 +918,30 @@ public:
                     auto *g = ASR::down_cast<ClassStmt_t>(guard);
                     declaration = g->m_sym; statements = g->m_body; count = g->n_body;
                 }
-                if (count == 1 && statements && ASR::is_a<BlockCall_t>(*statements[0]) &&
-                        (asr_t*)ASR::down_cast<BlockCall_t>(statements[0])->m_m == scope->asr_owner &&
+                if (guard_calls_scope(statements, count, scope) &&
                         ASRUtils::symbol_get_past_external(declaration) ==
                             ASRUtils::symbol_get_past_external(variable.m_type_declaration)) return true;
             }
-        }
-        return false;
+            return false;
+        });
+    }
+
+    bool guarded_upoly_data_association(const Variable_t &variable, expr_t *value) {
+        if (!ASRUtils::is_unlimited_polymorphic_type(variable.m_type)) return false;
+        auto *scope = variable.m_parent_symtab;
+        stmt_t **body = nullptr;
+        size_t n = 0;
+        if (!enclosing_scope_body(scope, body, n)) return false;
+        return find_guarded_select_type(body, n, scope, [&](const SelectType_t &selection) {
+            if (!same_selector(selection.m_selector, value)) return false;
+            for (size_t j = 0; j < selection.n_body; j++) {
+                auto *guard = selection.m_body[j];
+                if (!ASR::is_a<TypeStmtType_t>(*guard)) continue;
+                auto *g = ASR::down_cast<TypeStmtType_t>(guard);
+                if (guard_calls_scope(g->m_body, g->n_body, scope)) return true;
+            }
+            return false;
+        });
     }
 
     // Associating a procedure pointer fixes what every later call through it
@@ -852,7 +969,8 @@ public:
                     "asr.verify.association.guarded_type",
                     "A narrowed data association requires its matching nominal SELECT TYPE guard");
             } else {
-                require_id(ASRUtils::association_variable(x.m_value),
+                require_id(ASRUtils::association_variable(x.m_value) ||
+                        guarded_upoly_data_association(*variable, x.m_value),
                     "asr.verify.association.source",
                     "A data association must preserve a captured or explicitly inspected view");
             }
