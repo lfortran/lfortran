@@ -2447,23 +2447,33 @@ class PRIFInterface {
         //     integer(c_int), intent(in) :: image_num
         //     type(prif_coarray_handle), intent(in) :: coarray_handle
         //     integer(c_size_t), intent(in) :: offset
-        ASR::symbol_t* get_or_create_prif_event_post_sub(const Location &loc) {
+        // With `direct_var` false, prif_event_post_indirect, which has
+        //     integer(c_intptr_t), intent(in) :: event_var_ptr
+        // in place of `coarray_handle` and `offset`.
+        ASR::symbol_t* get_or_create_prif_event_post_sub(const Location &loc,
+                bool direct_var = true) {
             SymbolTable *global_scope = unit.m_symtab;
-            std::string sym_name = get_mangled_name("prif", "prif_event_post");
+            std::string sym_name = get_mangled_name("prif",
+                direct_var ? "prif_event_post" : "prif_event_post_indirect");
             if (ASR::symbol_t *existing = global_scope->get_symbol(sym_name)) {
                 return existing;
             }
             SymbolTable *fn_symtab = al.make_new<SymbolTable>(global_scope);
             ASRUtils::ASRBuilder b(al, loc);
-            ASR::symbol_t *handle_sym = get_or_create_prif_coarray_handle_struct(loc);
 
             Vec<ASR::expr_t*> args; args.reserve(al, 6);
             args.push_back(al, b.Variable(fn_symtab, "image_num", int32,
                 ASR::intentType::In, nullptr, ASR::abiType::Source, false));
-            args.push_back(al, make_struct_var(fn_symtab, loc, "coarray_handle",
-                handle_sym, ASR::intentType::In, ASR::presenceType::Required, false));
-            args.push_back(al, b.Variable(fn_symtab, "offset", int64,
-                ASR::intentType::In, nullptr, ASR::abiType::Source, false));
+            if (direct_var) {
+                ASR::symbol_t *handle_sym = get_or_create_prif_coarray_handle_struct(loc);
+                args.push_back(al, make_struct_var(fn_symtab, loc, "coarray_handle",
+                    handle_sym, ASR::intentType::In, ASR::presenceType::Required, false));
+                args.push_back(al, b.Variable(fn_symtab, "offset", int64,
+                    ASR::intentType::In, nullptr, ASR::abiType::Source, false));
+            } else {
+                args.push_back(al, b.Variable(fn_symtab, "event_var_ptr", int64,
+                    ASR::intentType::In, nullptr, ASR::abiType::Source, false));
+            }
             declare_prif_status_args(fn_symtab, loc, args);
 
             ASR::asr_t *fn = ASRUtils::make_Function_t_util(
@@ -2588,34 +2598,37 @@ class PRIFInterface {
                 args.p, args.n, nullptr, false)));
         }
 
-        // EVENT POST (event_var [, STAT=stat] [, ERRMSG=errmsg]), lowered to
-        // prif_event_post on the image that `event_var` selects: the image
-        // of its cosubscripts if it is coindexed, else the executing image.
+        // EVENT POST (event_var [, STAT=stat] [, ERRMSG=errmsg]). A coindexed
+        // `event_var` is lowered to prif_event_post on the image of its
+        // cosubscripts. Otherwise the event is on the executing image, and its
+        // address is passed to prif_event_post_indirect.
         void make_prif_event_post_stmts(const Location &loc, ASR::expr_t *event_var,
                 ASR::expr_t *stat, ASR::expr_t *errmsg, SymbolTable *scope,
                 Vec<ASR::stmt_t*> &out) {
-            ASR::CoarrayRef_t *cref = ASR::is_a<ASR::CoarrayRef_t>(*event_var)
-                ? ASR::down_cast<ASR::CoarrayRef_t>(event_var) : nullptr;
-            ASR::expr_t *designator = cref ? cref->m_var : event_var;
-            RemoteRef r = analyze_coindexed(loc, designator, scope, out);
-            ASRUtils::ExprStmtDuplicator dup(al);
-            ASR::expr_t *img = cref
-                ? emit_image_num(loc, r.handle, cref->m_coindices,
-                    cref->n_coindices, scope, out)
-                : get_initial_image_index_var(loc);
-            ASR::expr_t *errmsg_alloc = nullptr;
-            select_errmsg_arg(errmsg, errmsg_alloc);
+            ASR::symbol_t *post_sub = nullptr;
             Vec<ASR::call_arg_t> args; args.reserve(al, 6);
             ASR::call_arg_t a; a.loc = loc;
-            a.m_value = img; args.push_back(al, a);
-            a.m_value = dup.duplicate_expr(r.handle); args.push_back(al, a);
-            a.m_value = r.offset; args.push_back(al, a);
+            if (ASR::is_a<ASR::CoarrayRef_t>(*event_var)) {
+                ASR::CoarrayRef_t *cref = ASR::down_cast<ASR::CoarrayRef_t>(event_var);
+                RemoteRef r = analyze_coindexed(loc, cref->m_var, scope, out);
+                ASRUtils::ExprStmtDuplicator dup(al);
+                a.m_value = emit_image_num(loc, r.handle, cref->m_coindices,
+                    cref->n_coindices, scope, out); args.push_back(al, a);
+                a.m_value = dup.duplicate_expr(r.handle); args.push_back(al, a);
+                a.m_value = r.offset; args.push_back(al, a);
+                post_sub = get_or_create_prif_event_post_sub(loc);
+            } else {
+                a.m_value = get_initial_image_index_var(loc); args.push_back(al, a);
+                a.m_value = address_of(loc, event_var); args.push_back(al, a);
+                post_sub = get_or_create_prif_event_post_sub(loc, /*direct_var=*/false);
+            }
+            ASR::expr_t *errmsg_alloc = nullptr;
+            select_errmsg_arg(errmsg, errmsg_alloc);
             a.m_value = stat; args.push_back(al, a);
             a.m_value = errmsg; args.push_back(al, a);
             a.m_value = errmsg_alloc; args.push_back(al, a);
             out.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-                get_or_create_prif_event_post_sub(loc), nullptr,
-                args.p, args.n, nullptr, false)));
+                post_sub, nullptr, args.p, args.n, nullptr, false)));
         }
 
         // EVENT WAIT (event_var [, UNTIL_COUNT=until_count] [, STAT=stat]
