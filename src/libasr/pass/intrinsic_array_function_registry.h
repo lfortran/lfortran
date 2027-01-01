@@ -6530,50 +6530,83 @@ namespace FindLoc {
         return convert_elements ? CastingUtil::perform_casting(item,
             make_comparison_type(al, loc, cmp_type, cmp_kind), al, loc) : item;
     };
+    ASR::ttype_t *idx_type = (index_kind == 8) ? int64 : int32;
+    auto make_dim_loop = [&](ASR::expr_t *var, int d, bool reverse,
+            Vec<ASR::stmt_t*> &lbody) -> ASR::stmt_t* {
+        ASR::do_loop_head_t head;
+        head.m_v = var;
+        head.loc = head.m_v->base.loc;
+        ASR::expr_t *lb = PassUtils::get_bound(array, d, "lbound", al, index_kind);
+        ASR::expr_t *ub = PassUtils::get_bound(array, d, "ubound", al, index_kind);
+        if (reverse) {
+            head.m_start = ub;
+            head.m_end = lb;
+            head.m_increment = b.i_t(-1, idx_type);
+        } else {
+            head.m_start = lb;
+            head.m_end = ub;
+            head.m_increment = nullptr;
+        }
+        return ASRUtils::STMT(ASRUtils::make_DoLoop_t_util(
+            al, loc, nullptr, head, lbody.p, lbody.size(), nullptr, 0));
+    };
     if (overload_id < 2) {
         int array_rank = ASRUtils::extract_n_dims_from_ttype(array_type);
         int result_kind = extract_kind_from_ttype_t(type);
-        ASR::ttype_t *idx_type = (index_kind == 8) ? int64 : int32;
         auto emit_no_dim_body = [&](bool use_mask, Vec<ASR::stmt_t*> &target_body) {
+            target_body.push_back(al, b.Assignment(result, b.i_t(0, type)));
             Vec<ASR::expr_t*> idx_vars;
-            Vec<ASR::stmt_t*> doloop_body;
-            b.generate_reduction_intrinsic_stmts_for_scalar_output(
-                loc, array, fn_symtab, target_body, idx_vars, doloop_body,
-                [&] () {
-                    target_body.push_back(al, b.Assignment(result, b.i_t(0, type)));
-                }, [&] () {
-                    ASR::expr_t *found = b.Eq(element(ArrayItem_02(array, idx_vars)), value);
-                    if (use_mask) {
-                        ASR::expr_t *mask_elem = mask;
-                        if (ASRUtils::is_array(expr_type(mask))) {
-                            Vec<ASR::expr_t*> mask_idx;
-                            mask_idx.reserve(al, array_rank);
-                            for (int d = 0; d < array_rank; d++) {
-                                mask_idx.push_back(al, b.Add(
-                                    b.Sub(idx_vars[d], b.GetLBound(array, d + 1, index_kind)),
-                                    b.GetLBound(mask, d + 1, index_kind)));
-                            }
-                            mask_elem = ArrayItem_02(mask, mask_idx);
+            idx_vars.reserve(al, array_rank);
+            PassUtils::create_idx_vars(idx_vars, array_rank, loc, al, fn_symtab, "_i", index_kind);
+            auto build_no_dim_search = [&](bool reverse, Vec<ASR::stmt_t*> &branch_body) {
+                ASR::expr_t *found = b.Eq(element(ArrayItem_02(array, idx_vars)), value);
+                if (use_mask) {
+                    ASR::expr_t *mask_elem = mask;
+                    if (ASRUtils::is_array(expr_type(mask))) {
+                        Vec<ASR::expr_t*> mask_idx;
+                        mask_idx.reserve(al, array_rank);
+                        for (int d = 0; d < array_rank; d++) {
+                            mask_idx.push_back(al, b.Add(
+                                b.Sub(idx_vars[d], b.GetLBound(array, d + 1, index_kind)),
+                                b.GetLBound(mask, d + 1, index_kind)));
                         }
-                        found = b.And(found, default_logical(mask_elem));
+                        mask_elem = ArrayItem_02(mask, mask_idx);
                     }
-                    std::vector<ASR::stmt_t*> if_body;
-                    if_body.reserve(array_rank + 1);
-                    for (int d = 0; d < array_rank; d++) {
-                        ASR::expr_t *pos = b.Add(
-                            b.Sub(idx_vars[d], b.GetLBound(array, d + 1, index_kind)),
-                            b.i_t(1, idx_type));
-                        if (index_kind != result_kind) {
-                            pos = b.i2i_t(pos, type);
-                        }
-                        if_body.push_back(b.Assignment(
-                            b.ArrayItem_01(result, {b.i_t(d + 1, idx_type)}), pos));
+                    found = b.And(found, default_logical(mask_elem));
+                }
+                std::vector<ASR::stmt_t*> if_body;
+                if_body.reserve(array_rank + 1);
+                for (int d = 0; d < array_rank; d++) {
+                    ASR::expr_t *pos = b.Add(
+                        b.Sub(idx_vars[d], b.GetLBound(array, d + 1, index_kind)),
+                        b.i_t(1, idx_type));
+                    if (index_kind != result_kind) {
+                        pos = b.i2i_t(pos, type);
                     }
-                    if_body.push_back(b.If(b.Not(back), {
-                        b.Return()
-                    }, {}));
-                    doloop_body.push_back(al, b.If(found, if_body, {}));
-                }, index_kind);
+                    if_body.push_back(b.Assignment(
+                        b.ArrayItem_01(result, {b.i_t(d + 1, idx_type)}), pos));
+                }
+                if_body.push_back(b.Return());
+                Vec<ASR::stmt_t*> inner_body;
+                inner_body.reserve(al, 1);
+                inner_body.push_back(al, b.If(found, if_body, {}));
+                ASR::stmt_t *loop = make_dim_loop(idx_vars[0], 1, reverse, inner_body);
+                for (int d = 1; d < array_rank; d++) {
+                    Vec<ASR::stmt_t*> obody;
+                    obody.reserve(al, 1);
+                    obody.push_back(al, loop);
+                    loop = make_dim_loop(idx_vars[d], d + 1, reverse, obody);
+                }
+                branch_body.push_back(al, loop);
+            };
+            Vec<ASR::stmt_t*> rev_body; rev_body.reserve(al, 1);
+            Vec<ASR::stmt_t*> fwd_body; fwd_body.reserve(al, 1);
+            build_no_dim_search(true, rev_body);
+            build_no_dim_search(false, fwd_body);
+            target_body.push_back(al, ASRUtils::STMT(ASR::make_If_t(al, loc, nullptr,
+                default_logical(back),
+                rev_body.p, rev_body.size(),
+                fwd_body.p, fwd_body.size())));
         };
         if (has_mask_present && overload_id == 1) {
             Vec<ASR::stmt_t*> then_body; then_body.reserve(al, 2);
@@ -6587,20 +6620,28 @@ namespace FindLoc {
         }
     } else {
         // `dim` is given: result(..) is the first (or with `back` the last)
-        // position along `dim` where `array` equals `value` and `mask` is true
+        // position along `dim` where `array` equals `value` and `mask` is true.
+        // Put the reduced dimension innermost so each slice stops on the first
+        // match (forward when .not. back, reverse when back).
         int array_rank = ASRUtils::extract_n_dims_from_ttype(array_type);
         auto emit_with_dim_body = [&](bool use_mask, Vec<ASR::stmt_t*> &target_body) {
-            Vec<ASR::expr_t*> idx_vars, target_idx_vars;
-            Vec<ASR::stmt_t*> doloop_body;
-            int branch_dim = 0;
-            b.generate_reduction_intrinsic_stmts_for_array_output(
-                loc, array, dim, fn_symtab, target_body, idx_vars, target_idx_vars, doloop_body,
-                [&] () {
-                    target_body.push_back(al, b.Assignment(result, b.i_t(0, type)));
-                }, [&] () {
+            target_body.push_back(al, b.Assignment(result, b.i_t(0, type)));
+            Vec<ASR::expr_t*> idx_vars;
+            idx_vars.reserve(al, array_rank);
+            PassUtils::create_idx_vars(idx_vars, array_rank, loc, al, fn_symtab, "_j", index_kind);
+            ASR::stmt_t *else_stmt = nullptr;
+            for (int d = array_rank; d >= 1; d--) {
+                auto build_dim_search = [&](bool reverse, Vec<ASR::stmt_t*> &branch_body) {
+                    Vec<ASR::expr_t*> target_idx_vars;
+                    target_idx_vars.reserve(al, array_rank > 1 ? array_rank - 1 : 0);
+                    for (int j = 1; j <= array_rank; j++) {
+                        if (j != d) {
+                            target_idx_vars.push_back(al, idx_vars[j - 1]);
+                        }
+                    }
                     ASR::expr_t *result_ref = array_rank == 1 ? result
                         : ArrayItem_02(result, target_idx_vars);
-                    ASR::expr_t *position = idx_vars[branch_dim - 1];
+                    ASR::expr_t *position = idx_vars[d - 1];
                     if (extract_kind_from_ttype_t(expr_type(position)) != extract_kind_from_ttype_t(type)) {
                         position = b.i2i_t(position, type);
                     }
@@ -6609,11 +6650,44 @@ namespace FindLoc {
                         found = b.And(found, default_logical(ASRUtils::is_array(expr_type(mask))
                             ? ArrayItem_02(mask, idx_vars) : mask));
                     }
-                    doloop_body.push_back(al, b.If(b.And(found,
-                        b.Or(default_logical(back), b.Eq(result_ref, b.i_t(0, type)))), {
-                        b.Assignment(result_ref, position)
+                    Vec<ASR::stmt_t*> inner_body;
+                    inner_body.reserve(al, 1);
+                    inner_body.push_back(al, b.If(found, {
+                        b.Assignment(result_ref, position),
+                        array_rank == 1 ? b.Return() : b.Exit()
                     }, {}));
-                }, index_kind, &branch_dim);
+                    ASR::stmt_t *loop = make_dim_loop(idx_vars[d - 1], d, reverse, inner_body);
+                    for (int j = 1; j <= array_rank; j++) {
+                        if (j == d) continue;
+                        Vec<ASR::stmt_t*> obody;
+                        obody.reserve(al, 1);
+                        obody.push_back(al, loop);
+                        loop = make_dim_loop(idx_vars[j - 1], j, false, obody);
+                    }
+                    branch_body.push_back(al, loop);
+                };
+                Vec<ASR::stmt_t*> rev_body; rev_body.reserve(al, 1);
+                Vec<ASR::stmt_t*> fwd_body; fwd_body.reserve(al, 1);
+                build_dim_search(true, rev_body);
+                build_dim_search(false, fwd_body);
+                ASR::stmt_t *dim_stmt = ASRUtils::STMT(ASR::make_If_t(al, loc, nullptr,
+                    default_logical(back),
+                    rev_body.p, rev_body.size(),
+                    fwd_body.p, fwd_body.size()));
+                Vec<ASR::stmt_t*> if_body; if_body.reserve(al, 1);
+                if_body.push_back(al, dim_stmt);
+                Vec<ASR::stmt_t*> else_vec;
+                if (else_stmt) {
+                    else_vec.reserve(al, 1);
+                    else_vec.push_back(al, else_stmt);
+                }
+                else_stmt = ASRUtils::STMT(ASR::make_If_t(al, loc, nullptr,
+                    b.Eq(dim, b.i_t(d, ASRUtils::expr_type(dim))),
+                    if_body.p, if_body.size(),
+                    else_stmt ? else_vec.p : nullptr,
+                    else_stmt ? else_vec.size() : 0));
+            }
+            target_body.push_back(al, else_stmt);
         };
         if (has_mask_present && overload_id == 3) {
             Vec<ASR::stmt_t*> then_body; then_body.reserve(al, 2);
