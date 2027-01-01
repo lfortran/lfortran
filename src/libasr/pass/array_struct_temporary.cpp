@@ -5581,6 +5581,11 @@ ASR::Variable_t* get_reevaluable_pointer_root(ASR::expr_t* x) {
         if( ASRUtils::is_array(ASRUtils::expr_type(member->m_v)) ) {
             return nullptr;
         }
+        bool is_ptr = false, is_target = false;
+        get_pointer_target_flags(x, is_ptr, is_target);
+        if( !is_ptr && !is_target ) {
+            return nullptr;
+        }
         return get_reevaluable_base_root(member->m_v);
     }
     return nullptr;
@@ -9973,7 +9978,7 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
         if( exprs_with_target.find(*current_expr) != exprs_with_target.end() ) {
             // For self-referential section assignments, aliasing RHS as a pointer can
             // violate Fortran assignment semantics for overlapping slices.
-            if (!reading_target_in_place &&
+            if (!(inside_where && reading_target_in_place) &&
                 is_common_symbol_present_in_lhs_and_rhs(al, lhs_var, x->m_v, dummies_sharing_actual)) {
                 *current_expr = create_and_allocate_temporary_variable_for_array(
                     *current_expr, "_array_section_", al, current_body,
