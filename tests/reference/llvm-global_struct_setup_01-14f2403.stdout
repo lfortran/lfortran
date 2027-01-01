@@ -6,15 +6,28 @@ target datalayout = "..."
 %string_descriptor = type { i8*, i64 }
 %global_struct_setup_01_m.t.3_class = type <{ i32 (...)**, %global_struct_setup_01_m.t.3* }>
 
+@__module_24_global_struct_setup_01_m___lfortran_global_init_global_struct_setup_01_m_done = global i32 0
 @__module_24_global_struct_setup_01_m_a = global [300 x i32] zeroinitializer
 @__module_24_global_struct_setup_01_m_x = global [2 x %global_struct_setup_01_m.t.3] zeroinitializer
-@__module_24_global_struct_setup_01_m___lfortran_global_init_global_struct_setup_01_m.__lfortran_global_init_done = internal global i32 0
 @string_const_data = private constant [3 x i8] c"abc"
 @string_const = private global %string_descriptor { i8* getelementptr inbounds ([3 x i8], [3 x i8]* @string_const_data, i32 0, i32 0), i64 3 }
-@_lfortran_global_struct_members_setup_done = internal global i1 false
 @string_const_data.1 = private constant [3 x i8] c"abc"
 @string_const.2 = private global %string_descriptor { i8* getelementptr inbounds ([3 x i8], [3 x i8]* @string_const_data.1, i32 0, i32 0), i64 3 }
-@llvm.global_ctors = appending global [1 x { i32, void ()*, i8* }] [{ i32, void ()*, i8* } { i32 65534, void ()* @_lfortran_global_struct_members_setup, i8* null }]
+@__module_24_global_struct_setup_01_m_x.members_set_up = global i1 false
+@llvm.global_ctors = appending global [2 x { i32, void ()*, i8* }] [{ i32, void ()*, i8* } { i32 65533, void ()* @_lfortran_global_struct_members_setup, i8* null }, { i32, void ()*, i8* } { i32 65534, void ()* @__lfortran_global_init_tu_global_struct_setup_01_m, i8* null }]
+
+define internal void @__lfortran_global_init_tu_global_struct_setup_01_m() {
+.entry:
+  call void @_lfortran_global_struct_members_setup()
+  call void @__module_24_global_struct_setup_01_m___lfortran_global_init_global_struct_setup_01_m()
+  br label %return
+
+return:                                           ; preds = %.entry
+  br label %FINALIZE_SYMTABLE___lfortran_global_init_tu_global_struct_setup_01_m
+
+FINALIZE_SYMTABLE___lfortran_global_init_tu_global_struct_setup_01_m: ; preds = %return
+  ret void
+}
 
 define internal void @__libasr_intent_out_reset_t(%global_struct_setup_01_m.t.3_class* %self, i32* %is_element) {
 .entry:
@@ -42,13 +55,13 @@ define void @__module_24_global_struct_setup_01_m___lfortran_global_init_global_
   %array_bound = alloca i32, align 4
   %__libasr_index_0_ = alloca i32, align 4
   call void @_lfortran_global_struct_members_setup()
-  %0 = load i32, i32* @__module_24_global_struct_setup_01_m___lfortran_global_init_global_struct_setup_01_m.__lfortran_global_init_done, align 4
+  %0 = load i32, i32* @__module_24_global_struct_setup_01_m___lfortran_global_init_global_struct_setup_01_m_done, align 4
   %1 = xor i32 %0, 1
   %2 = icmp ne i32 %1, 0
   br i1 %2, label %then, label %else6
 
 then:                                             ; preds = %.entry
-  store i32 1, i32* @__module_24_global_struct_setup_01_m___lfortran_global_init_global_struct_setup_01_m.__lfortran_global_init_done, align 4
+  store i32 1, i32* @__module_24_global_struct_setup_01_m___lfortran_global_init_global_struct_setup_01_m_done, align 4
   br i1 true, label %then1, label %else
 
 then1:                                            ; preds = %then
@@ -112,24 +125,22 @@ declare void @_lfortran_strcpy_alloc(i8*, i8**, i64*, i8, i8, i8*, i64, i32)
 
 declare i8* @_lfortran_get_default_allocator()
 
-define internal void @_lfortran_global_struct_members_setup() {
+; Function Attrs: noinline
+define internal void @_lfortran_global_struct_members_setup() #0 {
 .entry:
   %0 = call i8* @_lfortran_get_default_allocator()
   %i = alloca i32, align 4
   %array_size = alloca i32, align 4
-  %1 = load i1, i1* @_lfortran_global_struct_members_setup_done, align 1
-  br i1 %1, label %.done, label %.init
+  %1 = load i1, i1* @__module_24_global_struct_setup_01_m_x.members_set_up, align 1
+  br i1 %1, label %members_set_up, label %set_up_members
 
-.init:                                            ; preds = %.entry
-  store i1 true, i1* @_lfortran_global_struct_members_setup_done, align 1
+set_up_members:                                   ; preds = %.entry
+  store i1 true, i1* @__module_24_global_struct_setup_01_m_x.members_set_up, align 1
   store i32 2, i32* %array_size, align 4
   store i32 0, i32* %i, align 4
   br label %loop.head
 
-.done:                                            ; preds = %loop.end, %.entry
-  ret void
-
-loop.head:                                        ; preds = %ifcont6, %.init
+loop.head:                                        ; preds = %ifcont6, %set_up_members
   %2 = load i32, i32* %i, align 4
   %3 = load i32, i32* %array_size, align 4
   %4 = icmp slt i32 %2, %3
@@ -184,7 +195,7 @@ ifcont4:                                          ; preds = %else3, %then2
   br label %ifcont6
 
 else5:                                            ; preds = %loop.body
-  call void @_lfortran_strcpy_alloc(i8* %0, i8** %12, i64* %13, i8 0, i8 0, i8* %14, i64 3, i32 1) #2
+  call void @_lfortran_strcpy_alloc(i8* %0, i8** %12, i64* %13, i8 0, i8 0, i8* %14, i64 3, i32 1) #3
   br label %ifcont6
 
 ifcont6:                                          ; preds = %else5, %ifcont4
@@ -194,17 +205,21 @@ ifcont6:                                          ; preds = %else5, %ifcont4
   br label %loop.head
 
 loop.end:                                         ; preds = %loop.head
-  br label %.done
+  br label %members_set_up
+
+members_set_up:                                   ; preds = %.entry, %loop.end
+  ret void
 }
 
 declare i8* @_lfortran_malloc_alloc(i8*, i64)
 
 ; Function Attrs: argmemonly nounwind willreturn
-declare void @llvm.memmove.p0i8.p0i8.i64(i8* nocapture, i8* nocapture readonly, i64, i1 immarg) #0
+declare void @llvm.memmove.p0i8.p0i8.i64(i8* nocapture, i8* nocapture readonly, i64, i1 immarg) #1
 
 ; Function Attrs: argmemonly nounwind willreturn writeonly
-declare void @llvm.memset.p0i8.i64(i8* nocapture writeonly, i8, i64, i1 immarg) #1
+declare void @llvm.memset.p0i8.i64(i8* nocapture writeonly, i8, i64, i1 immarg) #2
 
-attributes #0 = { argmemonly nounwind willreturn }
-attributes #1 = { argmemonly nounwind willreturn writeonly }
-attributes #2 = { cold }
+attributes #0 = { noinline }
+attributes #1 = { argmemonly nounwind willreturn }
+attributes #2 = { argmemonly nounwind willreturn writeonly }
+attributes #3 = { cold }
