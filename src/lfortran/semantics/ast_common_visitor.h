@@ -16900,7 +16900,9 @@ public:
                     // 8.5.16), so only the variables of a procedure or of a
                     // BLOCK construct can violate it. Diagnosing it here lets
                     // the coarray pass assume it.
+                    // An initializer implies the SAVE attribute (F2023 8.5.16).
                     if (!is_argument && !is_allocatable && !is_save
+                            && s.m_initializer == nullptr
                             && storage_type != ASR::storage_typeType::Save) {
                         // The scope of a procedure has no owner yet while its
                         // declarations are visited, so is_Function says it.
