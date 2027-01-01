@@ -10549,3 +10549,4 @@ RUN(NAME array_constructor_char_nonconst_len_01 LABELS llvm EXTRA_ARGS --realloc
 RUN(NAME array_constructor_char_deferred_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 # no gfortran: gfortran 15.3 rejects VALUE with DIMENSION ("VALUE attribute conflicts with DIMENSION attribute")
 RUN(NAME value_array_dummy_01 LABELS llvm)
+RUN(NAME structs_assign_perf_01 LABELS gfortran llvm)

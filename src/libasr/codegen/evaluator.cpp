@@ -27,6 +27,7 @@
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/InstIterator.h>
 #include <llvm/IR/Instructions.h>
+#include <llvm/IR/IntrinsicInst.h>
 #include <llvm/IR/Intrinsics.h>
 #include <llvm/IR/LegacyPassManager.h>
 #include <llvm/IR/Module.h>
@@ -37,6 +38,7 @@
 #include <llvm/Support/TargetSelect.h>
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/ADT/APFloat.h>
+#include <llvm/ADT/SmallPtrSet.h>
 #include <llvm/ADT/SmallVector.h>
 #include <llvm/ADT/STLExtras.h>
 #include <llvm/ADT/StringMap.h>
@@ -1835,6 +1837,89 @@ struct ConditionalLastValuePassAdder : public llvm::legacy::PassManagerBase {
 };
 #endif
 
+// Check whether an aggregate (struct or fixed-size array) static alloca in the
+// entry block has only non-escaping, constant-offset uses. Loops that write a
+// local array or derived-type component (e.g. `a%v = 1.0`) block early SROA
+// with variable-index GEPs; once loop unrolling or vectorization turns those
+// accesses into constant offsets, a late SROA pass can promote the alloca and
+// eliminate dead struct copies (`llvm.memcpy`).
+bool is_promotable_aggregate_alloca(const llvm::AllocaInst &ai) {
+    if (!ai.isStaticAlloca() || !ai.getAllocatedType()->isAggregateType()
+            || ai.use_empty()) {
+        return false;
+    }
+    llvm::SmallVector<const llvm::Value *, 16> worklist;
+    llvm::SmallPtrSet<const llvm::Value *, 16> visited;
+    worklist.push_back(&ai);
+    visited.insert(&ai);
+    while (!worklist.empty()) {
+        const llvm::Value *cur = worklist.pop_back_val();
+        for (const llvm::Use &u : cur->uses()) {
+            const llvm::User *user = u.getUser();
+            if (llvm::isa<llvm::BitCastInst>(user)
+                    || llvm::isa<llvm::AddrSpaceCastInst>(user)) {
+                if (visited.insert(user).second) {
+                    worklist.push_back(user);
+                }
+            } else if (const auto *gep = llvm::dyn_cast<llvm::GetElementPtrInst>(user)) {
+                if (u.getOperandNo() != 0 || !gep->hasAllConstantIndices()) {
+                    return false;
+                }
+                if (visited.insert(gep).second) {
+                    worklist.push_back(gep);
+                }
+            } else if (const auto *li = llvm::dyn_cast<llvm::LoadInst>(user)) {
+                if (li->isVolatile()) {
+                    return false;
+                }
+            } else if (const auto *si = llvm::dyn_cast<llvm::StoreInst>(user)) {
+                if (si->isVolatile()
+                        || u.getOperandNo() != llvm::StoreInst::getPointerOperandIndex()) {
+                    return false;
+                }
+            } else if (const auto *mi = llvm::dyn_cast<llvm::MemIntrinsic>(user)) {
+                if (mi->isVolatile() || !llvm::isa<llvm::ConstantInt>(mi->getLength())) {
+                    return false;
+                }
+                if (llvm::isa<llvm::MemTransferInst>(mi)) {
+                    if (u.getOperandNo() != 0 && u.getOperandNo() != 1) {
+                        return false;
+                    }
+                } else if (llvm::isa<llvm::MemSetInst>(mi)) {
+                    if (u.getOperandNo() != 0) {
+                        return false;
+                    }
+                } else {
+                    return false;
+                }
+            } else if (const auto *ii = llvm::dyn_cast<llvm::IntrinsicInst>(user)) {
+                llvm::Intrinsic::ID id = ii->getIntrinsicID();
+                if (id != llvm::Intrinsic::lifetime_start
+                        && id != llvm::Intrinsic::lifetime_end) {
+                    return false;
+                }
+            } else {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool has_late_sroa_candidate(const llvm::Function &f) {
+    if (f.isDeclaration() || f.empty()) {
+        return false;
+    }
+    for (const llvm::Instruction &inst : f.getEntryBlock()) {
+        if (const auto *ai = llvm::dyn_cast<llvm::AllocaInst>(&inst)) {
+            if (is_promotable_aggregate_alloca(*ai)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 void LLVMEvaluator::opt(llvm::Module &m) {
     configure_module(m);
     // Direct callers of opt() on a default evaluator (O0) request full O3
@@ -2025,14 +2110,20 @@ void LLVMEvaluator::opt(llvm::Module &m) {
     mpm.add(llvm::createVerifierPass());
     mpm.run(m);
 #endif
-    // The late cleanup and the horizontal reduction rewrite only run on
-    // functions that the rewrite may apply to: definitions for x86 with AVX
-    // that contain a vector whose lanes are sums of three squares. Other
-    // functions and targets (such as AArch64) keep the code of the pipeline
-    // above.
+    // Run late SROA/GVN/InstCombine/SimplifyCFG cleanup on functions that
+    // either may accept the horizontal reduction rewrite (x86 with AVX) or
+    // still have a local aggregate alloca whose uses became constant-offset
+    // after loop unrolling/vectorization (e.g. a derived type initialized by
+    // an array assignment loop and copied with `llvm.memcpy`).
     std::vector<llvm::Function *> late_functions;
+    std::vector<llvm::Function *> horizontal_functions;
+    const bool check_late_sroa = (level == OptLevel::O2 || level == OptLevel::O3);
     for (llvm::Function &f : m) {
-        if (may_recombine_horizontal_reductions(f, *TM)) {
+        bool horiz = may_recombine_horizontal_reductions(f, *TM);
+        if (horiz) {
+            horizontal_functions.push_back(&f);
+        }
+        if (horiz || (check_late_sroa && has_late_sroa_candidate(f))) {
             late_functions.push_back(&f);
         }
     }
@@ -2080,7 +2171,7 @@ void LLVMEvaluator::opt(llvm::Module &m) {
     // matches fast math instructions, so ordinary compilations keep their
     // existing output.
     bool reduced = false;
-    for (llvm::Function *f : late_functions) {
+    for (llvm::Function *f : horizontal_functions) {
         reduced |= recombine_horizontal_reductions(*f, *TM);
     }
     if (reduced) {

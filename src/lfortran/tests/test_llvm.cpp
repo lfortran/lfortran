@@ -16423,3 +16423,85 @@ end module
     std::string ir_ptr = compile_ir(ptr_selector);
     CHECK(ir_ptr.find("_lfortran_malloc") != std::string::npos);
 }
+
+TEST_CASE("Derived-type assignment eliminates dead whole-struct memcpy under --fast") {
+    auto compile_fast_ir = [](const std::string &source) -> std::string {
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        co.po.fast = true;
+        LCompilers::FortranEvaluator e(co);
+        LCompilers::LocationManager lm;
+        {
+            LCompilers::LocationManager::FileLocations fl;
+            fl.in_filename = "dt_assign_perf.f90";
+            lm.files.push_back(fl);
+            lm.file_ends.push_back(source.size());
+        }
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::diag::Diagnostics diagnostics;
+        auto llvm_res = e.get_llvm(source, lm, lpm, diagnostics);
+        REQUIRE(llvm_res.ok);
+        return llvm_res.result;
+    };
+
+    // Local derived-type variables initialized with array assignment loops
+    // (`a%v = 1.0`, `c%v = 3.0`) and copied with `c = a` in a hot loop where
+    // only `c%v(1)` is read: late SROA must promote the allocas and eliminate
+    // the 64-byte `llvm.memcpy` calls.
+    const std::string local_structs = R"(
+program k_dt_assign
+  use iso_fortran_env, only: real64
+  implicit none
+  type :: vec_t
+    real(real64) :: v(8)
+  end type
+  integer, parameter :: n = 10000000
+  type(vec_t) :: a, b, c
+  integer :: i
+  real(real64) :: s
+  a%v = 1.0_real64
+  b%v = 2.0_real64
+  c%v = 3.0_real64
+  s = 0.0_real64
+  do i = 1, n
+    c = a
+    a%v(1) = c%v(1) + b%v(1)
+    s = s + c%v(1)
+  end do
+  print *, s
+end program k_dt_assign
+)";
+    std::string ir_local = compile_fast_ir(local_structs);
+    CHECK(ir_local.find("call void @llvm.memcpy") == std::string::npos);
+
+    // Subroutine where `a` and `b` are dummy arguments and only `c` is a local
+    // derived-type temporary initialized by an array assignment loop.
+    const std::string dummy_arg_struct = R"(
+module dt_assign_kernel_mod
+  use iso_fortran_env, only: real64
+  implicit none
+  type :: vec_t
+    real(real64) :: v(8)
+  end type
+contains
+  subroutine dt_assign_kernel(a, b, s, n)
+    type(vec_t), intent(inout) :: a
+    type(vec_t), intent(in) :: b
+    real(real64), intent(inout) :: s
+    integer, intent(in) :: n
+    type(vec_t) :: c
+    integer :: i
+    c%v = 3.0_real64
+    do i = 1, n
+      c = a
+      a%v(1) = c%v(1) + b%v(1)
+      s = s + c%v(1)
+    end do
+  end subroutine dt_assign_kernel
+end module dt_assign_kernel_mod
+)";
+    std::string ir_dummy = compile_fast_ir(dummy_arg_struct);
+    CHECK(ir_dummy.find("call void @llvm.memcpy") == std::string::npos);
+}
