@@ -23,6 +23,28 @@ i = f(i)  ! {Error} `f` is not declared
 end block
 end subroutine
 
+subroutine missing_intrinsic(i)
+integer, intent(out) :: i
+intrinsic :: g
+i = g(1)  ! {Error} there is no intrinsic function `g`
+i = image_status(1)  ! {Error} `image_status` is not supported yet
+end subroutine
+
+subroutine declared_again(i)
+integer, intent(inout) :: i
+intrinsic :: g
+call inner()
+contains
+subroutine inner()
+interface
+real function g(n)
+integer, intent(in) :: n
+end function
+end interface
+i = int(g(i))
+end subroutine
+end subroutine
+
 subroutine declared(i)
 implicit integer(k)
 integer, intent(inout) :: i
