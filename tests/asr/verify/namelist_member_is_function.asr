@@ -120,6 +120,7 @@
               [
                 (SymbolRef 1 "helper")
               ]
+              :Public
             )
           }
         )

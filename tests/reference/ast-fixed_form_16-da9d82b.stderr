@@ -1,0 +1,5 @@
+tokenizer error: Expected an executable statement inside a select case construct
+ --> tests/errors/fixed_form_16.f:6:7
+  |
+6 |       end
+  |       ^ 

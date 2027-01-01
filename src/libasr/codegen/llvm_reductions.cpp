@@ -8,13 +8,23 @@
 #endif
 #include <llvm/ADT/DenseMap.h>
 #include <llvm/ADT/DenseSet.h>
+#include <llvm/ADT/MapVector.h>
+#include <llvm/ADT/SmallPtrSet.h>
+#include <llvm/ADT/SmallSet.h>
 #include <llvm/ADT/SmallVector.h>
+#include <llvm/Analysis/LoopInfo.h>
+#include <llvm/Analysis/ScalarEvolution.h>
+#include <llvm/Analysis/LoopInfo.h>
+#include <llvm/Analysis/ValueTracking.h>
 #include <llvm/CodeGen/TargetSubtargetInfo.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/IRBuilder.h>
+#include <llvm/IR/InstIterator.h>
 #include <llvm/IR/Instructions.h>
+#include <llvm/IR/IntrinsicInst.h>
 #include <llvm/IR/Intrinsics.h>
+#include <llvm/IR/Module.h>
 #include <llvm/Target/TargetMachine.h>
 #if defined(HAVE_TARGET_X86) && LLVM_VERSION_MAJOR >= 10
 #include <llvm/IR/IntrinsicsX86.h>
@@ -697,6 +707,510 @@ bool recombine_horizontal_reductions(llvm::Function &f,
     (void)f;
     (void)tm;
     return false;
+#endif
+}
+
+bool narrow_widened_comparisons(llvm::Function &f, const llvm::LoopInfo &loops,
+        llvm::ScalarEvolution &se) {
+#if LLVM_VERSION_MAJOR >= 17
+    struct Comparison {
+        llvm::ICmpInst *compare;
+        llvm::Value *narrow, *wide;
+        llvm::Instruction *preheader_end;
+    };
+    llvm::SmallVector<Comparison, 4> comparisons;
+    for (llvm::Instruction &i : llvm::instructions(f)) {
+        auto *compare = llvm::dyn_cast<llvm::ICmpInst>(&i);
+        const llvm::Loop *loop = loops.getLoopFor(i.getParent());
+        if (!compare || !compare->isEquality() || !loop || !loop->isInnermost()
+                || !loop->getLoopPreheader()) {
+            continue;
+        }
+        for (unsigned k = 0; k < 2; k++) {
+            auto *extension = llvm::dyn_cast<llvm::CastInst>(compare->getOperand(k));
+            llvm::Value *wide = compare->getOperand(1 - k);
+            if (!extension || !(llvm::isa<llvm::ZExtInst>(extension)
+                        || llvm::isa<llvm::SExtInst>(extension))
+                    || !llvm::isa<llvm::LoadInst>(extension->getOperand(0))
+                    || !extension->getType()->isIntegerTy()
+                    || loop->isLoopInvariant(extension)
+                    || llvm::isa<llvm::Constant>(wide)
+                    || !loop->isLoopInvariant(wide)) {
+                continue;
+            }
+            // The comparison is equivalent if the extension can yield `wide`
+            unsigned bits = extension->getOperand(0)->getType()->getIntegerBitWidth();
+            const llvm::SCEV *value = se.getSCEV(wide);
+            bool fits = llvm::isa<llvm::ZExtInst>(extension)
+                ? se.getUnsignedRangeMax(value).getActiveBits() <= bits
+                : se.getSignedRangeMax(value).getSignificantBits() <= bits
+                    && se.getSignedRangeMin(value).getSignificantBits() <= bits;
+            if (fits) {
+                comparisons.push_back({compare, extension->getOperand(0), wide,
+                    loop->getLoopPreheader()->getTerminator()});
+                break;
+            }
+        }
+    }
+    for (const Comparison &c : comparisons) {
+        llvm::Value *wide = llvm::IRBuilder<>(c.preheader_end).CreateTrunc(
+            c.wide, c.narrow->getType());
+        c.compare->setOperand(0, c.narrow);
+        c.compare->setOperand(1, wide);
+#if LLVM_VERSION_MAJOR >= 20
+        c.compare->setSameSign(false);
+#endif
+    }
+    return !comparisons.empty();
+#else
+    (void)f;
+    (void)loops;
+    (void)se;
+    return false;
+#endif
+}
+
+/*
+Array descriptors read as vectors.
+
+The SLP vectorizer reads neighboring fields of an array descriptor, such as the
+extent and the stride of a dimension, with one vector load. The caller has just
+stored these fields one by one, and a processor cannot forward two stores to one
+load: the load waits until both stores have reached the cache, over 10 cycles,
+which is longer than many small procedures with assumed-shape dummy arguments
+take. Scalar loads are forwarded.
+*/
+void split_descriptor_loads(llvm::Function &f) {
+#if LLVM_VERSION_MAJOR >= 15
+    const unsigned max_fields = 4;
+    auto accesses_descriptor = [](const llvm::Instruction &i) {
+        const llvm::MDNode *tag = i.getMetadata(llvm::LLVMContext::MD_tbaa);
+        if (!tag || tag->getNumOperands() < 2) {
+            return false;
+        }
+        auto *type = llvm::dyn_cast<llvm::MDNode>(tag->getOperand(1));
+        if (!type || type->getNumOperands() == 0) {
+            return false;
+        }
+        auto *name = llvm::dyn_cast<llvm::MDString>(type->getOperand(0));
+        return name && name->getString() == "descriptor";
+    };
+    llvm::SmallVector<llvm::LoadInst *, 8> loads;
+    for (llvm::Instruction &i : llvm::instructions(f)) {
+        auto *load = llvm::dyn_cast<llvm::LoadInst>(&i);
+        if (!load || !load->isSimple() || !accesses_descriptor(*load)) {
+            continue;
+        }
+        auto *type = llvm::dyn_cast<llvm::FixedVectorType>(load->getType());
+        if (type && type->getNumElements() <= max_fields
+                && (type->getElementType()->isIntegerTy(64)
+                    || type->getElementType()->isPointerTy())) {
+            loads.push_back(load);
+        }
+    }
+    const llvm::DataLayout &layout = f.getParent()->getDataLayout();
+    for (llvm::LoadInst *load : loads) {
+        auto *type = llvm::cast<llvm::FixedVectorType>(load->getType());
+        llvm::Type *field_type = type->getElementType();
+        const uint64_t field_size = layout.getTypeStoreSize(field_type);
+        llvm::IRBuilder<> builder(load);
+        llvm::SmallVector<llvm::Value *, max_fields> fields;
+        for (unsigned i = 0; i < type->getNumElements(); i++) {
+            llvm::Value *address = builder.CreateConstInBoundsGEP1_64(
+                field_type, load->getPointerOperand(), i);
+            llvm::LoadInst *field = builder.CreateAlignedLoad(field_type,
+                address, llvm::commonAlignment(load->getAlign(), i * field_size));
+            field->setAAMetadata(load->getAAMetadata());
+            fields.push_back(field);
+        }
+        // Truncated fields may be read as elements of the fields cast to a
+        // vector of smaller integers
+        auto replace_truncations = [&](llvm::BitCastInst *cast) {
+            auto *parts = llvm::dyn_cast<llvm::FixedVectorType>(cast->getType());
+            if (!parts || !parts->getElementType()->isIntegerTy()
+                    || !field_type->isIntegerTy() || !layout.isLittleEndian()
+                    || parts->getNumElements() % fields.size() != 0) {
+                return;
+            }
+            const uint64_t per_field = parts->getNumElements() / fields.size();
+            const uint64_t bits = parts->getScalarSizeInBits();
+            for (llvm::User *user : llvm::make_early_inc_range(cast->users())) {
+                auto *extract = llvm::dyn_cast<llvm::ExtractElementInst>(user);
+                auto *index = extract ? llvm::dyn_cast<llvm::ConstantInt>(
+                    extract->getIndexOperand()) : nullptr;
+                if (!index || index->getZExtValue() >= parts->getNumElements()) {
+                    continue;
+                }
+                const uint64_t part = index->getZExtValue();
+                builder.SetInsertPoint(extract);
+                extract->replaceAllUsesWith(builder.CreateTrunc(builder.CreateLShr(
+                    fields[part / per_field], (part % per_field) * bits),
+                    parts->getElementType()));
+                extract->eraseFromParent();
+            }
+            if (cast->use_empty()) {
+                cast->eraseFromParent();
+            }
+        };
+        for (llvm::User *user : llvm::make_early_inc_range(load->users())) {
+            if (auto *extract = llvm::dyn_cast<llvm::ExtractElementInst>(user)) {
+                auto *index = llvm::dyn_cast<llvm::ConstantInt>(
+                    extract->getIndexOperand());
+                if (index && index->getZExtValue() < fields.size()) {
+                    extract->replaceAllUsesWith(fields[index->getZExtValue()]);
+                    extract->eraseFromParent();
+                }
+            } else if (auto *cast = llvm::dyn_cast<llvm::BitCastInst>(user)) {
+                replace_truncations(cast);
+            } else if (auto *store = llvm::dyn_cast<llvm::StoreInst>(user)) {
+                if (!store->isSimple()) {
+                    continue;
+                }
+                builder.SetInsertPoint(store);
+                for (unsigned i = 0; i < fields.size(); i++) {
+                    llvm::Value *address = builder.CreateConstInBoundsGEP1_64(
+                        field_type, store->getPointerOperand(), i);
+                    builder.CreateAlignedStore(fields[i], address,
+                        llvm::commonAlignment(store->getAlign(), i * field_size))
+                        ->setAAMetadata(store->getAAMetadata());
+                }
+                store->eraseFromParent();
+            }
+        }
+        if (!load->use_empty()) {
+            builder.SetInsertPoint(load);
+            llvm::Value *vector = llvm::PoisonValue::get(type);
+            for (unsigned i = 0; i < fields.size(); i++) {
+                vector = builder.CreateInsertElement(vector, fields[i], i);
+            }
+            load->replaceAllUsesWith(vector);
+        }
+        load->eraseFromParent();
+    }
+#else
+    (void)f;
+#endif
+}
+
+/*
+Short vectors read from dummy arguments.
+
+A procedure such as
+
+    pure function length(x) result(l)
+        real(dp), intent(in) :: x(3)
+        l = sqrt(x(1)**2 + x(2)**2 + x(3)**2)
+    end function
+
+is called with a vector that the caller has just computed element by element.
+The SLP vectorizer reads two of the elements with one load, which waits for the
+stores of the caller like the descriptor loads above. The saved instructions do
+not pay for that. The code generator merges neighboring scalar loads that feed
+a vector, so the loads cannot be split later: SLP must not see them as simple
+loads. They are `unordered` while the vectorizers run, which has no effect on
+the generated code of an aligned scalar load, and simple again afterwards.
+
+Only loads outside of loops qualify, of exactly three elements of an argument:
+SLP can combine only two of them, and a third operation remains. Two or four
+elements fill a vector, and procedures that read more, such as the vertices of
+a cell, gain from SLP.
+*/
+bool protect_short_vector_loads(llvm::Function &f, const llvm::LoopInfo &loops) {
+#if LLVM_VERSION_MAJOR >= 17
+    const size_t n_elements = 3;
+    auto get_argument = [](const llvm::Value *address) -> const llvm::Value * {
+        const llvm::Value *base = llvm::getUnderlyingObject(address);
+        if (llvm::isa<llvm::Argument>(base)) {
+            return base;
+        }
+        // The data of an array that a descriptor in an argument describes
+        auto *data = llvm::dyn_cast<llvm::LoadInst>(base);
+        return data && llvm::isa<llvm::Argument>(
+            llvm::getUnderlyingObject(data->getPointerOperand())) ? base : nullptr;
+    };
+    const llvm::DataLayout &layout = f.getParent()->getDataLayout();
+    llvm::MapVector<const llvm::Value *, llvm::SmallVector<llvm::LoadInst *, 4>> vectors;
+    for (llvm::BasicBlock &block : f) {
+        if (loops.getLoopFor(&block)) {
+            continue;
+        }
+        for (llvm::Instruction &i : block) {
+            auto *load = llvm::dyn_cast<llvm::LoadInst>(&i);
+            if (!load || !load->isSimple() || !(load->getType()->isDoubleTy()
+                    || load->getType()->isFloatTy()) || load->getAlign().value()
+                        < layout.getTypeStoreSize(load->getType())) {
+                continue;
+            }
+            if (const llvm::Value *argument = get_argument(load->getPointerOperand())) {
+                vectors[argument].push_back(load);
+            }
+        }
+    }
+    bool changed = false;
+    for (auto &[argument, loads] : vectors) {
+        // An element may be read on several paths
+        llvm::SmallSet<std::pair<const llvm::Value *, int64_t>, 8> elements;
+        for (llvm::LoadInst *load : loads) {
+            int64_t offset = 0;
+            const llvm::Value *base = llvm::GetPointerBaseWithConstantOffset(
+                load->getPointerOperand(), offset, layout);
+            elements.insert({base, offset});
+        }
+        if (elements.size() != n_elements) {
+            continue;
+        }
+        for (llvm::LoadInst *load : loads) {
+            load->setAtomic(llvm::AtomicOrdering::Unordered);
+        }
+        changed = true;
+    }
+    return changed;
+#else
+    (void)f;
+    (void)loops;
+    return false;
+#endif
+}
+
+void unprotect_short_vector_loads(llvm::Function &f) {
+#if LLVM_VERSION_MAJOR >= 17
+    // LFortran generates no other unordered loads
+    for (llvm::Instruction &i : llvm::instructions(f)) {
+        auto *load = llvm::dyn_cast<llvm::LoadInst>(&i);
+        if (load && load->getOrdering() == llvm::AtomicOrdering::Unordered) {
+            load->setAtomic(llvm::AtomicOrdering::NotAtomic);
+        }
+    }
+#else
+    (void)f;
+#endif
+}
+
+/*
+Accumulated products.
+
+Each iteration of `s = s + a(k)*b(k)` waits for the sum of the previous one,
+so the loop advances by the latency of the operation that takes `s`: an
+addition takes 2 or 3 cycles on current x86 processors, a fused multiply-add
+4. Fusing them makes such a scalar loop up to 1.3 times slower (GCC avoids it
+with -mtune-ctrl=avoid_fma_chains). The product is computed ahead of the sum
+in either case.
+
+The additions of a chain lead from the value of a phi node back to it. With
+fast math the target machine fuses every product, and llvm.arithmetic.fence
+keeps these apart. Nothing is fused without fast math.
+*/
+void separate_accumulated_products(llvm::Function &f,
+        const llvm::TargetMachine &tm) {
+#if LLVM_VERSION_MAJOR >= 13
+    if (f.isDeclaration() || !tm.getTargetTriple().isX86()
+            || tm.Options.AllowFPOpFusion != llvm::FPOpFusion::Fast) {
+        return;
+    }
+    const unsigned max_chain_length = 32;
+    llvm::SmallVector<llvm::BinaryOperator *, 8> additions;
+    auto as_addition = [](llvm::Value *v) -> llvm::BinaryOperator * {
+        auto *op = llvm::dyn_cast<llvm::BinaryOperator>(v);
+        return op && (op->getOpcode() == llvm::Instruction::FAdd
+            || op->getOpcode() == llvm::Instruction::FSub) ? op : nullptr;
+    };
+    auto is_product = [](llvm::Value *v) {
+        auto *op = llvm::dyn_cast<llvm::BinaryOperator>(v);
+        return op && op->getOpcode() == llvm::Instruction::FMul && op->hasOneUse();
+    };
+    for (llvm::BasicBlock &block : f) {
+        for (llvm::PHINode &phi : block.phis()) {
+            if (!phi.getType()->isFloatTy() && !phi.getType()->isDoubleTy()) {
+                continue;
+            }
+            for (llvm::Value *incoming : phi.incoming_values()) {
+                llvm::SmallVector<llvm::BinaryOperator *, 8> chain;
+                llvm::Value *v = incoming;
+                while (v != &phi && chain.size() < max_chain_length) {
+                    llvm::BinaryOperator *addition = as_addition(v);
+                    if (!addition) {
+                        break;
+                    }
+                    chain.push_back(addition);
+                    // The accumulator is the operand that is not a product;
+                    // `x - s` does not accumulate in `s`
+                    v = addition->getOperand(0);
+                    if (addition->getOpcode() == llvm::Instruction::FAdd
+                            && v != &phi && (is_product(v)
+                                || addition->getOperand(1) == &phi)) {
+                        v = addition->getOperand(1);
+                    }
+                }
+                if (v == &phi) {
+                    additions.append(chain.begin(), chain.end());
+                }
+            }
+        }
+    }
+    for (llvm::BinaryOperator *addition : additions) {
+        for (llvm::Use &operand : addition->operands()) {
+            if (is_product(operand.get())) {
+                llvm::IRBuilder<> builder(addition);
+                builder.setFastMathFlags(addition->getFastMathFlags());
+                operand.set(builder.CreateArithmeticFence(operand.get(),
+                    addition->getType()));
+            }
+        }
+    }
+#else
+    (void)f;
+    (void)tm;
+#endif
+}
+
+/*
+MAXVAL of a real array is a loop that updates the accumulator `r` with
+
+    %c = fcmp nsz ogt double %x, %r
+    %s = select i1 %c, double %x, double %r
+
+The vectorizer accepts this only if there are no NaNs, since it cannot know
+that `r` is never one: it starts from a number, and a NaN `x` never replaces
+it. So the elements can be compared in any order, and `nsz`, which the code
+generation sets in these loops only, tells that it does not matter which one
+of several equal elements is the result. In this case `llvm.maximumnum`, which
+ignores a NaN operand, is the same operation, and one that LLVM vectorizes.
+
+On most targets it takes more instructions than the compare and select, because
+either operand may be a NaN. So once the loops are vectorized, the intrinsic is
+replaced by a compare and select again.
+*/
+bool use_extremum_intrinsics(const llvm::LoopInfo &loops) {
+#if LLVM_VERSION_MAJOR >= 21
+    llvm::SmallVector<std::pair<llvm::SelectInst*, llvm::Intrinsic::ID>, 4> updates;
+    for (llvm::Loop *loop : loops.getLoopsInPreorder()) {
+        llvm::BasicBlock *latch = loop->getLoopLatch();
+        llvm::BasicBlock *preheader = loop->getLoopPreheader();
+        if (!latch || !preheader) {
+            continue;
+        }
+        for (llvm::PHINode &r : loop->getHeader()->phis()) {
+            auto *init = llvm::dyn_cast<llvm::ConstantFP>(
+                r.getIncomingValueForBlock(preheader));
+            auto *update = llvm::dyn_cast<llvm::SelectInst>(
+                r.getIncomingValueForBlock(latch));
+            if (!init || init->isNaN() || !update || update->getFalseValue() != &r) {
+                continue;
+            }
+            auto *compare = llvm::dyn_cast<llvm::FCmpInst>(update->getCondition());
+            if (!compare || !compare->hasNoSignedZeros() ||
+                    compare->getOperand(0) != update->getTrueValue() ||
+                    compare->getOperand(1) != &r) {
+                continue;
+            }
+            if (compare->getPredicate() == llvm::CmpInst::FCMP_OGT) {
+                updates.push_back({update, llvm::Intrinsic::maximumnum});
+            } else if (compare->getPredicate() == llvm::CmpInst::FCMP_OLT) {
+                updates.push_back({update, llvm::Intrinsic::minimumnum});
+            }
+        }
+    }
+    for (auto &[update, intrinsic] : updates) {
+        llvm::IRBuilder<> builder(update);
+        llvm::FastMathFlags no_signed_zeros;
+        no_signed_zeros.setNoSignedZeros();
+        builder.setFastMathFlags(no_signed_zeros);
+        update->replaceAllUsesWith(builder.CreateBinaryIntrinsic(intrinsic,
+            update->getTrueValue(), update->getFalseValue()));
+        auto *compare = llvm::cast<llvm::Instruction>(update->getCondition());
+        update->eraseFromParent();
+        if (compare->use_empty()) {
+            // Another use of the accumulator would prevent the vectorization
+            compare->eraseFromParent();
+        }
+    }
+    return !updates.empty();
+#else
+    (void)loops;
+    return false;
+#endif
+}
+
+#if LLVM_VERSION_MAJOR >= 21
+namespace {
+
+bool is_extremum_intrinsic(const llvm::Value *v) {
+    auto *call = llvm::dyn_cast<llvm::IntrinsicInst>(v);
+    return call && call->hasNoSignedZeros() &&
+        (call->getIntrinsicID() == llvm::Intrinsic::maximumnum ||
+            call->getIntrinsicID() == llvm::Intrinsic::minimumnum);
+}
+
+bool is_extremum_of_elements(const llvm::Value *v) {
+    auto *call = llvm::dyn_cast<llvm::IntrinsicInst>(v);
+    return call && (call->getIntrinsicID() == llvm::Intrinsic::vector_reduce_fmax ||
+        call->getIntrinsicID() == llvm::Intrinsic::vector_reduce_fmin);
+}
+
+// Whether `v` is not a NaN if none of the values in `assumed` is.
+bool is_never_nan(llvm::Value *v, llvm::SmallPtrSetImpl<llvm::Value*> &assumed) {
+    if (llvm::isa<llvm::PoisonValue>(v)) {
+        return true;
+    }
+    if (auto *constant = llvm::dyn_cast<llvm::Constant>(v)) {
+        auto *splat = llvm::dyn_cast_or_null<llvm::ConstantFP>(
+            constant->getType()->isVectorTy() ? constant->getSplatValue() : constant);
+        return splat && !splat->isNaN();
+    }
+    if (assumed.contains(v)) {
+        return true;
+    }
+    if (auto *phi = llvm::dyn_cast<llvm::PHINode>(v)) {
+        assumed.insert(phi);
+        return llvm::all_of(phi->incoming_values(), [&](llvm::Value *incoming) {
+            return is_never_nan(incoming, assumed);
+        });
+    }
+    if (is_extremum_intrinsic(v)) {
+        // A NaN operand is ignored. The accumulator is the second operand.
+        return is_never_nan(llvm::cast<llvm::User>(v)->getOperand(1), assumed);
+    }
+    if (is_extremum_of_elements(v)) {
+        return is_never_nan(llvm::cast<llvm::User>(v)->getOperand(0), assumed);
+    }
+    if (auto *extract = llvm::dyn_cast<llvm::ExtractElementInst>(v)) {
+        return is_never_nan(extract->getVectorOperand(), assumed);
+    }
+    if (auto *shuffle = llvm::dyn_cast<llvm::ShuffleVectorInst>(v)) {
+        return is_never_nan(shuffle->getOperand(0), assumed) &&
+            is_never_nan(shuffle->getOperand(1), assumed);
+    }
+    if (auto *insert = llvm::dyn_cast<llvm::InsertElementInst>(v)) {
+        return is_never_nan(insert->getOperand(0), assumed) &&
+            is_never_nan(insert->getOperand(1), assumed);
+    }
+    return false;
+}
+
+} // namespace
+#endif
+
+void expand_extremum_intrinsics(llvm::Function &f) {
+#if LLVM_VERSION_MAJOR >= 21
+    llvm::SmallVector<llvm::IntrinsicInst*, 8> extrema;
+    for (llvm::Instruction &i : llvm::instructions(f)) {
+        llvm::SmallPtrSet<llvm::Value*, 8> assumed;
+        if (is_extremum_intrinsic(&i) && is_never_nan(i.getOperand(1), assumed)) {
+            extrema.push_back(llvm::cast<llvm::IntrinsicInst>(&i));
+        } else if (is_extremum_of_elements(&i) && is_never_nan(i.getOperand(0), assumed)) {
+            i.setHasNoNaNs(true);
+        }
+    }
+    for (llvm::IntrinsicInst *extremum : extrema) {
+        llvm::IRBuilder<> builder(extremum);
+        llvm::Value *x = extremum->getOperand(0), *r = extremum->getOperand(1);
+        bool is_max = extremum->getIntrinsicID() == llvm::Intrinsic::maximumnum;
+        extremum->replaceAllUsesWith(builder.CreateSelect(builder.CreateFCmp(
+            is_max ? llvm::CmpInst::FCMP_OGT : llvm::CmpInst::FCMP_OLT, x, r), x, r));
+        extremum->eraseFromParent();
+    }
+#else
+    (void)f;
 #endif
 }
 

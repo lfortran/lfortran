@@ -25,6 +25,8 @@ DictInsert
 DoConcurrentLoop
 DoLoop
 ErrorStop
+EventPost
+EventWait
 Exit
 ExplicitDeallocate
 Expr
@@ -34,6 +36,7 @@ FileEndfile
 FileInquire
 FileOpen
 FileRead
+FileReadItem
 FileRewind
 FileWrite
 Flush
@@ -58,6 +61,7 @@ ListAppend
 ListClear
 ListInsert
 ListRemove
+NotifyWait
 Nullify
 OMPRegion
 Print

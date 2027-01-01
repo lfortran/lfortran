@@ -5,8 +5,8 @@ target datalayout = "..."
 %string_descriptor = type { i8*, i64 }
 %recursion_01.__lcompilers_frame_sub1.6 = type { i32* }
 
-@__module_recursion_01_n = global i32 0
-@__module_recursion_01_x = global i32 0
+@__module_12_recursion_01_n = global i32 0
+@__module_12_recursion_01_x = global i32 0
 @0 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
 @serialization_info = private unnamed_addr constant [3 x i8] c"I4\00", align 1
 @1 = private unnamed_addr constant [5 x i8] c"%s%s\00", align 1
@@ -16,7 +16,7 @@ target datalayout = "..."
 @string_const = private global %string_descriptor { i8* getelementptr inbounds ([4 x i8], [4 x i8]* @string_const_data, i32 0, i32 0), i64 4 }
 @3 = private unnamed_addr constant [5 x i8] c"%s%s\00", align 1
 
-define void @__module_recursion_01_sub1(i32* %x) {
+define void @__module_12_recursion_01_sub1(i32* %x) {
 .entry:
   %stringFormat_desc = alloca %string_descriptor, align 8
   %0 = call i8* @_lfortran_get_default_allocator()
@@ -25,7 +25,7 @@ define void @__module_recursion_01_sub1(i32* %x) {
   %2 = getelementptr %recursion_01.__lcompilers_frame_sub1.6, %recursion_01.__lcompilers_frame_sub1.6* %__lcompilers_frame, i32 0, i32 0
   store i32* %x, i32** %2, align 8
   %3 = load i32, i32* %x, align 4
-  %4 = load i32, i32* @__module_recursion_01_n, align 4
+  %4 = load i32, i32* @__module_12_recursion_01_n, align 4
   %5 = icmp slt i32 %3, %4
   br i1 %5, label %then, label %else
 
@@ -53,8 +53,8 @@ free_nonnull:                                     ; preds = %then
   br label %free_done
 
 free_done:                                        ; preds = %free_nonnull, %then
-  call void @sub1.__module_recursion_01_sub2(%recursion_01.__lcompilers_frame_sub1.6* %__lcompilers_frame)
-  call void @__module_recursion_01_sub1(i32* %x)
+  call void @sub1.__module_12_recursion_01_sub2(%recursion_01.__lcompilers_frame_sub1.6* %__lcompilers_frame)
+  call void @__module_12_recursion_01_sub1(i32* %x)
   br label %ifcont
 
 else:                                             ; preds = %.entry
@@ -70,7 +70,7 @@ FINALIZE_SYMTABLE_sub1:                           ; preds = %return
   ret void
 }
 
-define internal void @sub1.__module_recursion_01_sub2(%recursion_01.__lcompilers_frame_sub1.6* %__lcompilers_frame) {
+define internal void @sub1.__module_12_recursion_01_sub2(%recursion_01.__lcompilers_frame_sub1.6* %__lcompilers_frame) {
 .entry:
   %stringFormat_desc = alloca %string_descriptor, align 8
   %0 = call i8* @_lfortran_get_default_allocator()
@@ -100,7 +100,7 @@ free_nonnull:                                     ; preds = %.entry
   br label %free_done
 
 free_done:                                        ; preds = %free_nonnull, %.entry
-  call void @__module_recursion_01_sub1(i32* %3)
+  call void @__module_12_recursion_01_sub1(i32* %3)
   br label %return
 
 return:                                           ; preds = %free_done
@@ -121,8 +121,8 @@ declare void @_lfortran_free_alloc(i8*, i8*)
 define i32 @main(i32 %0, i8** %1) {
 .entry:
   call void @_lpython_call_initial_functions(i32 %0, i8** %1)
-  store i32 10, i32* @__module_recursion_01_n, align 4
-  call void @__module_recursion_01_sub1(i32* @__module_recursion_01_x)
+  store i32 10, i32* @__module_12_recursion_01_n, align 4
+  call void @__module_12_recursion_01_sub1(i32* @__module_12_recursion_01_x)
   br label %return
 
 return:                                           ; preds = %.entry

@@ -116,15 +116,16 @@ public:
                     result_type, result_var->m_type_declaration)) {
                 // intent_out_deallocate has already run, so the new
                 // intent(out) dummy gets what it does on entry here.
-                if (ASRUtils::get_FunctionType(x)->m_deftype ==
-                        ASR::deftypeType::Implementation) {
+                // Skip procedures defined elsewhere (interfaces and
+                // separately-compiled module procedures whose defining unit
+                // initializes their body), so stripped bodies stay empty.
+                if (!ASRUtils::is_defined_elsewhere(x)) {
                     apply_intent_out_on_entry(al, x, x.n_args - 1);
                 }
                 return;
             }
             result_var->m_intent = ASR::intentType::InOut;
-            if (ASRUtils::get_FunctionType(x)->m_deftype ==
-                    ASR::deftypeType::Implementation) {
+            if (!ASRUtils::is_defined_elsewhere(x)) {
                 initialize_function_result_on_entry(al, x, result);
             }
         }
@@ -453,13 +454,53 @@ public :
     // from that.
     void replace_ArrayPhysicalCast(ASR::ArrayPhysicalCast_t* x){
         ASR::BaseExprReplacer<AllocateVarBasedOnFuncCall>::replace_ArrayPhysicalCast(x);
-        x->m_old = ASRUtils::extract_physical_type(ASRUtils::expr_type(x->m_arg));
+        if (current_expr && ASRUtils::is_array(ASRUtils::expr_type(x->m_arg))) {
+            ASR::array_physical_typeType actual_old =
+                ASRUtils::extract_physical_type(ASRUtils::expr_type(x->m_arg));
+            if (actual_old != x->m_old ||
+                    ASR::is_a<ASR::ArrayPhysicalCast_t>(*x->m_arg)) {
+                *current_expr = ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(
+                    al_, x->base.base.loc, x->m_arg, actual_old, x->m_new,
+                    x->m_type, x->m_value));
+            }
+        }
     }
 
     void replace_FunctionCall(ASR::FunctionCall_t *x){
         x->m_name = get_resolved_symbol(x->m_name);
         if(x->m_original_name) x->m_original_name = get_resolved_symbol(x->m_original_name);
         ASR::BaseExprReplacer<AllocateVarBasedOnFuncCall>::replace_FunctionCall(x);
+        ASR::Function_t* callee = ASRUtils::get_function(x->m_name);
+        if (callee != nullptr) {
+            ASR::FunctionType_t* ftype = ASRUtils::get_FunctionType(callee);
+            for (size_t i = 0; i < x->n_args && i < ftype->n_arg_types; i++) {
+                ASR::expr_t* arg = x->m_args[i].m_value;
+                if (!arg) continue;
+                ASR::ttype_t* arg_type = ASRUtils::expr_type(arg);
+                ASR::ttype_t* param_type = ftype->m_arg_types[i];
+                if (ASRUtils::is_array(arg_type) && ASRUtils::is_array(param_type)) {
+                    ASR::array_physical_typeType arg_ptype =
+                        ASRUtils::extract_physical_type(arg_type);
+                    ASR::array_physical_typeType param_ptype =
+                        ASRUtils::extract_physical_type(param_type);
+                    if (arg_ptype != param_ptype) {
+                        ASR::ttype_t* target_type = nullptr;
+                        if (param_ptype == ASR::array_physical_typeType::DescriptorArray) {
+                            target_type = ASRUtils::duplicate_type(
+                                al_, arg_type, nullptr, param_ptype, true);
+                        } else {
+                            ASRUtils::ReplaceFunctionParamWithArg r(
+                                al_, x->m_args, x->n_args);
+                            target_type = r.replace_type(param_type);
+                        }
+                        x->m_args[i].m_value = ASRUtils::EXPR(
+                            ASRUtils::make_ArrayPhysicalCast_t_util(
+                                al_, arg->base.loc, arg, arg_ptype, param_ptype,
+                                target_type, nullptr));
+                    }
+                }
+            }
+        }
     }
     void replace_Var(ASR::Var_t *x){
         if (ASR::is_a<ASR::Variable_t>(*x->m_v)) {
@@ -691,6 +732,23 @@ private :
 public :
 
     // Whether `fc` calls a function turned into a subroutine whose result is
+    // an allocatable scalar derived/polymorphic type finalized after the
+    // statement that references it (F2018 7.5.6.3 p5).
+    bool is_call_with_finalizable_allocatable_result(ASR::FunctionCall_t* fc) {
+        ASR::Function_t* func = ASRUtils::get_function(fc->m_name);
+        if (func == nullptr ||
+                Function__TO__ReturnType_MAP_.find(func) ==
+                    Function__TO__ReturnType_MAP_.end()) {
+            return false;
+        }
+        LCOMPILERS_ASSERT(func->n_args > 0);
+        ASR::Variable_t* result = ASRUtils::EXPR2VAR(
+            func->m_args[func->n_args - 1]);
+        return ASRUtils::is_finalizable_allocatable_function_result(fc->m_type,
+            result->m_type_declaration);
+    }
+
+    // Whether `fc` calls a function turned into a subroutine whose result is
     // finalized after the statement that references it (F2018 7.5.6.3 p5).
     bool is_call_with_finalizable_result(ASR::FunctionCall_t* fc) {
         ASR::Function_t* func = ASRUtils::get_function(fc->m_name);
@@ -777,6 +835,21 @@ public :
             pass_result.push_back(al, assign);
             return;
         }
+        if (func && ASRUtils::is_bindc_struct_return_function(func)) {
+            // Hoist expression-position bind(c) struct calls into a local
+            // temporary assignment so downstream passes (e.g. print_struct_type)
+            // evaluate the call once and operate on a variable.
+            ASR::expr_t* result_var = PassUtils::create_var(
+                result_counter++, "return_slot", x->base.base.loc,
+                create_type_for_return_slot_var(x->m_type), al,
+                current_scope, func->m_return_var);
+            ASR::stmt_t* assign = ASRUtils::STMT(ASR::make_Assignment_t(
+                al, x->base.base.loc, result_var,
+                ASRUtils::EXPR((ASR::asr_t*)x), nullptr, false, false, false, false));
+            *current_expr = result_var;
+            pass_result.push_back(al, assign);
+            return;
+        }
         if (PassUtils::is_result_returned_through_argument(x->m_type)) {
 
             // Create variable in current_scope to be holding the return.
@@ -787,8 +860,11 @@ public :
             // Otherwise it reuses the variable, whose previous value is
             // finalized before the call (see finalize_result_argument).
             bool finalizable_result = is_call_with_finalizable_result(x);
+            bool finalizable_allocatable_result = !finalizable_result &&
+                is_call_with_finalizable_allocatable_result(x);
             ASR::expr_t* result_var = nullptr;
-            if (finalizable_result && statement_can_be_block) {
+            if ((finalizable_result || finalizable_allocatable_result) &&
+                    statement_can_be_block) {
                 result_var = create_finalizable_result_var(x);
                 statement_results.push_back(
                     ASR::down_cast<ASR::Var_t>(result_var)->m_v);
@@ -1051,6 +1127,9 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                     case ASR::exprType::ArrayPhysicalCast:
                         e = ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg;
                         break;
+                    case ASR::exprType::BufferCast:
+                        e = ASR::down_cast<ASR::BufferCast_t>(e)->m_arg;
+                        break;
                     case ASR::exprType::Cast: {
                         ASR::Cast_t *c = ASR::down_cast<ASR::Cast_t>(e);
                         if (c->m_kind == ASR::cast_kindType::ClassToStruct ||
@@ -1117,6 +1196,9 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                     case ASR::exprType::ArrayPhysicalCast:
                         e = ASR::down_cast<ASR::ArrayPhysicalCast_t>(e)->m_arg;
                         break;
+                    case ASR::exprType::BufferCast:
+                        e = ASR::down_cast<ASR::BufferCast_t>(e)->m_arg;
+                        break;
                     case ASR::exprType::Cast: {
                         ASR::Cast_t *c = ASR::down_cast<ASR::Cast_t>(e);
                         if (c->m_kind == ASR::cast_kindType::ClassToStruct ||
@@ -1147,6 +1229,9 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                         break;
                     case ASR::exprType::StructInstanceMember:
                         e = ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_v;
+                        break;
+                    case ASR::exprType::BufferCast:
+                        e = ASR::down_cast<ASR::BufferCast_t>(e)->m_arg;
                         break;
                     case ASR::exprType::Cast: {
                         ASR::Cast_t *c = ASR::down_cast<ASR::Cast_t>(e);
@@ -1494,8 +1579,11 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                 ASR::Assignment_t* assignment = ASR::down_cast<ASR::Assignment_t>(&xx);
                 value = assignment->m_value;
                 target = assignment->m_target;
-                use_temp_var_for_return = (ASRUtils::is_pointer(ASRUtils::expr_type(assignment->m_value)) &&
-                                            !ASRUtils::is_pointer(ASRUtils::expr_type(assignment->m_target)));
+                // The value of what a pointer result points to is copied to
+                // the target, also when the target is a pointer: that keeps
+                // its association, so the result is not returned into it.
+                use_temp_var_for_return = ASRUtils::is_pointer(
+                    ASRUtils::expr_type(assignment->m_value));
                 is_pointer_return = use_temp_var_for_return;
                 // An allocatable scalar result is returned through an
                 // allocatable dummy, which a target that is not allocatable
@@ -1535,6 +1623,11 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                 ASR::Associate_t* associate = ASR::down_cast<ASR::Associate_t>(&xx);
                 value = associate->m_value;
                 target = associate->m_target;
+                // The target is associated with what the result points to, so
+                // a temporary for the result is a pointer as well: an
+                // allocatable one would be deallocated, with that object,
+                // when the procedure returns.
+                is_pointer_return = ASRUtils::is_pointer(ASRUtils::expr_type(value));
                 // When the target and function result differ in polymorphism
                 // (class -> type or type -> class), return the result into a
                 // temporary of the function's return type and keep the
@@ -1575,15 +1668,25 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                 current_expr = current_expr_copy;
             }
 
-            ASR::symbol_t* func_sym = ASRUtils::symbol_get_past_external(fc->m_name);
-            if(ASR::is_a<ASR::Function_t>(*func_sym)) {
-                ASR::Function_t* func = ASR::down_cast<ASR::Function_t>(func_sym);
-                ASR::ttype_t* func_type = func->m_function_signature;
-                if(ASR::is_a<ASR::FunctionType_t>(*func_type)){
-                    ASR::FunctionType_t* func_type_type = ASR::down_cast<ASR::FunctionType_t>(func_type);
-                    if (func_type_type->m_abi == ASR::abiType::BindC) {
-                        return false; // Skip transformation for bind(C) functions
+            ASR::Function_t* func = ASRUtils::get_function(fc->m_name);
+            if (func != nullptr) {
+                if (ASRUtils::is_bindc_struct_return_function(func)) {
+                    // Keep direct Assignment/Associate statements intact without
+                    // converting the call to a subroutine or adding a redundant
+                    // temporary, while still replacing nested calls in target.
+                    ASR::expr_t** current_expr_copy = current_expr;
+                    if (ASR::is_a<ASR::Assignment_t>(xx)) {
+                        current_expr = &ASR::down_cast<ASR::Assignment_t>(&xx)->m_target;
+                    } else {
+                        current_expr = &ASR::down_cast<ASR::Associate_t>(&xx)->m_target;
                     }
+                    call_replacer();
+                    current_expr = current_expr_copy;
+                    return true;
+                }
+                ASR::FunctionType_t* func_type_type = ASRUtils::get_FunctionType(func);
+                if (func_type_type->m_abi == ASR::abiType::BindC) {
+                    return false; // Skip transformation for bind(C) functions
                 }
             }
 
@@ -1609,6 +1712,7 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
             }
 
             if (ASR::is_a<ASR::Assignment_t>(xx) &&
+                    !ASR::down_cast<ASR::Assignment_t>(&xx)->m_new_target &&
                     callee_may_access_target(fc, target)) {
                 use_temp_var_for_return = true;
             }
@@ -1702,6 +1806,15 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
                 pass_result.push_back(al, ASRUtils::STMT(
                     ASR::make_ImplicitDeallocate_t(al, target->base.loc,
                     to_be_deallocated.p, to_be_deallocated.size())));
+            }
+            if (!use_temp_var_for_return &&
+                    ASR::is_a<ASR::Assignment_t>(xx) &&
+                    ASR::down_cast<ASR::Assignment_t>(&xx)->m_realloc_lhs &&
+                    ASRUtils::is_allocatable(target) &&
+                    ASRUtils::is_array(ASRUtils::expr_type(target)) &&
+                    !ASRUtils::is_allocatable(value)) {
+                insert_allocate_stmt_for_array(al, target, value, &pass_result,
+                    nullptr, true);
             }
             ASR::call_arg_t result_arg;
             prepare_allocatable_character_result(al, target, value, pass_result);
@@ -1854,20 +1967,23 @@ class ReplaceFunctionCallWithSubroutineCallVisitor:
         }
 
         void visit_Assignment(const ASR::Assignment_t &x) {
-            if(is_function_call_returning_aggregate_type(x.m_value)) {
-                if (x.m_overloaded) {
-                    // User-defined assignment(=) where the RHS is a function
-                    // call returning an aggregate type.  Visit the overloaded
-                    // SubroutineCall so that any FunctionCall nodes in its
-                    // arguments are replaced with SubroutineCall + temp var
-                    // (the function was already converted to a subroutine in
-                    // Phase 1).  Then emit the overloaded call and drop the
-                    // Assignment.
-                    this->visit_stmt(*x.m_overloaded);
+            if (x.m_overloaded) {
+                // User-defined assignment(=): both target and value are
+                // already arguments of x.m_overloaded.  Visit only
+                // x.m_overloaded so that any FunctionCall nodes in its
+                // arguments (e.g. returning an allocatable string, struct,
+                // or array) are converted to SubroutineCall + temp var once,
+                // rather than being duplicated by also visiting x.m_value
+                // and x.m_target.  Then emit the overloaded call and drop
+                // the Assignment.
+                this->visit_stmt(*x.m_overloaded);
+                if (!remove_original_statement) {
                     pass_result.push_back(al, x.m_overloaded);
-                    remove_original_statement = true;
-                    return;
                 }
+                remove_original_statement = true;
+                return;
+            }
+            if(is_function_call_returning_aggregate_type(x.m_value)) {
                 ASR::Assignment_t& xx = const_cast<ASR::Assignment_t&>(x);
                 if (subroutine_call_from_function(x.base.base.loc, (ASR::stmt_t &)xx)) {
                     return;

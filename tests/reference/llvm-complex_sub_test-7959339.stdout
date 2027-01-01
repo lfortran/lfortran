@@ -38,7 +38,7 @@ define i32 @main(i32 %0, i8** %1) {
   %13 = extractvalue %complex_4 %12, 0
   %14 = extractvalue %complex_4 %12, 1
   %15 = fsub float 4.000000e+00, %13
-  %16 = fneg float %14
+  %16 = fsub float 0.000000e+00, %14
   %17 = insertvalue %complex_4 undef, float %15, 0
   %18 = insertvalue %complex_4 %17, float %16, 1
   store %complex_4 %18, %complex_4* %x, align 1
@@ -66,7 +66,7 @@ free_done:                                        ; preds = %free_nonnull, %.ent
   %30 = extractvalue %complex_4 %29, 0
   %31 = extractvalue %complex_4 %29, 1
   %32 = fsub float 2.000000e+00, %30
-  %33 = fneg float %31
+  %33 = fsub float 0.000000e+00, %31
   %34 = insertvalue %complex_4 undef, float %32, 0
   %35 = insertvalue %complex_4 %34, float %33, 1
   store %complex_4 %35, %complex_4* %x, align 1

@@ -31,7 +31,15 @@ public:
         SymbolTable *scope, const Location &loc, diag::Diagnostics &diag,
         const CompilerOptions &compiler_options);
 
+    // 15.7: a WAIT statement in `scope`. It becomes a Flush node, for which
+    // check_definition would name the FLUSH statement.
+    static void check_wait_statement(SymbolTable *scope, const Location &loc,
+        diag::Diagnostics &diag);
+
 private:
+    // The scope of the pure procedure that contains `scope`, or nullptr
+    static SymbolTable *pure_procedure_scope(SymbolTable *scope);
+
     // 15.7: an intent(out) dummy is not polymorphic
     static bool intent_out_not_polymorphic(const ASR::Variable_t &v,
         const std::string &proc_name, diag::Diagnostics &diag);
@@ -54,6 +62,11 @@ private:
     // C1585
     static bool subroutine_dummy_intent_given(const ASR::Function_t &f,
         const ASR::Variable_t &v, diag::Diagnostics &diag);
+
+    // C1599: the local variables in `scope`, that of the procedure or of a
+    // construct in it, and in the constructs nested in it are not saved
+    static bool locals_not_saved(const ASR::Function_t &f,
+        const SymbolTable &scope, diag::Diagnostics &diag);
 
     // C1599: a local variable has no save attribute, also none implied
     static bool local_not_saved(const ASR::Function_t &f,

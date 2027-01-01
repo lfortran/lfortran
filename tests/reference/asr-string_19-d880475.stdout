@@ -838,12 +838,19 @@
                                             6 char_string@char
                                             6 char
                                             [((Var 9 string))]
-                                            (String 1 (FunctionCall
-                                                6 len_string
-                                                9 len@len_string
-                                                [((Var 9 string))]
+                                            (String 1 (IntrinsicElementalFunction
+                                                Max
+                                                [(IntegerConstant 0 (Integer 4) Decimal)
+                                                (FunctionCall
+                                                    6 len_string
+                                                    9 len@len_string
+                                                    [((Var 9 string))]
+                                                    (Integer 4)
+                                                    ()
+                                                    ()
+                                                )]
+                                                0
                                                 (Integer 4)
-                                                ()
                                                 ()
                                             ) ExpressionLength DescriptorString)
                                             ()
@@ -1020,12 +1027,19 @@
                                             ))]
                                             (String 1 (IntrinsicElementalFunction
                                                 Max
-                                                [(StringLen
-                                                    (Var 12 string)
+                                                [(IntegerConstant 0 (Integer 4) Decimal)
+                                                (IntrinsicElementalFunction
+                                                    Max
+                                                    [(StringLen
+                                                        (Var 12 string)
+                                                        (Integer 4)
+                                                        ()
+                                                    )
+                                                    (Var 12 output_length)]
+                                                    0
                                                     (Integer 4)
                                                     ()
-                                                )
-                                                (Var 12 output_length)]
+                                                )]
                                                 0
                                                 (Integer 4)
                                                 ()
@@ -1394,12 +1408,19 @@
                                                     6 char_string@char
                                                     6 char
                                                     [((Var 10 string))]
-                                                    (String 1 (FunctionCall
-                                                        6 len_string
-                                                        10 len@len_string
-                                                        [((Var 10 string))]
+                                                    (String 1 (IntrinsicElementalFunction
+                                                        Max
+                                                        [(IntegerConstant 0 (Integer 4) Decimal)
+                                                        (FunctionCall
+                                                            6 len_string
+                                                            10 len@len_string
+                                                            [((Var 10 string))]
+                                                            (Integer 4)
+                                                            ()
+                                                            ()
+                                                        )]
+                                                        0
                                                         (Integer 4)
-                                                        ()
                                                         ()
                                                     ) ExpressionLength DescriptorString)
                                                     ()
@@ -1412,26 +1433,40 @@
                                                 ))]
                                                 (String 1 (IntrinsicElementalFunction
                                                     Max
-                                                    [(StringLen
-                                                        (FunctionCall
-                                                            6 char_string@char
-                                                            6 char
-                                                            [((Var 10 string))]
-                                                            (String 1 (FunctionCall
-                                                                6 len_string
-                                                                10 len@len_string
+                                                    [(IntegerConstant 0 (Integer 4) Decimal)
+                                                    (IntrinsicElementalFunction
+                                                        Max
+                                                        [(StringLen
+                                                            (FunctionCall
+                                                                6 char_string@char
+                                                                6 char
                                                                 [((Var 10 string))]
-                                                                (Integer 4)
+                                                                (String 1 (IntrinsicElementalFunction
+                                                                    Max
+                                                                    [(IntegerConstant 0 (Integer 4) Decimal)
+                                                                    (FunctionCall
+                                                                        6 len_string
+                                                                        10 len@len_string
+                                                                        [((Var 10 string))]
+                                                                        (Integer 4)
+                                                                        ()
+                                                                        ()
+                                                                    )]
+                                                                    0
+                                                                    (Integer 4)
+                                                                    ()
+                                                                ) ExpressionLength DescriptorString)
                                                                 ()
                                                                 ()
-                                                            ) ExpressionLength DescriptorString)
-                                                            ()
+                                                            )
+                                                            (Integer 4)
                                                             ()
                                                         )
+                                                        (Var 10 output_length)]
+                                                        0
                                                         (Integer 4)
                                                         ()
-                                                    )
-                                                    (Var 10 output_length)]
+                                                    )]
                                                     0
                                                     (Integer 4)
                                                     ()
@@ -1642,12 +1677,19 @@
                                                     6 char_string@char
                                                     6 char
                                                     [((Var 11 string))]
-                                                    (String 1 (FunctionCall
-                                                        6 len_string
-                                                        11 len@len_string
-                                                        [((Var 11 string))]
+                                                    (String 1 (IntrinsicElementalFunction
+                                                        Max
+                                                        [(IntegerConstant 0 (Integer 4) Decimal)
+                                                        (FunctionCall
+                                                            6 len_string
+                                                            11 len@len_string
+                                                            [((Var 11 string))]
+                                                            (Integer 4)
+                                                            ()
+                                                            ()
+                                                        )]
+                                                        0
                                                         (Integer 4)
-                                                        ()
                                                         ()
                                                     ) ExpressionLength DescriptorString)
                                                     ()
@@ -1657,26 +1699,40 @@
                                                 ((Var 11 pad_with))]
                                                 (String 1 (IntrinsicElementalFunction
                                                     Max
-                                                    [(StringLen
-                                                        (FunctionCall
-                                                            6 char_string@char
-                                                            6 char
-                                                            [((Var 11 string))]
-                                                            (String 1 (FunctionCall
-                                                                6 len_string
-                                                                11 len@len_string
+                                                    [(IntegerConstant 0 (Integer 4) Decimal)
+                                                    (IntrinsicElementalFunction
+                                                        Max
+                                                        [(StringLen
+                                                            (FunctionCall
+                                                                6 char_string@char
+                                                                6 char
                                                                 [((Var 11 string))]
-                                                                (Integer 4)
+                                                                (String 1 (IntrinsicElementalFunction
+                                                                    Max
+                                                                    [(IntegerConstant 0 (Integer 4) Decimal)
+                                                                    (FunctionCall
+                                                                        6 len_string
+                                                                        11 len@len_string
+                                                                        [((Var 11 string))]
+                                                                        (Integer 4)
+                                                                        ()
+                                                                        ()
+                                                                    )]
+                                                                    0
+                                                                    (Integer 4)
+                                                                    ()
+                                                                ) ExpressionLength DescriptorString)
                                                                 ()
                                                                 ()
-                                                            ) ExpressionLength DescriptorString)
-                                                            ()
+                                                            )
+                                                            (Integer 4)
                                                             ()
                                                         )
+                                                        (Var 11 output_length)]
+                                                        0
                                                         (Integer 4)
                                                         ()
-                                                    )
-                                                    (Var 11 output_length)]
+                                                    )]
                                                     0
                                                     (Integer 4)
                                                     ()

@@ -1,0 +1,71 @@
+semantic error: the protected statement requires a list of entities
+  --> tests/errors/protected_02.f90:14:5
+   |
+14 |     protected
+   |     ^^^^^^^^^ 
+
+semantic error: `protected` attribute cannot be applied to use-associated symbol 'ext_v'
+  --> tests/errors/protected_02.f90:15:18
+   |
+15 |     protected :: ext_v
+   |                  ^^^^^ 
+
+semantic error: `parameter` attribute conflicts with `protected` attribute
+  --> tests/errors/protected_02.f90:17:18
+   |
+17 |     protected :: p1
+   |                  ^^ 
+
+semantic error: `parameter` attribute conflicts with `protected` attribute
+  --> tests/errors/protected_02.f90:19:5
+   |
+19 |     integer, parameter :: p2 = 2
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: `parameter` attribute conflicts with `protected` attribute
+  --> tests/errors/protected_02.f90:22:5
+   |
+22 |     parameter (p3 = 3)
+   |     ^^^^^^^^^^^^^^^^^^ 
+
+semantic error: `protected` attribute can only be applied to variables
+  --> tests/errors/protected_02.f90:30:18
+   |
+30 |     protected :: t_not_var
+   |                  ^^^^^^^^^ 
+
+semantic error: protected variable 'cmn_v' cannot be in a common block
+  --> tests/errors/protected_02.f90:25:19
+   |
+25 |     common /blk1/ cmn_v
+   |                   ^^^^^ 
+
+semantic error: `protected` attribute can only be applied to declared variables
+  --> tests/errors/protected_02.f90:26:18
+   |
+26 |     protected :: undecl_v
+   |                  ^^^^^^^^ 
+
+semantic error: `protected` attribute is only allowed in specification part of a module
+  --> tests/errors/protected_02.f90:34:9
+   |
+34 |         protected :: arg
+   |         ^^^^^^^^^^^^^^^^ 
+
+semantic error: `protected` attribute is only allowed in specification part of a module
+  --> tests/errors/protected_02.f90:42:5
+   |
+42 |     protected :: local_v
+   |     ^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Variable a is PROTECTED and cannot appear in LHS of assignment
+  --> tests/errors/protected_02.f90:43:5
+   |
+43 |     a = 10
+   |     ^ 
+
+semantic error: Variable c is PROTECTED and cannot appear in LHS of assignment
+  --> tests/errors/protected_02.f90:44:5
+   |
+44 |     c = 20
+   |     ^ 

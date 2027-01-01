@@ -88,31 +88,43 @@ inline ASR::expr_t* gen_test_expr_CaseStmt_Range(Allocator& al, const Location& 
 
 void case_to_if(Allocator& al, const ASR::Select_t& x, ASR::expr_t* a_test, Vec<ASR::stmt_t*>& body) {
     if( x.n_body == 0 ) {
-        body.reserve(al, x.n_default);
-        for( size_t i = 0; i < x.n_default; i++ ) {
-            body.push_back(al, x.m_default[i]);
+        if( x.m_name != nullptr && x.n_default > 0 ) {
+            ASR::expr_t* true_expr = ASRUtils::EXPR(ASR::make_LogicalConstant_t(
+                al, x.base.base.loc, true,
+                ASRUtils::TYPE(ASR::make_Logical_t(al, x.base.base.loc, 4))));
+            body.reserve(al, 1);
+            body.push_back(al, ASRUtils::STMT(ASR::make_If_t(
+                al, x.base.base.loc, x.m_name, true_expr,
+                x.m_default, x.n_default, nullptr, 0)));
+        } else {
+            body.reserve(al, x.n_default);
+            for( size_t i = 0; i < x.n_default; i++ ) {
+                body.push_back(al, x.m_default[i]);
+            }
         }
         return;
     }
     int idx = (int) x.n_body - 1;
+    char* if_name = (idx == 0) ? x.m_name : nullptr;
     ASR::case_stmt_t* case_body = x.m_body[idx];
     ASR::stmt_t* last_if_else = nullptr;
     switch(case_body->type) {
         case ASR::case_stmtType::CaseStmt: {
             ASR::CaseStmt_t* Case_Stmt = (ASR::CaseStmt_t*)(&(case_body->base));
             ASR::expr_t* test_expr = gen_test_expr_CaseStmt(al, x.base.base.loc, Case_Stmt, a_test);
-            last_if_else = ASRUtils::STMT(ASR::make_If_t(al, x.base.base.loc, x.m_name, test_expr, Case_Stmt->m_body, Case_Stmt->n_body, x.m_default, x.n_default));
+            last_if_else = ASRUtils::STMT(ASR::make_If_t(al, x.base.base.loc, if_name, test_expr, Case_Stmt->m_body, Case_Stmt->n_body, x.m_default, x.n_default));
             break;
         }
         case ASR::case_stmtType::CaseStmt_Range: {
             ASR::CaseStmt_Range_t* Case_Stmt = (ASR::CaseStmt_Range_t*)(&(case_body->base));
             ASR::expr_t* test_expr = gen_test_expr_CaseStmt_Range(al, x.base.base.loc, Case_Stmt, a_test);
-            last_if_else = ASRUtils::STMT(ASR::make_If_t(al, x.base.base.loc, x.m_name, test_expr, Case_Stmt->m_body, Case_Stmt->n_body, x.m_default, x.n_default));
+            last_if_else = ASRUtils::STMT(ASR::make_If_t(al, x.base.base.loc, if_name, test_expr, Case_Stmt->m_body, Case_Stmt->n_body, x.m_default, x.n_default));
             break;
         }
     }
 
     for( idx = (int) x.n_body - 2; idx >= 0; idx-- ) {
+        if_name = (idx == 0) ? x.m_name : nullptr;
         ASR::case_stmt_t* case_body = x.m_body[idx];
         ASR::expr_t* test_expr = nullptr;
         ASR::stmt_t** m_body = nullptr;
@@ -136,7 +148,7 @@ void case_to_if(Allocator& al, const ASR::Select_t& x, ASR::expr_t* a_test, Vec<
         Vec<ASR::stmt_t*> if_body_vec;
         if_body_vec.reserve(al, 1);
         if_body_vec.push_back(al, last_if_else);
-        last_if_else = ASRUtils::STMT(ASR::make_If_t(al, x.base.base.loc, x.m_name, test_expr, m_body, n_body, if_body_vec.p, if_body_vec.size()));
+        last_if_else = ASRUtils::STMT(ASR::make_If_t(al, x.base.base.loc, if_name, test_expr, m_body, n_body, if_body_vec.p, if_body_vec.size()));
     }
     body.reserve(al, 1);
     body.push_back(al, last_if_else);

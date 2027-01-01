@@ -1,0 +1,13 @@
+{
+    "basename": "asr-procedure_pointer_interface_mismatch_01-acac298",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/procedure_pointer_interface_mismatch_01.f90",
+    "infile_hash": "746d1e392b9b4e27b53edd8318d89f60b66a3ecb663de79d27f76bcc",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-procedure_pointer_interface_mismatch_01-acac298.stderr",
+    "stderr_hash": "8d994b72fc0b238bbf1164179353e1080955bffff5573da3681facea",
+    "returncode": 1
+}

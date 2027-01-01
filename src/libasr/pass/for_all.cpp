@@ -5,6 +5,7 @@
 #include <libasr/asr_builder.h>
 #include <libasr/asr_verify.h>
 #include <libasr/pass/replace_for_all.h>
+#include <libasr/pass/replace_implied_do_loops.h>
 #include <libasr/pass/stmt_walk_visitor.h>
 
 #include <algorithm>
@@ -30,8 +31,9 @@ namespace LCompilers {
  * may not if every reference to the variable is either exactly the part
  * the same iteration assigns (`a(i) = a(i) + 1`, with subscripts that do
  * not depend on the variable) or a different component of it
- * (`s(i)%x = s(j)%y`), no pointer may alias it (ASSOCIATE names and
- * EQUIVALENCE are pointers too), no other member of its common block is
+ * (`s(i)%x = s(j)%y`), no pointer may alias it (EQUIVALENCE is a pointer
+ * too; ASSOCIATE names are resolved to their selector's underlying variable),
+ * no other member of its common block is
  * read, and no called function can access it by host or use association
  * or through a common block. Otherwise the FORALL is lowered to
  *
@@ -126,31 +128,115 @@ static bool same_designator(ASR::expr_t *x, ASR::expr_t *y) {
     }
 }
 
-// The variable that designator `x` is a part of, and the components
-// selected on the way from it to `x`, from the variable outward.
-static ASR::symbol_t* component_path(ASR::expr_t *x, std::vector<ASR::symbol_t*> &components) {
-    components.clear();
-    while (true) {
+// Whether `var` is a construct entity of an ASSOCIATE construct.
+static bool is_associate_name(const ASR::Variable_t *var) {
+    if (!var || !var->m_parent_symtab) return false;
+    ASR::asr_t *owner = var->m_parent_symtab->asr_owner;
+    return owner && ASR::is_a<ASR::symbol_t>(*owner) &&
+        ASR::is_a<ASR::AssociateBlock_t>(*ASR::down_cast<ASR::symbol_t>(owner));
+}
+
+// The selector expression bound to the associate name `sym` by an Associate
+// statement at the top level of its AssociateBlock, or nullptr if none.
+static ASR::expr_t* get_associate_selector(ASR::symbol_t *sym) {
+    sym = ASRUtils::symbol_get_past_external(sym);
+    if (!sym || !ASR::is_a<ASR::Variable_t>(*sym)) return nullptr;
+    ASR::Variable_t *var = ASR::down_cast<ASR::Variable_t>(sym);
+    if (!ASRUtils::is_pointer(var->m_type) || !is_associate_name(var)) {
+        return nullptr;
+    }
+    ASR::AssociateBlock_t *block = ASR::down_cast<ASR::AssociateBlock_t>(
+        ASR::down_cast<ASR::symbol_t>(var->m_parent_symtab->asr_owner));
+    for (size_t i = 0; i < block->n_body; i++) {
+        if (ASR::is_a<ASR::Associate_t>(*block->m_body[i])) {
+            ASR::Associate_t *assoc = ASR::down_cast<ASR::Associate_t>(block->m_body[i]);
+            if (ASR::is_a<ASR::Var_t>(*assoc->m_target) &&
+                ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(assoc->m_target)->m_v) == sym) {
+                return ASRUtils::get_past_array_physical_cast(assoc->m_value);
+            }
+        }
+    }
+    return nullptr;
+}
+
+// Walks designator `x` (following ASSOCIATE name selectors) to the underlying
+// base Variable symbol, setting `through_pointer` if any genuine pointer
+// variable, pointer component, or unrecognized selector is traversed. If
+// `components` is non-null, fills it with the derived-type component path from
+// the base variable outward.
+static ASR::symbol_t* resolve_designator_base(ASR::expr_t *x,
+        bool &through_pointer, std::vector<ASR::symbol_t*> *components = nullptr) {
+    if (components) components->clear();
+    std::set<ASR::symbol_t*> visited_assocs;
+    while (x) {
+        x = ASRUtils::get_past_array_physical_cast(x);
         switch (x->type) {
-            case ASR::exprType::Var:
-                std::reverse(components.begin(), components.end());
-                return ASRUtils::symbol_get_past_external(ASR::down_cast<ASR::Var_t>(x)->m_v);
+            case ASR::exprType::Var: {
+                ASR::symbol_t *sym = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::Var_t>(x)->m_v);
+                if (!sym || !ASR::is_a<ASR::Variable_t>(*sym)) {
+                    through_pointer = true;
+                    return nullptr;
+                }
+                if (ASR::expr_t *selector = get_associate_selector(sym)) {
+                    if (!visited_assocs.insert(sym).second) {
+                        through_pointer = true;
+                        return nullptr;
+                    }
+                    x = selector;
+                    break;
+                }
+                through_pointer = through_pointer ||
+                    ASRUtils::is_pointer(ASRUtils::symbol_type(sym));
+                if (components) std::reverse(components->begin(), components->end());
+                return sym;
+            }
             case ASR::exprType::ArrayItem:
                 x = ASR::down_cast<ASR::ArrayItem_t>(x)->m_v;
                 break;
             case ASR::exprType::ArraySection:
                 x = ASR::down_cast<ASR::ArraySection_t>(x)->m_v;
                 break;
+            case ASR::exprType::StringItem:
+                x = ASR::down_cast<ASR::StringItem_t>(x)->m_arg;
+                break;
+            case ASR::exprType::StringSection:
+                x = ASR::down_cast<ASR::StringSection_t>(x)->m_arg;
+                break;
+            case ASR::exprType::ComplexRe:
+                x = ASR::down_cast<ASR::ComplexRe_t>(x)->m_arg;
+                break;
+            case ASR::exprType::ComplexIm:
+                x = ASR::down_cast<ASR::ComplexIm_t>(x)->m_arg;
+                break;
             case ASR::exprType::StructInstanceMember: {
-                ASR::StructInstanceMember_t *m = ASR::down_cast<ASR::StructInstanceMember_t>(x);
-                components.push_back(ASRUtils::symbol_get_past_external(m->m_m));
+                ASR::StructInstanceMember_t *m =
+                    ASR::down_cast<ASR::StructInstanceMember_t>(x);
+                through_pointer = through_pointer ||
+                    ASRUtils::is_pointer(ASRUtils::symbol_type(m->m_m));
+                if (components) {
+                    components->push_back(ASRUtils::symbol_get_past_external(m->m_m));
+                }
                 x = m->m_v;
                 break;
             }
             default:
+                through_pointer = true;
                 return nullptr;
         }
     }
+    through_pointer = true;
+    return nullptr;
+}
+
+// The variable that designator `x` is a part of, and the components
+// selected on the way from it to `x`, from the variable outward. Returns
+// nullptr if a genuine pointer or unrecognized selector is traversed.
+static ASR::symbol_t* component_path(ASR::expr_t *x, std::vector<ASR::symbol_t*> &components) {
+    bool through_pointer = false;
+    ASR::symbol_t *base = resolve_designator_base(x, through_pointer, &components);
+    return through_pointer ? nullptr : base;
 }
 
 // Collects what an expression reads that the assignment could overwrite.
@@ -176,13 +262,32 @@ public:
 
     void visit_Var(const ASR::Var_t &x) {
         ASR::symbol_t *sym = ASRUtils::symbol_get_past_external(x.m_v);
-        symbols.insert(sym);
         if (sym && ASR::is_a<ASR::Variable_t>(*sym)) {
+            if (ASR::expr_t *selector = get_associate_selector(sym)) {
+                bool through_pointer = false;
+                std::vector<ASR::symbol_t*> components;
+                ASR::symbol_t *base = resolve_designator_base(
+                    selector, through_pointer, &components);
+                has_pointer = has_pointer || through_pointer;
+                if (base && ASR::is_a<ASR::Variable_t>(*base)) {
+                    if (!through_pointer && is_other_component_path(base, components)) {
+                        return;
+                    }
+                    symbols.insert(base);
+                    has_target = has_target ||
+                        ASR::down_cast<ASR::Variable_t>(base)->m_target_attr;
+                }
+                return;
+            }
+            symbols.insert(sym);
             ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(sym);
             has_pointer = has_pointer || ASRUtils::is_pointer(v->m_type);
             has_target = has_target || v->m_target_attr;
-        } else if (sym && ASR::is_a<ASR::Function_t>(*sym)) {
-            has_procedure_argument = true;
+        } else {
+            symbols.insert(sym);
+            if (sym && ASR::is_a<ASR::Function_t>(*sym)) {
+                has_procedure_argument = true;
+            }
         }
     }
 
@@ -196,16 +301,23 @@ public:
         ASR::BaseWalkVisitor<ForAllReferenceVisitor>::visit_ArraySection(x);
     }
 
-    // Whether `x` is a part of `own_base` in another component than the
-    // assigned one, so that it cannot overlap any assigned part.
-    bool is_other_component(const ASR::expr_t &x) {
-        if (!own_base) return false;
-        std::vector<ASR::symbol_t*> components;
-        if (component_path(const_cast<ASR::expr_t*>(&x), components) != own_base) return false;
+    // Whether `(base, components)` is a part of `own_base` in another
+    // component than the assigned one, so that it cannot overlap any
+    // assigned part.
+    bool is_other_component_path(ASR::symbol_t *base,
+            const std::vector<ASR::symbol_t*> &components) const {
+        if (!own_base || base != own_base) return false;
         for (size_t d = 0; d < components.size() && d < own_components.size(); d++) {
             if (components[d] != own_components[d]) return true;
         }
         return false;
+    }
+
+    bool is_other_component(const ASR::expr_t &x) {
+        if (!own_base) return false;
+        std::vector<ASR::symbol_t*> components;
+        ASR::symbol_t *base = component_path(const_cast<ASR::expr_t*>(&x), components);
+        return is_other_component_path(base, components);
     }
 
     void visit_StructInstanceMember(const ASR::StructInstanceMember_t &x) {
@@ -323,46 +435,17 @@ public:
 class ForAllVisitor : public ASR::StatementWalkVisitor<ForAllVisitor>
 {
 public:
-    ForAllVisitor(Allocator &al) : StatementWalkVisitor(al) {
+    const PassOptions &pass_options;
+    int constructor_counter = 0;
+
+    ForAllVisitor(Allocator &al, const PassOptions &pass_options) :
+        StatementWalkVisitor(al), pass_options(pass_options) {
     }
 
     // The variable whose elements an assignment target designates, and
-    // whether a pointer is followed to reach them.
+    // whether a genuine pointer is followed to reach them.
     static ASR::symbol_t* target_base(ASR::expr_t *target, bool &through_pointer) {
-        while (true) {
-            switch (target->type) {
-                case ASR::exprType::Var: {
-                    ASR::symbol_t *sym = ASRUtils::symbol_get_past_external(
-                        ASR::down_cast<ASR::Var_t>(target)->m_v);
-                    if (!sym || !ASR::is_a<ASR::Variable_t>(*sym)) return nullptr;
-                    through_pointer = through_pointer ||
-                        ASRUtils::is_pointer(ASRUtils::symbol_type(sym));
-                    return sym;
-                }
-                case ASR::exprType::ArrayItem:
-                    target = ASR::down_cast<ASR::ArrayItem_t>(target)->m_v;
-                    break;
-                case ASR::exprType::ArraySection:
-                    target = ASR::down_cast<ASR::ArraySection_t>(target)->m_v;
-                    break;
-                case ASR::exprType::StringItem:
-                    target = ASR::down_cast<ASR::StringItem_t>(target)->m_arg;
-                    break;
-                case ASR::exprType::StringSection:
-                    target = ASR::down_cast<ASR::StringSection_t>(target)->m_arg;
-                    break;
-                case ASR::exprType::StructInstanceMember: {
-                    ASR::StructInstanceMember_t *m =
-                        ASR::down_cast<ASR::StructInstanceMember_t>(target);
-                    through_pointer = through_pointer ||
-                        ASRUtils::is_pointer(ASRUtils::symbol_type(m->m_m));
-                    target = m->m_v;
-                    break;
-                }
-                default:
-                    return nullptr;
-            }
-        }
+        return resolve_designator_base(target, through_pointer);
     }
 
     // Element types that a temporary array can hold.
@@ -475,10 +558,11 @@ public:
     }
 
     // Whether the reads collected in `v` may observe an assignment to
-    // `base` in another iteration. Pointers also implement ASSOCIATE names
-    // and EQUIVALENCE, which alias variables without the TARGET attribute,
-    // so any pointer read, or any variable read through a pointer, may
-    // alias the variable. So may another member of a common block.
+    // `base` in another iteration. Pointers also implement EQUIVALENCE,
+    // which aliases variables without the TARGET attribute, so any genuine
+    // pointer read, or any variable read through a pointer, may alias the
+    // variable (ASSOCIATE names are resolved to their selector's base
+    // variable). So may another member of a common block.
     static bool reads_may_observe(ASR::Variable_t *base, bool through_pointer,
             const ForAllReferenceVisitor &v, const std::set<ASR::symbol_t*> &index_syms) {
         if (v.symbols.count(&base->base)) return true;
@@ -623,11 +707,17 @@ public:
         ASRUtils::ASRBuilder b(al, loc);
         ASRUtils::ExprStmtDuplicator dup(al);
         ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, index_kind));
+        // The scope of the temporary arrays. Automatic arrays are declared in a
+        // BLOCK, which is entered when their extents are known.
+        bool automatic = pass_options.forall_automatic_arrays;
+        SymbolTable *array_scope = automatic
+            ? al.make_new<SymbolTable>(current_scope) : current_scope;
         auto new_variable = [&](const std::string &hint, ASR::ttype_t *type,
                 ASR::expr_t *type_source) -> ASR::symbol_t* {
-            std::string name = current_scope->get_unique_name("__libasr_forall_" + hint);
+            SymbolTable *scope = ASRUtils::is_array(type) ? array_scope : current_scope;
+            std::string name = scope->get_unique_name("libasr_forall_" + hint);
             ASR::expr_t *v = PassUtils::create_auxiliary_variable(loc, name, al,
-                current_scope, type, ASR::intentType::Local, nullptr, type_source);
+                scope, type, ASR::intentType::Local, nullptr, type_source);
             return ASR::down_cast<ASR::Var_t>(v)->m_v;
         };
         auto allocatable_array = [&](ASR::ttype_t *type, size_t n_dims) -> ASR::ttype_t* {
@@ -751,6 +841,7 @@ public:
             }
         }
         result.push_back(al, index_loops(count_body));
+        size_t n_count = result.size();
 
         auto allocate = [&](ASR::symbol_t *array, const std::vector<ASR::symbol_t*> &leading,
                 ASR::expr_t *len_expr) {
@@ -760,6 +851,23 @@ public:
                 dims.push_back(al, b.set_dim(b.i_t(1, int_type), b.Var(e)));
             }
             dims.push_back(al, b.set_dim(b.i_t(1, int_type), b.Var(count)));
+            if (automatic) {
+                ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(array);
+                ASR::ttype_t *type = ASRUtils::type_get_past_array(
+                    ASRUtils::type_get_past_allocatable(v->m_type));
+                if (len_expr) {
+                    type = ASRUtils::TYPE(ASR::make_String_t(al, loc, 1, len_expr,
+                        ASR::string_length_kindType::ExpressionLength,
+                        ASR::down_cast<ASR::String_t>(type)->m_physical_type));
+                }
+                v->m_type = ASRUtils::make_Array_t_util(al, loc, type, dims.p, dims.size());
+                SetChar dependencies;
+                dependencies.reserve(al, 1);
+                ASRUtils::collect_variable_dependencies(al, dependencies, v->m_type);
+                v->m_dependencies = dependencies.p;
+                v->n_dependencies = dependencies.size();
+                return;
+            }
             result.push_back(al, b.Allocate(b.Var(array), dims.p, dims.size(), len_expr));
             deallocate_args.push_back(al, b.Var(array));
         };
@@ -780,8 +888,9 @@ public:
         for (auto &level : levels) {
             if (!level.first) continue;
             ASR::expr_t *v = level.first->m_v;
-            ASR::symbol_t *idx = new_variable("index",
-                allocatable_array(ASRUtils::expr_type(v), 1), nullptr);
+            // A shared index of an OpenMP region is a pointer.
+            ASR::symbol_t *idx = new_variable("index", allocatable_array(
+                ASRUtils::type_get_past_allocatable_pointer(ASRUtils::expr_type(v)), 1), nullptr);
             allocate(idx, {}, nullptr);
             evaluate_body.push_back(b.Assignment(element(idx, position), dup.duplicate_expr(v)));
             indices.push_back({v, idx});
@@ -798,7 +907,8 @@ public:
         for (size_t j = 0; j < target_subscripts.size(); j++) {
             if (!stored_subscripts[j]) continue;
             ASR::expr_t **slot = target_subscripts[j];
-            ASR::ttype_t *slot_type = ASRUtils::expr_type(*slot);
+            ASR::ttype_t *slot_type = ASRUtils::type_get_past_allocatable_pointer(
+                ASRUtils::expr_type(*slot));
             if (!subscript_extents[j]) {
                 ASR::symbol_t *sub = new_variable("subscript",
                     allocatable_array(slot_type, 1), nullptr);
@@ -875,13 +985,35 @@ public:
             asgn->base.base.loc, target, stored_value, call, asgn->m_realloc_lhs, false)));
         result.push_back(al, b.DoLoop(b.Var(position), b.i_t(1, int_type), b.Var(count),
             assign_body));
-        result.push_back(al, b.Deallocate(deallocate_args));
+        if (automatic) {
+            Vec<ASR::stmt_t*> body;
+            body.reserve(al, result.size());
+            for (size_t i = n_count; i < result.size(); i++) body.push_back(al, result[i]);
+            result.n = n_count;
+            std::string name = current_scope->get_unique_name("libasr_forall_block");
+            ASR::symbol_t *block = ASR::down_cast<ASR::symbol_t>(ASR::make_Block_t(al, loc,
+                array_scope, s2c(al, name), body.p, body.n));
+            current_scope->add_symbol(name, block);
+            result.push_back(al, ASRUtils::STMT(ASR::make_BlockCall_t(al, loc, -1, block)));
+        } else {
+            result.push_back(al, b.Deallocate(deallocate_args));
+        }
         pass_result = result;
         return true;
     }
 
     void visit_ForAllSingle(const ASR::ForAllSingle_t &x) {
-        if (lower_with_temporary(x)) return;
+        if (!lower_with_temporary(x)) {
+            lower_to_do_concurrent(x);
+        }
+        if (pass_options.forall_keep_constructors) return;
+        // The implied_do_loops pass skips an array constructor that depends
+        // on a FORALL index. Now it is in a loop, where the index is defined.
+        replace_implied_do_loops(al, current_scope, pass_result, "_forall",
+            constructor_counter, pass_options);
+    }
+
+    void lower_to_do_concurrent(const ASR::ForAllSingle_t &x) {
         Location loc = x.base.base.loc;
         Vec<ASR::do_loop_head_t> heads;
         heads.reserve(al, 4);
@@ -896,6 +1028,8 @@ public:
         Vec<ASR::stmt_t*> body;
         body.reserve(al, 1);
         body.push_back(al, inner);
+        // A masked construct can contain another FORALL.
+        transform_stmts(body.p, body.n);
         ASR::stmt_t *stmt = ASRUtils::STMT(
             ASRUtils::make_DoConcurrentLoop_t_util(al, loc, heads.p, heads.n, nullptr, 0,
                 nullptr, 0, nullptr, 0, body.p, body.size())
@@ -908,8 +1042,8 @@ public:
 };
 
 void pass_replace_for_all(Allocator &al, ASR::TranslationUnit_t &unit,
-                         const LCompilers::PassOptions& /*pass_options*/) {
-    ForAllVisitor v(al);
+                         const LCompilers::PassOptions& pass_options) {
+    ForAllVisitor v(al, pass_options);
     v.visit_TranslationUnit(unit);
 }
 

@@ -1,0 +1,35 @@
+semantic error: The clause variable `j` is not declared or not a variable
+ --> tests/errors/openmp_implicit_none_01.f90:9:1
+  |
+9 | !$omp parallel private(j)
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Variable 'j' is not declared
+  --> tests/errors/openmp_implicit_none_01.f90:10:5
+   |
+10 |     j = 1
+   |     ^ 'j' is undeclared
+
+semantic error: the flush list item `x` is not a declared variable
+  --> tests/errors/openmp_implicit_none_01.f90:16:1
+   |
+16 | !$omp flush(x)
+   | ^^^^^^^^^^^^^^ 
+
+semantic error: The clause variable `sub` is not declared or not a variable
+  --> tests/errors/openmp_implicit_none_01.f90:20:1
+   |
+20 | !$omp parallel private(sub)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: The clause variable `123` is not declared or not a variable
+  --> tests/errors/openmp_implicit_none_01.f90:28:1
+   |
+28 | !$omp parallel private(123)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: The clause variable `a` is not declared or not a variable
+  --> tests/errors/openmp_implicit_none_01.f90:33:1
+   |
+33 | !$omp target map(to: a(1:4))
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 

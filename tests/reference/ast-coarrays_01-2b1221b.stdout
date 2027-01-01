@@ -650,7 +650,8 @@
                 until_count
                 status
             )
-            (AttrErrmsg
+            (AttrEventWaitKwArg
+                errmsg
                 status
             )]
             ()

@@ -1,0 +1,5 @@
+semantic error: assignment to a coindexed object in a `where` construct is not supported yet
+ --> tests/errors/coarray_where_01.f90:7:18
+  |
+7 |     where (mask) x(:)[2] = 0
+  |                  ^^^^^^^ 

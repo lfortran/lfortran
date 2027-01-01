@@ -7,16 +7,16 @@
             points:
                 (Module
                     (SymbolTable
-                        9
+                        12
                         {
                             point:
                                 (Struct
                                     (SymbolTable
-                                        10
+                                        13
                                         {
                                             x:
                                                 (Variable
-                                                    10
+                                                    13
                                                     x
                                                     []
                                                     Local
@@ -42,7 +42,7 @@
                                                 ),
                                             y:
                                                 (Variable
-                                                    10
+                                                    13
                                                     y
                                                     []
                                                     Local
@@ -93,333 +93,6 @@
                             point_dist_func:
                                 (Function
                                     (SymbolTable
-                                        11
-                                        {
-                                            a:
-                                                (Variable
-                                                    11
-                                                    a
-                                                    []
-                                                    In
-                                                    ()
-                                                    ()
-                                                    Default
-                                                    (StructType
-                                                        [(Real 4)
-                                                        (Real 4)]
-                                                        []
-                                                        .true.
-                                                        .false.
-                                                    )
-                                                    9 point
-                                                    Source
-                                                    Public
-                                                    Required
-                                                    .false.
-                                                    .false.
-                                                    .false.
-                                                    ()
-                                                    .false.
-                                                    .false.
-                                                    .false.
-                                                    NotMethod
-                                                    ()
-                                                    []
-                                                    ()
-                                                ),
-                                            b:
-                                                (Variable
-                                                    11
-                                                    b
-                                                    []
-                                                    In
-                                                    ()
-                                                    ()
-                                                    Default
-                                                    (StructType
-                                                        [(Real 4)
-                                                        (Real 4)]
-                                                        []
-                                                        .true.
-                                                        .false.
-                                                    )
-                                                    9 point
-                                                    Source
-                                                    Public
-                                                    Required
-                                                    .false.
-                                                    .false.
-                                                    .false.
-                                                    ()
-                                                    .false.
-                                                    .false.
-                                                    .false.
-                                                    NotMethod
-                                                    ()
-                                                    []
-                                                    ()
-                                                ),
-                                            distance:
-                                                (Variable
-                                                    11
-                                                    distance
-                                                    []
-                                                    ReturnVar
-                                                    ()
-                                                    ()
-                                                    Default
-                                                    (Real 4)
-                                                    ()
-                                                    Source
-                                                    Public
-                                                    Required
-                                                    .false.
-                                                    .false.
-                                                    .false.
-                                                    ()
-                                                    .false.
-                                                    .false.
-                                                    .false.
-                                                    NotMethod
-                                                    ()
-                                                    []
-                                                    ()
-                                                )
-                                        })
-                                    point_dist_func
-                                    (FunctionType
-                                        [(StructType
-                                            [(Real 4)
-                                            (Real 4)]
-                                            []
-                                            .true.
-                                            .false.
-                                        )
-                                        (StructType
-                                            [(Real 4)
-                                            (Real 4)]
-                                            []
-                                            .true.
-                                            .false.
-                                        )]
-                                        (Real 4)
-                                        Source
-                                        Interface
-                                        ()
-                                        .false.
-                                        .false.
-                                        .true.
-                                        .false.
-                                        .false.
-                                        []
-                                        .false.
-                                        Host
-                                    )
-                                    []
-                                    [(Var 11 a)
-                                    (Var 11 b)]
-                                    []
-                                    (Var 11 distance)
-                                    Public
-                                    .false.
-                                    .false.
-                                    ()
-                                ),
-                            point_dist_subrout:
-                                (Function
-                                    (SymbolTable
-                                        12
-                                        {
-                                            a:
-                                                (Variable
-                                                    12
-                                                    a
-                                                    []
-                                                    In
-                                                    ()
-                                                    ()
-                                                    Default
-                                                    (StructType
-                                                        [(Real 4)
-                                                        (Real 4)]
-                                                        []
-                                                        .true.
-                                                        .false.
-                                                    )
-                                                    9 point
-                                                    Source
-                                                    Public
-                                                    Required
-                                                    .false.
-                                                    .false.
-                                                    .false.
-                                                    ()
-                                                    .false.
-                                                    .false.
-                                                    .false.
-                                                    NotMethod
-                                                    ()
-                                                    []
-                                                    ()
-                                                ),
-                                            b:
-                                                (Variable
-                                                    12
-                                                    b
-                                                    []
-                                                    In
-                                                    ()
-                                                    ()
-                                                    Default
-                                                    (StructType
-                                                        [(Real 4)
-                                                        (Real 4)]
-                                                        []
-                                                        .true.
-                                                        .false.
-                                                    )
-                                                    9 point
-                                                    Source
-                                                    Public
-                                                    Required
-                                                    .false.
-                                                    .false.
-                                                    .false.
-                                                    ()
-                                                    .false.
-                                                    .false.
-                                                    .false.
-                                                    NotMethod
-                                                    ()
-                                                    []
-                                                    ()
-                                                ),
-                                            distance:
-                                                (Variable
-                                                    12
-                                                    distance
-                                                    []
-                                                    Out
-                                                    ()
-                                                    ()
-                                                    Default
-                                                    (Real 4)
-                                                    ()
-                                                    Source
-                                                    Public
-                                                    Required
-                                                    .false.
-                                                    .false.
-                                                    .false.
-                                                    ()
-                                                    .false.
-                                                    .false.
-                                                    .false.
-                                                    NotMethod
-                                                    ()
-                                                    []
-                                                    ()
-                                                )
-                                        })
-                                    point_dist_subrout
-                                    (FunctionType
-                                        [(StructType
-                                            [(Real 4)
-                                            (Real 4)]
-                                            []
-                                            .true.
-                                            .false.
-                                        )
-                                        (StructType
-                                            [(Real 4)
-                                            (Real 4)]
-                                            []
-                                            .true.
-                                            .false.
-                                        )
-                                        (Real 4)]
-                                        ()
-                                        Source
-                                        Interface
-                                        ()
-                                        .false.
-                                        .false.
-                                        .true.
-                                        .false.
-                                        .false.
-                                        []
-                                        .false.
-                                        Host
-                                    )
-                                    []
-                                    [(Var 12 a)
-                                    (Var 12 b)
-                                    (Var 12 distance)]
-                                    []
-                                    ()
-                                    Public
-                                    .false.
-                                    .false.
-                                    ()
-                                ),
-                            rkind:
-                                (ExternalSymbol
-                                    9
-                                    rkind
-                                    4 real32
-                                    lfortran_intrinsic_iso_fortran_env
-                                    []
-                                    real32
-                                    Public
-                                )
-                        })
-                    points
-                    ()
-                    [stdlib_kinds_submodule_02]
-                    .false.
-                    .false.
-                    .true.
-                    .false.
-                    ()
-                ),
-            points_a:
-                (Module
-                    (SymbolTable
-                        13
-                        {
-                            1_point_x:
-                                (ExternalSymbol
-                                    13
-                                    1_point_x
-                                    10 x
-                                    points
-                                    [point]
-                                    x
-                                    Private
-                                ),
-                            1_point_y:
-                                (ExternalSymbol
-                                    13
-                                    1_point_y
-                                    10 y
-                                    points
-                                    [point]
-                                    y
-                                    Private
-                                ),
-                            point:
-                                (ExternalSymbol
-                                    13
-                                    point
-                                    9 point
-                                    points
-                                    []
-                                    point
-                                    Public
-                                ),
-                            point_dist_func:
-                                (Function
-                                    (SymbolTable
                                         14
                                         {
                                             a:
@@ -438,7 +111,7 @@
                                                         .true.
                                                         .false.
                                                     )
-                                                    13 point
+                                                    12 point
                                                     Source
                                                     Public
                                                     Required
@@ -470,7 +143,7 @@
                                                         .true.
                                                         .false.
                                                     )
-                                                    13 point
+                                                    12 point
                                                     Source
                                                     Public
                                                     Required
@@ -531,7 +204,7 @@
                                         )]
                                         (Real 4)
                                         Source
-                                        Implementation
+                                        Interface
                                         ()
                                         .false.
                                         .false.
@@ -545,75 +218,11 @@
                                     []
                                     [(Var 14 a)
                                     (Var 14 b)]
-                                    [(Assignment
-                                        (Var 14 distance)
-                                        (IntrinsicElementalFunction
-                                            Sqrt
-                                            [(RealBinOp
-                                                (RealBinOp
-                                                    (RealBinOp
-                                                        (StructInstanceMember
-                                                            (Var 14 a)
-                                                            13 1_point_x
-                                                            (Real 4)
-                                                            ()
-                                                        )
-                                                        Sub
-                                                        (StructInstanceMember
-                                                            (Var 14 b)
-                                                            13 1_point_x
-                                                            (Real 4)
-                                                            ()
-                                                        )
-                                                        (Real 4)
-                                                        ()
-                                                    )
-                                                    Pow
-                                                    (IntegerConstant 2 (Integer 4) Decimal)
-                                                    (Real 4)
-                                                    ()
-                                                )
-                                                Add
-                                                (RealBinOp
-                                                    (RealBinOp
-                                                        (StructInstanceMember
-                                                            (Var 14 a)
-                                                            13 1_point_y
-                                                            (Real 4)
-                                                            ()
-                                                        )
-                                                        Sub
-                                                        (StructInstanceMember
-                                                            (Var 14 b)
-                                                            13 1_point_y
-                                                            (Real 4)
-                                                            ()
-                                                        )
-                                                        (Real 4)
-                                                        ()
-                                                    )
-                                                    Pow
-                                                    (IntegerConstant 2 (Integer 4) Decimal)
-                                                    (Real 4)
-                                                    ()
-                                                )
-                                                (Real 4)
-                                                ()
-                                            )]
-                                            0
-                                            (Real 4)
-                                            ()
-                                        )
-                                        ()
-                                        .false.
-                                        .false.
-                                        .false.
-                                        .false.
-                                    )]
+                                    []
                                     (Var 14 distance)
                                     Public
-                                    .true.
-                                    .true.
+                                    .false.
+                                    .false.
                                     ()
                                 ),
                             point_dist_subrout:
@@ -637,7 +246,7 @@
                                                         .true.
                                                         .false.
                                                     )
-                                                    13 point
+                                                    12 point
                                                     Source
                                                     Public
                                                     Required
@@ -669,7 +278,7 @@
                                                         .true.
                                                         .false.
                                                     )
-                                                    13 point
+                                                    12 point
                                                     Source
                                                     Public
                                                     Required
@@ -731,7 +340,7 @@
                                         (Real 4)]
                                         ()
                                         Source
-                                        Implementation
+                                        Interface
                                         ()
                                         .false.
                                         .false.
@@ -746,23 +355,213 @@
                                     [(Var 15 a)
                                     (Var 15 b)
                                     (Var 15 distance)]
+                                    []
+                                    ()
+                                    Public
+                                    .false.
+                                    .false.
+                                    ()
+                                ),
+                            rkind:
+                                (ExternalSymbol
+                                    12
+                                    rkind
+                                    4 real32
+                                    lfortran_intrinsic_iso_fortran_env
+                                    []
+                                    real32
+                                    Public
+                                )
+                        })
+                    points
+                    ()
+                    [stdlib_kinds_submodule_02]
+                    .false.
+                    .false.
+                    .true.
+                    .false.
+                    ()
+                ),
+            points@points_a:
+                (Module
+                    (SymbolTable
+                        16
+                        {
+                            1_point_x:
+                                (ExternalSymbol
+                                    16
+                                    1_point_x
+                                    13 x
+                                    points
+                                    [point]
+                                    x
+                                    Private
+                                ),
+                            1_point_y:
+                                (ExternalSymbol
+                                    16
+                                    1_point_y
+                                    13 y
+                                    points
+                                    [point]
+                                    y
+                                    Private
+                                ),
+                            point:
+                                (ExternalSymbol
+                                    16
+                                    point
+                                    12 point
+                                    points
+                                    []
+                                    point
+                                    Public
+                                ),
+                            point_dist_func:
+                                (Function
+                                    (SymbolTable
+                                        17
+                                        {
+                                            a:
+                                                (Variable
+                                                    17
+                                                    a
+                                                    []
+                                                    In
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (StructType
+                                                        [(Real 4)
+                                                        (Real 4)]
+                                                        []
+                                                        .true.
+                                                        .false.
+                                                    )
+                                                    16 point
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                ),
+                                            b:
+                                                (Variable
+                                                    17
+                                                    b
+                                                    []
+                                                    In
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (StructType
+                                                        [(Real 4)
+                                                        (Real 4)]
+                                                        []
+                                                        .true.
+                                                        .false.
+                                                    )
+                                                    16 point
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                ),
+                                            distance:
+                                                (Variable
+                                                    17
+                                                    distance
+                                                    []
+                                                    ReturnVar
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Real 4)
+                                                    ()
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                )
+                                        })
+                                    point_dist_func
+                                    (FunctionType
+                                        [(StructType
+                                            [(Real 4)
+                                            (Real 4)]
+                                            []
+                                            .true.
+                                            .false.
+                                        )
+                                        (StructType
+                                            [(Real 4)
+                                            (Real 4)]
+                                            []
+                                            .true.
+                                            .false.
+                                        )]
+                                        (Real 4)
+                                        Source
+                                        Implementation
+                                        ()
+                                        .false.
+                                        .false.
+                                        .true.
+                                        .false.
+                                        .false.
+                                        []
+                                        .false.
+                                        Host
+                                    )
+                                    []
+                                    [(Var 17 a)
+                                    (Var 17 b)]
                                     [(Assignment
-                                        (Var 15 distance)
+                                        (Var 17 distance)
                                         (IntrinsicElementalFunction
                                             Sqrt
                                             [(RealBinOp
                                                 (RealBinOp
                                                     (RealBinOp
                                                         (StructInstanceMember
-                                                            (Var 15 a)
-                                                            13 1_point_x
+                                                            (Var 17 a)
+                                                            16 1_point_x
                                                             (Real 4)
                                                             ()
                                                         )
                                                         Sub
                                                         (StructInstanceMember
-                                                            (Var 15 b)
-                                                            13 1_point_x
+                                                            (Var 17 b)
+                                                            16 1_point_x
                                                             (Real 4)
                                                             ()
                                                         )
@@ -778,15 +577,216 @@
                                                 (RealBinOp
                                                     (RealBinOp
                                                         (StructInstanceMember
-                                                            (Var 15 a)
-                                                            13 1_point_y
+                                                            (Var 17 a)
+                                                            16 1_point_y
                                                             (Real 4)
                                                             ()
                                                         )
                                                         Sub
                                                         (StructInstanceMember
-                                                            (Var 15 b)
-                                                            13 1_point_y
+                                                            (Var 17 b)
+                                                            16 1_point_y
+                                                            (Real 4)
+                                                            ()
+                                                        )
+                                                        (Real 4)
+                                                        ()
+                                                    )
+                                                    Pow
+                                                    (IntegerConstant 2 (Integer 4) Decimal)
+                                                    (Real 4)
+                                                    ()
+                                                )
+                                                (Real 4)
+                                                ()
+                                            )]
+                                            0
+                                            (Real 4)
+                                            ()
+                                        )
+                                        ()
+                                        .false.
+                                        .false.
+                                        .false.
+                                        .false.
+                                    )]
+                                    (Var 17 distance)
+                                    Public
+                                    .true.
+                                    .true.
+                                    ()
+                                ),
+                            point_dist_subrout:
+                                (Function
+                                    (SymbolTable
+                                        18
+                                        {
+                                            a:
+                                                (Variable
+                                                    18
+                                                    a
+                                                    []
+                                                    In
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (StructType
+                                                        [(Real 4)
+                                                        (Real 4)]
+                                                        []
+                                                        .true.
+                                                        .false.
+                                                    )
+                                                    16 point
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                ),
+                                            b:
+                                                (Variable
+                                                    18
+                                                    b
+                                                    []
+                                                    In
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (StructType
+                                                        [(Real 4)
+                                                        (Real 4)]
+                                                        []
+                                                        .true.
+                                                        .false.
+                                                    )
+                                                    16 point
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                ),
+                                            distance:
+                                                (Variable
+                                                    18
+                                                    distance
+                                                    []
+                                                    Out
+                                                    ()
+                                                    ()
+                                                    Default
+                                                    (Real 4)
+                                                    ()
+                                                    Source
+                                                    Public
+                                                    Required
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    ()
+                                                    .false.
+                                                    .false.
+                                                    .false.
+                                                    NotMethod
+                                                    ()
+                                                    []
+                                                    ()
+                                                )
+                                        })
+                                    point_dist_subrout
+                                    (FunctionType
+                                        [(StructType
+                                            [(Real 4)
+                                            (Real 4)]
+                                            []
+                                            .true.
+                                            .false.
+                                        )
+                                        (StructType
+                                            [(Real 4)
+                                            (Real 4)]
+                                            []
+                                            .true.
+                                            .false.
+                                        )
+                                        (Real 4)]
+                                        ()
+                                        Source
+                                        Implementation
+                                        ()
+                                        .false.
+                                        .false.
+                                        .true.
+                                        .false.
+                                        .false.
+                                        []
+                                        .false.
+                                        Host
+                                    )
+                                    []
+                                    [(Var 18 a)
+                                    (Var 18 b)
+                                    (Var 18 distance)]
+                                    [(Assignment
+                                        (Var 18 distance)
+                                        (IntrinsicElementalFunction
+                                            Sqrt
+                                            [(RealBinOp
+                                                (RealBinOp
+                                                    (RealBinOp
+                                                        (StructInstanceMember
+                                                            (Var 18 a)
+                                                            16 1_point_x
+                                                            (Real 4)
+                                                            ()
+                                                        )
+                                                        Sub
+                                                        (StructInstanceMember
+                                                            (Var 18 b)
+                                                            16 1_point_x
+                                                            (Real 4)
+                                                            ()
+                                                        )
+                                                        (Real 4)
+                                                        ()
+                                                    )
+                                                    Pow
+                                                    (IntegerConstant 2 (Integer 4) Decimal)
+                                                    (Real 4)
+                                                    ()
+                                                )
+                                                Add
+                                                (RealBinOp
+                                                    (RealBinOp
+                                                        (StructInstanceMember
+                                                            (Var 18 a)
+                                                            16 1_point_y
+                                                            (Real 4)
+                                                            ()
+                                                        )
+                                                        Sub
+                                                        (StructInstanceMember
+                                                            (Var 18 b)
+                                                            16 1_point_y
                                                             (Real 4)
                                                             ()
                                                         )
@@ -819,7 +819,7 @@
                                 ),
                             rkind:
                                 (ExternalSymbol
-                                    13
+                                    16
                                     rkind
                                     4 real32
                                     lfortran_intrinsic_iso_fortran_env
@@ -828,7 +828,7 @@
                                     Public
                                 )
                         })
-                    points_a
+                    points@points_a
                     points
                     [points
                     stdlib_kinds_submodule_02]
@@ -876,7 +876,7 @@
             submodules_02:
                 (Program
                     (SymbolTable
-                        16
+                        19
                         {
                             
                         })

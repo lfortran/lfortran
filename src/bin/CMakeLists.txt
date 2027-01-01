@@ -1,5 +1,6 @@
 set(LFORTRAN_SRC
     lfortran_command_line_parser.cpp
+    lfortran_option_docs.cpp
     lfortran.cpp
 )
 set(LFORTRAN_LINK_LIBRARIES
@@ -82,6 +83,11 @@ if (HAVE_LFORTRAN_LLD)
             "No static LLVM archives in ${LLVM_LIBRARY_DIR}. "
             "LFortran links LLVM statically.")
     endif()
+    # Some LLVM packages (e.g. Debian/Ubuntu) build LLVMLTO with
+    # LLVM_POLLY_LINK_INTO_TOOLS=ON, so libLLVMLTO.a references
+    # getPollyPluginInfo() from libPolly.a (which depends on libPollyISL.a).
+    file(GLOB _llvm_polly_libs "${LLVM_LIBRARY_DIR}/libPolly*.a")
+    list(APPEND _llvm_static_libs ${_llvm_polly_libs})
     list(SORT _llvm_static_libs)
     if (APPLE)
         # Apple's linker searches every archive on the command line for each

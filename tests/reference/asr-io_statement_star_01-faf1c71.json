@@ -1,0 +1,13 @@
+{
+    "basename": "asr-io_statement_star_01-faf1c71",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/errors/io_statement_star_01.f90",
+    "infile_hash": "b906565cfaa805dab837b2aaa36cf6ae375d0fe4e0feddcef95e8c5f",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-io_statement_star_01-faf1c71.stderr",
+    "stderr_hash": "c357234cd1256d10afd34d29f6691b4158d1a1d668d22fae55c83a37",
+    "returncode": 2
+}

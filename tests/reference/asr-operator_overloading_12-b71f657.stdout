@@ -272,21 +272,14 @@
                     )
                     (Assignment
                         (Var 5 c)
-                        (OverloadedBoolOp
-                            (Var 5 a)
-                            And
-                            (Var 5 b)
+                        (FunctionCall
+                            5 and@~and
+                            5 ~and
+                            [((Var 5 a))
+                            ((Var 5 b))]
                             (Integer 4)
                             ()
-                            (FunctionCall
-                                5 and@~and
-                                5 ~and
-                                [((Var 5 a))
-                                ((Var 5 b))]
-                                (Integer 4)
-                                ()
-                                ()
-                            )
+                            ()
                         )
                         ()
                         .false.

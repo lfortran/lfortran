@@ -7,7 +7,7 @@ Writes pending output of a unit to the file.
 ### Syntax
 
 ```text
-Flush(int label, expr unit, expr? err, expr? iomsg, expr? iostat)
+Flush(int label, expr unit, expr? err, expr? iomsg, expr? iostat, bool ignore_unconnected)
 ```
 
 ### Arguments
@@ -19,6 +19,7 @@ Flush(int label, expr unit, expr? err, expr? iomsg, expr? iostat)
 | `err` | the label to branch to when the operation fails. |
 | `iomsg` | a variable receiving the error message when the operation fails. |
 | `iostat` | a variable receiving the I/O status: zero on success, non-zero otherwise. The statement does not abort when it is present. |
+| `ignore_unconnected` | true for the `FLUSH` subroutine extension, which ignores a unit that is not connected; `err`, `iomsg` and `iostat` are then absent. False for the `FLUSH` statement, for which it is an error. |
 
 ### Return values
 
@@ -40,6 +41,7 @@ It does not disconnect the unit, which is what [FileClose](FileClose.md) does.
   :err nil
   :iomsg nil
   :iostat nil
+  :ignore_unconnected false
 )
 ```
 

@@ -60,8 +60,8 @@ semantic error: variable 'q' has no explicit type
 41 |     dimension dim_typed_result(2), q(3)
    |                                    ^^^^ 
 
-semantic error: Statement function can only contain variables as arguments.
+semantic error: Function 'a' not found (not user defined nor intrinsic)
  --> tests/errors/implicit_typing8.f90:6:5
   |
 6 |     a(1) = 1.0
-  |     ^^^^^^^^^^ 
+  |     ^^^^ 

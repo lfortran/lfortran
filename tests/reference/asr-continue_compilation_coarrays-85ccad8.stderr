@@ -106,6 +106,12 @@ semantic error: A coarray must not be of type `c_ptr`, `c_funptr` or `team_type`
 70 |     type(team_type) :: cteam_coarr[*]
    |                        ^^^^^^^^^^^^^^ `cteam_coarr` is a coarray of a forbidden type
 
+semantic error: a coarray must be a dummy argument or have the allocatable or save attribute
+   --> tests/errors/continue_compilation_coarrays.f90:157:20
+    |
+157 |         integer :: c[*]
+    |                    ^^^^ `c` is a local coarray that is neither allocatable nor saved
+
 semantic error: Variable 'x' is not a coarray; coindex notation [..] requires a codimension attribute
  --> tests/errors/continue_compilation_coarrays.f90:5:9
   |
@@ -351,3 +357,87 @@ semantic error: an associate name does not have the pointer attribute
     |
 143 |         ct_f => null()
     |         ^^^^ 
+
+semantic error: `event post` is only supported with --coarray=true
+   --> tests/errors/continue_compilation_coarrays.f90:148:5
+    |
+148 |     event post(ev)
+    |     ^^^^^^^^^^^^^^ 
+
+semantic error: `event_query` is only supported with --coarray=true
+   --> tests/errors/continue_compilation_coarrays.f90:149:5
+    |
+149 |     call event_query(ev, ii_k)
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: Variable 'c' is not declared
+   --> tests/errors/continue_compilation_coarrays.f90:158:9
+    |
+158 |         c = 1
+    |         ^ 'c' is undeclared
+
+semantic error: a coarray must be a dummy argument or have the allocatable or save attribute
+   --> tests/errors/continue_compilation_coarrays.f90:164:24
+    |
+164 |             integer :: d[*]
+    |                        ^^^^ `d` is a local coarray that is neither allocatable nor saved
+
+semantic error: Variable 'd' is not declared
+   --> tests/errors/continue_compilation_coarrays.f90:165:13
+    |
+165 |             d = 1
+    |             ^ 'd' is undeclared
+
+semantic error: the associate name `y` is neither allocatable nor a pointer, so it cannot be allocated
+   --> tests/errors/continue_compilation_coarrays.f90:181:22
+    |
+181 |             allocate(y(3))
+    |                      ^^^^ 
+
+semantic error: the associate name `y` is neither allocatable nor a pointer, so it cannot be deallocated
+   --> tests/errors/continue_compilation_coarrays.f90:188:24
+    |
+188 |             deallocate(y)
+    |                        ^ 
+
+semantic error: the associate name `n` is neither allocatable nor a pointer, so it cannot be allocated
+   --> tests/errors/continue_compilation_coarrays.f90:195:22
+    |
+195 |             allocate(n[*]) ! error, the associate name `n` is neither allocatable nor a pointer, so it cannot be allocated
+    |                      ^^^^ 
+
+semantic error: a coindexed reference to this associate name of a coarray is not supported yet
+   --> tests/errors/continue_compilation_coarrays.f90:204:22
+    |
+204 |             print *, k[1] ! error, the subscript `i` is not constant, which is not supported yet
+    |                      ^^^^ `k` is associated with a coarray selector using unsupported array subscripts
+
+semantic error: a coindexed reference to this associate name of a coarray is not supported yet
+   --> tests/errors/continue_compilation_coarrays.f90:211:22
+    |
+211 |             print *, r(1)[1]
+    |                      ^^^^^^^ `r` is associated with a coarray selector using unsupported array subscripts
+
+semantic error: Variable 'r' is not a coarray; coindex notation [..] requires a codimension attribute
+   --> tests/errors/continue_compilation_coarrays.f90:218:22
+    |
+218 |             print *, r(1)[1]
+    |                      ^^^^^^^ 
+
+semantic error: Variable 'r' is not a coarray; coindex notation [..] requires a codimension attribute
+   --> tests/errors/continue_compilation_coarrays.f90:226:22
+    |
+226 |             print *, r(1, 1)[1] ! error, r has a vector subscript, so it is not a coarray
+    |                      ^^^^^^^^^^ 
+
+semantic error: a coindexed reference to a section of an associate name of a coarray section is not supported yet; only a single element is
+   --> tests/errors/continue_compilation_coarrays.f90:233:22
+    |
+233 |             print *, r(1:2)[1]
+    |                      ^^^^^^^^^ 
+
+semantic error: a coindexed reference to a section of an associate name of a coarray section is not supported yet; only a single element is
+   --> tests/errors/continue_compilation_coarrays.f90:240:22
+    |
+240 |             print *, n(1:2)[1]
+    |                      ^^^^^^^^^ 

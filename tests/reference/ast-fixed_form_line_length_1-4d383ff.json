@@ -2,7 +2,7 @@
     "basename": "ast-fixed_form_line_length_1-4d383ff",
     "cmd": "lfortran --fixed-form --show-ast --no-color {infile} -o {outfile}",
     "infile": "tests/errors/fixed_form_line_length_1.f",
-    "infile_hash": "8c4ffdd41910538250da69dec71cb459b5b50e98b2cbcf579e09601c",
+    "infile_hash": "b136794f2e435bbaea44df9a44805c3b025c70f5aaf4bd42c7917107",
     "outfile": null,
     "outfile_hash": null,
     "stdout": null,

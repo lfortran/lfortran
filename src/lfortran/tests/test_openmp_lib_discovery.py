@@ -6,8 +6,10 @@ Verifies that:
    discoverable in the environment.
 2. `LFORTRAN_OPENMP_LIB_DIR` is used when `--openmp-lib-dir` is not passed.
 3. `--openmp-lib-dir` takes precedence over `LFORTRAN_OPENMP_LIB_DIR`.
-4. External `--linker=gcc` works with `--openmp` on the LLVM backend.
-5. Link failures with `--openmp` print a tip mentioning `--openmp-lib-dir`
+4. A foreign `liblfortran_runtime` in the discovered OpenMP directory is not
+   linked instead of LFortran's own runtime.
+5. External `--linker=gcc` works with `--openmp` on the LLVM backend.
+6. Link failures with `--openmp` print a tip mentioning `--openmp-lib-dir`
    and `LFORTRAN_OPENMP_LIB_DIR`.
 """
 
@@ -181,6 +183,66 @@ def test_env_var_and_cli_precedence(lfortran, workdir, real_omp_dir):
     return failures
 
 
+def test_foreign_runtime_in_openmp_dir(lfortran, workdir, real_omp_dir):
+    # Another LFortran's runtime in the discovered OpenMP library directory
+    # must not replace the compiler's own runtime (dynamic or --static).
+    failures = []
+    with tempfile.TemporaryDirectory(dir=workdir) as cwd:
+        src = os.path.join(cwd, "hello_omp.f90")
+        with open(src, "w") as f:
+            f.write(HELLO_OMP_SRC)
+
+        custom_dir = os.path.join(cwd, "omp_with_foreign_runtime")
+        os.makedirs(custom_dir)
+        for path in glob.glob(os.path.join(real_omp_dir, "libomp*")):
+            os.symlink(path, os.path.join(custom_dir, os.path.basename(path)))
+
+        shared_name = (
+            "liblfortran_runtime.dylib"
+            if sys.platform == "darwin"
+            else "liblfortran_runtime.so"
+        )
+        with open(os.path.join(custom_dir, shared_name), "w") as f:
+            f.write("foreign shared runtime\n")
+        with open(os.path.join(custom_dir, "liblfortran_runtime_static.a"), "w") as f:
+            f.write("foreign static runtime\n")
+
+        env = base_env()
+        env["LFORTRAN_OPENMP_LIB_DIR"] = custom_dir
+
+        exe = os.path.join(cwd, "hello_foreign_rt")
+        p = run_cmd([lfortran, "--no-color", "-v", "--openmp", src, "-o", exe], cwd, env=env)
+        if p.returncode != 0:
+            failures.append(
+                f"foreign runtime in OpenMP dir (dynamic) compile failed ({p.returncode}):\n{p.stdout}"
+            )
+        else:
+            r = run_cmd([exe], cwd, env=base_env())
+            if r.returncode != 0 or "ok" not in r.stdout:
+                failures.append(
+                    f"foreign runtime in OpenMP dir (dynamic) run failed ({r.returncode}):\n{r.stdout}"
+                )
+
+        if sys.platform == "darwin" and "ld64.lld" in p.stdout:
+            exe_static = os.path.join(cwd, "hello_foreign_rt_static")
+            ps = run_cmd(
+                [lfortran, "--no-color", "-v", "--openmp", "--static", src, "-o", exe_static],
+                cwd,
+                env=env,
+            )
+            if ps.returncode != 0:
+                failures.append(
+                    f"foreign runtime in OpenMP dir (--static) compile failed ({ps.returncode}):\n{ps.stdout}"
+                )
+            else:
+                rs = run_cmd([exe_static], cwd, env=base_env())
+                if rs.returncode != 0 or "ok" not in rs.stdout:
+                    failures.append(
+                        f"foreign runtime in OpenMP dir (--static) run failed ({rs.returncode}):\n{rs.stdout}"
+                    )
+    return failures
+
+
 def test_gcc_linker(lfortran, workdir):
     if shutil.which("gcc") is None:
         return []
@@ -254,6 +316,7 @@ def main():
     failures = []
     failures += test_default_discovery(lfortran, workdir)
     failures += test_env_var_and_cli_precedence(lfortran, workdir, real_omp_dir)
+    failures += test_foreign_runtime_in_openmp_dir(lfortran, workdir, real_omp_dir)
     failures += test_gcc_linker(lfortran, workdir)
     failures += test_linker_failure_tip(lfortran, workdir)
 

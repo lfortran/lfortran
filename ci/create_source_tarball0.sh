@@ -15,6 +15,11 @@ cmake -E copy_directory doc/man $dest/doc/man
 # tarball has to carry it for `ctest` to be able to run that test.
 cmake -E copy_directory doc/src/asr $dest/doc/src/asr
 cmake -E copy_directory tests/asr $dest/tests/asr
+# test_cli_docs_sync verifies doc/man/lfortran.md, doc/src/options.md, and
+# share/lfortran/lfortran-completion.bash against `lfortran --dump-cli-docs-json`.
+cmake -E make_directory $dest/ci
+cmake -E copy ci/generate_cli_docs.py $dest/ci/generate_cli_docs.py
+cmake -E copy doc/src/options.md $dest/doc/src/options.md
 # test_lfortran pins the launch geometry, arrays the launches overwrite,
 # and optional-view contiguity of these tests; its interactive stdin cases run
 # runtime_input_records.f90.
@@ -49,6 +54,8 @@ cmake -E copy integration_tests/noalias_dummy_06.f90 \
     integration_tests/dead_array_store_03.f90 \
     integration_tests/dead_array_store_03_pending.f90 \
     $dest/integration_tests
+# test_warning_controls_output checks the warning of the GPU passes with it.
+cmake -E copy integration_tests/gpu_metal_291.f90 $dest/integration_tests
 
 # Copy Files:
 cmake -E copy CMakeLists.txt README.md LICENSE version $dest

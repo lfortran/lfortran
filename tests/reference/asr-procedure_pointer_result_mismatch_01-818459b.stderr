@@ -1,3 +1,45 @@
+semantic error: interface mismatch in procedure pointer initialization
+   --> tests/errors/procedure_pointer_result_mismatch_01.f90:113:40
+    |
+113 |     procedure(), pointer :: p_shape => sub_assumed_shape  ! {Error} `a` of the target is assumed-shape
+    |                                        ^^^^^^^^^^^^^^^^^ the pointer has an implicit interface, but the dummy argument 'a' of the target is assumed-shape, which requires an explicit interface
+
+semantic error: interface mismatch in procedure pointer initialization
+   --> tests/errors/procedure_pointer_result_mismatch_01.f90:114:43
+    |
+114 |     procedure(real), pointer :: p_kind => fn_r8  ! {Error} result is real(8), not real(4)
+    |                                           ^^^^^ the result of the target is real(8), but the pointer is a function of type real(4)
+
+semantic error: interface mismatch in procedure pointer initialization
+   --> tests/errors/procedure_pointer_result_mismatch_01.f90:115:45
+    |
+115 |     procedure(integer), pointer :: p_sub => sub_ok  ! {Error} target is a subroutine
+    |                                             ^^^^^^ the target is a subroutine, but the pointer is a function of type integer(4)
+
+semantic error: interface mismatch in procedure pointer initialization
+   --> tests/errors/procedure_pointer_result_mismatch_01.f90:117:52
+    |
+117 |         procedure(), pointer, nopass :: c_shape => sub_assumed_shape  ! {Error} `a` of the target is assumed-shape
+    |                                                    ^^^^^^^^^^^^^^^^^ the pointer has an implicit interface, but the dummy argument 'a' of the target is assumed-shape, which requires an explicit interface
+
+semantic error: interface mismatch in procedure pointer initialization
+   --> tests/errors/procedure_pointer_result_mismatch_01.f90:118:55
+    |
+118 |         procedure(real), pointer, nopass :: c_kind => fn_r8  ! {Error} result is real(8), not real(4)
+    |                                                       ^^^^^ the result of the target is real(8), but the pointer is a function of type real(4)
+
+semantic error: interface mismatch in procedure pointer initialization
+   --> tests/errors/procedure_pointer_result_mismatch_01.f90:144:41
+    |
+144 |     procedure(int_fn), pointer :: p1 => untyped_ext  ! {Error} not a function
+    |                                         ^^^^^^^^^^^ 'untyped_ext' is not a function
+
+semantic error: interface mismatch in procedure pointer initialization
+   --> tests/errors/procedure_pointer_result_mismatch_01.f90:145:41
+    |
+145 |     procedure(int_fn), pointer :: p2 => real_ext  ! {Error} result is real(4), not integer(4)
+    |                                         ^^^^^^^^ the result of the target is real(4), but the pointer is a function of type integer(4)
+
 semantic error: interface mismatch in procedure pointer assignment
  --> tests/errors/procedure_pointer_result_mismatch_01.f90:7:5
   |
@@ -63,3 +105,57 @@ semantic error: interface mismatch in procedure pointer assignment
    |
 96 |     p => chn  ! {Error} result length is not a constant expression
    |     ^    ^^^ the pointer has an implicit interface, but the result of the target has a character length that is not a constant expression, which requires an explicit interface
+
+semantic error: Type mismatch in argument `p`: expected `FunctionType(return_type: real) pointer` but got `FunctionType(integer, return_type: integer) pointer`
+   --> tests/errors/procedure_pointer_result_mismatch_01.f90:162:21
+    |
+162 |     call takes_real(f)  ! {Error} the result of the actual argument is integer(4), not real(4)
+    |                     ^ 
+
+semantic error: Type mismatch in argument `p`: expected `FunctionType(return_type: integer) pointer` but got `FunctionType(integer, ) pointer`
+   --> tests/errors/procedure_pointer_result_mismatch_01.f90:163:24
+    |
+163 |     call takes_integer(s)  ! {Error} the actual argument is a subroutine
+    |                        ^ 
+
+semantic error: Type mismatch in argument `p`: expected `FunctionType(return_type: string) pointer` but got `FunctionType(integer, return_type: string) pointer`
+   --> tests/errors/procedure_pointer_result_mismatch_01.f90:164:21
+    |
+164 |     call takes_len3(c5)  ! {Error} the result has another character length
+    |                     ^^ 
+
+semantic error: Type mismatch in argument `p`: expected `FunctionType(return_type: string) pointer` but got `FunctionType(integer, return_type: string) pointer`
+   --> tests/errors/procedure_pointer_result_mismatch_01.f90:165:21
+    |
+165 |     call takes_len3(cn)  ! {Error} the character length of the result is not constant
+    |                     ^^ 
+
+semantic error: Type mismatch in argument `p`: expected `FunctionType(return_type: real) pointer` but got `FunctionType(integer, return_type: real[:]) pointer`
+   --> tests/errors/procedure_pointer_result_mismatch_01.f90:166:21
+    |
+166 |     call takes_real(a)  ! {Error} the result is an array
+    |                     ^ 
+
+semantic error: Type mismatch in argument `p`: expected `FunctionType(return_type: real) pointer` but got `FunctionType(integer, return_type: real pointer) pointer`
+   --> tests/errors/procedure_pointer_result_mismatch_01.f90:167:21
+    |
+167 |     call takes_real(p)  ! {Error} the result is a pointer
+    |                     ^ 
+
+semantic error: Type mismatch in argument `p`: expected `FunctionType(return_type: real) pointer` but got `FunctionType(integer, return_type: real allocatable) pointer`
+   --> tests/errors/procedure_pointer_result_mismatch_01.f90:168:21
+    |
+168 |     call takes_real(al)  ! {Error} the result is allocatable
+    |                     ^^ 
+
+semantic error: Type mismatch in argument `p`: expected `FunctionType(integer, return_type: string) pointer` but got `FunctionType(return_type: string) pointer`
+   --> tests/errors/procedure_pointer_result_mismatch_01.f90:169:30
+    |
+169 |     call takes_len5_function(c3)  ! {Error} the result of the dummy has another character length
+    |                              ^^ 
+
+semantic error: Type mismatch in argument `p`: expected `FunctionType(integer, return_type: real[:]) pointer` but got `FunctionType(return_type: real) pointer`
+   --> tests/errors/procedure_pointer_result_mismatch_01.f90:170:31
+    |
+170 |     call takes_array_function(r)  ! {Error} the result of the dummy is an array
+    |                               ^ 

@@ -269,14 +269,15 @@ EOF
 
     echo "Testing that an interrupted compiler removes its temporary directory"
     # Opening a FIFO without a writer blocks the compiler on the second
-    # file, after the object of the first one is in the temporary directory
+    # file; with --separate-compilation the object of the first one is
+    # already in the temporary directory
     mkfifo blocked.f90
     # No core files of the signals that dump one
     ulimit -c 0
     for sig in INT TERM HUP QUIT ILL FPE XCPU XFSZ; do
         # Job control: a background job of a script ignores SIGINT otherwise
         set -m
-        TMPDIR=$PWD/tmp $FC m.f90 blocked.f90 -o i.out &
+        TMPDIR=$PWD/tmp $FC --separate-compilation m.f90 blocked.f90 -o i.out &
         pid=$!
         set +m
         for i in $(seq 600); do
@@ -284,6 +285,24 @@ EOF
             sleep 0.1
         done
         compgen -G "tmp/lfortran-*/m.o"
+        kill -$sig $pid
+        status=0
+        wait $pid || status=$?
+        [ $status -eq $((128 + $(kill -l $sig))) ]
+        tmp_is_empty
+    done
+    # Also in default monolithic mode (blocks reading blocked.f90 after
+    # creating the temporary directory, before emitting the combined object)
+    for sig in INT TERM; do
+        set -m
+        TMPDIR=$PWD/tmp $FC m.f90 blocked.f90 -o i.out &
+        pid=$!
+        set +m
+        for i in $(seq 600); do
+            if compgen -G "tmp/lfortran-*" > /dev/null; then break; fi
+            sleep 0.1
+        done
+        compgen -G "tmp/lfortran-*"
         kill -$sig $pid
         status=0
         wait $pid || status=$?
@@ -348,7 +367,17 @@ EOF
     [ ! -s out.txt ]
 
     echo "Testing --save-temps"
+    # Default monolithic build emits one combined object file
     TMPDIR=$PWD/tmp $FC --save-temps m.f90 p.f90 -o s.out 2> err.txt
+    ./s.out
+    kept=$(sed -n 's/^lfortran: temporary files kept in //p' err.txt)
+    [ "$(dirname "$kept")" == "$PWD/tmp" ]
+    [ -f "$kept/m.o" ]
+    [ ! -f "$kept/p.o" ]
+    rm -r "$kept"
+    tmp_is_empty
+    # Separate compilation emits one object file per source
+    TMPDIR=$PWD/tmp $FC --separate-compilation --save-temps m.f90 p.f90 -o s.out 2> err.txt
     ./s.out
     kept=$(sed -n 's/^lfortran: temporary files kept in //p' err.txt)
     [ "$(dirname "$kept")" == "$PWD/tmp" ]
@@ -356,8 +385,15 @@ EOF
     [ -f "$kept/p.o" ]
     rm -r "$kept"
     tmp_is_empty
-    # Also after an error
+    # Also after an error (monolithic keeps temp dir; separate keeps first object)
     if TMPDIR=$PWD/tmp $FC --save-temps m.f90 e.f90 -o s.out 2> err.txt; then
+        exit 1
+    fi
+    kept=$(sed -n 's/^lfortran: temporary files kept in //p' err.txt)
+    [ -d "$kept" ]
+    rm -r "$kept"
+    tmp_is_empty
+    if TMPDIR=$PWD/tmp $FC --separate-compilation --save-temps m.f90 e.f90 -o s.out 2> err.txt; then
         exit 1
     fi
     kept=$(sed -n 's/^lfortran: temporary files kept in //p' err.txt)
@@ -366,7 +402,7 @@ EOF
     tmp_is_empty
     # Also when the stacktrace printer of a crash exits
     set -m
-    TMPDIR=$PWD/tmp $FC --save-temps m.f90 blocked.f90 -o s.out 2> err.txt &
+    TMPDIR=$PWD/tmp $FC --separate-compilation --save-temps m.f90 blocked.f90 -o s.out 2> err.txt &
     pid=$!
     set +m
     for i in $(seq 600); do
@@ -382,9 +418,9 @@ EOF
     [ "$(grep -c "temporary files kept in $kept\$" err.txt)" -eq 1 ]
     rm -r "$kept"
     tmp_is_empty
-    # Also when a signal ends the compiler
+    # Also when a signal ends the compiler (separate compilation and monolithic)
     set -m
-    TMPDIR=$PWD/tmp $FC --save-temps m.f90 blocked.f90 -o s.out 2> err.txt &
+    TMPDIR=$PWD/tmp $FC --separate-compilation --save-temps m.f90 blocked.f90 -o s.out 2> err.txt &
     pid=$!
     set +m
     for i in $(seq 600); do
@@ -397,6 +433,23 @@ EOF
     [ $status -eq $((128 + $(kill -l INT))) ]
     kept=$(compgen -G "$PWD/tmp/lfortran-*")
     [ -f "$kept/m.o" ]
+    [ "$(grep -c "^lfortran: temporary files kept in $kept\$" err.txt)" -eq 1 ]
+    rm -r "$kept"
+    tmp_is_empty
+    set -m
+    TMPDIR=$PWD/tmp $FC --save-temps m.f90 blocked.f90 -o s.out 2> err.txt &
+    pid=$!
+    set +m
+    for i in $(seq 600); do
+        if compgen -G "tmp/lfortran-*" > /dev/null; then break; fi
+        sleep 0.1
+    done
+    kill -INT $pid
+    status=0
+    wait $pid || status=$?
+    [ $status -eq $((128 + $(kill -l INT))) ]
+    kept=$(compgen -G "$PWD/tmp/lfortran-*")
+    [ -d "$kept" ]
     [ "$(grep -c "^lfortran: temporary files kept in $kept\$" err.txt)" -eq 1 ]
     rm -r "$kept"
     tmp_is_empty

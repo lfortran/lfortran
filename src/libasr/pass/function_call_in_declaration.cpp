@@ -335,6 +335,91 @@ public:
         throw LCompilersException("Argument Not Found -- FuncParam Points to an argument that is likely not in the current scope");
     }
 
+    void replace_ImpliedDoLoop(ASR::ImpliedDoLoop_t* x) {
+        if (newargsp == nullptr || new_function_scope == nullptr) {
+            return BaseExprReplacer<ReplaceFunctionCall>::replace_ImpliedDoLoop(x);
+        }
+        // The implied-do bounds are outside the scope of the ac-do-variable.
+        ASR::expr_t** current_expr_copy = current_expr;
+        current_expr = &(x->m_start);
+        replace_expr(x->m_start);
+        current_expr = &(x->m_end);
+        replace_expr(x->m_end);
+        if (x->m_increment) {
+            current_expr = &(x->m_increment);
+            replace_expr(x->m_increment);
+        }
+
+        // The ac-do-variable has scope local to the implied-do loop, so create
+        // a fresh local variable in the helper function and shadow any outer
+        // mapping while rewriting the loop's values.
+        ASR::symbol_t* old_var_sym = ASR::is_a<ASR::Var_t>(*x->m_var)
+            ? ASR::down_cast<ASR::Var_t>(x->m_var)->m_v : nullptr;
+        bool is_param_var = ASR::is_a<ASR::FunctionParam_t>(*x->m_var);
+        uint32_t old_param_num = is_param_var
+            ? ASR::down_cast<ASR::FunctionParam_t>(x->m_var)->m_param_number : 0;
+
+        bool had_prev_sym = false;
+        ASR::symbol_t* prev_sym = nullptr;
+        bool had_prev_param = false;
+        ASR::expr_t* prev_param = nullptr;
+
+        if (old_var_sym != nullptr || is_param_var) {
+            ASR::ttype_t* var_type = ASRUtils::duplicate_type(al,
+                ASRUtils::type_get_past_allocatable_pointer(
+                    ASRUtils::expr_type(x->m_var)));
+            std::string base_name = old_var_sym
+                ? std::string(ASRUtils::symbol_name(old_var_sym))
+                : "param_" + std::to_string(old_param_num);
+            std::string local_name = new_function_scope->get_unique_name(
+                "__libasr_implied_do_" + base_name, false);
+            ASRUtils::ASRBuilder b(al, x->m_var->base.loc);
+            ASR::expr_t* new_var = b.Variable(new_function_scope, local_name,
+                var_type, ASR::intentType::Local);
+            ASR::symbol_t* new_var_sym = ASR::down_cast<ASR::Var_t>(new_var)->m_v;
+            x->m_var = new_var;
+            if (old_var_sym != nullptr) {
+                auto it = helper_arguments.find(old_var_sym);
+                if (it != helper_arguments.end()) {
+                    had_prev_sym = true;
+                    prev_sym = it->second;
+                }
+                helper_arguments[old_var_sym] = new_var_sym;
+            } else {
+                auto it = helper_param_arguments.find(old_param_num);
+                if (it != helper_param_arguments.end()) {
+                    had_prev_param = true;
+                    prev_param = it->second;
+                }
+                helper_param_arguments[old_param_num] = new_var;
+            }
+        }
+
+        for (size_t i = 0; i < x->n_values; i++) {
+            current_expr = &(x->m_values[i]);
+            replace_expr(x->m_values[i]);
+        }
+        if (x->m_value) {
+            current_expr = &(x->m_value);
+            replace_expr(x->m_value);
+        }
+
+        if (old_var_sym != nullptr) {
+            if (had_prev_sym) {
+                helper_arguments[old_var_sym] = prev_sym;
+            } else {
+                helper_arguments.erase(old_var_sym);
+            }
+        } else if (is_param_var) {
+            if (had_prev_param) {
+                helper_param_arguments[old_param_num] = prev_param;
+            } else {
+                helper_param_arguments.erase(old_param_num);
+            }
+        }
+        current_expr = current_expr_copy;
+    }
+
     void replace_FunctionParam_with_FunctionArgs(ASR::expr_t*& value, Vec<ASR::expr_t*>& new_args) {
         if( !value ) {
             return ;
@@ -362,6 +447,8 @@ public:
         std::vector<ArgInfo> indices {};
         std::set<ASR::symbol_t*> visited_vars {};
         std::set<uint32_t> visited_params {};
+        std::vector<ASR::symbol_t*> ac_do_variables {};
+        std::vector<uint32_t> ac_do_params {};
         SymbolTable *current_scope {nullptr};
         bool use_function_type_params {false};
     public : 
@@ -372,6 +459,10 @@ public:
         void visit_FunctionType(const ASR::FunctionType_t &x) { (void)x; }
         void visit_FunctionParam(const ASR::FunctionParam_t &x){
             LCOMPILERS_ASSERT(current_scope)
+            if (std::find(ac_do_params.begin(), ac_do_params.end(),
+                    x.m_param_number) != ac_do_params.end()) {
+                return;
+            }
             if (!visited_params.insert(x.m_param_number).second) return;
             if (x.m_type) {
                 this->visit_ttype(*x.m_type);
@@ -390,6 +481,10 @@ public:
         // current scope: host- and use-associated variables are not in it.
         void visit_Var(const ASR::Var_t& x) {
             LCOMPILERS_ASSERT(current_scope)
+            if (std::find(ac_do_variables.begin(), ac_do_variables.end(),
+                    x.m_v) != ac_do_variables.end()) {
+                return;
+            }
             ASR::Var_t* xx = &const_cast<ASR::Var_t&>(x);
             if (!visited_vars.insert(xx->m_v).second) return;
             ASR::ttype_t* var_type = ASRUtils::expr_type(&xx->base);
@@ -398,6 +493,31 @@ public:
             }
             ArgInfo info = {-1, var_type, &xx->base , &xx->base};
             indices.push_back(info);
+        }
+        void visit_ImpliedDoLoop(const ASR::ImpliedDoLoop_t &x) {
+            this->visit_expr(*x.m_start);
+            this->visit_expr(*x.m_end);
+            if (x.m_increment) {
+                this->visit_expr(*x.m_increment);
+            }
+            bool pushed_var = false;
+            bool pushed_param = false;
+            if (ASR::is_a<ASR::Var_t>(*x.m_var)) {
+                ac_do_variables.push_back(ASR::down_cast<ASR::Var_t>(x.m_var)->m_v);
+                pushed_var = true;
+            } else if (ASR::is_a<ASR::FunctionParam_t>(*x.m_var)) {
+                ac_do_params.push_back(ASR::down_cast<ASR::FunctionParam_t>(x.m_var)->m_param_number);
+                pushed_param = true;
+            }
+            for (size_t i = 0; i < x.n_values; i++) {
+                this->visit_expr(*x.m_values[i]);
+            }
+            this->visit_ttype(*x.m_type);
+            if (pushed_var) {
+                ac_do_variables.pop_back();
+            } else if (pushed_param) {
+                ac_do_params.pop_back();
+            }
         }
         // 
         static std::vector<ArgInfo> get(const ASR::expr_t* arg, SymbolTable* current_scope,
@@ -1038,6 +1158,35 @@ public:
     }
 };
 
+/*
+    Rewrites String_t::m_len in statement bodies when visit_String replaced
+    a variable's character length expression with a helper function call.
+    Expressions such as ArrayItem(out, 1) carry a copy of the element's
+    String_t from semantics, which would otherwise retain the unhoisted
+    expression (such as an ImpliedDoLoop) in the body.
+*/
+class RewrittenStringLenRewriter : public ASR::BaseWalkVisitor<RewrittenStringLenRewriter> {
+    Allocator &al;
+    const std::vector<std::pair<ASR::expr_t*, ASR::expr_t*>> &replacements;
+public:
+    RewrittenStringLenRewriter(Allocator &al_,
+        const std::vector<std::pair<ASR::expr_t*, ASR::expr_t*>> &replacements_)
+        : al(al_), replacements(replacements_) {}
+
+    void visit_String(const ASR::String_t &x) {
+        if (x.m_len != nullptr) {
+            for (const auto &r : replacements) {
+                if (same_expr(x.m_len, r.first)) {
+                    ASRUtils::ExprStmtDuplicator dup(al);
+                    const_cast<ASR::String_t&>(x).m_len = dup.duplicate_expr(r.second);
+                    return;
+                }
+            }
+        }
+        ASR::BaseWalkVisitor<RewrittenStringLenRewriter>::visit_String(x);
+    }
+};
+
 /* ================================== VISITOR ==================================*/
 
 class FunctionTypeVisitor : public ASR::CallReplacerOnExpressionsVisitor<FunctionTypeVisitor>
@@ -1085,7 +1234,8 @@ private:
             if(
                 (is_call_to_function(&b) &&
                 is_non_scalar(ASRUtils::expr_type(&b))) ||
-                (!function_calls_only && ASR::is_a<ASR::ArraySection_t>(b))
+                (!function_calls_only && ASR::is_a<ASR::ArraySection_t>(b)) ||
+                ASR::is_a<ASR::ImpliedDoLoop_t>(b)
             ){
                 found = true;
                 return;
@@ -1107,6 +1257,8 @@ public:
     // PassUtils::procedures_defined_elsewhere_used.
     const std::set<const ASR::Function_t*>* used_defined_elsewhere = nullptr;
     std::set<ASR::Function_t*> rewritten_signatures;
+    std::vector<std::pair<ASR::expr_t*, ASR::expr_t*>> rewritten_string_lens;
+    bool in_function_signature = false;
 
 
 
@@ -1384,6 +1536,8 @@ public:
             return;
         }
         SymbolTable* current_scope_copy = current_scope;
+        auto rewritten_string_lens_copy = std::move(rewritten_string_lens);
+        rewritten_string_lens.clear();
         current_scope = x.m_symtab;
         if (capture_array_bounds(x.m_symtab,
                 ASRUtils::get_FunctionType(x)->m_deftype != ASR::deftypeType::Implementation)) {
@@ -1393,14 +1547,23 @@ public:
                 rewriter.visit_Function(x);
             } while (rewriter.added_associate_names);
         }
+        in_function_signature = true;
         this->visit_ttype(*x.m_function_signature); // Visit signature first to handle returnVar
+        in_function_signature = false;
         if (interface_only) {
             visit_interface_declarations(x);
         } else {
             for( auto sym: x.m_symtab->get_scope() ) {
                 visit_symbol(*sym.second);
             }
+            if (!rewritten_string_lens.empty()) {
+                RewrittenStringLenRewriter str_rewriter(al, rewritten_string_lens);
+                for (size_t i = 0; i < x.n_body; i++) {
+                    str_rewriter.visit_stmt(*x.m_body[i]);
+                }
+            }
         }
+        rewritten_string_lens = std::move(rewritten_string_lens_copy);
         current_scope = current_scope_copy;
     }
 
@@ -1453,6 +1616,8 @@ public:
     }
     
     void visit_Block(const ASR::Block_t &x) {
+        auto rewritten_string_lens_copy = std::move(rewritten_string_lens);
+        rewritten_string_lens.clear();
         if (capture_array_bounds(x.m_symtab)) {
             CapturedArrayTypeRewriter rewriter(al, captured);
             do {
@@ -1461,10 +1626,19 @@ public:
             } while (rewriter.added_associate_names);
         }
         visit_construct(x);
+        if (!rewritten_string_lens.empty()) {
+            RewrittenStringLenRewriter str_rewriter(al, rewritten_string_lens);
+            for (size_t i = 0; i < x.n_body; i++) {
+                str_rewriter.visit_stmt(*x.m_body[i]);
+            }
+        }
+        rewritten_string_lens = std::move(rewritten_string_lens_copy);
     }
     void visit_TranslationUnit(const ASR::TranslationUnit_t &x) { visit_construct(x); }
     void visit_Module(const ASR::Module_t &x)                   { visit_construct(x); }
     void visit_Program(const ASR::Program_t &x) {
+        auto rewritten_string_lens_copy = std::move(rewritten_string_lens);
+        rewritten_string_lens.clear();
         if (capture_array_bounds(x.m_symtab)) {
             CapturedArrayTypeRewriter rewriter(al, captured);
             do {
@@ -1473,6 +1647,13 @@ public:
             } while (rewriter.added_associate_names);
         }
         visit_construct(x);
+        if (!rewritten_string_lens.empty()) {
+            RewrittenStringLenRewriter str_rewriter(al, rewritten_string_lens);
+            for (size_t i = 0; i < x.n_body; i++) {
+                str_rewriter.visit_stmt(*x.m_body[i]);
+            }
+        }
+        rewritten_string_lens = std::move(rewritten_string_lens_copy);
     }
     void visit_AssociateBlock(const ASR::AssociateBlock_t &x)   { visit_construct(x); }
 
@@ -1545,6 +1726,7 @@ public:
 
     void visit_String(const ASR::String_t &x){
         if (x.m_len && expr_contains_functionCall_with_Nonscalar_return::check(x.m_len)) {
+            ASR::expr_t* old_len = x.m_len;
             ASR::expr_t** current_expr_copy = current_expr;
             current_expr = const_cast<ASR::expr_t**>(&(x.m_len));
             { // Same as `this->call_replacer_()`. We did in here to workaround. In general this needs a refactor.
@@ -1552,6 +1734,10 @@ public:
                 replacer.current_expr = current_expr;
                 replacer.assignment_value = *current_expr;
                 replacer.replace_with_helper_function_call(*current_expr);
+            }
+            if (!in_function_signature && !replacer.use_function_type_params
+                    && x.m_len != old_len) {
+                rewritten_string_lens.push_back({old_len, x.m_len});
             }
             current_expr = current_expr_copy;
         }
@@ -1973,8 +2159,12 @@ public:
                 ASR::expr_t* repl_len = r.replace_FunctionParam_with_arg(formal_arr->m_dims[d].m_length);
                 dim.m_start = (repl_start == formal_arr->m_dims[d].m_start) ? dup.duplicate_expr(repl_start) : repl_start;
                 dim.m_length = (repl_len == formal_arr->m_dims[d].m_length) ? dup.duplicate_expr(repl_len) : repl_len;
-                bool start_ok = (dim.m_start == nullptr) || c.check_and_update_symbols(dim.m_start);
-                bool len_ok = (dim.m_length == nullptr) || c.check_and_update_symbols(dim.m_length);
+                bool start_ok = (dim.m_start == nullptr) ||
+                    (c.check_and_update_symbols(dim.m_start) &&
+                     !ASRUtils::has_unbounded_pointer_array_item(dim.m_start));
+                bool len_ok = (dim.m_length == nullptr) ||
+                    (c.check_and_update_symbols(dim.m_length) &&
+                     !ASRUtils::has_unbounded_pointer_array_item(dim.m_length));
                 if (!start_ok || !len_ok) {
                     valid = false;
                     break;

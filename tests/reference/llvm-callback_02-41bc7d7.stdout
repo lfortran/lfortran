@@ -15,7 +15,7 @@ target datalayout = "..."
 @5 = private unnamed_addr constant [5 x i8] c"%s%s\00", align 1
 @main.res = internal global float 0.000000e+00
 
-define void @__module_callback_02_cb(float* %res, float* %a, float* %b, void (float*, float*)* %f) {
+define void @__module_11_callback_02_cb(float* %res, float* %a, float* %b, void (float*, float*)* %f) {
 .entry:
   %stringFormat_desc4 = alloca %string_descriptor, align 8
   %0 = alloca i64, align 8
@@ -101,10 +101,10 @@ FINALIZE_SYMTABLE_cb:                             ; preds = %return
   ret void
 }
 
-define float @__module_callback_02_foo(float* %c, float* %d, float* %res) {
+define float @__module_11_callback_02_foo(float* %c, float* %d, float* %res) {
 .entry:
   %foo = alloca float, align 4
-  call void @__module_callback_02_cb(float* %res, float* %c, float* %d, void (float*, float*)* @foo.__module_callback_02_f)
+  call void @__module_11_callback_02_cb(float* %res, float* %c, float* %d, void (float*, float*)* @foo.__module_11_callback_02_f)
   %0 = load float, float* %res, align 4
   store float %0, float* %foo, align 4
   br label %return
@@ -117,7 +117,7 @@ FINALIZE_SYMTABLE_foo:                            ; preds = %return
   ret float %1
 }
 
-define internal void @foo.__module_callback_02_f(float* %x, float* %res) {
+define internal void @foo.__module_11_callback_02_f(float* %x, float* %res) {
 .entry:
   %0 = load float, float* %x, align 4
   %1 = fmul float 2.000000e+00, %0
@@ -146,7 +146,7 @@ define i32 @main(i32 %0, i8** %1) {
   call void @_lpython_call_initial_functions(i32 %0, i8** %1)
   store float 1.500000e+00, float* %call_arg_value, align 4
   store float 2.000000e+00, float* %call_arg_value1, align 4
-  %2 = call float @__module_callback_02_foo(float* %call_arg_value, float* %call_arg_value1, float* @main.res)
+  %2 = call float @__module_11_callback_02_foo(float* %call_arg_value, float* %call_arg_value1, float* @main.res)
   store float %2, float* @main.res, align 4
   br label %return
 

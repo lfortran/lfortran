@@ -37,37 +37,6 @@ FINALIZE_SYMTABLE__lcompilers_aint_f32:           ; preds = %return
   ret float %7
 }
 
-define internal float @_lcompilers_aint_f321(float* %a) {
-.entry:
-  %_lcompilers_aint_f321 = alloca float, align 4
-  %0 = load float, float* %a, align 4
-  %1 = call float @llvm.fabs.f32(float %0)
-  %2 = fcmp olt float %1, 0x43E0000000000000
-  br i1 %2, label %then, label %else
-
-then:                                             ; preds = %.entry
-  %3 = load float, float* %a, align 4
-  %4 = fptosi float %3 to i64
-  %5 = sitofp i64 %4 to float
-  store float %5, float* %_lcompilers_aint_f321, align 4
-  br label %ifcont
-
-else:                                             ; preds = %.entry
-  %6 = load float, float* %a, align 4
-  store float %6, float* %_lcompilers_aint_f321, align 4
-  br label %ifcont
-
-ifcont:                                           ; preds = %else, %then
-  br label %return
-
-return:                                           ; preds = %ifcont
-  br label %FINALIZE_SYMTABLE__lcompilers_aint_f321
-
-FINALIZE_SYMTABLE__lcompilers_aint_f321:          ; preds = %return
-  %7 = load float, float* %_lcompilers_aint_f321, align 4
-  ret float %7
-}
-
 define internal double @_lcompilers_aint_f64(double* %a) {
 .entry:
   %_lcompilers_aint_f64 = alloca double, align 8
@@ -99,38 +68,7 @@ FINALIZE_SYMTABLE__lcompilers_aint_f64:           ; preds = %return
   ret double %7
 }
 
-define internal double @_lcompilers_aint_f641(double* %a) {
-.entry:
-  %_lcompilers_aint_f641 = alloca double, align 8
-  %0 = load double, double* %a, align 8
-  %1 = call double @llvm.fabs.f64(double %0)
-  %2 = fcmp olt double %1, 0x43E0000000000000
-  br i1 %2, label %then, label %else
-
-then:                                             ; preds = %.entry
-  %3 = load double, double* %a, align 8
-  %4 = fptosi double %3 to i64
-  %5 = sitofp i64 %4 to double
-  store double %5, double* %_lcompilers_aint_f641, align 8
-  br label %ifcont
-
-else:                                             ; preds = %.entry
-  %6 = load double, double* %a, align 8
-  store double %6, double* %_lcompilers_aint_f641, align 8
-  br label %ifcont
-
-ifcont:                                           ; preds = %else, %then
-  br label %return
-
-return:                                           ; preds = %ifcont
-  br label %FINALIZE_SYMTABLE__lcompilers_aint_f641
-
-FINALIZE_SYMTABLE__lcompilers_aint_f641:          ; preds = %return
-  %7 = load double, double* %_lcompilers_aint_f641, align 8
-  ret double %7
-}
-
-define weak_odr i32 @__module_lfortran_intrinsic_ieee_arithmetic_dpieee_is_nan(double* %x) {
+define weak_odr i32 @__module_34_lfortran_intrinsic_ieee_arithmetic_dpieee_is_nan(double* %x) {
 .entry:
   %r = alloca i32, align 4
   %0 = load double, double* %x, align 8
@@ -158,7 +96,7 @@ define i32 @main(i32 %0, i8** %1) {
   call void @_lpython_call_initial_functions(i32 %0, i8** %1)
   %x = alloca double, align 8
   store double 1.000000e+00, double* %x, align 8
-  %2 = call i32 @__module_lfortran_intrinsic_ieee_arithmetic_dpieee_is_nan(double* %x)
+  %2 = call i32 @__module_34_lfortran_intrinsic_ieee_arithmetic_dpieee_is_nan(double* %x)
   %3 = icmp ne i32 %2, 0
   br i1 %3, label %then, label %else
 

@@ -9,4 +9,3 @@ style suggestion: Use '==' instead of '.eq.'
    |
 10 |         if (x .eq. 1) then
    |               ^^^^ help: write this as '=='
-

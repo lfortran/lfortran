@@ -1,0 +1,13 @@
+{
+    "basename": "asr-continue_compilation_extends_non_derived_type-2f355d9",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/continue_compilation_extends_non_derived_type.f90",
+    "infile_hash": "e04584dd1e5236fc387471978600c61e0107ac5ae1500dc0a383229b",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-continue_compilation_extends_non_derived_type-2f355d9.stderr",
+    "stderr_hash": "cdd7df2196406b3f4af65861840dcb55c1313feaa512edcd48cf6382",
+    "returncode": 1
+}

@@ -1,0 +1,13 @@
+{
+    "basename": "asr-format_l_width_f23_01-b2205a7",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/format_l_width_f23_01.f90",
+    "infile_hash": "7217c5c3c3d6eee468eeab61c57572c2680fa64eb24b018a634c8908",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-format_l_width_f23_01-b2205a7.stderr",
+    "stderr_hash": "a306d5cd9fa07835bd2ae89d7c951681ea2e00e4add06a9d978af7ee",
+    "returncode": 1
+}

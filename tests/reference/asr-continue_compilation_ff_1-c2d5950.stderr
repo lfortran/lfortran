@@ -92,7 +92,7 @@ warning: non-standard Fortran 77-style initialization (extension)
    --> tests/errors/continue_compilation_ff_1.f:106:17
     |
 106 |       INTEGER*4 VAR/5/
-    |                 ^^^^^^ Use modern syntax instead: integer :: var = 5
+    |                 ^^^^^^ Use modern syntax instead: integer :: VAR = 5
 
 semantic error: Symbol is already declared in the same scope
    --> tests/errors/continue_compilation_ff_1.f:107:17

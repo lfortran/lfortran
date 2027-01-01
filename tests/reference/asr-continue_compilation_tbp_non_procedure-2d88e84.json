@@ -1,0 +1,13 @@
+{
+    "basename": "asr-continue_compilation_tbp_non_procedure-2d88e84",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/continue_compilation_tbp_non_procedure.f90",
+    "infile_hash": "53c3ef399f7c9a6c4dc883d66c351f1cfc8963296a04bc60548639c7",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-continue_compilation_tbp_non_procedure-2d88e84.stderr",
+    "stderr_hash": "6098b3c28a0907b82511705c899f766ca695827d07652a01afb23db3",
+    "returncode": 1
+}

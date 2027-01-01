@@ -1,0 +1,13 @@
+{
+    "basename": "asr-c_ptr_assign_mismatch-007df55",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/c_ptr_assign_mismatch.f90",
+    "infile_hash": "a4f441aec349356083e1c1346a0dc55f4cf4ab3f8e7e404134b7686f",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-c_ptr_assign_mismatch-007df55.stderr",
+    "stderr_hash": "35532daab789983c63af02b10089fe9fdd6d143b9fae119a0f44da5a",
+    "returncode": 1
+}

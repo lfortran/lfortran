@@ -1,0 +1,118 @@
+#ifndef LFORTRAN_LINK_INPUT_H
+#define LFORTRAN_LINK_INPUT_H
+
+#include <string>
+#include <vector>
+
+namespace LCompilers {
+
+// An input of the link in command line order: an object, archive or other
+// file, a library directory (`-L`), a library (`-l`) or an argument for the
+// linker itself (`--linker-arg`)
+struct LinkInput {
+    enum class Kind {
+        File,
+        LibraryDir,
+        Library,
+        LinkerArg,
+    };
+    Kind kind;
+    std::string value;
+};
+
+// A path as one argument of a command run by system(), which may contain
+// spaces or other characters of the shell: a temporary file is in TMPDIR,
+// e.g. C:\Users\First Last\...\Temp
+inline std::string quote_path(const std::string &path)
+{
+#ifdef _WIN32
+    // cmd.exe; a Windows path cannot contain '"'
+    return "\"" + path + "\"";
+#else
+    // sh expands '$' and '`' inside double quotes, but nothing inside single
+    // quotes; a single quote becomes '\''
+    std::string quoted = "'";
+    for (char c : path) {
+        if (c == '\'') {
+            quoted += "'\\''";
+        } else {
+            quoted += c;
+        }
+    }
+    return quoted + "'";
+#endif
+}
+
+// The link inputs as arguments of a compiler driver run by system(), in
+// command line order, or only the files if `files_only`. A linker argument
+// with a comma cannot follow -Wl, which splits at commas.
+inline std::string driver_link_args(const std::vector<LinkInput> &inputs,
+    bool files_only=false)
+{
+    std::string cmd;
+    for (const LinkInput &input : inputs) {
+        switch (input.kind) {
+            case LinkInput::Kind::File:
+                cmd += " " + quote_path(input.value);
+                break;
+            case LinkInput::Kind::LibraryDir:
+                if (!files_only) cmd += " " + quote_path("-L" + input.value);
+                break;
+            case LinkInput::Kind::Library:
+                if (!files_only) cmd += " " + quote_path("-l" + input.value);
+                break;
+            case LinkInput::Kind::LinkerArg:
+                if (files_only) {
+                    break;
+                }
+                if (input.value.find(',') == std::string::npos) {
+                    cmd += " " + quote_path("-Wl," + input.value);
+                } else {
+                    cmd += " -Xlinker " + quote_path(input.value);
+                }
+                break;
+        }
+    }
+    return cmd;
+}
+
+// The inputs of a WebAssembly link by clang or emcc in command line order,
+// then the runtime object `runtime`
+inline std::string wasm_link_args(const std::vector<LinkInput> &inputs,
+    const std::string &runtime)
+{
+    return driver_link_args(inputs) + " " + runtime;
+}
+
+// The inputs of an MSVC link in command line order: `-L` becomes
+// `/LIBPATH:`, `-lname` becomes `name.lib`, and the linker arguments are
+// passed as they are
+inline std::string msvc_link_args(const std::vector<LinkInput> &inputs)
+{
+    std::string cmd;
+    for (const LinkInput &input : inputs) {
+        switch (input.kind) {
+            case LinkInput::Kind::File:
+            case LinkInput::Kind::LinkerArg:
+                cmd += quote_path(input.value) + " ";
+                break;
+            case LinkInput::Kind::LibraryDir:
+                cmd += "/LIBPATH:" + quote_path(input.value) + " ";
+                break;
+            case LinkInput::Kind::Library: {
+                const std::string suffix = ".lib";
+                bool has_suffix = input.value.size() >= suffix.size()
+                    && input.value.compare(input.value.size() - suffix.size(),
+                        suffix.size(), suffix) == 0;
+                cmd += quote_path(has_suffix ? input.value
+                    : input.value + suffix) + " ";
+                break;
+            }
+        }
+    }
+    return cmd;
+}
+
+} // namespace LCompilers
+
+#endif

@@ -22,6 +22,7 @@ common_association
 dimension
 do_loop_head
 dtio_binding
+ignore_tkr
 interface_body
 rank_stmt
 reduction_expr

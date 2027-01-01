@@ -4,5 +4,5 @@ program separate_compilation_33
 
     type(divergence_1d_t) :: x
 
-    if (storage_size(x) <= 0) error stop 1
+    if (storage_size(x) /= 0) error stop 1
 end program separate_compilation_33

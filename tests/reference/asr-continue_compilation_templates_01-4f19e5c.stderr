@@ -756,7 +756,7 @@ semantic error: deferred type 't' is not abstract, so its instantiation argument
 1200 |         instantiate t_plain {abstract_t}, only: n4 => nothing_plain  ! {Error} deferred type 't' is not abstract, so its instantiation argument must not be the abstract type abstract_t
      |                              ^^^^^^^^^^ 
 
-warning: Assuming implicit save attribute for variable declaration
+warning: Assuming implicit save attribute for variable declaration [--warnings=implicit-save]
     --> tests/errors/continue_compilation_templates_01.f90:1243:24
      |
 1243 |             integer :: counter = 0
@@ -1550,6 +1550,18 @@ semantic error: using a named constant that depends on a deferred constant as a 
      |
 2905 |             integer(wp) :: i  ! {Error} using a named constant that depends on a deferred constant as a kind parameter is not supported yet
      |                     ^^ `wp` has no value until the template is instantiated
+
+warning: Assuming implicit save attribute for variable declaration [--warnings=implicit-save]
+    --> tests/errors/continue_compilation_templates_01.f90:2936:33
+     |
+2936 |             type(t), pointer :: p => null()  ! {Error} variable 'p' in a template or templated procedure cannot have the save attribute
+     |                                 ^^^^^^^^^^^ help: add explicit save attribute or parameter attribute or initialize in a separate statement
+
+semantic error: variable 'p' in a template or templated procedure cannot have the save attribute
+    --> tests/errors/continue_compilation_templates_01.f90:2936:33
+     |
+2936 |             type(t), pointer :: p => null()  ! {Error} variable 'p' in a template or templated procedure cannot have the save attribute
+     |                                 ^^^^^^^^^^^ 
 
 semantic error: Type mismatch in function call, the function expects 't' but 's' was provided
    --> tests/errors/continue_compilation_templates_01.f90:123:55

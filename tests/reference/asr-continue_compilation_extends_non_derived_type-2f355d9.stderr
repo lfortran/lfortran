@@ -1,0 +1,47 @@
+semantic error: extends requires a derived type
+  --> tests/errors/continue_compilation_extends_non_derived_type.f90:27:11
+   |
+27 |     type, extends(host_var) :: t_var  ! {Error} extends requires a derived type
+   |           ^^^^^^^^^^^^^^^^^ 
+
+semantic error: extends requires a derived type
+  --> tests/errors/continue_compilation_extends_non_derived_type.f90:31:11
+   |
+31 |     type, extends(host_param) :: t_param  ! {Error} extends requires a derived type
+   |           ^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: extends requires a derived type
+  --> tests/errors/continue_compilation_extends_non_derived_type.f90:35:11
+   |
+35 |     type, extends(mod_var) :: t_mod_var  ! {Error} extends requires a derived type
+   |           ^^^^^^^^^^^^^^^^ 
+
+semantic error: extends requires a derived type
+  --> tests/errors/continue_compilation_extends_non_derived_type.f90:39:11
+   |
+39 |     type, extends(mod_sub) :: t_mod_sub  ! {Error} extends requires a derived type
+   |           ^^^^^^^^^^^^^^^^ 
+
+semantic error: extends requires a derived type
+  --> tests/errors/continue_compilation_extends_non_derived_type.f90:43:11
+   |
+43 |     type, extends(mod_fun) :: t_mod_fun  ! {Error} extends requires a derived type
+   |           ^^^^^^^^^^^^^^^^ 
+
+semantic error: extends requires a derived type
+  --> tests/errors/continue_compilation_extends_non_derived_type.f90:47:11
+   |
+47 |     type, extends(mod_gen) :: t_mod_gen  ! {Error} extends requires a derived type
+   |           ^^^^^^^^^^^^^^^^ 
+
+semantic error: extends requires a derived type
+  --> tests/errors/continue_compilation_extends_non_derived_type.f90:51:11
+   |
+51 |     type, extends(host_var) :: t_pdt(k)  ! {Error} extends requires a derived type
+   |           ^^^^^^^^^^^^^^^^^ 
+
+semantic error: extends requires a derived type
+  --> tests/errors/continue_compilation_extends_non_derived_type.f90:61:15
+   |
+61 |         type, extends(host_var) :: t_host_var  ! {Error} extends requires a derived type
+   |               ^^^^^^^^^^^^^^^^^ 

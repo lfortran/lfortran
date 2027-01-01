@@ -1,7 +1,7 @@
 #include <stdint.h>
 
 struct inner_t {
-    long a;
+    long a[8];
 };
 
 struct base_t {

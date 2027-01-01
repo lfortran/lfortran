@@ -1,0 +1,13 @@
+{
+    "basename": "asr-continue_compilation_select_type_depth-475e9e5",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/continue_compilation_select_type_depth.f90",
+    "infile_hash": "bbe1246eae1d9c57c455ccf016e58f4f665edffca04f02fbe9074a14",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-continue_compilation_select_type_depth-475e9e5.stderr",
+    "stderr_hash": "17aae0b19cc7962f6e66165a5be45624f2fb3ba6478d316949a042f8",
+    "returncode": 1
+}

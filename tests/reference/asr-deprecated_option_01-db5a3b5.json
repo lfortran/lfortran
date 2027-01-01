@@ -1,0 +1,13 @@
+{
+    "basename": "asr-deprecated_option_01-db5a3b5",
+    "cmd": "lfortran --show-asr --no-color {infile} -o {outfile}",
+    "infile": "tests/errors/deprecated_option_01.f90",
+    "infile_hash": "e488f1b09c00bb19ddfdb8f5aca6f60d113c6d7385d754369811c6c4",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-deprecated_option_01-db5a3b5.stderr",
+    "stderr_hash": "0794d8c0d0281ad539e4566be48e11a49951ee03e816b776fc115662",
+    "returncode": 1
+}

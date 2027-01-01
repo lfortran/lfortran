@@ -139,6 +139,7 @@ for more and more people.
 installation
 language
 usage
+options
 ```
 
 ```{toctree}

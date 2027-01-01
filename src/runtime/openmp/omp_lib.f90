@@ -143,6 +143,72 @@ function GOMP_loop_auto_next(istart, iend) bind(C, name="GOMP_loop_auto_next")
     logical(c_bool) :: GOMP_loop_auto_next
 end function
 
+function GOMP_loop_ordered_static_start(start, end, incr, chunk, istart, iend) &
+        bind(C, name="GOMP_loop_ordered_static_start")
+    import :: c_long, c_bool
+    integer(c_long), value :: start, end, incr, chunk
+    integer(c_long) :: istart, iend
+    logical(c_bool) :: GOMP_loop_ordered_static_start
+end function
+
+function GOMP_loop_ordered_static_next(istart, iend) &
+        bind(C, name="GOMP_loop_ordered_static_next")
+    import :: c_long, c_bool
+    integer(c_long) :: istart, iend
+    logical(c_bool) :: GOMP_loop_ordered_static_next
+end function
+
+function GOMP_loop_ordered_dynamic_start(start, end, incr, chunk, istart, iend) &
+        bind(C, name="GOMP_loop_ordered_dynamic_start")
+    import :: c_long, c_bool
+    integer(c_long), value :: start, end, incr, chunk
+    integer(c_long) :: istart, iend
+    logical(c_bool) :: GOMP_loop_ordered_dynamic_start
+end function
+
+function GOMP_loop_ordered_dynamic_next(istart, iend) &
+        bind(C, name="GOMP_loop_ordered_dynamic_next")
+    import :: c_long, c_bool
+    integer(c_long) :: istart, iend
+    logical(c_bool) :: GOMP_loop_ordered_dynamic_next
+end function
+
+function GOMP_loop_ordered_guided_start(start, end, incr, chunk, istart, iend) &
+        bind(C, name="GOMP_loop_ordered_guided_start")
+    import :: c_long, c_bool
+    integer(c_long), value :: start, end, incr, chunk
+    integer(c_long) :: istart, iend
+    logical(c_bool) :: GOMP_loop_ordered_guided_start
+end function
+
+function GOMP_loop_ordered_guided_next(istart, iend) &
+        bind(C, name="GOMP_loop_ordered_guided_next")
+    import :: c_long, c_bool
+    integer(c_long) :: istart, iend
+    logical(c_bool) :: GOMP_loop_ordered_guided_next
+end function
+
+function GOMP_loop_ordered_runtime_start(start, end, incr, istart, iend) &
+        bind(C, name="GOMP_loop_ordered_runtime_start")
+    import :: c_long, c_bool
+    integer(c_long), value :: start, end, incr
+    integer(c_long) :: istart, iend
+    logical(c_bool) :: GOMP_loop_ordered_runtime_start
+end function
+
+function GOMP_loop_ordered_runtime_next(istart, iend) &
+        bind(C, name="GOMP_loop_ordered_runtime_next")
+    import :: c_long, c_bool
+    integer(c_long) :: istart, iend
+    logical(c_bool) :: GOMP_loop_ordered_runtime_next
+end function
+
+subroutine GOMP_ordered_start() bind(C, name="GOMP_ordered_start")
+end subroutine
+
+subroutine GOMP_ordered_end() bind(C, name="GOMP_ordered_end")
+end subroutine
+
 ! ---------------------- LOOP END ----------------------
 subroutine GOMP_loop_end() bind(C, name="GOMP_loop_end")
 end subroutine GOMP_loop_end

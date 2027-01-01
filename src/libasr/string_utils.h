@@ -89,6 +89,15 @@ std::vector<uint8_t> utf8_to_unicode_bytes(const std::string &s, int kind);
 // little-endian bytes each and returns their UTF-8 encoding.
 std::string unicode_bytes_to_utf8(const uint8_t *bytes, size_t count, int kind);
 
+// Appends a character of a constant of kind > 1. The text of such a constant is
+// UTF-8 that ends at the first zero byte, so a null character is stored as the
+// two bytes c0 80, which `utf8_decode` reads as code point 0.
+void utf8_encode_constant_character(std::string &out, uint32_t code_point);
+
+// Compares two values of kind > 1 by their code points, as if the shorter one
+// were padded with blanks. The result is negative, zero or positive.
+int utf8_compare_blank_padded(const std::string &a, const std::string &b);
+
 // Splits UTF-8 into one string per code point. Malformed trailing bytes are
 // returned as single byte entries rather than dropped.
 std::vector<std::string> utf8_split(const std::string &s);

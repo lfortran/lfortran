@@ -43,10 +43,17 @@ inline std::string get_intrinsic_subroutine_name(int64_t x) {
         INTRINSIC_SUBROUTINE_NAME_CASE(Exit)
         INTRINSIC_SUBROUTINE_NAME_CASE(Pause)
         INTRINSIC_SUBROUTINE_NAME_CASE(Chdir)
+        INTRINSIC_SUBROUTINE_NAME_CASE(Rename)
         INTRINSIC_SUBROUTINE_NAME_CASE(Etime)
+        INTRINSIC_SUBROUTINE_NAME_CASE(GetLog)
+        INTRINSIC_SUBROUTINE_NAME_CASE(Dtime)
+        INTRINSIC_SUBROUTINE_NAME_CASE(Itime)
+        INTRINSIC_SUBROUTINE_NAME_CASE(FDate)
+        INTRINSIC_SUBROUTINE_NAME_CASE(HostNm)
         INTRINSIC_SUBROUTINE_NAME_CASE(Tokenize)
         INTRINSIC_SUBROUTINE_NAME_CASE(AtomicDefine)
         INTRINSIC_SUBROUTINE_NAME_CASE(AtomicRef)
+        INTRINSIC_SUBROUTINE_NAME_CASE(EventQuery)
         default : {
             throw LCompilersException("pickle: intrinsic_id not implemented");
         }
@@ -111,14 +118,28 @@ namespace IntrinsicImpureSubroutineRegistry {
             {&Pause::instantiate_Pause, &Pause::verify_args}},
         {static_cast<int64_t>(IntrinsicImpureSubroutines::Chdir),
             {&Chdir::instantiate_Chdir, &Chdir::verify_args}},
+        {static_cast<int64_t>(IntrinsicImpureSubroutines::Rename),
+            {&Rename::instantiate_Rename, &Rename::verify_args}},
         {static_cast<int64_t>(IntrinsicImpureSubroutines::Etime),
             {&Etime::instantiate_EtimeSubroutine, &Etime::verify_args}},
+        {static_cast<int64_t>(IntrinsicImpureSubroutines::GetLog),
+            {&GetLog::instantiate_GetLog, &GetLog::verify_args}},
+        {static_cast<int64_t>(IntrinsicImpureSubroutines::Dtime),
+            {&Dtime::instantiate_DtimeSubroutine, &Dtime::verify_args}},
+        {static_cast<int64_t>(IntrinsicImpureSubroutines::Itime),
+            {&Itime::instantiate_Itime, &Itime::verify_args}},
+        {static_cast<int64_t>(IntrinsicImpureSubroutines::FDate),
+            {&FDate::instantiate_FDateSubroutine, &FDate::verify_args}},
+        {static_cast<int64_t>(IntrinsicImpureSubroutines::HostNm),
+            {&HostNm::instantiate_HostNmSubroutine, &HostNm::verify_args}},
         {static_cast<int64_t>(IntrinsicImpureSubroutines::Tokenize),
             {&Tokenize::instantiate_Tokenize, &Tokenize::verify_args}},
         {static_cast<int64_t>(IntrinsicImpureSubroutines::AtomicDefine),
             {&AtomicDefine::instantiate_AtomicDefine, &AtomicDefine::verify_args}},
         {static_cast<int64_t>(IntrinsicImpureSubroutines::AtomicRef),
             {&AtomicRef::instantiate_AtomicRef, &AtomicRef::verify_args}},
+        {static_cast<int64_t>(IntrinsicImpureSubroutines::EventQuery),
+            {&EventQuery::instantiate_EventQuery, &EventQuery::verify_args}},
         };
         return intrinsic_subroutine_by_id_db;
     }
@@ -137,7 +158,13 @@ namespace IntrinsicImpureSubroutineRegistry {
                 {"getarg", &GetCommandArgument::create_GetCommandArgument},
                 {"getcwd", &GetCwd::create_GetCwdSubroutine},
                 {"chdir", &Chdir::create_Chdir},
+                {"rename", &Rename::create_Rename},
                 {"etime", &Etime::create_EtimeSubroutine},
+                {"getlog", &GetLog::create_GetLog},
+                {"dtime", &Dtime::create_DtimeSubroutine},
+                {"itime", &Itime::create_Itime},
+                {"fdate", &FDate::create_FDateSubroutine},
+                {"hostnm", &HostNm::create_HostNmSubroutine},
                 {"system_clock", &SystemClock::create_SystemClock},
                 {"get_environment_variable", &GetEnvironmentVariable::create_GetEnvironmentVariable},
                 // GNU/g77 extension alias for get_environment_variable(name, value).
@@ -158,6 +185,7 @@ namespace IntrinsicImpureSubroutineRegistry {
                 {"tokenize", &Tokenize::create_Tokenize},
                 {"atomic_define", &AtomicDefine::create_AtomicDefine},
                 {"atomic_ref", &AtomicRef::create_AtomicRef},
+                {"event_query", &EventQuery::create_EventQuery},
         };
         return intrinsic_subroutine_by_name_db;
     }
@@ -209,6 +237,9 @@ namespace IntrinsicImpureSubroutineRegistry {
             case IntrinsicImpureSubroutines::Chdir:
                 // name, [status]
                 return i == 0;
+            case IntrinsicImpureSubroutines::Rename:
+                // path1, path2, [status]
+                return i <= 1;
             case IntrinsicImpureSubroutines::RandomSeed:
                 // size, put, get
                 return i == 1;
@@ -228,6 +259,9 @@ namespace IntrinsicImpureSubroutineRegistry {
             case IntrinsicImpureSubroutines::CoBroadcast:
                 // a, source_image, [stat], [errmsg]
                 return i == 1;
+            case IntrinsicImpureSubroutines::EventQuery:
+                // event, count, [stat]
+                return i == 0;
             case IntrinsicImpureSubroutines::Tokenize:
                 // string, set, tokens [, separator]  or  string, set, first, last
                 return i <= 1;

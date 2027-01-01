@@ -1,0 +1,13 @@
+{
+    "basename": "llvm-pointer_inherited_component_02-cb5aa01",
+    "cmd": "lfortran --no-color --show-llvm {infile} -o {outfile}",
+    "infile": "tests/errors/pointer_inherited_component_02.f90",
+    "infile_hash": "9a3ced866e83a2536d39c798da2cb0a3cd5f2e023a9f117695c31da3",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "llvm-pointer_inherited_component_02-cb5aa01.stderr",
+    "stderr_hash": "750c6c46c5785c6b720763690b5b6186483f7ee134c1aae6d4c2faae",
+    "returncode": 1
+}

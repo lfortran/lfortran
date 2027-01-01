@@ -419,6 +419,26 @@ filename = "errors/array_size_03.f90"
 asr = true
 
 [[test]]
+filename = "errors/procedure_external_01.f90"
+semantics_only_cc = true
+options = "--implicit-interface"
+
+[[test]]
+filename = "errors/external_dummy_interface_02.f90"
+semantics_only_cc = true
+options = "--implicit-interface"
+
+[[test]]
+filename = "errors/procedure_external_02.f90"
+semantics_only_cc = true
+options = "--implicit-interface"
+
+[[test]]
+filename = "errors/implicit_argument_casting_storage_02.f90"
+semantics_only_cc = true
+options = "--implicit-interface --implicit-arg-casting"
+
+[[test]]
 filename = "errors/array_size_04.f90"
 asr = true
 
@@ -489,7 +509,16 @@ filename = "errors/type_mismatch2.f90"
 asr = true
 
 [[test]]
+filename = "errors/implicit_argument_casting_logical_01.f90"
+semantics_only_cc = true
+options = "--implicit-interface --implicit-arg-casting"
+
+[[test]]
 filename = "errors/implicit_call_02.f90"
+asr_implicit_interface = true
+
+[[test]]
+filename = "errors/implicit_call_03.f90"
 asr_implicit_interface = true
 asr_implicit_argument_casting = true
 
@@ -504,6 +533,11 @@ asr_implicit_interface = true
 [[test]]
 filename = "errors/generic_function_no_match_01.f90"
 asr_implicit_interface = true
+
+[[test]]
+filename = "errors/implicit_argument_casting_function_01.f90"
+semantics_only_cc = true
+options = "--implicit-interface --implicit-typing --implicit-arg-casting"
 
 [[test]]
 filename = "errors/implicit_interface_external_definition_01.f90"
@@ -966,6 +1000,10 @@ asr = true
 
 [[test]]
 filename = "warnings/dim_assgn_test.f90"
+asr = true
+
+[[test]]
+filename = "warnings/array_item_out_of_bounds_01.f90"
 asr = true
 
 [[test]]
@@ -2249,6 +2287,14 @@ run = true
 
 [[test]]
 filename = "errors/allocated_05.f90"
+run = true
+
+[[test]]
+filename = "errors/allocated_member_01.f90"
+run = true
+
+[[test]]
+filename = "errors/allocated_member_02.f90"
 run = true
 
 [[test]]
@@ -3655,6 +3701,10 @@ filename = "flush2.f90"
 asr = true
 
 [[test]]
+filename = "../integration_tests/wait_statement_01.f90"
+ast_f90 = true
+
+[[test]]
 filename = "../integration_tests/class_01.f90"
 asr = true
 llvm = true
@@ -4115,6 +4165,14 @@ filename = "errors/write_internal_file_dummy_c.f90"
 c = true
 
 [[test]]
+filename = "errors/pointer_inherited_component_01.f90"
+llvm = true
+
+[[test]]
+filename = "errors/pointer_inherited_component_02.f90"
+llvm = true
+
+[[test]]
 filename = "errors/write_internal_file_init_c.f90"
 c = true
 
@@ -4145,6 +4203,10 @@ semantics_only_cc = true
 
 [[test]]
 filename = "errors/associate_pointer_assign_01.f90"
+semantics_only_cc = true
+
+[[test]]
+filename = "errors/associate_alloc_dealloc_01.f90"
 semantics_only_cc = true
 
 [[test]]
@@ -4190,7 +4252,23 @@ filename = "errors/continue_compilation_external_procedure.f90"
 semantics_only_cc = true
 
 [[test]]
+filename = "errors/continue_compilation_attribute_stmt.f90"
+semantics_only_cc = true
+
+[[test]]
 filename = "errors/continue_compilation_private_component.f90"
+semantics_only_cc = true
+
+[[test]]
+filename = "errors/continue_compilation_extends_non_derived_type.f90"
+semantics_only_cc = true
+
+[[test]]
+filename = "errors/continue_compilation_operator_generic_name.f90"
+semantics_only_cc = true
+
+[[test]]
+filename = "errors/continue_compilation_pure_block.f90"
 semantics_only_cc = true
 
 [[test]]
@@ -4202,9 +4280,14 @@ filename = "errors/continue_compilation_coarrays.f90"
 semantics_only_cc = true
 
 [[test]]
-filename = "errors/continue_compilation_coarrays_atomic.f90"
-options = "--coarray=true --continue-compilation"
-asr = true
+filename = "errors/continue_compilation_coarrays_semantics.f90"
+options = "--coarray=true"
+semantics_only_cc = true
+
+[[test]]
+filename = "errors/continue_compilation_coarrays_components.f90"
+options = "--coarray=true"
+semantics_only_cc = true
 
 [[test]]
 filename = "errors/continue_compilation_ff_1.f"
@@ -4219,11 +4302,35 @@ filename = "errors/continue_compilation_ff_3.f"
 fixed_form_cc_asr = true
 
 [[test]]
+filename = "errors/continue_compilation_ff_4.f"
+fixed_form_cc_asr = true
+
+[[test]]
+filename = "errors/continue_compilation_ff_5.f"
+fixed_form_cc_asr = true
+
+[[test]]
+filename = "errors/continue_compilation_ff_6.f"
+fixed_form_cc_asr = true
+
+[[test]]
 filename = "errors/continue_compilation_simd.f90"
 semantics_only_cc = true
 
 [[test]]
 filename = "errors/continue_compilation_initial_proc_target.f90"
+semantics_only_cc = true
+
+[[test]]
+filename = "errors/continue_compilation_derived_type_binding_rollback.f90"
+semantics_only_cc = true
+
+[[test]]
+filename = "errors/continue_compilation_tbp_non_procedure.f90"
+semantics_only_cc = true
+
+[[test]]
+filename = "errors/continue_compilation_select_type_depth.f90"
 semantics_only_cc = true
 
 [[test]]
@@ -4236,9 +4343,18 @@ semantics_only_cc = true
 options = "--implicit-interface --implicit-typing"
 
 [[test]]
+filename = "errors/procedure_pointer_interface_mismatch_01.f90"
+semantics_only_cc = true
+
+[[test]]
 filename = "errors/implicit_none_host_01.f90"
 semantics_only_cc = true
 options = "--std=f23"
+
+[[test]]
+filename = "errors/intrinsic_stmt_variable_01.f90"
+semantics_only_cc = true
+options = "--implicit-typing"
 
 [[test]]
 filename = "errors/namelist_implicit_type_01.f90"
@@ -4463,32 +4579,32 @@ ast = true
 filename = "errors/fixed_form_8.f"
 ast = true
 
-# -ffixed-line-length-N: the unterminated literal is reported at column N,
+# --fixed-line-length=N: the unterminated literal is reported at column N,
 # and invalid values of the option are rejected
 [[test]]
 filename = "errors/fixed_form_line_length_1.f"
 ast = true
-options = "-ffixed-line-length-80"
+options = "--fixed-line-length=80"
 
 [[test]]
 filename = "errors/fixed_form_line_length_2.f"
 ast = true
-options = "-ffixed-line-length-abc"
+options = "--fixed-line-length=abc"
 
 [[test]]
 filename = "errors/fixed_form_line_length_3.f"
 ast = true
-options = "-ffixed-line-length-5"
+options = "--fixed-line-length=5"
 
 [[test]]
 filename = "errors/fixed_form_line_length_4.f"
 ast = true
-options = "-ffixed-line-length-99999999999"
+options = "--fixed-line-length=99999999999"
 
 [[test]]
 filename = "errors/fixed_form_line_length_5.f"
 ast = true
-options = "-ffixed-line-length-"
+options = "--fixed-line-length="
 
 [[test]]
 filename = "errors/fixed_form_9.f"
@@ -4516,6 +4632,14 @@ ast = true
 
 [[test]]
 filename = "errors/fixed_form_15.f"
+ast = true
+
+[[test]]
+filename = "errors/fixed_form_16.f"
+ast = true
+
+[[test]]
+filename = "errors/fixed_form_17.f"
 ast = true
 
 [[test]]
@@ -4820,10 +4944,6 @@ filename = "../integration_tests/implied_do_loops2.f90"
 asr = true
 
 [[test]]
-filename = "../integration_tests/implied_do_loops3.f90"
-asr = true
-
-[[test]]
 filename = "../integration_tests/implied_do_loops10.f90"
 ast = true
 
@@ -5003,6 +5123,10 @@ filename = "errors/intent1.f90"
 asr = true
 
 [[test]]
+filename = "errors/do_while_end_label_01.f90"
+semantics_only_cc = true
+
+[[test]]
 filename = "errors/do_zero_increment.f90"
 asr = true
 
@@ -5109,6 +5233,11 @@ asr = true
 [[test]]
 filename = "../integration_tests/common_13.f90"
 asr = true
+
+[[test]]
+filename = "errors/common_array_declaration_01.f90"
+semantics_only_cc = true
+options = "--implicit-typing --implicit-interface"
 
 [[test]]
 filename = "errors/common1.f90"
@@ -6518,6 +6647,10 @@ filename = "errors/array_bounds_check_38.f90"
 run = true
 
 [[test]]
+filename = "errors/array_bounds_check_39.f90"
+run = true
+
+[[test]]
 filename = "../integration_tests/statement_01.f90"
 asr_implicit_interface_and_typing = true
 
@@ -6673,6 +6806,11 @@ options = "--implicit-typing --implicit-interface"
 
 [[test]]
 filename = "errors/implicit_typing8.f90"
+semantics_only_cc = true
+options = "--implicit-typing"
+
+[[test]]
+filename = "errors/implicit_typing9.f90"
 semantics_only_cc = true
 options = "--implicit-typing"
 
@@ -6880,6 +7018,10 @@ asr = true
 
 [[test]]
 filename = "errors/flush_invalid_kwarg1.f90"
+asr = true
+
+[[test]]
+filename = "errors/io_statement_star_01.f90"
 asr = true
 
 [[test]]
@@ -7146,30 +7288,7 @@ asr = true
 [[test]]
 filename = "errors/coarray_02.f90"
 asr = true
-
-[[test]]
-filename = "errors/get_team_01.f90"
-asr = true
 options = "--coarray=true"
-
-[[test]]
-filename = "errors/get_team_02.f90"
-asr = true
-options = "--coarray=true"
-
-[[test]]
-filename = "errors/get_team_03.f90"
-asr = true
-options = "--coarray=true"
-
-[[test]]
-filename = "errors/get_team_04.f90"
-asr = true
-options = "--coarray=true"
-
-[[test]]
-filename = "errors/coarray_component_01.f90"
-asr = true
 
 [[test]]
 filename = "errors/atomic_01.f90"
@@ -7197,10 +7316,6 @@ asr_openmp = true
 
 [[test]]
 filename = "openmp_threadprivate_program_01.f90"
-asr_openmp = true
-
-[[test]]
-filename = "errors/openmp_default_01.f90"
 asr_openmp = true
 
 [[test]]
@@ -7238,10 +7353,6 @@ pass = "openmp"
 options = "--openmp"
 
 [[test]]
-filename = "errors/openmp_default_02.f90"
-asr_openmp = true
-
-[[test]]
 filename = "errors/openmp_default_03.f90"
 asr_openmp = true
 
@@ -7251,6 +7362,14 @@ asr_openmp = true
 
 [[test]]
 filename = "errors/openmp_default_05.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_default_06.f90"
+asr_openmp = true
+
+[[test]]
+filename = "errors/openmp_default_07.f90"
 asr_openmp = true
 
 [[test]]
@@ -7344,6 +7463,11 @@ pass = "openmp"
 options = "--openmp"
 
 [[test]]
+filename = "errors/openmp_implicit_none_01.f90"
+semantics_only_cc = true
+options = "--openmp --implicit-typing"
+
+[[test]]
 filename = "errors/intrinsics3.f90"
 asr = true
 
@@ -7422,7 +7546,7 @@ asr = true
 [[test]]
 filename = "errors/specific_default_real8_01.f90"
 semantics_only_cc = true
-options = "-fdefault-real-8"
+options = "--default-real-kind=8"
 
 [[test]]
 filename = "errors/intrinsics14.f90"
@@ -7653,6 +7777,21 @@ filename = "errors/program_variable.f90"
 asr = true
 
 [[test]]
+filename = "errors/program_name_01.f90"
+semantics_only_cc = true
+options = "--implicit-typing --implicit-interface"
+
+[[test]]
+filename = "errors/external_name_01.f90"
+semantics_only_cc = true
+options = "--implicit-typing --implicit-interface"
+
+[[test]]
+filename = "errors/statement_function_position_01.f90"
+semantics_only_cc = true
+options = "--implicit-typing --implicit-interface"
+
+[[test]]
 filename = "errors/data_implied_do1.f90"
 asr = true
 
@@ -7788,6 +7927,11 @@ run = true
 [[test]]
 filename = "errors/protected_01.f90"
 asr = true
+
+[[test]]
+filename = "errors/protected_02.f90"
+asr = true
+options = "--continue-compilation"
 
 [[test]]
 filename = "errors/interface_01.f90"
@@ -7953,6 +8097,11 @@ llvm = true
 options = "--mangle-underscore-external"
 
 [[test]]
+filename = "mangle_underscore_external_02.f90"
+llvm = true
+options = "--mangle-underscore-external"
+
+[[test]]
 filename = "../integration_tests/file_open_06.f90"
 run = true
 
@@ -8093,6 +8242,25 @@ pass = "coarray"
 options = "--coarray=true"
 
 [[test]]
+filename = "coarray_notify_put_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+[[test]]
+filename = "coarray_events_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+[[test]]
+filename = "coarray_notify_01.f90"
+fmt = true
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+[[test]]
 filename = "coarray_prif_char_abi_01.f90"
 llvm = true
 options = "--coarray=true"
@@ -8103,6 +8271,15 @@ fortran = true
 # Through the wiring pass, so the reference shows who calls each saved
 # coarray's allocation as well as where it ended up.
 pass = "coarray,global_init_wire"
+options = "--coarray=true"
+
+[[test]]
+filename = "coarray_saved_03.f90"
+fortran = true
+# The initializers of modules that use a module with a saved coarray, directly
+# or not, start the coarray runtime. That of a module that does not use it does
+# not.
+pass = "global_init,coarray"
 options = "--coarray=true"
 
 [[test]]
@@ -8236,6 +8413,12 @@ fortran = true
 pass = "coarray"
 options = "--coarray=true"
 
+
+[[test]]
+filename = "coarray_block_exit_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
 [[test]]
 filename = "coarray_error_stop_01.f90"
 fortran = true
@@ -8851,6 +9034,12 @@ options = "--coarray=true --separate-compilation"
 pass = "coarray,global_init_wire"
 
 [[test]]
+filename = "global_struct_setup_01.f90"
+# The storage of the members of module variables is set up once: by the
+# startup of the object file, or before by the module's initializer.
+llvm = true
+
+[[test]]
 filename = "../integration_tests/global_init_07.f90"
 # The declaration initializer of an array of a derived type whose elements are
 # static data stays on the declaration, so a backend lays it out while it lays
@@ -8955,6 +9144,10 @@ semantics_only_cc = true
 
 [[test]]
 filename = "../integration_tests/do_variable_after_loop_01.f90"
+semantics_only_cc = true
+
+[[test]]
+filename = "../integration_tests/do_variable_after_loop_02.f90"
 semantics_only_cc = true
 
 # With --fast, a procedure that an internal procedure is passed to is copied
@@ -9173,6 +9366,15 @@ semantics_only_cc = true
 filename = "errors/use_intrinsic_nonintrinsic_01.f90"
 semantics_only_cc = true
 
+[[test]]
+filename = "errors/use_intrinsic_nonintrinsic_02.f90"
+semantics_only_cc = true
+
+[[test]]
+filename = "errors/use_intrinsic_nonintrinsic_03.f90"
+options = "--implicit-interface"
+show_asr_with_cc = true
+
 # PASS and NOPASS are allowed only on derived-type procedure pointer components.
 [[test]]
 filename = "errors/misplaced_pass_nopass_01.f90"
@@ -9182,3 +9384,122 @@ semantics_only_cc = true
 [[test]]
 filename = "errors/array_to_scalar_dummy_01.f90"
 semantics_only_cc = true
+
+# A comma after the type is allowed only after a CHARACTER*len selector.
+[[test]]
+filename = "errors/character_len_comma_01.f90"
+ast = true
+
+# A coindexed object as the target of an assignment in WHERE.
+[[test]]
+filename = "errors/coarray_where_01.f90"
+asr = true
+
+[[test]]
+filename = "coarray_short_circuit_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true --logical-short-circuit"
+
+[[test]]
+filename = "coarray_internal_io_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+[[test]]
+filename = "coarray_dummy_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+[[test]]
+filename = "coarray_component_01.f90"
+fortran = true
+pass = "coarray"
+options = "--coarray=true"
+
+# array_struct_temporary runs before the coarray pass in the pipeline. It
+# gives the scalar assigned to a coindexed section its shape, which the
+# coarray pass alone would otherwise get from the other image.
+[[test]]
+filename = "coarray_strided_01.f90"
+fortran = true
+pass = "array_struct_temporary,coarray"
+options = "--coarray=true"
+
+# CLASS(t) / CLASS(*) function prefix results must be ALLOCATABLE or POINTER.
+[[test]]
+filename = "errors/class_prefix_return_err_01.f90"
+semantics_only_cc = true
+
+# --pic and --pie select the relocation model
+[[test]]
+filename = "relocation_model_01.f90"
+llvm = true
+options = "--pic"
+
+[[test]]
+filename = "relocation_model_02.f90"
+llvm = true
+options = "--pie"
+
+# Warning options promote warnings to errors, but never style suggestions
+[[test]]
+filename = "errors/warning_options_01.f90"
+asr = true
+options = "--style-suggestions --warnings-as-errors"
+
+[[test]]
+filename = "errors/warning_options_02.f90"
+semantics_only_cc = true
+options = "--error-format=short --warnings-as-errors=implicit-save"
+
+# A temporary option spelling is an error under its promoted warning
+[[test]]
+filename = "errors/deprecated_option_01.f90"
+asr = true
+options = "-fdefault-real-8 --disable-realloc-lhs-arrays --warnings-as-errors=deprecated-option"
+
+# A temporary option spelling warns by default
+[[test]]
+filename = "errors/deprecated_option_02.f90"
+semantics_only_cc = true
+options = "-fdefault-real-8 --disable-realloc-lhs-arrays"
+
+[[test]]
+filename = "errors/submodule_shadow_conflicts.f90"
+semantics_only_cc = true
+
+[[test]]
+filename = "errors/ignore_tkr_err_01.f90"
+semantics_only_cc = true
+
+[[test]]
+filename = "ignore_tkr_01.f90"
+asr = true
+fortran = true
+options = "--openmp"
+
+# The values of a module array are its initial value, not a second constant
+[[test]]
+filename = "module_array_constant_02.f90"
+llvm = true
+
+# The data of constant arrays of character(kind=4)
+[[test]]
+filename = "../integration_tests/character_kind4_array_04.f90"
+asr = true
+
+[[test]]
+filename = "errors/format_l_width_f23_01.f90"
+semantics_only_cc = true
+options = "--std=f23"
+
+[[test]]
+filename = "errors/c_ptr_assign_mismatch.f90"
+semantics_only_cc = true
+
+[[test]]
+filename = "../integration_tests/data_main_program_03.f90"
+llvm = true

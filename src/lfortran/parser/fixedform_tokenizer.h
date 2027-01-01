@@ -15,6 +15,7 @@ public:
     unsigned char *cur_line;
     unsigned int line_num;
     unsigned char *string_start;
+    uint32_t loc_offset = 0;
 
     int last_token=-1;
 
@@ -28,6 +29,7 @@ public:
     std::vector<Location> locations;
 
     bool tokenized = false;
+    bool openmp_enabled = false;
     unsigned int token_pos = 0;
 
 public:
@@ -54,7 +56,7 @@ public:
 
     // Return the string of the token at the given location `loc`
     std::string token_at_loc(const Location &loc) {
-        return std::string((char *)(string_start + loc.first),
+        return std::string((char *)(string_start + (loc.first - loc_offset)),
             loc.last - loc.first + 1);
     }
 
@@ -75,8 +77,8 @@ public:
     // Return the current token's location
     void token_loc(Location &loc) const
     {
-        loc.first = source_offset(tok-string_start);
-        loc.last = source_offset(cur-string_start-1);
+        loc.first = source_offset(tok - string_start + loc_offset);
+        loc.last = source_offset(cur - string_start - 1 + loc_offset);
     }
     void add_rel_warning(diag::Diagnostics &diagnostics, int rel_token) const;
 };

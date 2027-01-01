@@ -2,7 +2,7 @@
 using namespace metal;
 
 struct g_t_gpu {
-    long w_gpu;
+    long w_gpu[8];
     int c_gpu[300];
 };
 

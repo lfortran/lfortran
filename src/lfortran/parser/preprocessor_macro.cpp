@@ -292,6 +292,36 @@ std::vector<PPToken> substitute_macro(
     return result;
 }
 
+// Returns the number of tokens in `queue` that complete a Fortran directive
+// sentinel starting with `!` (`!$omp`, `!$acc`, or the `!$` OpenMP conditional
+// compilation sentinel), or 0 if `!` starts a plain Fortran comment.
+size_t directive_sentinel_tokens(const std::deque<PPToken> &queue) {
+    if (queue.empty() || queue[0].kind != PPTokenKind::Other
+            || queue[0].text != "$") {
+        return 0;
+    }
+    if (queue.size() == 1) {
+        return 1;
+    }
+    const PPToken &after = queue[1];
+    if (after.kind == PPTokenKind::Space || after.kind == PPTokenKind::Newline
+            || (after.kind == PPTokenKind::Other && after.text == "&")) {
+        return 1;
+    }
+    if (after.kind == PPTokenKind::Name && after.text.size() == 3) {
+        std::string lower;
+        lower.reserve(3);
+        for (char c : after.text) {
+            lower.push_back(static_cast<char>(
+                std::tolower(static_cast<unsigned char>(c))));
+        }
+        if (lower == "omp" || lower == "acc") {
+            return 2;
+        }
+    }
+    return 0;
+}
+
 } // namespace
 
 std::vector<PPToken> expand_pp_tokens(
@@ -308,44 +338,63 @@ std::vector<PPToken> expand_pp_tokens(
 
     std::vector<PPToken> output;
     bool in_fortran_comment = false;
+    bool at_line_start = true;
+    auto emit = [&](PPToken tok) {
+        if (tok.kind == PPTokenKind::Newline) {
+            at_line_start = true;
+        } else if (tok.kind != PPTokenKind::Space) {
+            at_line_start = false;
+        }
+        output.push_back(std::move(tok));
+    };
 
     while (!queue.empty()) {
         PPToken t = std::move(queue.front());
         queue.pop_front();
 
         // In Fortran mode, do not expand macros inside `!` comments (e.g. inside
-        // multiline macro arguments).
+        // multiline macro arguments), except for directive sentinels (`!$omp`,
+        // `!$acc`, `!$`) at the start of a line whose clauses must be rescanned.
         if (mode == PPTokenMode::Fortran) {
             if (in_fortran_comment) {
                 if (t.kind == PPTokenKind::Newline) in_fortran_comment = false;
-                output.push_back(std::move(t));
+                emit(std::move(t));
                 continue;
             }
             if (t.kind == PPTokenKind::Other && t.text == "!") {
-                in_fortran_comment = true;
-                output.push_back(std::move(t));
+                size_t sentinel_rest = at_line_start
+                    ? directive_sentinel_tokens(queue) : 0;
+                emit(std::move(t));
+                if (sentinel_rest > 0) {
+                    for (size_t i = 0; i < sentinel_rest; i++) {
+                        emit(std::move(queue.front()));
+                        queue.pop_front();
+                    }
+                } else {
+                    in_fortran_comment = true;
+                }
                 continue;
             }
         }
 
         if (t.kind != PPTokenKind::Name) {
-            output.push_back(std::move(t));
+            emit(std::move(t));
             continue;
         }
 
         // In `#if` expressions, `defined NAME` and `defined(NAME)` must not
         // macro-expand their operand (C11 6.10.1p4).
         if (mode == PPTokenMode::Expr && t.text == "defined") {
-            output.push_back(std::move(t));
+            emit(std::move(t));
             if (!queue.empty() && queue.front().kind == PPTokenKind::Name) {
-                output.push_back(std::move(queue.front()));
+                emit(std::move(queue.front()));
                 queue.pop_front();
             } else if (queue.size() >= 2
                     && queue[0].kind == PPTokenKind::LParen
                     && queue[1].kind == PPTokenKind::Name) {
-                output.push_back(std::move(queue.front()));
+                emit(std::move(queue.front()));
                 queue.pop_front();
-                output.push_back(std::move(queue.front()));
+                emit(std::move(queue.front()));
                 queue.pop_front();
             }
             continue;
@@ -353,7 +402,7 @@ std::vector<PPToken> expand_pp_tokens(
 
         auto search = macro_definitions.find(t.text);
         if (search == macro_definitions.end() || t.hideset.count(t.text) > 0) {
-            output.push_back(std::move(t));
+            emit(std::move(t));
             continue;
         }
 
@@ -411,7 +460,7 @@ std::vector<PPToken> expand_pp_tokens(
                         queue.push_front(std::move(it->tok));
                     }
                 }
-                output.push_back(std::move(t));
+                emit(std::move(t));
                 continue;
             }
 

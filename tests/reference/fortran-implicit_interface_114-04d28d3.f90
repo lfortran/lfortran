@@ -26,7 +26,7 @@ contains
 
 subroutine apply(f, x)
     integer(4), intent(inout) :: x
-    integer(4), external :: f
+    external :: f
     call f(x)
 end subroutine apply
 

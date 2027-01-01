@@ -5,9 +5,9 @@
     "infile_hash": "b37bbb3e24a2bceae58e25b574ccb9dea7fbe05441c08c9e4fa5add6",
     "outfile": null,
     "outfile_hash": null,
-    "stdout": null,
-    "stdout_hash": null,
+    "stdout": "enable_disable_style_suggestion-style1-55a065c.stdout",
+    "stdout_hash": "0d4ba4bf257c1d58c3c49745aacd8d8edae4417871b8d054aa3ae9b9",
     "stderr": "enable_disable_style_suggestion-style1-55a065c.stderr",
-    "stderr_hash": "ad63281caddb41bffefff059b6597e92190dd4b1ac34f473a6cbf269",
-    "returncode": 1
+    "stderr_hash": "437a547b137721f60bd63dc3900b1d3f539c514a3d3fd1cc4a19910f",
+    "returncode": 0
 }

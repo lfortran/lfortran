@@ -1,0 +1,32 @@
+semantic error: recursive type components require pointer or allocatable storage
+  --> tests/errors/continue_compilation_derived_type_binding_rollback.f90:9:5 - 17:1
+   |
+ 9 |        type, abstract :: FailedBinding
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+...
+   |
+17 |    
+   | ...^ recursive inline derived-type component cycle
+
+semantic error: derived type 'beforebinding' conflicts with an existing declaration
+  --> tests/errors/continue_compilation_derived_type_binding_rollback.f90:18:5 - 23:1
+   |
+18 |        type :: BeforeBinding
+   |        ^^^^^^^^^^^^^^^^^^^^^...
+...
+   |
+23 |    
+   | ...^ derived type declared here
+   |
+ 3 |        type :: BeforeBinding
+   |        ~~~~~~~~~~~~~~~~~~~~~...
+...
+   |
+ 8 |    
+   | ...~ previous declaration
+
+semantic error: Variable 'missing_after_binding_failure' is not declared
+  --> tests/errors/continue_compilation_derived_type_binding_rollback.f90:48:9
+   |
+48 |         missing_after_binding_failure = 1
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 'missing_after_binding_failure' is undeclared

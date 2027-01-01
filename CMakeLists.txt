@@ -195,6 +195,7 @@ endif()
 
 # LLVM
 set(WITH_LLVM no CACHE BOOL "Build with LLVM support")
+set(WITH_LLD yes CACHE BOOL "Build with built-in LLD linker support")
 set(WITH_TARGET_AARCH64 no CACHE BOOL "Enable target AARCH64")
 set(WITH_TARGET_X86 no CACHE BOOL "Enable target X86")
 set(WITH_TARGET_WASM no CACHE BOOL "Enable target WebAssembly")
@@ -274,9 +275,9 @@ if (WITH_LLVM)
         find_package(LFortranZSTD REQUIRED)
     endif()
 
-    set(LFORTRAN_LLVM_COMPONENTS core support mcjit orcjit native asmparser asmprinter)
+    set(LFORTRAN_LLVM_COMPONENTS core support mcjit orcjit native asmparser asmprinter object)
     if (WITH_LLVM_STACKTRACE)
-        list(APPEND LFORTRAN_LLVM_COMPONENTS symbolize object)
+        list(APPEND LFORTRAN_LLVM_COMPONENTS symbolize)
     endif()
     find_package(LLVM REQUIRED)
     message(STATUS "Found LLVM ${LLVM_PACKAGE_VERSION}")
@@ -393,7 +394,8 @@ if (WITH_LLVM)
     # heap, so an MLIR build keeps the external compiler driver.
     # Shared LLD libraries (Fedora, Arch) load the shared libLLVM next to
     # the static one in the same way, so those builds keep it too.
-    if (NOT EMSCRIPTEN AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
+    # Pass -DWITH_LLD=no to build without LLD on any platform.
+    if (WITH_LLD AND NOT EMSCRIPTEN AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
             AND LLVM_VERSION_MAJOR GREATER_EQUAL 10
             AND NOT WITH_MLIR)
         # LLVM 10 and newer export an LLD CMake package. An older package
@@ -430,7 +432,8 @@ if (WITH_LLVM)
             else()
                 message(FATAL_ERROR
                     "LLD ${LLVM_PACKAGE_VERSION} was not found. Install the "
-                    "lld package that matches this LLVM.")
+                    "lld package that matches this LLVM, or configure with "
+                    "-DWITH_LLD=no to use an external linker.")
             endif()
         endif()
         # Keep LLVM static. The imported lldELF target also names the shared
@@ -445,7 +448,7 @@ if (WITH_LLVM)
     # export trie (LC_DYLD_EXPORTS_TRIE) in dylibs that Apple's current linker
     # writes, such as the LFortran runtime. Older LLVM keeps Apple's clang
     # and linker.
-    if (NOT EMSCRIPTEN AND APPLE
+    if (WITH_LLD AND NOT EMSCRIPTEN AND APPLE
             AND LLVM_VERSION_MAJOR GREATER_EQUAL 15
             AND NOT WITH_MLIR)
         find_package(LLD CONFIG
@@ -460,8 +463,14 @@ if (WITH_LLVM)
         else()
             message(FATAL_ERROR
                 "LLD ${LLVM_PACKAGE_VERSION} was not found. Install the "
-                "lld package that matches this LLVM.")
+                "lld package that matches this LLVM, or configure with "
+                "-DWITH_LLD=no to use an external linker.")
         endif()
+    endif()
+
+    if (NOT WITH_LLD AND NOT EMSCRIPTEN AND NOT WIN32)
+        message(STATUS "Built-in LLD disabled (WITH_LLD=no); "
+            "the LFortran driver links with the external compiler driver")
     endif()
 endif()
 
@@ -735,6 +744,7 @@ message("WITH_LINKH: ${WITH_LINKH}")
 message("WITH_MACHO: ${WITH_MACHO}")
 message("HAVE_LFORTRAN_DEMANGLE: ${HAVE_LFORTRAN_DEMANGLE}")
 message("WITH_LLVM: ${WITH_LLVM}")
+message("WITH_LLD: ${WITH_LLD}")
 message("WITH_ZSTD: ${WITH_ZSTD}")
 message("USE_DYNAMIC_ZSTD: ${USE_DYNAMIC_ZSTD}")
 message("WITH_MLIR: ${WITH_MLIR}")
@@ -781,7 +791,7 @@ if (WITH_RUNTIME_LIBRARY)
     "-DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}"
     "-DCMAKE_PREFIX_PATH=\"${CMAKE_PREFIX_PATH}\""
     "-DCMAKE_INSTALL_LIBDIR=${CMAKE_INSTALL_LIBDIR}"
-#    "-DCMAKE_VERBOSE_MAKEFILE:BOOL=${CMAKE_VERBOSE_MAKEFILE}"
+    "-DCMAKE_VERBOSE_MAKEFILE:BOOL=${CMAKE_VERBOSE_MAKEFILE}"
     "-DCMAKE_Fortran_COMPILER=${LFORTRAN_PATH}"
     "-DLFORTRAN_NESTED_BUILD=yes"
     # Do not reuse a runtime cache from an existing in-source build.
@@ -803,7 +813,6 @@ if (WITH_RUNTIME_LIBRARY)
   add_subdirectory(cmake/postinstall)
 
   install(CODE "set(CMAKE_COMMAND \"${CMAKE_COMMAND}\")")
-#  install(CODE "set(CMAKE_VERBOSE_MAKEFILE \"${CMAKE_VERBOSE_MAKEFILE}\")")
   install(CODE "set(CMAKE_SOURCE_DIR \"${CMAKE_SOURCE_DIR}\")")
   install(CODE "set(CMAKE_BINARY_DIR \"${CMAKE_BINARY_DIR}\")")
 endif()

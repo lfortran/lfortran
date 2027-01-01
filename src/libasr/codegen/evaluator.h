@@ -45,19 +45,27 @@ std::string apply_macos_deployment_target(const std::string &triple);
 // is not a macOS or Darwin triple.
 std::string macos_platform_version(const std::string &triple);
 
+// GCC/Clang's default `-mlarge-data-threshold` (64 KiB) for x86-64 ELF
+// medium/large code models.
+constexpr uint64_t x86_64_large_data_threshold = 65536;
+
 struct LLVMTargetConfig {
     std::string triple;
     std::string cpu = "generic";
     std::string tune_cpu;
     std::string features;
     std::string data_layout;
+    CodeModel code_model = CodeModel::Default;
+    RelocationModel relocation = RelocationModel::Default;
     bool emit_cpu_attribute = false;
     bool host_target = false;
     bool fast = false;
+    OptLevel opt_level = OptLevel::O0;
     // `--fast` without `--no-fast-math`: the backend may fuse a multiply and
     // an add into an FMA, like `-ffp-contract=fast` in clang and flang.
     bool fast_math = false;
 
+    bool uses_x86_64_elf_large_data() const;
     void apply_target_attributes(llvm::Module &module) const;
 };
 
@@ -89,6 +97,16 @@ public:
     std::string mlir_str();
     std::string llvm_str();
     void mlir_to_llvm(llvm::LLVMContext &ctx);
+};
+
+struct ASRObjectEmbedConfig {
+    std::string module_name;
+    std::string elf_section_name;
+    std::string macho_section_name;
+    std::string coff_section_name;
+    std::string payload_symbol_name;
+    std::string guard_symbol_name;
+    std::string guard_ref_name;
 };
 
 class LLVMEvaluator
@@ -136,6 +154,9 @@ public:
     void save_asm_file(llvm::Module &m, const std::string &filename);
     void save_object_file(llvm::Module &m, const std::string &filename);
     void create_empty_object_file(const std::string &filename);
+    void create_asr_object_file(const std::string &filename,
+        const std::string &payload,
+        const ASRObjectEmbedConfig &embed_config);
     void opt(llvm::Module &m);
     static std::string module_to_string(llvm::Module &m);
     static void print_version_message();

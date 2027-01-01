@@ -14,7 +14,8 @@ Variable(symbol_table parent_symtab, identifier name,
     presence presence, bool value_attr, bool target_attr,
     bool contiguous_attr, string? bindc_name, bool is_volatile,
     bool is_asynchronous, bool is_protected, pass_attr pass_attr,
-    identifier? self_argument, codimension* codims, symbol? common_block)
+    identifier? self_argument, codimension* codims, symbol? common_block,
+    ignore_tkr? ignore_tkr)
 ```
 
 ### Arguments
@@ -44,6 +45,7 @@ Variable(symbol_table parent_symtab, identifier name,
 | `self_argument` | the name of the passed-object dummy argument, when `pass_attr` is `Pass`. |
 | `codims` | the codimensions of a coarray; empty for anything else. |
 | `common_block` | the [CommonBlock](CommonBlock.md) of the same symbol table whose storage the variable lives in, as one of its `members` or as the `variable` of one of its `associations`; `nil` for a variable with storage of its own. |
+| `ignore_tkr` | optional [ignore_tkr](../helper_nodes/ignore_tkr.md) exclusions for a dummy argument, from `!GCC$ attributes no_arg_check` or `!DIR$/!DEC$ ignore_tkr` directives; `nil` otherwise. |
 
 ### Return values
 

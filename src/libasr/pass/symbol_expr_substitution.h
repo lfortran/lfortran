@@ -150,9 +150,14 @@ public:
         replacer.replace_expr(*current_expr);
     }
 
-    // A BLOCK of the statements is part of them: its body, and the
-    // declarations of its locals (`real :: w(m)`), name the same symbols.
+    // A BLOCK or ASSOCIATE construct of the statements is part of them: its
+    // body, and the declarations of its locals (`real :: w(m)`), name the
+    // same symbols.
     void visit_BlockCall(const ASR::BlockCall_t &x) {
+        visit_symbol(*x.m_m);
+    }
+
+    void visit_AssociateBlockCall(const ASR::AssociateBlockCall_t &x) {
         visit_symbol(*x.m_m);
     }
 };

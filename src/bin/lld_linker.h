@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+#include "link_input.h"
+
 #ifdef HAVE_LFORTRAN_LLD
 
 // The built-in linker is LLD, linked into the lfortran binary: its ELF port
@@ -14,17 +16,15 @@
 bool lld_selected(const std::string &triple, const std::string &host_triple,
         const std::string &requested_linker);
 
-// Link `object_files` into `outfile`. Returns 0 on success.
+// Link `inputs` into `outfile`, keeping their order. The `File` inputs are
+// objects, archives or shared libraries. Returns 0 on success.
 int link_with_lld(
-        const std::vector<std::string> &object_files,
+        const std::vector<LCompilers::LinkInput> &inputs,
         const std::vector<std::string> &extra_objects,
         const std::string &outfile,
         const std::string &runtime_library_dir,
         const std::string &runtime_lib,
         bool static_executable, bool shared_executable, bool verbose,
-        const std::vector<std::string> &lib_dirs,
-        const std::vector<std::string> &libraries,
-        const std::vector<std::string> &linker_flags,
         const std::vector<std::string> &extra_libs,
         const std::string &openmp_lib_dir, bool openmp,
         const std::string &triple,

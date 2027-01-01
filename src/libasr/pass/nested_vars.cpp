@@ -804,7 +804,7 @@ public:
             ASRUtils::symbol_name(nml), false);
         ASR::symbol_t *copy = ASR::down_cast<ASR::symbol_t>(ASR::make_Namelist_t(
             al, nml->base.loc, scope, group->m_group_name, var_list.p,
-            var_list.size()));
+            var_list.size(), group->m_access));
         scope->add_symbol(name, copy);
         child.namelists[nml] = copy;
         nml = copy;
@@ -1853,7 +1853,7 @@ public:
             ASRUtils::make_Function_t_util(al, loc, scope, s2c(al, name), nullptr, 0,
                 args.p, args.size(), body.p, body.size(), return_var, type->m_abi,
                 ASR::accessType::Private, ASR::deftypeType::Implementation,
-                type->m_abi == ASR::abiType::BindC ? s2c(al, name) : nullptr,
+                nullptr,
                 type->m_elemental, type->m_pure, false, false, false, nullptr, 0,
                 false, false, false));
         host->add_symbol(name, thunk);

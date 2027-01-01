@@ -1,7 +1,7 @@
 #include <stdint.h>
 
 struct u {
-    long w;
+    long w[8];
     int k;
     int last;
 };

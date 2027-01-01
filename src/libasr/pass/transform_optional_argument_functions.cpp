@@ -321,10 +321,25 @@ void associate_maybe_absent_target_with_pointer(Allocator& al,
     call_arg.m_value = pointer_variable;
 }
 
+// Creates the local variable that stands in for an absent argument. It is not
+// a Fortran entity, so its type's FINAL subroutines are not called for it.
+ASR::expr_t* create_absent_argument_placeholder(Allocator& al, const Location& loc,
+        std::string& name, SymbolTable* scope, ASR::ttype_t* type,
+        ASR::symbol_t* type_declaration, ASR::expr_t* dummy) {
+    ASR::expr_t* placeholder = PassUtils::create_auxiliary_variable(loc, name, al,
+        scope, type, ASR::intentType::Local, type_declaration, dummy);
+    if( ASR::is_a<ASR::StructType_t>(*ASRUtils::extract_type(type)) ) {
+        ASRUtils::EXPR2VAR(placeholder)->m_storage =
+            ASR::storage_typeType::TemporaryValue;
+    }
+    return placeholder;
+}
+
 // An absent optional dummy of a bind(C) procedure is a null pointer, and
 // there is no storage behind it. A scalar dummy that the call reads by value
-// (a VALUE dummy, or an intent(in) type(c_ptr) dummy without TARGET) would
-// be read through that pointer before the call, so `call_arg`, which names
+// (a VALUE dummy, or an intent(in) type(c_ptr) dummy without TARGET of a
+// procedure that is not bind(C)) would be read through that pointer before
+// the call, so `call_arg`, which names
 // the optional dummy of the bind(C) procedure, is replaced by a temporary
 // pointer that is associated with it when it is present and with a local
 // placeholder otherwise:
@@ -345,7 +360,8 @@ void associate_maybe_absent_bindc_dummy_for_value(Allocator& al,
     ASR::ttype_t* dummy_type = dummy->m_type;
     bool is_read_by_value = dummy->m_value_attr ||
         (ASR::is_a<ASR::CPtr_t>(*dummy_type) &&
-         dummy->m_intent == ASR::intentType::In && !dummy->m_target_attr);
+         dummy->m_intent == ASR::intentType::In && !dummy->m_target_attr &&
+         dummy->m_abi != ASR::abiType::BindC);
     if( call_arg.m_value == nullptr || !is_read_by_value ||
             ASRUtils::is_array(dummy_type) || ASRUtils::is_pointer(dummy_type) ||
             ASRUtils::is_allocatable(dummy_type) ||
@@ -369,9 +385,9 @@ void associate_maybe_absent_bindc_dummy_for_value(Allocator& al,
         ASR::intentType::Local, type_declaration, target);
     std::string placeholder_name = scope->get_unique_name(
         "__libasr_created_optional_value_placeholder_");
-    ASR::expr_t* placeholder = PassUtils::create_auxiliary_variable(loc,
-        placeholder_name, al, scope, ASRUtils::duplicate_type(al, target_type),
-        ASR::intentType::Local, type_declaration, target);
+    ASR::expr_t* placeholder = create_absent_argument_placeholder(al, loc,
+        placeholder_name, scope, ASRUtils::duplicate_type(al, target_type),
+        type_declaration, target);
     ASRUtils::ASRBuilder builder(al, loc);
     pass_result.push_back(al, builder.If(is_present,
         {ASRUtils::STMT(ASR::make_Associate_t(al, loc, pointer_variable, target,
@@ -390,19 +406,61 @@ ASR::symbol_t *optional_call_symbol(const ASR::GpuKernelLaunch_t &x) {
     return x.m_kernel;
 }
 
+template <typename T>
+ASR::symbol_t *optional_call_original_symbol(const T &x) {
+    return x.m_original_name;
+}
+
+ASR::symbol_t *optional_call_original_symbol(const ASR::GpuKernelLaunch_t &) {
+    return nullptr;
+}
+
 ASR::expr_t* forwarded_optional_base(ASR::expr_t* expr) {
     while (expr) {
-        expr = ASRUtils::get_past_array_physical_cast(expr);
-        if (!ASRUtils::is_stringToArray_cast(expr)) {
-            break;
+        if (ASR::is_a<ASR::BufferCast_t>(*expr)) {
+            expr = ASR::down_cast<ASR::BufferCast_t>(expr)->m_arg;
+            continue;
         }
-        expr = ASR::down_cast<ASR::Cast_t>(expr)->m_arg;
+        if (ASR::is_a<ASR::StringPhysicalCast_t>(*expr)) {
+            expr = ASR::down_cast<ASR::StringPhysicalCast_t>(expr)->m_arg;
+            continue;
+        }
+        // A dummy procedure that is passed on to a dummy with another
+        // interface
+        if (ASR::is_a<ASR::FunctionPointerCast_t>(*expr)) {
+            expr = ASR::down_cast<ASR::FunctionPointerCast_t>(expr)->m_arg;
+            continue;
+        }
+        ASR::expr_t* past = ASRUtils::get_past_array_physical_cast(expr);
+        if (past != expr) {
+            expr = past;
+            continue;
+        }
+        if (ASRUtils::is_stringToArray_cast(expr)) {
+            expr = ASR::down_cast<ASR::Cast_t>(expr)->m_arg;
+            continue;
+        }
+        break;
     }
     return expr;
 }
 
 ASR::expr_t* rewrap_forwarded_optional(Allocator& al, ASR::expr_t* original,
         ASR::expr_t* replacement) {
+    if (ASR::is_a<ASR::BufferCast_t>(*original)) {
+        ASR::BufferCast_t* bc = ASR::down_cast<ASR::BufferCast_t>(original);
+        return ASRUtils::EXPR(ASR::make_BufferCast_t(
+            al, original->base.loc,
+            rewrap_forwarded_optional(al, bc->m_arg, replacement),
+            bc->m_type, nullptr));
+    }
+    if (ASR::is_a<ASR::StringPhysicalCast_t>(*original)) {
+        ASR::StringPhysicalCast_t* sc = ASR::down_cast<ASR::StringPhysicalCast_t>(original);
+        return ASRUtils::EXPR(ASR::make_StringPhysicalCast_t(
+            al, original->base.loc,
+            rewrap_forwarded_optional(al, sc->m_arg, replacement),
+            sc->m_old, sc->m_new, sc->m_type, nullptr));
+    }
     if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*original)) {
         ASR::ArrayPhysicalCast_t* cast = ASR::down_cast<ASR::ArrayPhysicalCast_t>(original);
         return ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(
@@ -411,6 +469,14 @@ ASR::expr_t* rewrap_forwarded_optional(Allocator& al, ASR::expr_t* original,
             ASR::is_a<ASR::Var_t>(*cast->m_arg)
                 ? ASR::array_physical_typeType::DescriptorArray : cast->m_old,
             cast->m_new, cast->m_type, nullptr));
+    }
+    if (ASR::is_a<ASR::FunctionPointerCast_t>(*original)) {
+        ASR::FunctionPointerCast_t* cast =
+            ASR::down_cast<ASR::FunctionPointerCast_t>(original);
+        return ASRUtils::EXPR(ASR::make_FunctionPointerCast_t(
+            al, original->base.loc,
+            rewrap_forwarded_optional(al, cast->m_arg, replacement),
+            cast->m_to, cast->m_type, nullptr));
     }
     if (ASRUtils::is_stringToArray_cast(original)) {
         ASR::Cast_t* cast = ASR::down_cast<ASR::Cast_t>(original);
@@ -422,10 +488,10 @@ ASR::expr_t* rewrap_forwarded_optional(Allocator& al, ASR::expr_t* original,
     return replacement;
 }
 
-// A bind(C) procedure receives NULL for an absent optional argument, as it
-// has no presence argument. When the actual argument is an optional dummy of
-// an owning function, it is replaced by a temporary pointer that is
-// associated with the dummy only when it is present:
+// A bind(C) or implicit-interface procedure receives NULL for an absent
+// optional argument, as it has no presence argument. When the actual argument
+// is an optional dummy of an owning function, it is replaced by a temporary
+// pointer that is associated with the dummy only when it is present:
 //     if (is_present) then
 //         tmp => x
 //     else
@@ -435,6 +501,7 @@ ASR::expr_t* rewrap_forwarded_optional(Allocator& al, ASR::expr_t* original,
 // placeholder that its caller made for it.
 template <typename T>
 bool pass_absent_optional_as_null(Allocator& al, const T& x, ASR::Function_t* func,
+        bool is_implicit_interface,
         const std::vector<ASR::Function_t*>& owning_functions,
         std::map<ASR::symbol_t*, std::vector<int32_t>>& sym2optionalargidx,
         SymbolTable* scope, Vec<ASR::call_arg_t>& new_args, Vec<ASR::stmt_t*>& pass_result) {
@@ -443,9 +510,11 @@ bool pass_absent_optional_as_null(Allocator& al, const T& x, ASR::Function_t* fu
     for( size_t i = 0; i < x.n_args; i++ ) {
         ASR::call_arg_t arg = x.m_args[i];
         ASR::expr_t* actual = forwarded_optional_base(arg.m_value);
-        if( i < func->n_args && actual && ASR::is_a<ASR::Var_t>(*actual) &&
-                ASR::is_a<ASR::Variable_t>(*ASR::down_cast<ASR::Var_t>(func->m_args[i])->m_v) &&
-                ASRUtils::EXPR2VAR(func->m_args[i])->m_presence == ASR::presenceType::Optional &&
+        bool dummy_is_optional = is_implicit_interface ||
+            (i < func->n_args &&
+             ASR::is_a<ASR::Variable_t>(*ASR::down_cast<ASR::Var_t>(func->m_args[i])->m_v) &&
+             ASRUtils::EXPR2VAR(func->m_args[i])->m_presence == ASR::presenceType::Optional);
+        if( dummy_is_optional && actual && ASR::is_a<ASR::Var_t>(*actual) &&
                 !ASRUtils::is_pointer(ASRUtils::expr_type(actual)) &&
                 !ASRUtils::is_allocatable(ASRUtils::expr_type(actual)) ) {
             ASR::expr_t* is_present = nullptr;
@@ -474,6 +543,16 @@ bool pass_absent_optional_as_null(Allocator& al, const T& x, ASR::Function_t* fu
                 // pointer must still carry the descriptor and dynamic rank.
                 ASR::ttype_t* pointer_type = normalize_string_temporary_type(al,
                     loc, ASRUtils::make_Pointer_t_util(al, loc, target_type));
+                if( is_implicit_interface && ASRUtils::is_string_only(pointer_type) ) {
+                    // Use DeferredLength so hidden string length arguments
+                    // read the descriptor length (0 when nullified, actual
+                    // length when present) instead of folding a fixed length.
+                    pointer_type = ASRUtils::with_changed<ASR::String_t>(al,
+                        pointer_type, [&](ASR::String_t& s) {
+                            s.m_len = nullptr;
+                            s.m_len_kind = ASR::DeferredLength;
+                        });
+                }
                 LCOMPILERS_ASSERT(!ASRUtils::is_assumed_rank_array(target_type) ||
                     ASRUtils::is_assumed_rank_array(pointer_type));
                 std::string pointer_name = scope->get_unique_name(
@@ -555,9 +634,12 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
     }
 
     if( !replace_func_call ) {
-        if( ASRUtils::get_FunctionType(func)->m_abi == ASR::abiType::BindC ) {
-            return pass_absent_optional_as_null(al, x, func, owning_functions,
-                sym2optionalargidx, scope, new_args, pass_result);
+        bool is_implicit_iface = ASRUtils::is_implicit_interface_call(
+            func, optional_call_original_symbol(x));
+        if( ASRUtils::get_FunctionType(func)->m_abi == ASR::abiType::BindC ||
+                is_implicit_iface ) {
+            return pass_absent_optional_as_null(al, x, func, is_implicit_iface,
+                owning_functions, sym2optionalargidx, scope, new_args, pass_result);
         }
         return false;
     }
@@ -571,7 +653,18 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                       sym2optionalargidx[func_sym].end(), j)
             != sym2optionalargidx[func_sym].end() ) {
             ASR::Variable_t* func_arg_j = ASRUtils::EXPR2VAR(func->m_args[j]);
-            if( i >= (int)x.n_args || x.m_args[i].m_value == nullptr ) {
+            if( (i >= (int)x.n_args || x.m_args[i].m_value == nullptr) &&
+                    ASR::is_a<ASR::FunctionType_t>(*func_arg_j->m_type) ) {
+                // An absent procedure is never called, so it is a null of the
+                // opaque procedure type. Its interface can name symbols that
+                // are local to `func`.
+                ASR::call_arg_t null_arg;
+                null_arg.loc = x.m_args[i].loc;
+                null_arg.m_value = ASRUtils::EXPR(ASR::make_PointerNullConstant_t(
+                    al, null_arg.loc, ASRUtils::make_opaque_procedure_type(
+                        al, null_arg.loc, nullptr), nullptr));
+                new_args.push_back(al, null_arg);
+            } else if( i >= (int)x.n_args || x.m_args[i].m_value == nullptr ) {
                 std::string m_arg_i_name = scope->get_unique_name("__libasr_created_variable_");
                 ASR::ttype_t* arg_type = ASRUtils::duplicate_type(al, func_arg_j->m_type);
                 if(ASR::is_a<ASR::String_t>(*ASRUtils::extract_type(arg_type))){// Create String type with dummy len info.
@@ -639,8 +732,8 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                                 (ASRUtils::is_character(*element_type) || ASRUtils::is_class_type(element_type))
                                     ? ASR::PointerArray : ASR::FixedSizeArray, ASR::memory_spaceType::Global));
                 }
-                ASR::expr_t* m_arg_i = PassUtils::create_auxiliary_variable(
-                    x.m_args[i].loc, m_arg_i_name, al, scope, arg_type, ASR::intentType::Local, arg_decl, func->m_args[j]);
+                ASR::expr_t* m_arg_i = create_absent_argument_placeholder(al,
+                    x.m_args[i].loc, m_arg_i_name, scope, arg_type, arg_decl, func->m_args[j]);
                 arg_type = ASRUtils::expr_type(m_arg_i);
                 if( ASRUtils::is_array(arg_type) &&
                     ASRUtils::extract_physical_type(arg_type) !=
@@ -727,8 +820,17 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                     const Location& loc = arg_i->base.loc;
                     LCOMPILERS_ASSERT(arg_i != nullptr);
                     ASR::expr_t* unwrapped_arg_i = arg_i;
+                    if (ASR::is_a<ASR::BufferCast_t>(*unwrapped_arg_i)) {
+                        unwrapped_arg_i = ASR::down_cast<ASR::BufferCast_t>(unwrapped_arg_i)->m_arg;
+                    }
+                    if (ASR::is_a<ASR::StringPhysicalCast_t>(*unwrapped_arg_i)) {
+                        unwrapped_arg_i = ASR::down_cast<ASR::StringPhysicalCast_t>(unwrapped_arg_i)->m_arg;
+                    }
                     if (ASR::is_a<ASR::ArrayPhysicalCast_t>(*unwrapped_arg_i)) {
                         unwrapped_arg_i = ASR::down_cast<ASR::ArrayPhysicalCast_t>(unwrapped_arg_i)->m_arg;
+                    }
+                    if (ASR::is_a<ASR::FunctionPointerCast_t>(*unwrapped_arg_i)) {
+                        unwrapped_arg_i = ASR::down_cast<ASR::FunctionPointerCast_t>(unwrapped_arg_i)->m_arg;
                     }
                     bool is_dummy_pointer = ASRUtils::is_pointer(func_arg_j->m_type);
                     bool is_data_pointer = ASRUtils::is_pointer(ASRUtils::expr_type(unwrapped_arg_i));
@@ -760,10 +862,20 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
             ASR::call_arg_t present_arg;
             present_arg.loc = x.m_args[i].loc;
             ASR::expr_t* raw_arg_val = (i < (int)x.n_args) ? x.m_args[i].m_value : nullptr;
+            ASR::BufferCast_t* unwrapped_buf_cast = nullptr;
             ASR::ArrayPhysicalCast_t* unwrapped_arr_cast = nullptr;
+            ASR::StringPhysicalCast_t* unwrapped_str_cast = nullptr;
+            if (raw_arg_val && ASR::is_a<ASR::BufferCast_t>(*raw_arg_val)) {
+                unwrapped_buf_cast = ASR::down_cast<ASR::BufferCast_t>(raw_arg_val);
+                raw_arg_val = unwrapped_buf_cast->m_arg;
+            }
             if (raw_arg_val && ASR::is_a<ASR::ArrayPhysicalCast_t>(*raw_arg_val)) {
                 unwrapped_arr_cast = ASR::down_cast<ASR::ArrayPhysicalCast_t>(raw_arg_val);
                 raw_arg_val = unwrapped_arr_cast->m_arg;
+            }
+            if (raw_arg_val && ASR::is_a<ASR::StringPhysicalCast_t>(*raw_arg_val)) {
+                unwrapped_str_cast = ASR::down_cast<ASR::StringPhysicalCast_t>(raw_arg_val);
+                raw_arg_val = unwrapped_str_cast->m_arg;
             }
             if( raw_arg_val &&
                 ASRUtils::is_allocatable(raw_arg_val) &&
@@ -817,6 +929,16 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                     pointer_decl_var = arg_expr;
                 }
 
+                if (unwrapped_buf_cast != nullptr) {
+                    // Under BufferCast, the actual's element type/rank may differ
+                    // from the formal's. Build dummy_variable_type from the actual's
+                    // type so Associate(pointer_variable, dummy_variable) stays
+                    // strictly well-typed in ASR.
+                    dummy_variable_type = ASRUtils::duplicate_type(
+                        al, ASRUtils::type_get_past_allocatable_pointer(arg_expr_type));
+                    arg_decl = pointer_decl;
+                    dummy_decl_var = pointer_decl_var;
+                }
                 // We make dummy variable allocatable if class type because 
                 // local class variable should be llvm pointer
                 if (ASRUtils::is_class_type(dummy_variable_type)) {
@@ -940,12 +1062,15 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
 
                 std::vector<ASR::stmt_t*> if_body, else_body;
                 if_body.push_back(ASRUtils::STMT(ASR::make_Associate_t(al, dummy_variable_type->base.loc, pointer_variable, arg_expr, ASR::pointer_bounds_formType::NoPointerBounds)));
-                if (ASRUtils::is_array(dummy_variable_type) &&
-                        ASRUtils::is_class_type(ASRUtils::extract_type(dummy_variable_type))) {
+                bool is_elemental_actual = ASRUtils::is_array(arg_expr_type) &&
+                    !ASRUtils::is_array(func_arg_j->m_type);
+                if (is_elemental_actual || (ASRUtils::is_array(dummy_variable_type) &&
+                        ASRUtils::is_class_type(ASRUtils::extract_type(dummy_variable_type)))) {
                     // A local non-allocatable polymorphic array has no dynamic
-                    // type, so there is no dummy to point to. The argument is
-                    // passed as absent and never accessed, so pass a
-                    // disassociated pointer instead.
+                    // type, so there is no dummy to point to. Neither is there
+                    // one for an array passed to a scalar dummy of an elemental
+                    // procedure. The argument is passed as absent and never
+                    // accessed, so pass a disassociated pointer instead.
                     Vec<ASR::expr_t*> nullify_vars;
                     nullify_vars.reserve(al, 1);
                     nullify_vars.push_back(al, pointer_variable);
@@ -953,8 +1078,8 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                         dummy_variable_type->base.loc, nullify_vars.p, nullify_vars.size())));
                 } else {
                     std::string dummy_variable_name = scope->get_unique_name("__libasr_created_dummy_variable_");
-                    ASR::expr_t* dummy_variable = PassUtils::create_auxiliary_variable(
-                        x.m_args[i].loc, dummy_variable_name, al, scope, dummy_variable_type, ASR::intentType::Local, arg_decl, dummy_decl_var);
+                    ASR::expr_t* dummy_variable = create_absent_argument_placeholder(al,
+                        x.m_args[i].loc, dummy_variable_name, scope, dummy_variable_type, arg_decl, dummy_decl_var);
                     else_body.push_back(ASRUtils::STMT(ASR::make_Associate_t(al, dummy_variable_type->base.loc, pointer_variable, dummy_variable, ASR::pointer_bounds_formType::NoPointerBounds)));
                 }
 
@@ -963,13 +1088,26 @@ bool fill_new_args(Vec<ASR::call_arg_t>& new_args, Allocator& al,
                 ASR::call_arg_t replaced_arg;
                 replaced_arg.loc = x.m_args[i].loc;
                 ASR::expr_t* replaced_val = pointer_variable;
+                if (unwrapped_str_cast) {
+                    replaced_val = ASRUtils::EXPR(ASR::make_StringPhysicalCast_t(
+                        al, x.m_args[i].loc, replaced_val,
+                        unwrapped_str_cast->m_old,
+                        unwrapped_str_cast->m_new,
+                        unwrapped_str_cast->m_type,
+                        nullptr));
+                }
                 if (unwrapped_arr_cast) {
                     replaced_val = ASRUtils::EXPR(ASRUtils::make_ArrayPhysicalCast_t_util(
-                        al, x.m_args[i].loc, pointer_variable,
-                        ASRUtils::extract_physical_type(ASRUtils::expr_type(pointer_variable)),
+                        al, x.m_args[i].loc, replaced_val,
+                        ASRUtils::extract_physical_type(ASRUtils::expr_type(replaced_val)),
                         unwrapped_arr_cast->m_new,
                         unwrapped_arr_cast->m_type,
                         nullptr));
+                }
+                if (unwrapped_buf_cast) {
+                    replaced_val = ASRUtils::EXPR(ASR::make_BufferCast_t(
+                        al, unwrapped_buf_cast->base.base.loc, replaced_val,
+                        unwrapped_buf_cast->m_type, nullptr));
                 }
                 replaced_arg.m_value = replaced_val;
                 new_args.p[new_args.n - 1] = replaced_arg;
@@ -1251,29 +1389,38 @@ class UpdateProcedureEntityTypes:
             ASR::down_cast<ASR::PointerNullConstant_t>(expr)->m_type = type;
         }
 
-        void visit_Variable(const ASR::Variable_t& x) {
-            ASR::Variable_t& xx = const_cast<ASR::Variable_t&>(x);
-            if( xx.m_type_declaration == nullptr ) {
-                return;
+        ASR::ttype_t* updated_procedure_type(ASR::Variable_t* var,
+                ASR::ttype_t* current_type, const Location& loc) {
+            if( var == nullptr || var->m_type_declaration == nullptr ||
+                current_type == nullptr ) {
+                return nullptr;
             }
             ASR::symbol_t* decl = ASRUtils::symbol_get_past_external(
-                xx.m_type_declaration);
+                var->m_type_declaration);
             if( decl == nullptr || !ASR::is_a<ASR::Function_t>(*decl) ||
                 transformed.find(decl) == transformed.end() ) {
-                return;
+                return nullptr;
             }
             if( !ASR::is_a<ASR::FunctionType_t>(
-                    *ASRUtils::type_get_past_pointer(xx.m_type)) ) {
-                return;
+                    *ASRUtils::type_get_past_pointer(current_type)) ) {
+                return nullptr;
             }
             ASR::ttype_t* signature = ASR::down_cast<ASR::Function_t>(
                 decl)->m_function_signature;
-            if( ASRUtils::is_pointer(xx.m_type) ) {
-                xx.m_type = ASRUtils::TYPE(ASR::make_Pointer_t(
-                    al, xx.base.base.loc, signature));
-            } else {
-                xx.m_type = signature;
+            if( ASRUtils::is_pointer(current_type) ) {
+                return ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, signature));
             }
+            return signature;
+        }
+
+        void visit_Variable(const ASR::Variable_t& x) {
+            ASR::Variable_t& xx = const_cast<ASR::Variable_t&>(x);
+            ASR::ttype_t* new_type = updated_procedure_type(
+                &xx, xx.m_type, xx.base.base.loc);
+            if( new_type == nullptr ) {
+                return;
+            }
+            xx.m_type = new_type;
             // `=> null()` on the declaration stores its own copy of the type.
             adopt_null_type(xx.m_value, xx.m_type);
             adopt_null_type(xx.m_symbolic_value, xx.m_type);
@@ -1335,48 +1482,85 @@ class UpdateProcedureEntityTypes:
             if( member == nullptr || !ASR::is_a<ASR::Variable_t>(*member) ) {
                 return;
             }
-            ASR::Variable_t* var = ASR::down_cast<ASR::Variable_t>(member);
-            if( var->m_type_declaration == nullptr ) {
+            ASR::ttype_t* new_type = updated_procedure_type(
+                ASR::down_cast<ASR::Variable_t>(member),
+                x.m_type, x.base.base.loc);
+            if( new_type != nullptr ) {
+                const_cast<ASR::StructInstanceMember_t&>(x).m_type = new_type;
+            }
+        }
+
+        // A call to a function returning a procedure pointer stores its own
+        // copy of the return type. After reloading a module, transforming the
+        // returned procedure's interface leaves the call expression on the old
+        // argument list.
+        void visit_FunctionCall(const ASR::FunctionCall_t& x) {
+            ASR::BaseWalkVisitor<UpdateProcedureEntityTypes>::visit_FunctionCall(x);
+            if( x.m_type == nullptr || !ASR::is_a<ASR::FunctionType_t>(
+                    *ASRUtils::type_get_past_pointer(x.m_type)) ) {
                 return;
             }
-            ASR::symbol_t* decl = ASRUtils::symbol_get_past_external(
-                var->m_type_declaration);
-            if( decl == nullptr || !ASR::is_a<ASR::Function_t>(*decl) ||
-                transformed.find(decl) == transformed.end() ) {
+            ASR::symbol_t* func_sym = ASRUtils::symbol_get_past_external(x.m_name);
+            if( func_sym != nullptr && ASR::is_a<ASR::Variable_t>(*func_sym) ) {
+                ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(func_sym);
+                func_sym = v->m_type_declaration != nullptr
+                    ? ASRUtils::symbol_get_past_external(v->m_type_declaration)
+                    : nullptr;
+            }
+            if( func_sym != nullptr &&
+                ASR::is_a<ASR::StructMethodDeclaration_t>(*func_sym) ) {
+                func_sym = ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::StructMethodDeclaration_t>(func_sym)->m_proc);
+            }
+            if( func_sym == nullptr || !ASR::is_a<ASR::Function_t>(*func_sym) ) {
                 return;
             }
-            ASR::ttype_t* signature = ASR::down_cast<ASR::Function_t>(
-                decl)->m_function_signature;
-            ASR::StructInstanceMember_t& xx =
-                const_cast<ASR::StructInstanceMember_t&>(x);
-            if( ASRUtils::is_pointer(xx.m_type) ) {
-                xx.m_type = ASRUtils::TYPE(ASR::make_Pointer_t(
-                    al, xx.base.base.loc, signature));
-            } else {
-                xx.m_type = signature;
+            ASR::Function_t* func = ASR::down_cast<ASR::Function_t>(func_sym);
+            if( func->m_return_var == nullptr ||
+                !ASR::is_a<ASR::Var_t>(*func->m_return_var) ) {
+                return;
+            }
+            ASR::symbol_t* ret_sym = ASR::down_cast<ASR::Var_t>(
+                func->m_return_var)->m_v;
+            if( ret_sym == nullptr || !ASR::is_a<ASR::Variable_t>(*ret_sym) ) {
+                return;
+            }
+            ASR::ttype_t* new_type = updated_procedure_type(
+                ASR::down_cast<ASR::Variable_t>(ret_sym),
+                x.m_type, x.base.base.loc);
+            if( new_type != nullptr ) {
+                const_cast<ASR::FunctionCall_t&>(x).m_type = new_type;
             }
         }
 
         void visit_Function(const ASR::Function_t& x) {
             ASR::BaseWalkVisitor<UpdateProcedureEntityTypes>::visit_Function(x);
-            // The signature repeats each dummy's type, so a dummy whose type
-            // just changed leaves the two disagreeing. Only those dummies:
-            // every other argument type belongs to the signature as it is.
+            // The signature repeats each dummy's type and the return variable's
+            // type, so any that just changed leave the two disagreeing. Only
+            // those: every other type belongs to the signature as it is.
             ASR::FunctionType_t* ft = ASRUtils::get_FunctionType(x);
-            if( ft->n_arg_types != x.n_args ) {
-                return;
+            if( ft->n_arg_types == x.n_args ) {
+                for( size_t i = 0; i < x.n_args; i++ ) {
+                    if( !ASR::is_a<ASR::Var_t>(*x.m_args[i]) ) {
+                        continue;
+                    }
+                    ASR::symbol_t* arg = ASR::down_cast<ASR::Var_t>(
+                        x.m_args[i])->m_v;
+                    if( arg == nullptr || retyped.find(arg) == retyped.end() ) {
+                        continue;
+                    }
+                    ft->m_arg_types[i] = ASR::down_cast<ASR::Variable_t>(
+                        arg)->m_type;
+                }
             }
-            for( size_t i = 0; i < x.n_args; i++ ) {
-                if( !ASR::is_a<ASR::Var_t>(*x.m_args[i]) ) {
-                    continue;
+            if( x.m_return_var != nullptr &&
+                ASR::is_a<ASR::Var_t>(*x.m_return_var) ) {
+                ASR::symbol_t* ret = ASR::down_cast<ASR::Var_t>(
+                    x.m_return_var)->m_v;
+                if( ret != nullptr && retyped.find(ret) != retyped.end() ) {
+                    ft->m_return_var_type = ASR::down_cast<ASR::Variable_t>(
+                        ret)->m_type;
                 }
-                ASR::symbol_t* arg = ASR::down_cast<ASR::Var_t>(
-                    x.m_args[i])->m_v;
-                if( arg == nullptr || retyped.find(arg) == retyped.end() ) {
-                    continue;
-                }
-                ft->m_arg_types[i] = ASR::down_cast<ASR::Variable_t>(
-                    arg)->m_type;
             }
         }
 };

@@ -314,6 +314,7 @@
                                                                     nml
                                                                     [4 i
                                                                     4 x]
+                                                                    Public
                                                                 ),
                                                             x:
                                                                 (Variable
@@ -405,6 +406,7 @@
                                                     nml
                                                     [3 i
                                                     3 x]
+                                                    Public
                                                 ),
                                             x:
                                                 (Variable

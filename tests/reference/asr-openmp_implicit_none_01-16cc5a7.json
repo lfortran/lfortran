@@ -1,0 +1,13 @@
+{
+    "basename": "asr-openmp_implicit_none_01-16cc5a7",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/openmp_implicit_none_01.f90",
+    "infile_hash": "ca589cd4182720d82cdabfa19761519497cdc30d4a8fd52715b32132",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-openmp_implicit_none_01-16cc5a7.stderr",
+    "stderr_hash": "4ccee2be88d26d5c502a96864fc0578b7e76263455bc397265afd141",
+    "returncode": 1
+}

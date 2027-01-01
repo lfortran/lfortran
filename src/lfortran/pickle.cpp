@@ -73,7 +73,8 @@ std::string pickle(int token, const LFortran::YYSTYPE &yystype,
             t += " " + yystype.str_prefix.str_kind->str() + "_";
         }
         t = t + " " + "\"" + str_escape_c(yystype.str_prefix.str_s.str()) + "\"";
-    } else if (token == yytokentype::TK_BOZ_CONSTANT) {
+    } else if (token == yytokentype::TK_BOZ_CONSTANT
+            || token == yytokentype::TK_HOLLERITH) {
         t += " " + yystype.string.str();
     }
     t += ")";

@@ -1,7 +1,7 @@
 #include <stdint.h>
 
 struct t {
-    long a;
+    long a[8];
     int n;
 };
 

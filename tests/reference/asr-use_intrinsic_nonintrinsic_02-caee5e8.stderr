@@ -1,0 +1,29 @@
+semantic error: Module 'omp_lib' modfile was not found
+ --> tests/errors/use_intrinsic_nonintrinsic_02.f90:4:5
+  |
+4 |     use, non_intrinsic :: omp_lib, only: omp_get_max_threads
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: a scoping unit cannot access both the intrinsic and a nonintrinsic module 'omp_lib'
+  --> tests/errors/use_intrinsic_nonintrinsic_02.f90:13:5
+   |
+13 |     use, non_intrinsic :: omp_lib, only: my_val
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: a scoping unit cannot access both the intrinsic and a nonintrinsic module 'omp_lib'
+  --> tests/errors/use_intrinsic_nonintrinsic_02.f90:18:5
+   |
+18 |     use :: omp_lib, only: my_val
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: a scoping unit cannot access both the intrinsic and a nonintrinsic module 'omp_lib'
+  --> tests/errors/use_intrinsic_nonintrinsic_02.f90:24:9
+   |
+24 |         use, non_intrinsic :: omp_lib, only: my_val
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+semantic error: a scoping unit cannot access both the intrinsic and a nonintrinsic module 'omp_lib'
+  --> tests/errors/use_intrinsic_nonintrinsic_02.f90:28:9
+   |
+28 |         use :: omp_lib, only: my_val
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 

@@ -114,7 +114,7 @@ def build_lfortran_command(args):
         lfortran_args.append("-O{}".format(optlvl))
 
     if args.fPIC:
-        lfortran_args.append("-fPIC")
+        lfortran_args.append("--pic")
 
     lfortran_args.extend(args.infile)
 

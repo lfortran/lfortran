@@ -29,7 +29,9 @@ using LCompilers::LFortran::CoarrayArg;
 using LCompilers::LFortran::VarType;
 using LCompilers::LFortran::ArgStarKw;
 using LCompilers::LFortran::EndStmt;
+using LCompilers::LFortran::StmtEnd;
 using LCompilers::LFortran::ContainsEnd;
+using LCompilers::LFortran::SelectBodyEnd;
 
 
 static inline expr_t* EXPR(const ast_t *f)
@@ -304,6 +306,16 @@ static inline kind_item_t *make_kind_item_t(Allocator &al,
     return r;
 }
 
+// The length selector of `character(:)` and `character*(:)`
+static inline Vec<kind_item_t> deferred_length(Allocator &al, Location &loc)
+{
+    Vec<kind_item_t> v;
+    v.reserve(al, 1);
+    v.push_back(al, *make_kind_item_t(al, loc, nullptr, nullptr,
+        kind_item_typeType::Colon));
+    return v;
+}
+
 static inline Vec<kind_item_t> a2kind_list(Allocator &al,
     Location &loc, ast_t *value)
 {
@@ -461,12 +473,39 @@ static inline ast_t* VAR_DECL_PRAGMA2(Allocator &al, Location &loc,
                 LCompilers::diag::Level::Error, LCompilers::diag::Stage::Parser, {LCompilers::diag::Label("", {loc})}));
             return nullptr;
         }
-    } else {
-            diagnostics.add(LCompilers::diag::Diagnostic(
-                "Unsupported compiler directive (pragma)",
-                LCompilers::diag::Level::Error, LCompilers::diag::Stage::Parser, {LCompilers::diag::Label("", {loc})}));
-            return nullptr;
+    } else if (t.size() >= 5 && t[0] == '!' && t[4] == '$') {
+        LCompilers::LFortran::CompilerDirectiveKind kind =
+            LCompilers::LFortran::classify_directive_sentinel(
+                (const unsigned char*)t.c_str(), false);
+        if (kind != LCompilers::LFortran::CompilerDirectiveKind::None) {
+            std::string body = t.substr(5);
+            size_t pos = 0;
+            while (pos < body.size() &&
+                    (body[pos] == ' ' || body[pos] == '\t' || body[pos] == '\v' || body[pos] == '\r')) {
+                pos++;
+            }
+            std::string trimmed = body.substr(pos);
+            LCompilers::LFortran::AST::pragma_typeType ptype =
+                LCompilers::LFortran::AST::DirPragma;
+            if (kind == LCompilers::LFortran::CompilerDirectiveKind::GCC) {
+                ptype = LCompilers::LFortran::AST::GCCPragma;
+            } else if (kind == LCompilers::LFortran::CompilerDirectiveKind::Dir) {
+                ptype = LCompilers::LFortran::AST::DirPragma;
+            } else if (kind == LCompilers::LFortran::CompilerDirectiveKind::Dec) {
+                if (LCompilers::LFortran::directive_starts_with_word_ci(trimmed, 0, "attributes")) {
+                    ptype = LCompilers::LFortran::AST::GCCPragma;
+                } else {
+                    ptype = LCompilers::LFortran::AST::DirPragma;
+                }
+            }
+            return make_DeclarationPragma_t(al, loc, ptype,
+                LCompilers::s2c(al, trimmed), trivia);
+        }
     }
+    diagnostics.add(LCompilers::diag::Diagnostic(
+        "Unsupported compiler directive (pragma)",
+        LCompilers::diag::Level::Error, LCompilers::diag::Stage::Parser, {LCompilers::diag::Label("", {loc})}));
+    return nullptr;
 }
 
 #define VAR_DECL_PRAGMA(text, trivia, l) \
@@ -593,6 +632,33 @@ ast_t* fn_VAR_DECL1c(Allocator &al,
 
 #define VAR_DECL1c(vartype, varsym, trivia, l) \
     fn_VAR_DECL1c(p.m_a, vartype, varsym, trivia, l, p.diag)
+
+// `CHARACTER*len, name-list` (F2023 R723: char-selector is `* char-length
+// [,]`): the comma is permitted only after a `*` length selector and only
+// when the declaration has no `::`.
+ast_t* fn_VAR_DECL1d(Allocator &al,
+    ast_t *vartype, const Vec<var_sym_t> &varsym, ast_t *trivia,
+            Location l, LCompilers::diag::Diagnostics &diagnostics) {
+    bool star_length = false;
+    decl_attribute_t *attr = down_cast<decl_attribute_t>(vartype);
+    if (is_a<AttrType_t>(*attr)) {
+        AttrType_t *t = down_cast<AttrType_t>(attr);
+        if (t->m_type == decl_typeType::TypeCharacter) {
+            // `*(*)` is stored as a symbol; `*n` and `*(expr)` as a kind item
+            // that, unlike `(n)`, starts where the type starts.
+            star_length = t->m_sym == symbolType::DoubleAsterisk ||
+                (t->n_kind == 1 && t->m_kind[0].m_id == nullptr &&
+                 t->m_kind[0].loc.first == t->base.base.loc.first);
+        }
+    }
+    if (!star_length) {
+        diagnostics.add(LCompilers::diag::Diagnostic(
+            "a comma after the type is only allowed after a character length selector `*len`; use `::` to separate attributes",
+            LCompilers::diag::Level::Error, LCompilers::diag::Stage::Parser,
+            {LCompilers::diag::Label("", {vartype->loc})}));
+    }
+    return fn_VAR_DECL1c(al, vartype, varsym, trivia, l, diagnostics);
+}
 
 decl_attribute_t** VAR_DECL2b(Allocator &al,
             ast_t *xattr0) {
@@ -1371,6 +1437,12 @@ char *strptr2str_null(Allocator &al, const LCompilers::Str *s) {
     }
 }
 
+static inline ast_t* make_hollerith(Allocator &al, const Location &l,
+        const LCompilers::Str &token) {
+    return make_Hollerith_t(al, l,
+        LCompilers::s2c(al, LCompilers::LFortran::hollerith_text(token.str())));
+}
+
 #define SYMBOL(x, l) make_Name_t(p.m_a, l, x.c_str(p.m_a), nullptr, 0)
 // `x.int_n` is of type BigInt but we store the int64_t directly in AST
 #define INTEGER(x, l) make_Num_t(p.m_a, l, x.int_n.n, str2str_null(p.m_a, x.int_kind))
@@ -1591,59 +1663,65 @@ ast_t* READ1(Allocator &al,
         EXPRS(args), args.size(), nullptr);
 }
 
-void extract_args1(Allocator &al,
+void extract_args1(Allocator &al, LCompilers::diag::Diagnostics &diagnostics,
         Vec<expr_t*> &v,
         Vec<keyword_t> &v2,
-        const Vec<ArgStarKw> &args0) {
+        const Vec<ArgStarKw> &args0, const Location &loc) {
     v.reserve(al, args0.size());
     v2.reserve(al, args0.size());
     for (auto &item : args0) {
+        // The list is shared with READ and WRITE, where `*` is a unit or format
+        if ((item.keyword ? item.kw.m_value : item.arg.m_value) == nullptr) {
+            diagnostics.add(LCompilers::diag::Diagnostic(
+                "`*` is not allowed as an argument of this statement",
+                LCompilers::diag::Level::Error, LCompilers::diag::Stage::Parser,
+                {LCompilers::diag::Label("", {loc})}));
+            throw LCompilers::LFortran::parser_local::ParserAbort();
+        }
         if (item.keyword) {
             keyword_t kw;
-            LCOMPILERS_ASSERT(item.kw.m_value != nullptr);
             kw.loc = item.kw.loc;
             kw.m_value = item.kw.m_value;
             kw.m_arg = item.kw.m_arg;
             v2.push_back(al, kw);
         } else {
-            LCOMPILERS_ASSERT(item.arg.m_value != nullptr);
             v.push_back(al, item.arg.m_value);
         }
     }
 }
 
 template <typename ASTConstructor>
-ast_t* builtin1(Allocator &al,
+ast_t* builtin1(Allocator &al, LCompilers::diag::Diagnostics &diagnostics,
         const Vec<ArgStarKw> &args0,
         Location &l, ASTConstructor cons) {
     Vec<expr_t*> v;
     Vec<keyword_t> v2;
-    extract_args1(al, v, v2, args0);
+    extract_args1(al, diagnostics, v, v2, args0, l);
     return cons(al, l, 0,
         v.p, v.size(),
         v2.p, v2.size(), nullptr);
 }
 
 template <typename ASTConstructor>
-ast_t* builtin2(Allocator &al,
+ast_t* builtin2(Allocator &al, LCompilers::diag::Diagnostics &diagnostics,
         const Vec<ArgStarKw> &args0,
         const Vec<ast_t*> &ex_list,
         Location &l, ASTConstructor cons) {
     Vec<expr_t*> v;
     Vec<keyword_t> v2;
-    extract_args1(al, v, v2, args0);
+    extract_args1(al, diagnostics, v, v2, args0, l);
     return cons(al, l, 0,
         v.p, v.size(),
         v2.p, v2.size(), EXPRS(ex_list), ex_list.size(), nullptr);
 }
 
 template <typename ASTConstructor>
-ast_t* builtin3(Allocator &al,
+ast_t* builtin3(Allocator &al, LCompilers::diag::Diagnostics &diagnostics,
         const Vec<ArgStarKw> &args0,
         Location &l, ASTConstructor cons) {
     Vec<expr_t*> v;
     Vec<keyword_t> v2;
-    extract_args1(al, v, v2, args0);
+    extract_args1(al, diagnostics, v, v2, args0, l);
     return cons(al, l,
         v.p, v.size(),
         v2.p, v2.size());
@@ -1676,28 +1754,27 @@ ast_t* builtin3(Allocator &al,
 #define READ0(args0, l) READ1(p.m_a, args0, empty_vecast(), l)
 #define READ(args0, args, l) READ1(p.m_a, args0, args, l)
 #define READ2(arg, args, l) make_Read_t(p.m_a, l, 0, \
-        EXPR(INTEGER(arg, l)), nullptr, 0, nullptr, 0, EXPRS(args), args.size(), nullptr)
+        EXPR(arg), nullptr, 0, nullptr, 0, EXPRS(args), args.size(), nullptr)
 #define READ3(args, l) make_Read_t(p.m_a, l, 0, \
         nullptr, nullptr, 0, nullptr, 0, EXPRS(args), args.size(), nullptr)
 #define READ4(arg, l) make_Read_t(p.m_a, l, 0, \
-        EXPR(INTEGER(arg, l)), nullptr, 0, nullptr, 0, nullptr, 0, nullptr)
-#define READ5(arg, args, l) make_Read_t(p.m_a, l, 0, \
-        EXPR(STRING(arg, l)), nullptr, 0, nullptr, 0, EXPRS(args), args.size(), nullptr)
+        EXPR(arg), nullptr, 0, nullptr, 0, nullptr, 0, nullptr)
 #define READ6(l) make_Read_t(p.m_a, l, 0, \
         nullptr, nullptr, 0, nullptr, 0, nullptr, 0, nullptr)
 
-#define OPEN(args0, l) builtin1(p.m_a, args0, l, make_Open_t)
-#define CLOSE(args0, l) builtin1(p.m_a, args0, l, make_Close_t)
-#define REWIND(args0, l) builtin1(p.m_a, args0, l, make_Rewind_t)
-#define NULLIFY(args0, l) builtin1(p.m_a, args0, l, make_Nullify_t)
-#define BACKSPACE(args0, l) builtin1(p.m_a, args0, l, make_Backspace_t)
-#define FLUSH(args0, l) builtin1(p.m_a, args0, l, make_Flush_t)
-#define ENDFILE(args0, l) builtin1(p.m_a, args0, l, make_Endfile_t)
+#define OPEN(args0, l) builtin1(p.m_a, p.diag, args0, l, make_Open_t)
+#define CLOSE(args0, l) builtin1(p.m_a, p.diag, args0, l, make_Close_t)
+#define REWIND(args0, l) builtin1(p.m_a, p.diag, args0, l, make_Rewind_t)
+#define NULLIFY(args0, l) builtin1(p.m_a, p.diag, args0, l, make_Nullify_t)
+#define BACKSPACE(args0, l) builtin1(p.m_a, p.diag, args0, l, make_Backspace_t)
+#define FLUSH(args0, l) builtin1(p.m_a, p.diag, args0, l, make_Flush_t)
+#define WAIT(args0, l) builtin1(p.m_a, p.diag, args0, l, make_Wait_t)
+#define ENDFILE(args0, l) builtin1(p.m_a, p.diag, args0, l, make_Endfile_t)
 
 #define INCLUDE(arg, l) make_Include_t(p.m_a, l, 0, arg.str_s.c_str(p.m_a), nullptr)
-#define INQUIRE0(args0, l) builtin2(p.m_a, args0, empty_vecast(), l, \
+#define INQUIRE0(args0, l) builtin2(p.m_a, p.diag, args0, empty_vecast(), l, \
             make_Inquire_t)
-#define INQUIRE(args0, args, l) builtin2(p.m_a, args0, args, l, make_Inquire_t)
+#define INQUIRE(args0, args, l) builtin2(p.m_a, p.diag, args0, args, l, make_Inquire_t)
 #define REWIND2(arg, l) make_Rewind_t(p.m_a, l, 0, \
         EXPRS(A2LIST(p.m_a, arg)), 1, nullptr, 0, nullptr)
 #define BACKSPACE2(arg, l) make_Backspace_t(p.m_a, l, 0, \
@@ -1706,7 +1783,7 @@ ast_t* builtin3(Allocator &al,
         EXPRS(A2LIST(p.m_a, arg)), 1, nullptr, 0, nullptr)
 #define ENDFILE2(arg, l) make_Endfile_t(p.m_a, l, 0, \
         EXPRS(A2LIST(p.m_a, arg)), 1, nullptr, 0, nullptr)
-#define BIND2(args0, l) builtin3(p.m_a, args0, l, make_Bind_t)
+#define BIND2(args0, l) builtin3(p.m_a, p.diag, args0, l, make_Bind_t)
 
 
 void CONVERT_FNARRAYARG_FNARG(Allocator &al,
@@ -1814,6 +1891,10 @@ void pos_to_linecol(const std::string &s, uint32_t position,
         EXPR(eventVar), nullptr, 0, nullptr)
 #define EVENT_WAIT1(eventVar, x, l) make_EventWait_t(p.m_a, l, 0, \
         EXPR(eventVar), VEC_CAST(x, event_attribute), x.size(), nullptr)
+#define NOTIFY_WAIT(notifyVar, l) make_NotifyWait_t(p.m_a, l, 0, \
+        EXPR(notifyVar), nullptr, 0, nullptr)
+#define NOTIFY_WAIT1(notifyVar, x, l) make_NotifyWait_t(p.m_a, l, 0, \
+        EXPR(notifyVar), VEC_CAST(x, event_attribute), x.size(), nullptr)
 
 Vec<ast_t*> empty_sync(Allocator &al) {
     Vec<ast_t*> v; v.reserve(al, 1);
@@ -1859,6 +1940,46 @@ void append_labeled_end(Allocator &al, Vec<ast_t*> &decl_stmts,
 EndStmt END_STMT(ast_t *name, int64_t label, const Location &loc) {
     return {name, label, loc};
 }
+
+StmtEnd STMT_END(ast_t *stmt, int64_t end_label, const Location &end_loc) {
+    return {stmt, end_label, end_loc};
+}
+
+#define STMT_END_STMT(s) ((s).stmt)
+#define STMT_END_LABEL(s) ((s).end_label)
+#define STMT_END_LOC(s) ((s).end_loc)
+
+#define LIST_ADD_STMT_END(l, s) do { \
+        LIST_ADD(l, STMT_END_STMT(s)); \
+        append_labeled_end(p.m_a, l, STMT_END_LABEL(s), STMT_END_LOC(s)); \
+    } while (0)
+
+SelectBodyEnd* select_body_end_empty(Allocator &al, int64_t end_label,
+        const Location &end_loc) {
+    SelectBodyEnd *result = al.make_new<SelectBodyEnd>();
+    result->stmts.reserve(al, 0);
+    result->end_label = end_label;
+    result->end_loc = end_loc;
+    return result;
+}
+
+SelectBodyEnd* select_body_end(Allocator &al, Vec<ast_t*> stmts,
+        ast_t *last_stmt, int64_t end_label, const Location &end_loc) {
+    stmts.push_back(al, last_stmt);
+    SelectBodyEnd *result = al.make_new<SelectBodyEnd>();
+    result->stmts = stmts;
+    result->end_label = end_label;
+    result->end_loc = end_loc;
+    return result;
+}
+
+#define SELECT_BODY_END_EMPTY(end_label, end_loc) \
+    select_body_end_empty(p.m_a, end_label, end_loc)
+#define SELECT_BODY_END(stmts, last_stmt, end_label, end_loc) \
+    select_body_end(p.m_a, stmts, last_stmt, end_label, end_loc)
+#define SBE_STMTS(sbe) ((sbe)->stmts)
+#define SBE_END_LABEL(sbe) ((sbe)->end_label)
+#define SBE_END_LOC(sbe) ((sbe)->end_loc)
 
 // A program unit's contains block together with its END statement. The two
 // are parsed as one symbol so that a label on the END does not have to be
@@ -2109,14 +2230,19 @@ return make_Program_t(al, a_loc,
 #define LABELED_END(label, end_kw, l) \
     (RESULT(make_Continue_t(p.m_a, l, label, nullptr)), SYMBOL(end_kw, l))
 
-#define STMT_NAME(id_first, id_last, stmt) \
-        stmt; \
-        set_stmt_name(*(decl_stmt_t*)(stmt), name2char(id_first)); \
-        std::string first = name2char(id_first), \
-                    last  = name2char(id_last); \
-        if (LCompilers::to_lower(first) != LCompilers::to_lower(last)) { \
-            throw LCompilers::LCompilersException("statement name is inconsistent"); \
-        }
+static inline StmtEnd stmt_end_name(ast_t *id_first, ast_t *id_last,
+        StmtEnd stmt_end) {
+    set_stmt_name(*(decl_stmt_t*)(stmt_end.stmt), name2char(id_first));
+    std::string first = name2char(id_first),
+                last  = name2char(id_last);
+    if (LCompilers::to_lower(first) != LCompilers::to_lower(last)) {
+        throw LCompilers::LCompilersException("statement name is inconsistent");
+    }
+    return stmt_end;
+}
+
+#define STMT_NAME(id_first, id_last, stmt_end) \
+    stmt_end_name(id_first, id_last, stmt_end)
 
 #define LABEL(stmt, label) ((Print_t*)stmt)->m_label = label
 
@@ -2150,27 +2276,33 @@ ast_t* BLOCK2(Allocator &al, const Location &l, trivia_t* a_trivia,
         /*eq_label*/ eq_label, \
         /*gt_label*/ gt_label, nullptr)
 
-#define IF1(cond, trivia, body, l) make_If_t(p.m_a, l, 0, nullptr, \
+#define IF1(cond, trivia, body, end_label, end_loc, l) \
+    STMT_END(make_If_t(p.m_a, l, 0, nullptr, \
         /*test*/ EXPR(cond), \
         /*body*/ STMTS(body), \
         /*n_body*/ body.size(), \
         /*a_orelse*/ nullptr, \
-        /*n_orelse*/ 0, /*single*/ false, trivia_cast(trivia), nullptr, nullptr)
+        /*n_orelse*/ 0, /*single*/ false, trivia_cast(trivia), nullptr, nullptr), \
+        end_label, end_loc)
 
-#define IF2(cond, trivia, body, orelse, l) make_If_t(p.m_a, l, 0, nullptr, \
+#define IF2(cond, trivia, body, orelse, end_label, end_loc, l) \
+    STMT_END(make_If_t(p.m_a, l, 0, nullptr, \
         /*test*/ EXPR(cond), \
         /*body*/ STMTS(body), \
         /*n_body*/ body.size(), \
         /*a_orelse*/ STMTS(orelse), \
         /*n_orelse*/ orelse.size(), /*single*/ false, nullptr, \
-        trivia_cast(trivia), nullptr)
+        trivia_cast(trivia), nullptr), \
+        end_label, end_loc)
 
-#define IF3(cond, trivia, body, ifblock, l) make_If_t(p.m_a, l, 0, nullptr, \
+#define IF3(cond, trivia, body, ifblock, l) \
+    STMT_END(make_If_t(p.m_a, l, 0, nullptr, \
         /*test*/ EXPR(cond), \
         /*body*/ STMTS(body), \
         /*n_body*/ body.size(), \
-        /*a_orelse*/ IFSTMTS(p.m_a, ifblock), \
-        /*n_orelse*/ 1, /*single*/ false, trivia_cast(trivia), nullptr, nullptr)
+        /*a_orelse*/ IFSTMTS(p.m_a, STMT_END_STMT(ifblock)), \
+        /*n_orelse*/ 1, /*single*/ false, trivia_cast(trivia), nullptr, nullptr), \
+        STMT_END_LABEL(ifblock), STMT_END_LOC(ifblock))
 
 #define WHERESINGLE(cond, body, l) make_Where_t(p.m_a, l, 0, nullptr, \
         /*test*/ EXPR(cond), \
@@ -2220,15 +2352,21 @@ static inline Vec<ast_t*> concat_prefix(Allocator &al, Vec<ast_t*> first,
 
 static inline void repeat_list_add(Vec<ast_t*> &v, Allocator &al,
         ast_t *repeat, ast_t *e) {
+    // Keep small literal repeats expanded in the AST for backwards
+    // compatibility with existing AST tests, while keeping large repeats as
+    // `repeat * e` so parsing `100000000*1` stays O(1) in memory and time.
+    constexpr int64_t MAX_PARSER_DATA_REPEAT_EXPAND = 1024;
     if (LCompilers::LFortran::AST::is_a<LCompilers::LFortran::AST::expr_t>(*repeat)) {
         LCompilers::LFortran::AST::expr_t* repeat_expr = 
             LCompilers::LFortran::AST::down_cast<LCompilers::LFortran::AST::expr_t>(repeat);
         if (LCompilers::LFortran::AST::is_a<LCompilers::LFortran::AST::Num_t>(*repeat_expr)) {
             int64_t n = LCompilers::LFortran::AST::down_cast<LCompilers::LFortran::AST::Num_t>(repeat_expr)->m_n;
-            for (int64_t i=0; i<n; i++) {
-                v.push_back(al, e);
+            if (n >= 0 && n <= MAX_PARSER_DATA_REPEAT_EXPAND) {
+                for (int64_t i=0; i<n; i++) {
+                    v.push_back(al, e);
+                }
+                return;
             }
-            return;
         }
     }
     Location loc = repeat->loc;
@@ -2238,10 +2376,16 @@ static inline void repeat_list_add(Vec<ast_t*> &v, Allocator &al,
 }
 #define REPEAT_LIST_ADD(l, r, x) repeat_list_add(l, p.m_a, r, x)
 
-#define WHILE(cond, trivia, body, l) make_WhileLoop_t(p.m_a, l, 0, nullptr, \
-        /*test*/ EXPR(cond), \
-        /*body*/ STMTS(body), \
-        /*n_body*/ body.size(), trivia_cast(trivia), nullptr)
+static inline ast_t* while_loop(Allocator &al, const Location &loc,
+        ast_t* cond, ast_t* trivia, Vec<ast_t*> body, int64_t end_label,
+        const Location &end_loc) {
+    append_labeled_end(al, body, end_label, end_loc);
+    return make_WhileLoop_t(al, loc, 0, nullptr, EXPR(cond),
+        STMTS(body), body.size(), trivia_cast(trivia), nullptr);
+}
+
+#define WHILE(cond, trivia, body, end_label, end_loc, l) \
+        while_loop(p.m_a, l, cond, trivia, body, end_label, end_loc)
 
 // Splits `word`, a word of an OpenMP directive name, into the keywords it is
 // made of and appends them to `words`: blanks between the keywords of a
@@ -2254,7 +2398,7 @@ static inline bool split_omp_directive_word(const std::string &word,
         bool allow_end, std::vector<std::string> &words) {
     // `taskloop` comes before its prefix `task`
     static const std::string keywords[] = {"distribute", "workshare", "critical",
-        "parallel", "sections", "taskloop", "atomic", "master", "single",
+        "parallel", "sections", "taskloop", "ordered", "atomic", "master", "single",
         "target", "teams", "task", "simd", "do"};
     std::string name = word.substr(0, word.find('('));
     std::vector<std::string> parts;
@@ -2460,6 +2604,23 @@ static inline void drop_trailing_matching_continue(
     }
 }
 
+// `DO <label>` without loop control
+static inline ast_t* labeled_endless_loop(Allocator &al,
+        LCompilers::diag::Diagnostics &diagnostics, Location &loc, int64_t label,
+        ast_t* trivia, Vec<ast_t*> body) {
+    if (label == 0) {
+        diagnostics.add(LCompilers::diag::Diagnostic(
+            "Zero is not a valid statement label",
+            LCompilers::diag::Level::Error, LCompilers::diag::Stage::Parser,
+            {LCompilers::diag::Label("", {loc})}));
+        throw LCompilers::LFortran::parser_local::ParserAbort();
+    }
+    drop_trailing_matching_continue(body, label);
+    return make_DoLoop_t(al, loc, 0, nullptr, label,
+        nullptr, nullptr, nullptr, nullptr,
+        STMTS(body), body.size(), trivia_cast(trivia), nullptr, nullptr);
+}
+
 static inline ast_t* inferred_do_loop(Allocator &al, Location &loc,
         ast_t* var, ast_t* start, ast_t* end, ast_t* increment,
         ast_t* trivia, Vec<ast_t*> body, int64_t end_label) {
@@ -2467,6 +2628,27 @@ static inline ast_t* inferred_do_loop(Allocator &al, Location &loc,
     return make_InferDoLoop_t(al, loc, 0, nullptr, end_label,
         name2char(var), EXPR(start), EXPR(end), EXPR_OPT(increment),
         STMTS(body), body.size(), trivia_cast(trivia), nullptr, &var->loc);
+}
+
+static inline void check_do_label(LCompilers::diag::Diagnostics &diagnostics, int64_t label,
+        const Location &loc) {
+    if (label != 0) return;
+    diagnostics.add(LCompilers::diag::Diagnostic("Zero is not a valid statement label",
+        LCompilers::diag::Level::Error, LCompilers::diag::Stage::Parser, {LCompilers::diag::Label("", {loc})}));
+    throw LCompilers::LFortran::parser_local::ParserAbort();
+}
+
+// `DO <label> WHILE (test)`. A WhileLoop has no `do_label`. If the label is on
+// the END DO (also the fixed-form tokenizer puts that of a terminal CONTINUE
+// there), the body gets a labeled CONTINUE as its last statement, so that a
+// branch to it goes on with the next iteration.
+static inline ast_t* labeled_while_loop(Allocator &al, LCompilers::diag::Diagnostics &diagnostics,
+        Location &loc, int64_t label, ast_t* test, ast_t* trivia, Vec<ast_t*> body,
+        int64_t end_label, const Location &end_loc) {
+    check_do_label(diagnostics, label, loc);
+    append_labeled_end(al, body, end_label, end_loc);
+    return make_WhileLoop_t(al, loc, 0, nullptr, EXPR(test),
+        STMTS(body), body.size(), trivia_cast(trivia), nullptr);
 }
 
 #define DO1(trivia, body, end_label, l) ( \
@@ -2488,12 +2670,7 @@ static inline ast_t* inferred_do_loop(Allocator &al, Location &loc,
         label, name2char(i), EXPR(a), EXPR(b), nullptr, \
         /*body*/ STMTS(body), \
         /*n_body*/ body.size(), trivia_cast(trivia), nullptr, &((i)->loc))); \
-        if (label == 0) { \
-            p.diag.add(LCompilers::diag::Diagnostic(  \
-                "Zero is not a valid statement label",   \
-                LCompilers::diag::Level::Error, LCompilers::diag::Stage::Parser, {LCompilers::diag::Label("", {l})}));  \
-            throw LCompilers::LFortran::parser_local::ParserAbort();  \
-        }
+        check_do_label(p.diag, label, l)
 
 #define DO3_LABEL(label, i, a, b, c, trivia, body, end_label, l) ( \
         drop_trailing_matching_continue(body, label), \
@@ -2501,12 +2678,7 @@ static inline ast_t* inferred_do_loop(Allocator &al, Location &loc,
         label, name2char(i), EXPR(a), EXPR(b), EXPR(c), \
         /*body*/ STMTS(body), \
         /*n_body*/ body.size(), trivia_cast(trivia), nullptr, &((i)->loc))); \
-        if (label == 0) { \
-            p.diag.add(LCompilers::diag::Diagnostic(  \
-                "Zero is not a valid statement label",   \
-                LCompilers::diag::Level::Error, LCompilers::diag::Stage::Parser, {LCompilers::diag::Label("", {l})}));  \
-            throw LCompilers::LFortran::parser_local::ParserAbort();  \
-        }
+        check_do_label(p.diag, label, l)
 #define DO3(i, a, b, c, trivia, body, end_label, l) ( \
         drop_trailing_matching_continue(body, end_label), \
         make_DoLoop_t(p.m_a, l, 0, nullptr, end_label, \
@@ -2826,9 +2998,12 @@ ast_t* COARRAY(Allocator &al, const ast_t *id,
 #define COARRAY4(mem, id, args, coargs, l) COARRAY(p.m_a, id, \
         mem, args, coargs, l)
 
-#define SELECT(cond, trivia, body, l) make_Select_t(p.m_a, l, 0, nullptr, \
+#define SELECT(cond, trivia, body_end, l) \
+    STMT_END(make_Select_t(p.m_a, l, 0, nullptr, \
         EXPR(cond), \
-        CASE_STMTS(body), body.size(), trivia_cast(trivia), nullptr)
+        CASE_STMTS(SBE_STMTS(body_end)), SBE_STMTS(body_end).size(), \
+        trivia_cast(trivia), nullptr), \
+        SBE_END_LABEL(body_end), SBE_END_LOC(body_end))
 
 #define CASE_STMT(cond, trivia, body, l) make_CaseStmt_t(p.m_a, l, \
         VEC_CAST(cond, case_cond), cond.size(), \
@@ -2842,11 +3017,17 @@ ast_t* COARRAY(Allocator &al, const ast_t *id,
 #define CASE_RANGE3(cond1, cond2, l) make_CaseCondRange_t(p.m_a, l, \
         EXPR(cond1), EXPR(cond2))
 
-#define SELECT_RANK1(sel, trivia, body, l) make_SelectRank_t(p.m_a, l, 0, nullptr, \
-        nullptr, EXPR(sel), RANK_STMTS(body), body.size(), trivia_cast(trivia), nullptr)
-#define SELECT_RANK2(assoc, sel, trivia, body, l) make_SelectRank_t(p.m_a, l, \
+#define SELECT_RANK1(sel, trivia, body_end, l) \
+    STMT_END(make_SelectRank_t(p.m_a, l, 0, nullptr, \
+        nullptr, EXPR(sel), RANK_STMTS(SBE_STMTS(body_end)), \
+        SBE_STMTS(body_end).size(), trivia_cast(trivia), nullptr), \
+        SBE_END_LABEL(body_end), SBE_END_LOC(body_end))
+#define SELECT_RANK2(assoc, sel, trivia, body_end, l) \
+    STMT_END(make_SelectRank_t(p.m_a, l, \
         0, nullptr, name2char(assoc), EXPR(sel), \
-        RANK_STMTS(body), body.size(), trivia_cast(trivia), nullptr)
+        RANK_STMTS(SBE_STMTS(body_end)), SBE_STMTS(body_end).size(), \
+        trivia_cast(trivia), nullptr), \
+        SBE_END_LABEL(body_end), SBE_END_LOC(body_end))
 
 #define RANK_EXPR(e, trivia, body, l) make_RankExpr_t(p.m_a, l, \
         EXPR(e), trivia_cast(trivia), STMTS(body), body.size())
@@ -2855,11 +3036,17 @@ ast_t* COARRAY(Allocator &al, const ast_t *id,
 #define RANK_DEFAULT(trivia, body, l) make_RankDefault_t(p.m_a, l, trivia_cast(trivia), \
         STMTS(body), body.size())
 
-#define SELECT_TYPE1(sel, trivia, body, l) make_SelectType_t(p.m_a, l, 0, nullptr, \
-        nullptr, EXPR(sel), TYPE_STMTS(body), body.size(), trivia_cast(trivia), nullptr)
-#define SELECT_TYPE2(id, sel, trivia, body, l) make_SelectType_t(p.m_a, l, 0, nullptr, \
+#define SELECT_TYPE1(sel, trivia, body_end, l) \
+    STMT_END(make_SelectType_t(p.m_a, l, 0, nullptr, \
+        nullptr, EXPR(sel), TYPE_STMTS(SBE_STMTS(body_end)), \
+        SBE_STMTS(body_end).size(), trivia_cast(trivia), nullptr), \
+        SBE_END_LABEL(body_end), SBE_END_LOC(body_end))
+#define SELECT_TYPE2(id, sel, trivia, body_end, l) \
+    STMT_END(make_SelectType_t(p.m_a, l, 0, nullptr, \
         name2char(id), EXPR(sel), \
-        TYPE_STMTS(body), body.size(), trivia_cast(trivia), nullptr)
+        TYPE_STMTS(SBE_STMTS(body_end)), SBE_STMTS(body_end).size(), \
+        trivia_cast(trivia), nullptr), \
+        SBE_END_LABEL(body_end), SBE_END_LOC(body_end))
 
 #define TYPE_STMTNAME(x, trivia, body, l) make_TypeStmtName_t(p.m_a, l, \
         x.c_str(p.m_a), trivia_cast(trivia), STMTS(body), body.size())
@@ -3347,8 +3534,10 @@ void set_m_trivia(decl_stmt_t *s, trivia_t *trivia) {
         TRIVIA_SET(ErrorStop)
         TRIVIA_SET(EventPost)
         TRIVIA_SET(EventWait)
+        TRIVIA_SET(NotifyWait)
         TRIVIA_SET(Exit)
         TRIVIA_SET(Flush)
+        TRIVIA_SET(Wait)
         TRIVIA_SET(ForAllSingle)
         TRIVIA_SET(Format)
         TRIVIA_SET(DataStmt)
@@ -3391,7 +3580,7 @@ void set_m_trivia(decl_stmt_t *s, trivia_t *trivia) {
     }
 }
 
-ast_t* set_trivia(Allocator &al, Location &l,
+ast_t* set_trivia(Allocator &al, const Location &l,
         trivia_node_t** m_t1, size_t n_t1,
         trivia_node_t** m_t2, size_t n_t2) {
     if(m_t1 == nullptr || (n_t1 == 1 && is_a<EndOfLine_t>(*m_t1[0]))) {

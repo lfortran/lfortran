@@ -2,6 +2,9 @@
 echo "##[group] Setup"
 set -ex  # Exit immediately on any error
 
+# The directory of this script, which has the patches for applications
+CI_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 # Default to gfortran if FC is not set
 : "${FC:=gfortran}"
 : "${LFORTRAN_LAPACK_TEST_MODE:=full}"
@@ -134,8 +137,13 @@ time_section "🧪 Testing conda-forge fpm" '
 '
 
 time_section "🧪 Testing caffeine" '
+  # Use the same commit ci/test_caffeine.sh tests.
+  eval $(grep caffeine_commit= $CI_DIR/test_caffeine.sh)
+  test -n "$caffeine_commit"
+
   git clone -b main https://github.com/BerkeleyLab/caffeine.git
   cd caffeine
+  git checkout $caffeine_commit
 
   fpm --version
 
@@ -149,10 +157,6 @@ time_section "🧪 Testing caffeine" '
        ( echo ; set -x ; w=$(which $tool) ; ls -al $w ; ls -alhL $w ; $tool --version )
     fi
   done
-
-  # Release 0.8.4
-  git checkout 0.8.4
-  assert_git_commit 0f9ca691cbe6782838266a9bb5005ae187f253a2
 
   # Now build and test caffeine with LFortran
   ./install.sh --yes --prefix=$PWD/inst --verbose --enable-rpath --enable-debug
@@ -235,9 +239,9 @@ time_section "🧪 Testing Fiats" '
     rm -rf build
     # Fiats computes some of its loops in real(8), which is on the
     # unsupported list for Metal (it has no 64-bit float), so
-    # --gpu-allow-cpu-fallback runs those `do concurrent` loops on the CPU
+    # --gpu-cpu-fallback runs those `do concurrent` loops on the CPU
     # with a warning; every other loop is offloaded.
-    fpm test --compiler=lfortran --flag --cpp --flag --separate-compilation --flag --realloc-lhs-arrays --flag "--gpu=metal --gpu-allow-cpu-fallback"
+    fpm test --compiler=lfortran --flag --cpp --flag --separate-compilation --flag --realloc-lhs-arrays --flag "--gpu=metal --gpu-cpu-fallback"
   fi
 
   print_success "Done with Fiats"
@@ -415,7 +419,7 @@ time_section "🧪 Compiling POT3D with fortran_mpi" '
   $FC --cpp -DOPEN_MPI=yes -c mpi.f90
   $FC --cpp -DOPEN_MPI=yes -c psi_io.f90 --no-style-suggestions --no-warnings
   $FC --cpp -DOPEN_MPI=yes -c --implicit-interface pot3d.F90 --no-style-suggestions --no-warnings
-  $FC --cpp -DOPEN_MPI=yes mpi_constants.o mpi_c_bindings.o mpi.o psi_io.o pot3d.o -o pot3d -L$CONDA_PREFIX/lib -lmpi -Wl,-rpath,$CONDA_PREFIX/lib
+  $FC --cpp -DOPEN_MPI=yes mpi_constants.o mpi_c_bindings.o mpi.o psi_io.o pot3d.o -o pot3d -L$CONDA_PREFIX/lib -lmpi --linker-arg=-rpath --linker-arg=$CONDA_PREFIX/lib
   cd ..
 
   print_success "Done with POT3D (compile-only)"
@@ -467,7 +471,7 @@ time_section "🧪 Testing Numerical Methods Fortran" '
   assert_git_commit a252989e64b3f8d5d2f930dca18411c104ea85f8
 
   print_subsection "Building project"
-  FC="$FC --no-array-bounds-checking --realloc-lhs-arrays" make
+  FC="$FC --no-bounds-check --realloc-lhs-arrays" make
 
   run_test test_fix_point.exe
   run_test test_integrate_one.exe
@@ -575,7 +579,7 @@ time_section "🧪 Building featom (build-only)" '
   git checkout 87872a3266ceeee61a7244e6ecd134dc3bda790f
   export LIBRARY_PATH="$CONDA_PREFIX/lib:${LIBRARY_PATH:-}"
   # Build-only smoke test for now; runtime tests can be added later.
-  FPM_FFLAGS="--cpp --realloc-lhs-arrays --mangle-underscore-external" LFORTRAN_LINKER=gcc fpm build --compiler=lfortran
+  FPM_FFLAGS="--cpp --realloc-lhs-arrays --mangle=underscore-ext" LFORTRAN_LINKER=gcc fpm build --compiler=lfortran
 
   print_success "Done with featom (build-only)"
   cd ..
@@ -825,7 +829,7 @@ time_section "🧪 Testing Reference-LAPACK v3.12.1 Full Test Suite" '
         cmake -S . -B build -G Ninja \
           $TOOLCHAIN_OPT \
           -DCMAKE_Fortran_COMPILER=lfortran \
-          -DCMAKE_Fortran_FLAGS="--fixed-form-infer --implicit-interface --implicit-typing --legacy-array-sections --separate-compilation -fdefault-integer-8" \
+          -DCMAKE_Fortran_FLAGS="--fixed-form-infer --implicit-interface --implicit-typing --legacy-array-sections --separate-compilation --default-integer-kind=8" \
           -DCMAKE_BUILD_TYPE=Release \
           -DBUILD_INDEX64=ON \
           -DBUILD_INDEX64_EXT_API=OFF \

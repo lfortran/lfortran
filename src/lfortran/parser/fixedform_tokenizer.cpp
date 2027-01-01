@@ -35,6 +35,7 @@ static const std::unordered_map<std::string, yytokentype> &identifier_token_map(
     {"tk_label", TK_LABEL},
     {"tk_real", TK_REAL},
     {"boz_constant", TK_BOZ_CONSTANT},
+    {"hollerith_constant", TK_HOLLERITH},
     {"plus", TK_PLUS},
     {"minus", TK_MINUS},
     {"*", TK_STAR},
@@ -342,6 +343,8 @@ struct FixedFormRecursiveDescent {
     diag::Diagnostics &diag;
     Allocator &m_a;
     unsigned char *string_start;
+    uint32_t loc_offset = 0;
+    bool openmp_enabled = false;
     std::vector<YYSTYPE> stypes;
     std::vector<int> tokens;
     std::vector<Location> locations;
@@ -356,7 +359,7 @@ struct FixedFormRecursiveDescent {
     // Auxiliary functions:
 
     void error(unsigned char *cur, const std::string &text) {
-        uint32_t loc_first = source_offset(cur-string_start);
+        uint32_t loc_first = source_offset(cur - string_start + loc_offset);
         Location loc;
         loc.first = loc_first;
         loc.last = loc_first;
@@ -420,8 +423,8 @@ struct FixedFormRecursiveDescent {
             tokens.push_back(yytokentype::TK_LABEL);
             stypes.push_back(y);
             Location loc;
-            loc.first = source_offset(cur - string_start);
-            loc.last = source_offset(cur - string_start + label.size());
+            loc.first = source_offset(cur - string_start + loc_offset);
+            loc.last = source_offset(cur - string_start + label.size() + loc_offset);
             locations.push_back(loc);
             cur+=reserved_cols;
             return y.int_suffix.int_n.n;
@@ -455,8 +458,8 @@ struct FixedFormRecursiveDescent {
             tokens.push_back(yytokentype::TK_INTEGER);
             stypes.push_back(yy);
             Location loc;
-            loc.first = source_offset(cur - string_start);
-            loc.last = source_offset(cur - string_start + label.size());
+            loc.first = source_offset(cur - string_start + loc_offset);
+            loc.last = source_offset(cur - string_start + label.size() + loc_offset);
             locations.push_back(loc);
             cur+=count+1; // TODO revisit
             return yy.int_suffix.int_n.n;
@@ -487,8 +490,8 @@ struct FixedFormRecursiveDescent {
         stypes.push_back(yy);
         tokens.push_back(token_type);
         Location loc;
-        loc.first = source_offset(cur - string_start);
-        loc.last = source_offset(cur - string_start + len - 1);
+        loc.first = source_offset(cur - string_start + loc_offset);
+        loc.last = source_offset(cur - string_start + len - 1 + loc_offset);
         locations.push_back(loc);
     }
 
@@ -514,8 +517,8 @@ struct FixedFormRecursiveDescent {
         stypes.push_back(yy);
         tokens.push_back(TK_INTEGER);
         Location loc;
-        loc.first = source_offset(cur - string_start);
-        loc.last = source_offset(cur - string_start);
+        loc.first = source_offset(cur - string_start + loc_offset);
+        loc.last = source_offset(cur - string_start + loc_offset);
         locations.push_back(loc);
     }
 
@@ -546,8 +549,8 @@ struct FixedFormRecursiveDescent {
     // Return the current token's location
     void token_loc(unsigned char *tok, unsigned char *cur, Location &loc) const
     {
-        loc.first = source_offset(tok-string_start);
-        loc.last = source_offset(cur-string_start-1);
+        loc.first = source_offset(tok - string_start + loc_offset);
+        loc.last = source_offset(cur - string_start - 1 + loc_offset);
     }
 
     /*
@@ -782,14 +785,12 @@ struct FixedFormRecursiveDescent {
                 y2.int_suffix.int_n,
                 y2.int_suffix.int_kind);
         } else if (token == yytokentype::TK_STRING) {
-            std::string tk{tostr(t.tok+1, t.tok + len-1)};
+            // lex_string() already stored the kind prefix and the value
+            // without the delimiters
+            Str &value = y2.str_prefix.str_s;
+            std::string tk{value.str()};
             tk.erase(std::remove(tk.begin(), tk.end(), '\r'), tk.end());
-            Str s;
-            s.from_str(m_a, tk);
-            char quote_char = t.tok[0];
-            char* unescaped = str_unescape_fortran(m_a, s, quote_char);
-            y2.string.p = unescaped;
-            y2.string.n = strlen(unescaped);
+            value.from_str(m_a, tk);
         } else if (token == yytokentype::TK_TRUE
                 || token == yytokentype::TK_FALSE) {
             // token_logical_kind() already extracted the kind suffix
@@ -841,8 +842,8 @@ struct FixedFormRecursiveDescent {
                 // stray `)`) is a tokenization error.
                 if (!is_char(*end) && !is_digit(*end)) {
                     Location loc;
-                    loc.first = source_offset(end - string_start);
-                    loc.last = source_offset(end - string_start);
+                    loc.first = source_offset(end - string_start + loc_offset);
+                    loc.last = source_offset(end - string_start + loc_offset);
                     diag.add(diag::Diagnostic(
                         "Unexpected token after the condition of the if statement",
                         diag::Level::Error, diag::Stage::Tokenizer, {diag::Label("", {loc})}));
@@ -864,8 +865,8 @@ struct FixedFormRecursiveDescent {
                 }
             } else {
                 Location loc;
-                loc.first = source_offset(end - string_start);
-                loc.last = source_offset(end - string_start);
+                loc.first = source_offset(end - string_start + loc_offset);
+                loc.last = source_offset(end - string_start + loc_offset);
                 diag.add(diag::Diagnostic(
                     "Expected `)` here to end the condition expression of the if statement ",
                     diag::Level::Error, diag::Stage::Tokenizer, {diag::Label("", {loc})}));
@@ -873,8 +874,8 @@ struct FixedFormRecursiveDescent {
             }
         } else {
             Location loc;
-            loc.first = source_offset(cur - string_start);
-            loc.last = source_offset(cur - string_start);
+            loc.first = source_offset(cur - string_start + loc_offset);
+            loc.last = source_offset(cur - string_start + loc_offset);
             diag.add(diag::Diagnostic(
                 "Expected expression after `if`",
                 diag::Level::Error, diag::Stage::Tokenizer, {diag::Label("", {loc})}));
@@ -1027,8 +1028,8 @@ struct FixedFormRecursiveDescent {
                     Location fmt_content_loc;
                     lex_format(cur, fmt_content_loc, start, diag, false, this->string_start);
                     Location loc;
-                    loc.first = source_offset(format_start - string_start);
-                    loc.last = source_offset(cur - string_start - 1);
+                    loc.first = source_offset(format_start - string_start + loc_offset);
+                    loc.last = source_offset(cur - string_start - 1 + loc_offset);
                     locations.push_back(loc);
                     YYSTYPE yylval;
                     yylval.string.p = (char*) start;
@@ -1166,6 +1167,29 @@ struct FixedFormRecursiveDescent {
         return true;
     }
 
+    bool try_lex_pragma_decl(unsigned char *&cur) {
+        if (*cur != '!' || (openmp_enabled && next_is(cur, "!$omp"))) return false;
+        unsigned char *start = cur;
+        while (*cur != '\n' && *cur != '\0') cur++;
+        unsigned char *end = cur;
+        while (end > start && end[-1] == '\r') end--;
+        YYSTYPE y;
+        y.string.p = (char*)start;
+        y.string.n = end - start;
+        Location l;
+        l.first = source_offset(start - string_start);
+        l.last = source_offset((end > start ? end - 1 : start) - string_start);
+        tokens.push_back(yytokentype::TK_PRAGMA_DECL);
+        stypes.push_back(y);
+        locations.push_back(l);
+        if (*cur == '\n') {
+            push_token_advance(cur, "\n");
+        } else {
+            push_token_no_advance(cur, "\n");
+        }
+        return true;
+    }
+
     void lex_derived_type(unsigned char *&cur) {
         push_token_advance(cur, "type");
         tokenize_line(cur);
@@ -1176,6 +1200,8 @@ struct FixedFormRecursiveDescent {
                 break;
             } else if (*cur == '\0') {
                 error(cur, "Expecting terminating symbol for derived type");
+            } else if (try_lex_pragma_decl(cur)) {
+                continue;
             } else if (!lex_declaration(cur)) {
                 // Other type-body statements, e.g. `sequence`, `contains`
                 // and type-bound `procedure`, `generic` or `final`
@@ -1184,10 +1210,43 @@ struct FixedFormRecursiveDescent {
         }
     }
 
+    void lex_omp_directive(unsigned char *&cur) {
+        unsigned char *start = cur;
+        unsigned char *end = cur;
+        while (*end != '\n' && *end != '\0') end++;
+        yytokentype tok_type = yytokentype::TK_OMP;
+        unsigned char *p = start + 5;
+        if (p < end && (*p == ' ' || *p == '\t' || *p == '\v' || *p == '\r')) {
+            while (p < end && (*p == ' ' || *p == '\t' || *p == '\v' || *p == '\r')) {
+                p++;
+            }
+            if (p + 3 <= end
+                    && std::tolower(p[0]) == 'e'
+                    && std::tolower(p[1]) == 'n'
+                    && std::tolower(p[2]) == 'd') {
+                tok_type = yytokentype::TK_OMP_END;
+            }
+        }
+        push_token_no_advance_token(start, tostr(start, end), tok_type);
+        cur = end;
+        if (*cur == '\n') {
+            push_token_no_advance(cur, "\n");
+            cur++;
+        }
+        t.cur = cur;
+    }
+
     bool lex_body_statement(unsigned char *&cur, bool continue_compilation = false) {
         if (*cur == ';') {
             // Empty statement, e.g. the stray `;` in `;end do`
             tokenize_line(cur);
+            return true;
+        }
+        if (openmp_enabled && next_is(cur, "!$omp")) {
+            lex_omp_directive(cur);
+            return true;
+        }
+        if (try_lex_pragma_decl(cur)) {
             return true;
         }
         int64_t l = eat_label(cur);
@@ -1272,8 +1331,18 @@ struct FixedFormRecursiveDescent {
             return true;
         }
 
+        if (is_labeled_do_while(cur)) {
+            lex_do(cur);
+            return true;
+        }
+
         if (next_is(cur, "where(")) {
             lex_where(cur);
+            return true;
+        }
+
+        if (next_is(cur, "forall(")) {
+            lex_forall(cur);
             return true;
         }
 
@@ -1288,7 +1357,12 @@ struct FixedFormRecursiveDescent {
         }
 
         if (is_block_construct(cur)) {
-            lex_block(cur, continue_compilation);
+            lex_block_or_associate(cur, "block", continue_compilation);
+            return true;
+        }
+
+        if (next_is(cur, "associate(")) {
+            lex_block_or_associate(cur, "associate", continue_compilation);
             return true;
         }
 
@@ -1344,6 +1418,12 @@ struct FixedFormRecursiveDescent {
 
         if (next_is(cur, "flush")) {
             push_token_advance(cur, "flush");
+            tokenize_line(cur);
+            return true;
+        }
+
+        if (next_is(cur, "wait(")) {
+            push_token_advance(cur, "wait");
             tokenize_line(cur);
             return true;
         }
@@ -1479,11 +1559,16 @@ struct FixedFormRecursiveDescent {
             return true;
         }
 
+        // The end of the file and these statements end the body, also if they
+        // have a label
+        bool ends_body = *cur == '\0' || next_is(cur, "end")
+            || next_is(cur, "contains") || next_is(cur, "subroutine")
+            || next_is(cur, "function");
         if (l != -1) {
             // Undo the label, as it will be handled later
             undo_label(cur);
         }
-        if (next_is(cur, "endprogram") || next_is(cur, "end") || next_is(cur, "contains") || next_is(cur, "subroutine") || next_is(cur, "function")) {
+        if (ends_body) {
             return false;
         }
         if (continue_compilation) {
@@ -1503,8 +1588,8 @@ struct FixedFormRecursiveDescent {
                 tokenize_line(cur);
             } else {
                 Location loc;
-                loc.first = source_offset(cur-string_start);
-                loc.last = source_offset(cur-string_start);
+                loc.first = source_offset(cur - string_start + loc_offset);
+                loc.last = source_offset(cur - string_start + loc_offset);
                 diag.add(diag::Diagnostic(
                     "Expected 'to' here",
                     diag::Level::Error, diag::Stage::Tokenizer, {diag::Label("", {loc})}));
@@ -1512,8 +1597,8 @@ struct FixedFormRecursiveDescent {
             }
         } else {
             Location loc;
-            loc.first = source_offset(cur-string_start);
-            loc.last = source_offset(cur-string_start);
+            loc.first = source_offset(cur - string_start + loc_offset);
+            loc.last = source_offset(cur - string_start + loc_offset);
             diag.add(diag::Diagnostic(
                 "Expected integer after `assign`",
                 diag::Level::Error, diag::Stage::Tokenizer, {diag::Label("", {loc})}));
@@ -1578,8 +1663,8 @@ struct FixedFormRecursiveDescent {
         LCOMPILERS_ASSERT(do_label != -1)
         if (*cur == '\0') {
             Location loc;
-            loc.first = 1;
-            loc.last = 1;
+            loc.first = source_offset(1 + loc_offset);
+            loc.last = source_offset(1 + loc_offset);
             diag.add(diag::Diagnostic(
                 "End of file encountered in labeled do loop (loop is not terminated)",
                 diag::Level::Error, diag::Stage::Tokenizer, {diag::Label("", {loc})}));
@@ -1591,11 +1676,13 @@ struct FixedFormRecursiveDescent {
             return false;
         }
         if (next_is(cur, "enddo")) {
-            // end one nesting of loop
             // TODO: add continue label
-            lex_enddo_line(cur);
-            LCOMPILERS_ASSERT(label_last(do_label))
-            do_labels.pop_back();
+            // An extension: nested loops can share the `end do` like a
+            // `continue`. They leave the stack first, because
+            // `lex_enddo_line` also reads the statements after a `;`.
+            size_t n_match = last_labels_match(label);
+            do_labels.resize(do_labels.size() - n_match);
+            lex_enddo_line(cur, n_match);
             return true;
         } else if (all_labels_match(label)) {
             // end entire loop nesting with single `CONTINUE`
@@ -1711,10 +1798,17 @@ struct FixedFormRecursiveDescent {
         unsigned char *tmp = cur;
         if (!try_name(tmp)) return false;
         if (!try_next(tmp, ":")) return false;
-        unsigned char *tmp2 = tmp;
-        if (!is_do_loop(tmp2)) return false;
+        if (!is_do_loop(tmp) && !is_labeled_do_while(tmp)) return false;
         do_pos = tmp;
         return true;
+    }
+
+    // `do label [,] while (`, which is lexed like any other labeled do loop
+    bool is_labeled_do_while(unsigned char *cur) {
+        if (!try_next(cur, "do")) return false;
+        if (!try_integer(cur)) return false;
+        try_next(cur, ","); // Optional comma
+        return next_is(cur, "while(");
     }
 
     bool is_named_do_while(unsigned char *cur, unsigned char *&do_pos) {
@@ -1733,9 +1827,9 @@ struct FixedFormRecursiveDescent {
 
     /*
     If the statement starts with `name:` followed by an IF, SELECT CASE,
-    SELECT RANK, WHERE, DO CONCURRENT or BLOCK construct, returns true and
-    sets `construct_pos` to the position after the `:`. Named DO loops are
-    handled by is_named_do_loop() and is_named_do_while().
+    SELECT RANK, WHERE, DO CONCURRENT, BLOCK or ASSOCIATE construct, returns
+    true and sets `construct_pos` to the position after the `:`. Named DO
+    loops are handled by is_named_do_loop() and is_named_do_while().
     */
     bool is_named_construct(unsigned char *cur, unsigned char *&construct_pos) {
         unsigned char *tmp = cur;
@@ -1743,7 +1837,8 @@ struct FixedFormRecursiveDescent {
         if (!try_next(tmp, ":")) return false;
         if (next_is(tmp, "if(") || next_is(tmp, "selectcase(")
                 || next_is(tmp, "selectrank(") || next_is(tmp, "where(")
-                || next_is(tmp, "doconcurrent(") || is_block_construct(tmp)) {
+                || next_is(tmp, "doconcurrent(") || next_is(tmp, "associate(")
+                || is_block_construct(tmp)) {
             construct_pos = tmp;
             return true;
         }
@@ -1778,8 +1873,8 @@ struct FixedFormRecursiveDescent {
                 break;
             } else if (!lex_body_statement(cur)) {
                 Location loc;
-                loc.first = source_offset(cur - string_start);
-                loc.last = source_offset(cur - string_start);
+                loc.first = source_offset(cur - string_start + loc_offset);
+                loc.last = source_offset(cur - string_start + loc_offset);
                 diag.add(diag::Diagnostic(
                     "Expected an executable statement inside do concurrent loop",
                     diag::Level::Error, diag::Stage::Tokenizer, {diag::Label("", {loc})}));
@@ -1820,8 +1915,11 @@ struct FixedFormRecursiveDescent {
         }
     }
 
-    void lex_enddo_line(unsigned char *&cur) {
+    // Lexes a line with `enddo [name]` that ends `n_loops` nested loops. The
+    // name belongs to the innermost one.
+    void lex_enddo_line(unsigned char *&cur, size_t n_loops = 1) {
         LCOMPILERS_ASSERT(next_is(cur, "enddo"))
+        unsigned char *enddo_start = cur;
         // The `end_do` token covers the 5 characters of `enddo`
         push_token_no_advance_token(cur, "end_do", KW_END_DO, 5);
         cur += 5;
@@ -1830,6 +1928,11 @@ struct FixedFormRecursiveDescent {
         if (try_name(cur)) {
             std::string name = tostr(name_start, cur);
             push_token_no_advance_token(name_start, name, TK_NAME);
+            t.cur = cur;
+        }
+        for (size_t i = 1; i < n_loops; i++) {
+            push_token_no_advance(cur, "\n");
+            push_token_no_advance_token(enddo_start, "end_do", KW_END_DO, 5);
             t.cur = cur;
         }
         if (*cur == ';') {
@@ -1852,8 +1955,8 @@ struct FixedFormRecursiveDescent {
             }
             if (!lex_body_statement(cur)) {
                 Location loc;
-                loc.first = source_offset(cur-string_start);
-                loc.last = source_offset(cur-string_start);
+                loc.first = source_offset(cur - string_start + loc_offset);
+                loc.last = source_offset(cur - string_start + loc_offset);
                 diag.add(diag::Diagnostic(
                     "Expected an executable statement inside a do loop",
                     diag::Level::Error, diag::Stage::Tokenizer, {diag::Label("", {loc})}));
@@ -1870,8 +1973,8 @@ struct FixedFormRecursiveDescent {
         while (!lex_do_terminal(cur, do_label)) {
             if (!lex_body_statement(cur)) {
                 Location loc;
-                loc.first = source_offset(cur-string_start);
-                loc.last = source_offset(cur-string_start);
+                loc.first = source_offset(cur - string_start + loc_offset);
+                loc.last = source_offset(cur - string_start + loc_offset);
                 diag.add(diag::Diagnostic(
                     "Expected an executable statement inside a labeled do loop",
                     diag::Level::Error, diag::Stage::Tokenizer, {diag::Label("", {loc})}));
@@ -1892,15 +1995,19 @@ struct FixedFormRecursiveDescent {
         push_token_advance(cur, "while");
         tokenize_line(cur); // tokenize rest of line where `do while` starts
         // Named ENDDO ("END DO L") prescans to "enddol", not "enddo\n".
-        while (!next_is(cur, "enddo")) {
+        while (true) {
+            eat_label(cur);
+            if (next_is(cur, "enddo")) {
+                break;
+            }
             // With --continue-compilation an unrecognized body statement is
             // tokenized as a plain line (and reported by the parser); the
             // error below is then only reached at end of file or at a
             // stray `end`/`contains`/`subroutine`/`function`.
             if (!lex_body_statement(cur, continue_compilation)) {
                 Location loc;
-                loc.first = source_offset(cur-string_start);
-                loc.last = source_offset(cur-string_start);
+                loc.first = source_offset(cur - string_start + loc_offset);
+                loc.last = source_offset(cur - string_start + loc_offset);
                 diag.add(diag::Diagnostic(
                     "Expected an executable statement inside a do while loop",
                     diag::Level::Error, diag::Stage::Tokenizer, {diag::Label("", {loc})}));
@@ -1916,7 +2023,11 @@ struct FixedFormRecursiveDescent {
         push_token_advance(cur, "select");
         push_token_advance(cur, "rank");
         tokenize_line(cur); // tokenize rest of line where `select rank` starts
-        while (!is_construct_stmt(cur, "endselect")) {
+        while (true) {
+            eat_label(cur);
+            if (is_construct_stmt(cur, "endselect")) {
+                break;
+            }
             if (next_is(cur, "rankdefault")) {
                 push_token_advance(cur, "rank");
                 push_token_advance(cur, "default");
@@ -1924,8 +2035,8 @@ struct FixedFormRecursiveDescent {
             } else if (next_is(cur, "rank")) {
                 push_token_advance(cur, "rank");
                 tokenize_line(cur);
-            } else {
-                lex_body_statement(cur);
+            } else if (!lex_body_statement(cur)) {
+                error(cur, "Expected an executable statement inside a select rank construct");
             }
         }
         push_token_advance(cur, "endselect");
@@ -1937,7 +2048,11 @@ struct FixedFormRecursiveDescent {
         push_token_advance(cur, "select");
         push_token_advance(cur, "case");
         tokenize_line(cur);
-        while (!is_construct_stmt(cur, "endselect")) {
+        while (true) {
+            eat_label(cur);
+            if (is_construct_stmt(cur, "endselect")) {
+                break;
+            }
             if (next_is(cur, "casedefault")) {
                 push_token_advance(cur, "case");
                 push_token_advance(cur, "default");
@@ -1945,29 +2060,31 @@ struct FixedFormRecursiveDescent {
             } else if (next_is(cur, "case")) {
                 push_token_advance(cur, "case");
                 tokenize_line(cur);
-            } else {
-                lex_body_statement(cur);
+            } else if (!lex_body_statement(cur)) {
+                error(cur, "Expected an executable statement inside a select case construct");
             }
         }
         push_token_advance(cur, "endselect");
         tokenize_line(cur);
     }
 
-    void lex_block(unsigned char *&cur, bool continue_compilation = false) {
-        push_token_advance(cur, "block");
+    // Lex a BLOCK or an ASSOCIATE construct, `keyword` is its first word
+    void lex_block_or_associate(unsigned char *&cur,
+            const std::string &keyword, bool continue_compilation = false) {
+        push_token_advance(cur, keyword);
         tokenize_line(cur);
-        while (!is_construct_stmt(cur, "endblock")) {
+        while (!is_construct_stmt(cur, "end" + keyword)) {
             if (!lex_body_statement(cur, continue_compilation)) {
                 Location loc;
-                loc.first = source_offset(cur - string_start);
-                loc.last = source_offset(cur - string_start);
+                loc.first = source_offset(cur - string_start + loc_offset);
+                loc.last = source_offset(cur - string_start + loc_offset);
                 diag.add(diag::Diagnostic(
-                    "Expected a statement inside block construct",
+                    "Expected a statement inside " + keyword + " construct",
                     diag::Level::Error, diag::Stage::Tokenizer, {diag::Label("", {loc})}));
                 throw parser_local::TokenizerAbort();
             }
         }
-        push_token_advance(cur, "endblock");
+        push_token_advance(cur, "end" + keyword);
         tokenize_line(cur);
     }
 
@@ -2008,10 +2125,52 @@ struct FixedFormRecursiveDescent {
             }
             if (!lex_body_statement(cur)) {
                 Location loc;
-                loc.first = source_offset(cur - string_start);
-                loc.last = source_offset(cur - string_start);
+                loc.first = source_offset(cur - string_start + loc_offset);
+                loc.last = source_offset(cur - string_start + loc_offset);
                 diag.add(diag::Diagnostic(
                     "Expected an executable statement inside where block",
+                    diag::Level::Error, diag::Stage::Tokenizer, {diag::Label("", {loc})}));
+                throw parser_local::TokenizerAbort();
+            }
+        }
+    }
+
+    void lex_forall(unsigned char *&cur) {
+        unsigned char *probe = cur;
+        if (!try_next(probe, "forall")) {
+            return;
+        }
+        bool is_block = false;
+        if (try_next(probe, "(")) {
+            if (try_expr(probe, true) && *probe == ')') {
+                probe++;
+                is_block = next_is_eos(probe);
+            }
+        }
+
+        push_token_advance(cur, "forall");
+        tokenize_line(cur);
+        if (!is_block) {
+            return;
+        }
+
+        while (true) {
+            if (next_is(cur, "endforall")) {
+                push_token_advance(cur, "endforall");
+                tokenize_line(cur);
+                break;
+            }
+            if (next_is(cur, "end_forall")) {
+                push_token_advance(cur, "end_forall");
+                tokenize_line(cur);
+                break;
+            }
+            if (!lex_body_statement(cur)) {
+                Location loc;
+                loc.first = source_offset(cur - string_start + loc_offset);
+                loc.last = source_offset(cur - string_start + loc_offset);
+                diag.add(diag::Diagnostic(
+                    "Expected an executable statement inside forall block",
                     diag::Level::Error, diag::Stage::Tokenizer, {diag::Label("", {loc})}));
                 throw parser_local::TokenizerAbort();
             }
@@ -2041,10 +2200,7 @@ struct FixedFormRecursiveDescent {
         }
         // TODO: check for other if terminals
         if (next_is(cur, "endif")) {
-            if (l != -1) {
-                push_token_no_advance(cur, "continue");
-                push_token_no_advance(cur, "\n");
-            }
+            (void)l;
             push_token_advance(cur, "endif");
             tokenize_line(cur);
             return false;
@@ -2127,14 +2283,8 @@ struct FixedFormRecursiveDescent {
                 diagnostics.add(diag::Diagnostic(
                     "Expecting contains keyword before procedure definition",
                     diag::Level::Error, diag::Stage::Tokenizer, {diag::Label("", {loc})}));
-                if (next_is(cur, "subroutine")) {
-                    while (!next_is(cur, "endprogram")) {
-                        next_line(cur);
-                    }
-                } else if (next_is(cur, "function")) {
-                    while (!next_is(cur, "endprogram")) {
-                        next_line(cur);
-                    }
+                while (*cur != '\0' && !next_is(cur, "endprogram")) {
+                    next_line(cur);
                 }
             } else {
                 diagnostics.add(diag::Diagnostic(
@@ -2219,14 +2369,11 @@ struct FixedFormRecursiveDescent {
                 push_token_advance(cur, "endinterface");
                 tokenize_line(cur);
                 break;
-            } else if (next_is(cur, "subroutine") || next_is(cur, "function")) {
-                // Handle procedure declaration within the interface
-                lex_procedure(cur);
             } else if (next_is(cur, "moduleprocedure")) {
                 push_token_advance(cur, "module");
                 push_token_advance(cur, "procedure");
                 tokenize_line(cur);
-            } else {
+            } else if (!lex_procedure(cur)) {
                 error(cur, "Unexpected token in interface block");
             }
         }
@@ -2248,6 +2395,42 @@ struct FixedFormRecursiveDescent {
         }
     }
 
+    // Is `cur` at `functionNAME(ARGS)`, followed by the end of the statement,
+    // `result(` or `bind(`? The dummy arguments of a function are names.
+    // This excludes variables whose names start with `function`, such as in
+    // `integer functionx(3)` and `realfunctionx = 3`
+    bool is_function_header(unsigned char *cur) {
+        if (!try_next(cur, "function") || !try_name(cur)) return false;
+        if (!try_next(cur, "(")) return false;
+        if (!try_next(cur, ")")) {
+            do {
+                if (!try_name(cur)) return false;
+            } while (try_next(cur, ","));
+            if (!try_next(cur, ")")) return false;
+        }
+        return next_is_eos(cur) || next_is(cur, "result(")
+            || next_is(cur, "bind(");
+    }
+
+    // Is the statement at `cur` a function header with any number of the
+    // prefixes `keywords`, also repeated ones?
+    bool is_function_statement(unsigned char *cur,
+            const std::vector<std::string>& keywords) {
+        while (!is_function_header(cur)) {
+            auto kw = std::find_if(keywords.begin(), keywords.end(),
+                [&](const std::string &k) { return next_is(cur, k); });
+            if (kw == keywords.end()) return false;
+            cur += kw->size();
+            while (is_digit(*cur)) cur++;
+            unsigned char *end = cur;
+            if (try_next(end, "(") && (try_next(end, "*") || try_expr(end, true))
+                    && try_next(end, ")")) {
+                cur = end;
+            }
+        }
+        return true;
+    }
+
     bool is_declaration(unsigned char *&cur,
 			std::string declaration_type /*function, subroutine, program*/,
 			const std::vector<std::string>& keywords) {
@@ -2256,6 +2439,8 @@ struct FixedFormRecursiveDescent {
         std::string line{tostr(cur, nextline-1)};
         // current line does not contain type -> we abort
         if (!(line.find(declaration_type) != std::string::npos)) return false;
+        if (declaration_type == "function"
+                && !is_function_statement(cur, keywords)) return false;
         std::vector<std::string> kw_found;
         std::vector<std::string> decls{keywords.begin(), keywords.end()};
         while(decls.size() != 0) {
@@ -2324,16 +2509,18 @@ struct FixedFormRecursiveDescent {
         return true;
     }
 
+    // A main program without a PROGRAM statement starts at `cur` if one of the
+    // following lines is its END statement, which can have a label. The last
+    // line of the file is not enough to decide this: it can end another
+    // program unit, such as `end subroutine f`.
     bool is_implicit_program(unsigned char *cur) {
-        auto cpy = cur;
-        auto prev = cpy;
-        for (;;) {
-            next_line(cpy);
-            if (*cpy == '\0') break;
-            prev = cpy;
-        }
-        if (next_is(prev, "endprogram\n") || next_is(prev, "end\n")) {
-            return true;
+        while (*cur != '\0') {
+            unsigned char *statement = cur;
+            while (*statement == ' ' || ::isdigit(*statement)) statement++;
+            if (next_is(statement, "end\n") || next_is(statement, "endprogram\n")) {
+                return true;
+            }
+            next_line(cur);
         }
         return false;
     }
@@ -2356,7 +2543,7 @@ struct FixedFormRecursiveDescent {
             "complex*", "complex",
             "integer*", "integer",
             "logical*", "logical",
-            "doubleprecision", "doublecomplex"};
+            "doubleprecision", "doublecomplex", "byte"};
         if (is_declaration(cur, "subroutine", subroutine_keywords)) {
             lex_subroutine(cur);
             return true;
@@ -2372,6 +2559,9 @@ struct FixedFormRecursiveDescent {
         // we can define a global assignment
         unsigned char *nline = cur; next_line(nline);
         // eat_label(cur);
+        if (try_lex_pragma_decl(cur)) {
+            return;
+        }
         if (next_is(cur, "include'") || next_is(cur, "include\"")) {
             push_token_advance(cur, "include");
             tokenize_line(cur);
@@ -2424,11 +2614,15 @@ bool FixedFormTokenizer::tokenize_input(diag::Diagnostics &diagnostics, Allocato
     try {
         FixedFormRecursiveDescent f(diagnostics, al);
         f.string_start = string_start;
+        f.loc_offset = loc_offset;
+        f.openmp_enabled = openmp_enabled;
         //f.t.set_string(lines[lines.size()-1]);
         f.t.cur = string_start;
         f.t.string_start = string_start;
         f.t.cur_line = string_start;
         f.t.line_num = 1;
+        f.t.loc_offset = loc_offset;
+        f.t.openmp_enabled = openmp_enabled;
         f.lex_global_scope(cur, continue_compilation, diagnostics);
         tokens = std::move(f.tokens);
         stypes = std::move(f.stypes);

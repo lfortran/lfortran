@@ -29,11 +29,20 @@ namespace LCompilers {
     // own initializer correct, which a target startup hook calls with no
     // ordering at all.
     //
-    // Nothing calls any of them twice, so under `--fast` the guard is dropped
-    // and the body is the initialization statements themselves. The guard at
-    // the top of a procedure or block body is a different thing — it is the
-    // save attribute of an initialized local, so it decides behaviour rather
-    // than repeating a call that cannot happen — and is kept in every mode.
+    // Nothing calls the initializer of a program or of a translation unit
+    // twice, so under `--fast` their guard is dropped and the body is the
+    // initialization statements themselves. A module initializer can have
+    // several callers: a translation unit without a program wires those of its
+    // modules into its startup hook, if the code generator has one, so modules
+    // that no main program `use`s are still initialized. There, and always
+    // under separate compilation, the initializer of a module first calls
+    // those of the modules it depends on (in dependency order). The guard of a
+    // module is always kept, and is a variable of the module, so that every
+    // object file and library that shares the variables shares the guard.
+    // The guard at the top of a procedure or block body is a different thing —
+    // it is the save attribute of an initialized local, so it decides
+    // behaviour rather than repeating a call that cannot happen — and is kept
+    // in every mode.
 
     namespace ASRUtils {
 

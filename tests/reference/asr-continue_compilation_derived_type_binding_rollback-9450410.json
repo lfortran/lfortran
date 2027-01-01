@@ -1,0 +1,13 @@
+{
+    "basename": "asr-continue_compilation_derived_type_binding_rollback-9450410",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/continue_compilation_derived_type_binding_rollback.f90",
+    "infile_hash": "aa6a2a9137a2c299a87b4a46fc5eef33a3900ecc0e38cd9d1dce6d59",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-continue_compilation_derived_type_binding_rollback-9450410.stderr",
+    "stderr_hash": "7a111c9a5702250daf792ac827afce4f70ba4be69923b13497c27535",
+    "returncode": 1
+}

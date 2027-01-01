@@ -1,0 +1,13 @@
+{
+    "basename": "asr-statement_function_position_01-10cacb8",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/statement_function_position_01.f90",
+    "infile_hash": "66f9d9eecde7c550d4890bc25fb56ec0ab85acdccf47d8df8fee1c4f",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-statement_function_position_01-10cacb8.stderr",
+    "stderr_hash": "1af44866b78b31cd4dab718f147a56775c8f2aff22701a32f10827d5",
+    "returncode": 1
+}

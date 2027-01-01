@@ -33,6 +33,7 @@ public:
             continue_compilation(continue_compilation) {
         m_tokenizer.openmp_enabled = openmp;
         m_tokenizer.c_preprocessor = c_preprocessor;
+        f_tokenizer.openmp_enabled = openmp;
         result.reserve(al, 32);
     }
 
@@ -60,7 +61,8 @@ Result<std::vector<int>> tokens(Allocator &al, const std::string &input,
         std::vector<Location> *locations,
         bool fixed_form,
         bool continue_compilation = false,
-        bool c_preprocessor = false);
+        bool c_preprocessor = false,
+        bool openmp = false);
 
 // Converts token number to text
 std::string token2text(const int token);
@@ -69,7 +71,16 @@ std::string token2text(const int token);
 void shift_diagnostics(diag::Diagnostics &diagnostics, size_t first,
         uint32_t offset);
 
-// With `openmp`, free-form `!$` conditional compilation lines are compiled.
+// Returns the length of a fixed-form OpenMP sentinel at column 1 (`pos`):
+// 6 for a directive sentinel (`!$omp`, `c$omp`, `*$omp`, case-insensitive)
+// plus its column-6 character, 2 for a conditional compilation sentinel
+// (`!$`, `c$`, `*$`) followed by valid fixed-form columns 3-6, or 0 otherwise.
+size_t fixed_form_omp_sentinel_len(const unsigned char *pos);
+
+// With `openmp`, OpenMP conditional compilation lines (`!$` in free form;
+// `!$`, `c$`, `*$` in fixed form) are compiled, and fixed-form OpenMP
+// directives (`!$omp`, `c$omp`, `*$omp`) are preserved and joined across
+// continuations.
 // `c_preprocessor` (`--cpp` was given) selects the warning for an ignored
 // directive line, also in a file read by Fortran INCLUDE, which the C
 // preprocessor does not read. In fixed form, text after column

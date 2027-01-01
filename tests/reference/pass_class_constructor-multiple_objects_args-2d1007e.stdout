@@ -234,7 +234,7 @@
                                     Local
                                     ()
                                     ()
-                                    Default
+                                    TemporaryValue
                                     (StructType
                                         [(Real 4)]
                                         []
@@ -265,7 +265,7 @@
                                     Local
                                     ()
                                     ()
-                                    Default
+                                    TemporaryValue
                                     (StructType
                                         [(Real 4)]
                                         []

@@ -47,6 +47,7 @@ int main(void) {
     check(input.calls == 4, "PAUSE must use provider");
     _lfortran_read_int32(&a, -1, &status);
     check(status == -1 && input.calls == 5, "EOF");
+    status = 0;
     _lfortran_read_int32(&a, 5, &status);
     check(status == -1 && input.calls == 5, "sticky EOF");
     _lfortran_stdin_reset();
@@ -54,6 +55,7 @@ int main(void) {
     const char *fresh[] = {"99"};
     struct input reset = {fresh, 1, 0, 0, -1};
     _lfortran_stdin_install(provide, &reset);
+    status = 0;
     _lfortran_read_int32(&a, 5, &status);
     check(status == 0 && a == 99 && reset.calls == 1, "execution reset after EOF");
     _lfortran_stdin_reset();
@@ -62,6 +64,7 @@ int main(void) {
     _lfortran_stdin_install(provide, &unavailable);
     _lfortran_read_int32(&a, -1, &status);
     check(status > 0, "unavailable input is a positive IOSTAT");
+    status = 0;
     _lfortran_read_int32(&a, 5, &status);
     check(status > 0 && unavailable.calls == 1, "sticky unavailable input");
     _lfortran_stdin_reset();
@@ -73,6 +76,7 @@ int main(void) {
     fputs("71\n72\n", file);
     fclose(file);
     if (!freopen(filename, "r", stdin)) return 1;
+    status = 0;
     _lfortran_read_int32(&a, -1, &status);
     _lfortran_empty_read(-1, &status, 0);
     check(status == 0 && a == 71, "normal stdin without provider");
@@ -82,6 +86,7 @@ int main(void) {
     _lfortran_read_int32(&a, 5, &status);
     check(status == -1, "normal stdio EOF");
     reset.next = 0;
+    status = 0;
     _lfortran_stdin_install(provide, &reset);
     _lfortran_read_int32(&a, -1, &status);
     check(status == 0 && a == 99, "provider ignores libc EOF latch");

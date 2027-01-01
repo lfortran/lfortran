@@ -232,7 +232,7 @@ def single_test(test: Dict, verbose: bool, no_llvm: bool, skip_run_with_dbg: boo
         if no_llvm:
             log.info(f"{filename} * obj    SKIPPED as requested")
         else:
-            run_test(filename, "run", "lfortran --implicit-typing --disable-implicit-typing --no-color {infile}",
+            run_test(filename, "run", "lfortran --implicit-typing --no-implicit-typing --no-color {infile}",
                 filename,
                 update_reference,
                 verify_hash,
@@ -242,7 +242,7 @@ def single_test(test: Dict, verbose: bool, no_llvm: bool, skip_run_with_dbg: boo
         if no_llvm:
             log.info(f"{filename} * obj    SKIPPED as requested")
         else:
-            run_test(filename, "run", "lfortran --implicit-argument-casting --disable-implicit-argument-casting --no-color {infile}",
+            run_test(filename, "run", "lfortran --implicit-argument-casting --no-implicit-argument-casting --no-color {infile}",
                 filename,
                 update_reference,
                 verify_hash,
@@ -556,7 +556,7 @@ def single_test(test: Dict, verbose: bool, no_llvm: bool, skip_run_with_dbg: boo
         run_test(
             filename,
             "asr",
-            "lfortran --std=f23 --show-asr --disable-implicit-typing --no-color {infile} -o {outfile}",
+            "lfortran --std=f23 --show-asr --no-implicit-typing --no-color {infile} -o {outfile}",
             filename,
             update_reference,
             verify_hash,

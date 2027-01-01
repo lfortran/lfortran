@@ -10,7 +10,8 @@ module template_pointer_null_01_m
         deferred type :: T
     contains
         logical function check_null()
-            type(T), pointer :: p => null()
+            type(T), pointer :: p
+            p => null()
             check_null = .not. associated(p)
         end function
     end template

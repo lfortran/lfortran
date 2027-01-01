@@ -117,6 +117,7 @@ std::string token_kind_to_string(PPTokenKind kind) {
         case PPTokenKind::Eof:      return "end of line";
         case PPTokenKind::Name:     return "name";
         case PPTokenKind::Integer:  return "integer";
+        case PPTokenKind::Char:     return "character";
         case PPTokenKind::String:   return "string";
         case PPTokenKind::And:      return "&&";
         case PPTokenKind::Or:       return "||";
@@ -267,10 +268,19 @@ PPToken lex_next_pp_token(const unsigned char *string_start,
         if (*cur == '"' || *cur == '\'') {
             unsigned char quote = *cur;
             const unsigned char *p = cur + 1;
-            while (*p != '\0' && *p != '\n' && *p != quote) p++;
+            while (*p != '\0' && *p != '\n' && *p != quote) {
+                if (*p == '\\' && p[1] != '\0' && p[1] != '\n') {
+                    p += 2;
+                } else {
+                    p++;
+                }
+            }
             if (*p == quote) {
                 cur = p + 1;
-                return make_token(PPTokenKind::String, string_start, ws_start, tok, cur);
+                PPTokenKind kind = (quote == '\'')
+                    ? PPTokenKind::Char
+                    : PPTokenKind::String;
+                return make_token(kind, string_start, ws_start, tok, cur);
             }
             cur++;
             return make_token(PPTokenKind::Other, string_start, ws_start, tok, cur);

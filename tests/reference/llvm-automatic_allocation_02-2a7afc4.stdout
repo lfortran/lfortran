@@ -329,8 +329,8 @@ ifcont49:                                         ; preds = %ifcont47
   %63 = load %complex_4, %complex_4* %62, align 1
   %64 = extractvalue %complex_4 %63, 0
   %65 = extractvalue %complex_4 %63, 1
-  %66 = fcmp one float %64, 1.000000e+00
-  %67 = fcmp one float %65, 2.000000e+00
+  %66 = fcmp une float %64, 1.000000e+00
+  %67 = fcmp une float %65, 2.000000e+00
   %68 = or i1 %66, %67
   br i1 %68, label %then50, label %else51
 
@@ -376,11 +376,8 @@ ifcont57:                                         ; preds = %else56, %then55
   br i1 %78, label %then58, label %else59
 
 then58:                                           ; preds = %ifcont57
-  %79 = alloca i8*, align 8
-  %80 = bitcast i32* %76 to i8*
-  store i8* %80, i8** %79, align 8
-  %81 = load i8*, i8** %79, align 8
-  call void @_lfortran_free_alloc(i8* %2, i8* %81)
+  %79 = bitcast i32* %76 to i8*
+  call void @_lfortran_free_alloc(i8* %2, i8* %79)
   store i32* null, i32** %i, align 8
   br label %ifcont60
 
@@ -388,17 +385,14 @@ else59:                                           ; preds = %ifcont57
   br label %ifcont60
 
 ifcont60:                                         ; preds = %else59, %then58
-  %82 = load float*, float** %r, align 8
-  %83 = ptrtoint float* %82 to i64
-  %84 = icmp ne i64 %83, 0
-  br i1 %84, label %then61, label %else62
+  %80 = load float*, float** %r, align 8
+  %81 = ptrtoint float* %80 to i64
+  %82 = icmp ne i64 %81, 0
+  br i1 %82, label %then61, label %else62
 
 then61:                                           ; preds = %ifcont60
-  %85 = alloca i8*, align 8
-  %86 = bitcast float* %82 to i8*
-  store i8* %86, i8** %85, align 8
-  %87 = load i8*, i8** %85, align 8
-  call void @_lfortran_free_alloc(i8* %2, i8* %87)
+  %83 = bitcast float* %80 to i8*
+  call void @_lfortran_free_alloc(i8* %2, i8* %83)
   store float* null, float** %r, align 8
   br label %ifcont63
 
@@ -406,17 +400,14 @@ else62:                                           ; preds = %ifcont60
   br label %ifcont63
 
 ifcont63:                                         ; preds = %else62, %then61
-  %88 = load %complex_4*, %complex_4** %c, align 8
-  %89 = ptrtoint %complex_4* %88 to i64
-  %90 = icmp ne i64 %89, 0
-  br i1 %90, label %then64, label %else65
+  %84 = load %complex_4*, %complex_4** %c, align 8
+  %85 = ptrtoint %complex_4* %84 to i64
+  %86 = icmp ne i64 %85, 0
+  br i1 %86, label %then64, label %else65
 
 then64:                                           ; preds = %ifcont63
-  %91 = alloca i8*, align 8
-  %92 = bitcast %complex_4* %88 to i8*
-  store i8* %92, i8** %91, align 8
-  %93 = load i8*, i8** %91, align 8
-  call void @_lfortran_free_alloc(i8* %2, i8* %93)
+  %87 = bitcast %complex_4* %84 to i8*
+  call void @_lfortran_free_alloc(i8* %2, i8* %87)
   store %complex_4* null, %complex_4** %c, align 8
   br label %ifcont66
 
@@ -424,17 +415,14 @@ else65:                                           ; preds = %ifcont63
   br label %ifcont66
 
 ifcont66:                                         ; preds = %else65, %then64
-  %94 = load i32*, i32** %l, align 8
-  %95 = ptrtoint i32* %94 to i64
-  %96 = icmp ne i64 %95, 0
-  br i1 %96, label %then67, label %else68
+  %88 = load i32*, i32** %l, align 8
+  %89 = ptrtoint i32* %88 to i64
+  %90 = icmp ne i64 %89, 0
+  br i1 %90, label %then67, label %else68
 
 then67:                                           ; preds = %ifcont66
-  %97 = alloca i8*, align 8
-  %98 = bitcast i32* %94 to i8*
-  store i8* %98, i8** %97, align 8
-  %99 = load i8*, i8** %97, align 8
-  call void @_lfortran_free_alloc(i8* %2, i8* %99)
+  %91 = bitcast i32* %88 to i8*
+  call void @_lfortran_free_alloc(i8* %2, i8* %91)
   store i32* null, i32** %l, align 8
   br label %ifcont69
 
@@ -451,27 +439,27 @@ FINALIZE_SYMTABLE_automatic_allocation_02:        ; preds = %return
   br label %Finalize_Variable_c
 
 Finalize_Variable_c:                              ; preds = %FINALIZE_SYMTABLE_automatic_allocation_02
-  %100 = load %complex_4*, %complex_4** %c, align 8
-  %101 = bitcast %complex_4* %100 to i8*
-  call void @_lfortran_free_alloc(i8* %2, i8* %101)
+  %92 = load %complex_4*, %complex_4** %c, align 8
+  %93 = bitcast %complex_4* %92 to i8*
+  call void @_lfortran_free_alloc(i8* %2, i8* %93)
   br label %Finalize_Variable_i
 
 Finalize_Variable_i:                              ; preds = %Finalize_Variable_c
-  %102 = load i32*, i32** %i, align 8
-  %103 = bitcast i32* %102 to i8*
-  call void @_lfortran_free_alloc(i8* %2, i8* %103)
+  %94 = load i32*, i32** %i, align 8
+  %95 = bitcast i32* %94 to i8*
+  call void @_lfortran_free_alloc(i8* %2, i8* %95)
   br label %Finalize_Variable_l
 
 Finalize_Variable_l:                              ; preds = %Finalize_Variable_i
-  %104 = load i32*, i32** %l, align 8
-  %105 = bitcast i32* %104 to i8*
-  call void @_lfortran_free_alloc(i8* %2, i8* %105)
+  %96 = load i32*, i32** %l, align 8
+  %97 = bitcast i32* %96 to i8*
+  call void @_lfortran_free_alloc(i8* %2, i8* %97)
   br label %Finalize_Variable_r
 
 Finalize_Variable_r:                              ; preds = %Finalize_Variable_l
-  %106 = load float*, float** %r, align 8
-  %107 = bitcast float* %106 to i8*
-  call void @_lfortran_free_alloc(i8* %2, i8* %107)
+  %98 = load float*, float** %r, align 8
+  %99 = bitcast float* %98 to i8*
+  call void @_lfortran_free_alloc(i8* %2, i8* %99)
   call void @_lfortran_internal_alloc_finalize()
   ret i32 0
 }

@@ -315,7 +315,7 @@ class ASRBuilder {
     }
 
     inline ASR::expr_t* f32(double x) {
-        return EXPR(ASR::make_RealConstant_t(al, loc, x, real32));
+        return ASRUtils::make_RealConstant_util(al, loc, x, real32);
     }
 
     inline ASR::expr_t* f64(double x) {
@@ -335,7 +335,7 @@ class ASRBuilder {
     }
 
     inline ASR::expr_t* c32(double x, double y) {
-        return EXPR(ASR::make_ComplexConstant_t(al, loc, x, y, complex32));
+        return EXPR(ASRUtils::make_ComplexConstant_util(al, loc, x, y, complex32));
     }
 
     inline ASR::expr_t* c64(double x, double y) {
@@ -368,21 +368,15 @@ class ASRBuilder {
         return STMT(ASR::make_ListAppend_t(al, loc, x, val));
     }
 
+    // The length of the substring `(start:end)`: `end - start + 1`, but zero if
+    // `start` is greater than `end` (F2023 9.4.1).
+    ASR::expr_t* SubstringLen(ASR::expr_t* start, ASR::expr_t* end);
+
     inline ASR::expr_t* StringSection(ASR::expr_t* s, ASR::expr_t* start, ASR::expr_t* end) {
-        int64_t start_const, end_const;
-        ASR::ttype_t* string_type {};
         int character_kind = ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(s));
-        LCOMPILERS_ASSERT(start && end)
-        if( ASRUtils::is_value_constant(start, start_const) &&
-            ASRUtils::is_value_constant(end, end_const)){
-            string_type = String(i_t(end_const - start_const + 1, int32),
-                ASR::string_length_kindType::ExpressionLength,
-                ASR::string_physical_typeType::DescriptorString, character_kind);
-        } else {
-            string_type = String(Add(Sub(end, start),i_t(1, expr_type(start))),
-                ASR::string_length_kindType::ExpressionLength,
-                ASR::string_physical_typeType::DescriptorString, character_kind);
-        }
+        ASR::ttype_t* string_type = String(SubstringLen(start, end),
+            ASR::string_length_kindType::ExpressionLength,
+            ASR::string_physical_typeType::DescriptorString, character_kind);
         return EXPR(ASR::make_StringSection_t(al, loc, s, start, end, i32(1), string_type, nullptr));
     }
 
@@ -760,7 +754,7 @@ class ASRBuilder {
                     ASRUtils::extract_kind_from_ttype_t(type) != 16 &&
                     ASRUtils::extract_value(right, right_value) ) {
                     double mul_value = left_value * right_value;
-                    value = ASRUtils::EXPR(ASR::make_RealConstant_t(al, loc, mul_value, type));
+                    value = ASRUtils::make_RealConstant_util(al, loc, mul_value, type);
                 }
                 return EXPR(ASR::make_RealBinOp_t(al, loc, left,
                     ASR::binopType::Mul, right, type, value));

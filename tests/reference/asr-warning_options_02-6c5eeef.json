@@ -1,0 +1,13 @@
+{
+    "basename": "asr-warning_options_02-6c5eeef",
+    "cmd": "lfortran --semantics-only --continue-compilation --no-color {infile}",
+    "infile": "tests/errors/warning_options_02.f90",
+    "infile_hash": "ed6990f649a035e2f73135d853b1ce0ec43af216d8707fcd8f7b1fdd",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": null,
+    "stdout_hash": null,
+    "stderr": "asr-warning_options_02-6c5eeef.stderr",
+    "stderr_hash": "2b5d6c118f8ee2c79985e66597751a337ff0b5f7adc3128953c7dbfb",
+    "returncode": 1
+}

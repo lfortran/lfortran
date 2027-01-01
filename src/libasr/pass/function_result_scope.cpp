@@ -91,6 +91,19 @@ bool is_result_reference(ASR::expr_t* expr) {
         ASRUtils::get_FunctionType(func)->m_abi != ASR::abiType::BindC;
 }
 
+// An allocatable scalar derived/polymorphic function reference whose result
+// is finalized and deallocated after the statement (F2018 7.5.6.3 p5).
+bool is_allocatable_result_reference(ASR::expr_t* expr) {
+    if (!ASRUtils::is_finalizable_allocatable_function_reference(expr)) {
+        return false;
+    }
+    ASR::FunctionCall_t* fc = ASR::down_cast<ASR::FunctionCall_t>(
+        ASRUtils::get_past_array_physical_cast(expr));
+    ASR::Function_t* func = ASRUtils::get_function(fc->m_name);
+    return func != nullptr &&
+        ASRUtils::get_FunctionType(func)->m_abi != ASR::abiType::BindC;
+}
+
 // Whether the derived type `struct_sym`, or a type it extends, has an
 // elemental final subroutine.
 bool has_elemental_final_subroutine(ASR::symbol_t* struct_sym) {
@@ -180,7 +193,9 @@ public:
 
     void visit_FunctionCall(const ASR::FunctionCall_t &x) {
         ASR::expr_t* expr = const_cast<ASR::expr_t*>(&x.base);
-        if (is_result_reference(expr) || is_elemental_result_reference(expr)) {
+        if (is_result_reference(expr) ||
+                is_allocatable_result_reference(expr) ||
+                is_elemental_result_reference(expr)) {
             found = true;
             return;
         }
@@ -447,11 +462,39 @@ public:
         // The references in the arguments are evaluated first.
         replace_call_arguments(x);
         ASR::expr_t* expr = &x->base;
-        if (!is_result_reference(expr) || kept.find(expr) != kept.end()) {
+        if (kept.find(expr) != kept.end()) {
+            return;
+        }
+        bool non_alloc_result = is_result_reference(expr);
+        bool alloc_result = !non_alloc_result &&
+            is_allocatable_result_reference(expr);
+        if (!non_alloc_result && !alloc_result) {
             return;
         }
         const Location &loc = expr->base.loc;
         std::string name = scope->get_unique_name("__libasr_function_result");
+        if (alloc_result) {
+            ASR::ttype_t* var_type = ASRUtils::duplicate_type(al,
+                ASRUtils::expr_type(expr));
+            ASR::symbol_t* sym = ASR::down_cast<ASR::symbol_t>(
+                ASRUtils::make_Variable_t_util(al, loc, scope, s2c(al, name),
+                    nullptr, 0, ASR::intentType::Local, nullptr, nullptr,
+                    ASR::storage_typeType::Default, var_type,
+                    ASRUtils::get_struct_sym_from_struct_expr(expr),
+                    ASR::abiType::Source, ASR::accessType::Public,
+                    ASR::presenceType::Required, false));
+            scope->add_symbol(name, sym);
+            ASR::expr_t* var = ASRUtils::EXPR(ASR::make_Var_t(al, loc, sym));
+            // m_new_target = true: subroutine_from_function returns the
+            // allocatable result directly into `var`, which is finalized and
+            // deallocated when the enclosing BLOCK/ASSOCIATE scope ends.
+            associations.push_back(al, ASRUtils::STMT(
+                ASRUtils::make_Assignment_t_util(al, loc, var, expr, nullptr,
+                    false, false, true)));
+            replaced[expr] = var;
+            *current_expr = var;
+            return;
+        }
         ASR::ttype_t* pointer_type = ASRUtils::TYPE(ASR::make_Pointer_t(al,
             loc, ASRUtils::duplicate_type(al, ASRUtils::expr_type(expr))));
         ASR::symbol_t* sym = ASR::down_cast<ASR::symbol_t>(
@@ -700,6 +743,7 @@ public:
         // sourced allocation, which finalizes nothing. A polymorphic target
         // is allocated by semantics beforehand, as for any other reference.
         bool allocate_unallocated_target = false;
+        bool guard_unallocated_allocatable_result = false;
         if (ASR::is_a<ASR::Assignment_t>(*x)) {
             ASR::Assignment_t* assignment = ASR::down_cast<ASR::Assignment_t>(x);
             ASR::ttype_t* target_type = ASRUtils::expr_type(
@@ -710,13 +754,39 @@ public:
                 !ASRUtils::is_class_type(
                     ASRUtils::type_get_past_allocatable_pointer(target_type)) &&
                 is_result_reference(assignment->m_value);
+            guard_unallocated_allocatable_result =
+                assignment->m_overloaded == nullptr &&
+                !assignment->m_new_target &&
+                ASRUtils::is_allocatable(target_type) &&
+                !ASRUtils::is_array(target_type) &&
+                is_allocatable_result_reference(assignment->m_value);
         }
         AssociateResults replacer(al, block_scope, block_body);
         AssociateStatementResults statement_replacer(replacer);
         statement_replacer.current_scope = block_scope;
         statement_replacer.visit_stmt(*x);
         ASR::stmt_t* statement = x;
-        if (allocate_unallocated_target) {
+        if (guard_unallocated_allocatable_result) {
+            ASR::Assignment_t* assignment = ASR::down_cast<ASR::Assignment_t>(x);
+            const Location &loc = x->base.loc;
+            ASRUtils::ASRBuilder b(al, loc);
+            Vec<ASR::expr_t*> allocated_args;
+            allocated_args.reserve(al, 1);
+            allocated_args.push_back(al, assignment->m_value);
+            ASR::expr_t* is_allocated = ASRUtils::EXPR(
+                ASR::make_IntrinsicImpureFunction_t(al, loc,
+                    static_cast<int64_t>(
+                        ASRUtils::IntrinsicImpureFunctions::Allocated),
+                    allocated_args.p, allocated_args.n, 0,
+                    ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4)), nullptr));
+            Vec<ASR::expr_t*> dealloc_args;
+            dealloc_args.reserve(al, 1);
+            dealloc_args.push_back(al, assignment->m_target);
+            ASR::stmt_t* dealloc_target = ASRUtils::STMT(
+                ASR::make_ImplicitDeallocate_t(al, loc,
+                    dealloc_args.p, dealloc_args.n));
+            statement = b.If(is_allocated, {x}, {dealloc_target});
+        } else if (allocate_unallocated_target) {
             ASR::Assignment_t* assignment = ASR::down_cast<ASR::Assignment_t>(x);
             ASR::expr_t* target = assignment->m_target;
             const Location &loc = x->base.loc;
@@ -913,12 +983,19 @@ public:
                 bool associates_result = ASR::is_a<ASR::Associate_t>(*x) &&
                     is_result_reference(
                         ASR::down_cast<ASR::Associate_t>(x)->m_value);
+                // A new_target assignment created by this pass for an
+                // allocatable finalizable result already lives in its BLOCK.
+                bool assigns_new_allocatable_result =
+                    ASR::is_a<ASR::Assignment_t>(*x) &&
+                    ASR::down_cast<ASR::Assignment_t>(x)->m_new_target &&
+                    is_allocatable_result_reference(
+                        ASR::down_cast<ASR::Assignment_t>(x)->m_value);
                 // This visitor also visits the BLOCK symbols it adds.
                 // Unlike function references, the constructor remains in
                 // the statement until the later constructor-lowering pass.
                 bool scope_constructor = constructor_assignment_needs_scope(x) &&
                     scoped_constructors.insert(x).second;
-                if (!associates_result &&
+                if (!associates_result && !assigns_new_allocatable_result &&
                         (references_results(*x) || scope_constructor)) {
                     body.push_back(al, make_statement_block(x));
                     continue;

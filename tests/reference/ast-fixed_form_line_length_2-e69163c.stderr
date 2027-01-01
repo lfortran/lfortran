@@ -1,1 +1,1 @@
-error: argument to '-ffixed-line-length-' should be a non-negative integer or 'none' in '-ffixed-line-length-abc'
+error: invalid value 'abc' in '--fixed-line-length'; use an integer of at least 7, or 'none' (or 0) for unlimited

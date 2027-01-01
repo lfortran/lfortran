@@ -237,8 +237,10 @@
                                                     (Var 13 y)]
                                                     [(Assignment
                                                         (Var 13 prop)
-                                                        (OverloadedCompare
-                                                            (FunctionCall
+                                                        (FunctionCall
+                                                            10 equal
+                                                            13 ~eq
+                                                            [((FunctionCall
                                                                 10 bin
                                                                 ()
                                                                 [((Var 13 x))
@@ -246,9 +248,8 @@
                                                                 (Integer 4)
                                                                 ()
                                                                 ()
-                                                            )
-                                                            Eq
-                                                            (FunctionCall
+                                                            ))
+                                                            ((FunctionCall
                                                                 10 bin
                                                                 ()
                                                                 [((Var 13 y))
@@ -256,34 +257,10 @@
                                                                 (Integer 4)
                                                                 ()
                                                                 ()
-                                                            )
+                                                            ))]
                                                             (Logical 4)
                                                             ()
-                                                            (FunctionCall
-                                                                10 equal
-                                                                13 ~eq
-                                                                [((FunctionCall
-                                                                    10 bin
-                                                                    ()
-                                                                    [((Var 13 x))
-                                                                    ((Var 13 y))]
-                                                                    (Integer 4)
-                                                                    ()
-                                                                    ()
-                                                                ))
-                                                                ((FunctionCall
-                                                                    10 bin
-                                                                    ()
-                                                                    [((Var 13 y))
-                                                                    ((Var 13 x))]
-                                                                    (Integer 4)
-                                                                    ()
-                                                                    ()
-                                                                ))]
-                                                                (Logical 4)
-                                                                ()
-                                                                ()
-                                                            )
+                                                            ()
                                                         )
                                                         ()
                                                         .false.
@@ -715,8 +692,10 @@
                                                     (Var 9 y)]
                                                     [(Assignment
                                                         (Var 9 prop)
-                                                        (OverloadedCompare
-                                                            (FunctionCall
+                                                        (FunctionCall
+                                                            6 equal
+                                                            9 ~eq
+                                                            [((FunctionCall
                                                                 6 bin
                                                                 ()
                                                                 [((Var 9 x))
@@ -728,9 +707,8 @@
                                                                 )
                                                                 ()
                                                                 ()
-                                                            )
-                                                            Eq
-                                                            (FunctionCall
+                                                            ))
+                                                            ((FunctionCall
                                                                 6 bin
                                                                 ()
                                                                 [((Var 9 y))
@@ -742,42 +720,10 @@
                                                                 )
                                                                 ()
                                                                 ()
-                                                            )
+                                                            ))]
                                                             (Logical 4)
                                                             ()
-                                                            (FunctionCall
-                                                                6 equal
-                                                                9 ~eq
-                                                                [((FunctionCall
-                                                                    6 bin
-                                                                    ()
-                                                                    [((Var 9 x))
-                                                                    ((Var 9 y))]
-                                                                    (TypeParameter
-                                                                        t
-                                                                        NonExtensible
-                                                                        .false.
-                                                                    )
-                                                                    ()
-                                                                    ()
-                                                                ))
-                                                                ((FunctionCall
-                                                                    6 bin
-                                                                    ()
-                                                                    [((Var 9 y))
-                                                                    ((Var 9 x))]
-                                                                    (TypeParameter
-                                                                        t
-                                                                        NonExtensible
-                                                                        .false.
-                                                                    )
-                                                                    ()
-                                                                    ()
-                                                                ))]
-                                                                (Logical 4)
-                                                                ()
-                                                                ()
-                                                            )
+                                                            ()
                                                         )
                                                         ()
                                                         .false.
@@ -1406,8 +1352,10 @@
                                     (Var 26 y)]
                                     [(Assignment
                                         (Var 26 prop)
-                                        (OverloadedCompare
-                                            (FunctionCall
+                                        (FunctionCall
+                                            14 ~eq_intrinsic3
+                                            ()
+                                            [((FunctionCall
                                                 14 ~sub_intrinsic1
                                                 ()
                                                 [((Var 26 x))
@@ -1415,9 +1363,8 @@
                                                 (Integer 4)
                                                 ()
                                                 ()
-                                            )
-                                            Eq
-                                            (FunctionCall
+                                            ))
+                                            ((FunctionCall
                                                 14 ~sub_intrinsic1
                                                 ()
                                                 [((Var 26 y))
@@ -1425,34 +1372,10 @@
                                                 (Integer 4)
                                                 ()
                                                 ()
-                                            )
+                                            ))]
                                             (Logical 4)
                                             ()
-                                            (FunctionCall
-                                                14 ~eq_intrinsic3
-                                                ()
-                                                [((FunctionCall
-                                                    14 ~sub_intrinsic1
-                                                    ()
-                                                    [((Var 26 x))
-                                                    ((Var 26 y))]
-                                                    (Integer 4)
-                                                    ()
-                                                    ()
-                                                ))
-                                                ((FunctionCall
-                                                    14 ~sub_intrinsic1
-                                                    ()
-                                                    [((Var 26 y))
-                                                    ((Var 26 x))]
-                                                    (Integer 4)
-                                                    ()
-                                                    ()
-                                                ))]
-                                                (Logical 4)
-                                                ()
-                                                ()
-                                            )
+                                            ()
                                         )
                                         ()
                                         .false.
@@ -1573,8 +1496,10 @@
                                     (Var 20 y)]
                                     [(Assignment
                                         (Var 20 prop)
-                                        (OverloadedCompare
-                                            (FunctionCall
+                                        (FunctionCall
+                                            14 ~eq_intrinsic1
+                                            ()
+                                            [((FunctionCall
                                                 14 ~add_intrinsic1
                                                 ()
                                                 [((Var 20 x))
@@ -1582,9 +1507,8 @@
                                                 (Integer 4)
                                                 ()
                                                 ()
-                                            )
-                                            Eq
-                                            (FunctionCall
+                                            ))
+                                            ((FunctionCall
                                                 14 ~add_intrinsic1
                                                 ()
                                                 [((Var 20 y))
@@ -1592,34 +1516,10 @@
                                                 (Integer 4)
                                                 ()
                                                 ()
-                                            )
+                                            ))]
                                             (Logical 4)
                                             ()
-                                            (FunctionCall
-                                                14 ~eq_intrinsic1
-                                                ()
-                                                [((FunctionCall
-                                                    14 ~add_intrinsic1
-                                                    ()
-                                                    [((Var 20 x))
-                                                    ((Var 20 y))]
-                                                    (Integer 4)
-                                                    ()
-                                                    ()
-                                                ))
-                                                ((FunctionCall
-                                                    14 ~add_intrinsic1
-                                                    ()
-                                                    [((Var 20 y))
-                                                    ((Var 20 x))]
-                                                    (Integer 4)
-                                                    ()
-                                                    ()
-                                                ))]
-                                                (Logical 4)
-                                                ()
-                                                ()
-                                            )
+                                            ()
                                         )
                                         ()
                                         .false.
@@ -1750,8 +1650,10 @@
                                     (Var 23 y)]
                                     [(Assignment
                                         (Var 23 prop)
-                                        (OverloadedCompare
-                                            (FunctionCall
+                                        (FunctionCall
+                                            14 ~eq_intrinsic2
+                                            ()
+                                            [((FunctionCall
                                                 14 ~sub_intrinsic
                                                 ()
                                                 [((Var 23 x))
@@ -1759,9 +1661,8 @@
                                                 (Integer 4)
                                                 ()
                                                 ()
-                                            )
-                                            Eq
-                                            (FunctionCall
+                                            ))
+                                            ((FunctionCall
                                                 14 ~sub_intrinsic
                                                 ()
                                                 [((Var 23 y))
@@ -1769,34 +1670,10 @@
                                                 (Integer 4)
                                                 ()
                                                 ()
-                                            )
+                                            ))]
                                             (Logical 4)
                                             ()
-                                            (FunctionCall
-                                                14 ~eq_intrinsic2
-                                                ()
-                                                [((FunctionCall
-                                                    14 ~sub_intrinsic
-                                                    ()
-                                                    [((Var 23 x))
-                                                    ((Var 23 y))]
-                                                    (Integer 4)
-                                                    ()
-                                                    ()
-                                                ))
-                                                ((FunctionCall
-                                                    14 ~sub_intrinsic
-                                                    ()
-                                                    [((Var 23 y))
-                                                    ((Var 23 x))]
-                                                    (Integer 4)
-                                                    ()
-                                                    ()
-                                                ))]
-                                                (Logical 4)
-                                                ()
-                                                ()
-                                            )
+                                            ()
                                         )
                                         ()
                                         .false.
@@ -1917,8 +1794,10 @@
                                     (Var 17 y)]
                                     [(Assignment
                                         (Var 17 prop)
-                                        (OverloadedCompare
-                                            (FunctionCall
+                                        (FunctionCall
+                                            14 ~eq_intrinsic
+                                            ()
+                                            [((FunctionCall
                                                 14 ~add_intrinsic
                                                 ()
                                                 [((Var 17 x))
@@ -1926,9 +1805,8 @@
                                                 (Integer 4)
                                                 ()
                                                 ()
-                                            )
-                                            Eq
-                                            (FunctionCall
+                                            ))
+                                            ((FunctionCall
                                                 14 ~add_intrinsic
                                                 ()
                                                 [((Var 17 y))
@@ -1936,34 +1814,10 @@
                                                 (Integer 4)
                                                 ()
                                                 ()
-                                            )
+                                            ))]
                                             (Logical 4)
                                             ()
-                                            (FunctionCall
-                                                14 ~eq_intrinsic
-                                                ()
-                                                [((FunctionCall
-                                                    14 ~add_intrinsic
-                                                    ()
-                                                    [((Var 17 x))
-                                                    ((Var 17 y))]
-                                                    (Integer 4)
-                                                    ()
-                                                    ()
-                                                ))
-                                                ((FunctionCall
-                                                    14 ~add_intrinsic
-                                                    ()
-                                                    [((Var 17 y))
-                                                    ((Var 17 x))]
-                                                    (Integer 4)
-                                                    ()
-                                                    ()
-                                                ))]
-                                                (Logical 4)
-                                                ()
-                                                ()
-                                            )
+                                            ()
                                         )
                                         ()
                                         .false.

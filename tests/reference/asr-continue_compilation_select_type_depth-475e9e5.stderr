@@ -1,0 +1,11 @@
+semantic error: Selector shall be polymorphic in SELECT TYPE statement
+ --> tests/errors/continue_compilation_select_type_depth.f90:5:18
+  |
+5 |     select type (x)
+  |                  ^ 
+
+semantic error: `exit` statements cannot be outside of loops or blocks
+ --> tests/errors/continue_compilation_select_type_depth.f90:9:5
+  |
+9 |     exit foo
+  |     ^^^^^^^^ 

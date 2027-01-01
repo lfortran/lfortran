@@ -1,0 +1,11 @@
+semantic error: 'add' is a generic interface without a specific procedure of that name
+  --> tests/errors/continue_compilation_operator_generic_name.f90:15:9
+   |
+15 |         procedure add  ! {Error}
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^ a procedure is needed here
+
+semantic error: 'asg' is a generic interface without a specific procedure of that name
+  --> tests/errors/continue_compilation_operator_generic_name.f90:18:9
+   |
+18 |         procedure asg  ! {Error}
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^ a procedure is needed here

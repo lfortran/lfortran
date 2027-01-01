@@ -76,8 +76,11 @@ fi # reference
 git clone -b main https://github.com/BerkeleyLab/caffeine.git
 cd caffeine
 
-# Release 0.8.4
-git checkout 0f9ca691cbe6782838266a9bb5005ae187f253a2
+# Release 0.9.0
+# Note that ci/caffeine_build.sh and ci/test_third_party_codes.sh
+# also rely on pattern-matching the following line:
+caffeine_commit=086ac1815f02396329bdaa22c538351f8a11a263
+git checkout $caffeine_commit
 
 # Toolchain setup
 
@@ -86,33 +89,32 @@ if [[ $(uname -s) == Darwin ]] ; then
   # The macOS environments select Xcode's Clang (pixi.toml), which LFortran
   # also links with; the environment's own clang may be older than the SDK.
   export CC="${CC:-clang}"
-  export CXX="${CXX:-clang++}"
 else
   export CC=clang
-  export CXX=clang++
 fi
 if [[ "${LFORTRAN_LINKER:-}" == gcc ]] ; then
   # LFortran links with Pixi's GCC (the LLVM 7 and 8 environments), against
   # the conda sysroot and with default PIE links. Clang 7 and 8 find neither
   # that GCC nor its sysroot, so they would compile against the system's
-  # newer glibc headers (__isoc23_strtol) and without -fPIC. The trailing
-  # space separates the flags from the include flag that run-fpm.sh appends
-  # to CFLAGS.
+  # newer glibc headers (__isoc23_strtol) and without -fPIC.
   toolchain="--target=x86_64-conda-linux-gnu --gcc-toolchain=$CONDA_PREFIX"
-  toolchain+=" --sysroot=$CONDA_PREFIX/x86_64-conda-linux-gnu/sysroot -fPIC "
+  toolchain+=" --sysroot=$CONDA_PREFIX/x86_64-conda-linux-gnu/sysroot -fPIC"
   export CFLAGS="${CFLAGS:-} $toolchain"
-  export CXXFLAGS="${CXXFLAGS:-} $toolchain"
 fi
 
 echo "FC=${FC}"
 echo "CC=${CC}"
-echo "CXX=${CXX}"
 command -v "$CC"
 "$CC" --version
 
+if [[ $(uname -s) == Linux ]] ; then
+  # GASNet calls shm_open, which glibc < 2.34 (such as the conda sysroot) keeps in librt.
+  export LIBS="-lrt"
+fi
+
 # Build caffeine
 
-./install.sh --yes --prefix=$PWD/inst --verbose --enable-rpath --enable-debug
+./install.sh --yes --prefix=$PWD/inst --verbose --enable-rpath --enable-debug --without-cxx
 
 # Output Caffeine configuration information
 
@@ -158,6 +160,11 @@ CAF_IMAGES=${CAF_IMAGES:-4}
 
 echo "Using CAF_IMAGES=$CAF_IMAGES"
 
+# Cap Caffeine's per-image shared heap so leak-detection tests (coarrays_70,
+# coarrays_102) reliably exhaust the heap on a leak without allocating GiBs of
+# memory in OpenCoarrays/MPI_Win_allocate (coarrays_99 needs ~15 MiB).
+export CAF_HEAP_SIZE="${CAF_HEAP_SIZE:-32M}"
+
 # OpenCoarrays (caf/cafrun) does not support character arguments to co_max/co_min,
 # so the gfortran cross-check is skipped for those tests. LFortran + Caffeine still
 # runs them, so LFortran's own behaviour stays verified.
@@ -185,15 +192,23 @@ opencoarrays_unsupported+=" coarrays_61"  # same reason as coarrays_55 (INITIAL_
 opencoarrays_unsupported+=" coarrays_62"  # like coarrays_34, needs CHANGE TEAM support (gfortran 16.1); gfortran 13.4 compiles FORM TEAM, CHANGE TEAM and END TEAM with -fcoarray=single to exit(0), so the program stops with status 0 before any check runs
 opencoarrays_unsupported+=" coarrays_64"  # like coarrays_34, needs CHANGE TEAM support (gfortran 16.1), here with a coarray association list
 opencoarrays_unsupported+=" coarrays_65" # Invalid implementation of FORM TEAM(NEW_INDEX=)
-
-gasnet_libs=(-lgasnet-smp-seq)
-if [[ $(uname -s) == Linux ]] ; then
-  # GASNet calls shm_open, which glibc < 2.34 (such as the conda sysroot)
-  # keeps in librt.
-  gasnet_libs+=(-lrt)
-fi
+opencoarrays_unsupported+=" coarrays_93"  # gfortran 13.4 ICEs (segfault in gimplify_arg) on a coindexed allocatable coarray component of a CLASS dummy, this%count[nb] = ...; gfortran 16.2 compiles it
+opencoarrays_unsupported+=" coarrays_97"  # gfortran 13.4 rejects a coindexed scalar in the result shape of a module function ("Function '_F.caf_get' at (1) must be PURE"); gfortran 16.2 compiles it
+opencoarrays_unsupported+=" coarrays_98"  # gfortran 13.4 rejects a coindexed actual argument of an INTENT(OUT) dummy ("Non-variable expression in variable definition context"); gfortran 16.2 compiles it
+opencoarrays_unsupported+=" coarrays_99"  # gfortran 13.4 + OpenCoarrays put garbage into a character(len=*) coarray dummy section, d(1:2)[n] = ["p", "q"] (error stop 3)
+opencoarrays_unsupported+=" coarrays_100"  # gfortran 13.4 rejects a coindexed actual argument of an INTENT(INOUT) dummy ("Non-variable expression in variable definition context"); gfortran 16.2 compiles it
+opencoarrays_unsupported+=" coarrays_106"  # gfortran does not support event components ("the event component of derived type at (1) is not yet supported") and ICEs in conv_intrinsic_event_query on a coindexed COUNT (15.3)
+opencoarrays_unsupported+=" coarrays_116"  # gfortran 13.4 fails to link this with OpenCoarrays (undefined caf_token)
+opencoarrays_unsupported+=" coarrays_117"  # OpenCoarrays re-initializes a main-program coarray after other images have already put to it
+opencoarrays_unsupported+=" coarrays_122"  # gfortran 13.4 rejects a coindexed associate name ("is not a coarray")
+opencoarrays_unsupported+=" coarrays_126"  # gfortran 13.4 rejects a coindexed associate name ("is not a coarray")
+opencoarrays_unsupported+=" coarrays_130"  # gfortran 13.4 rejects a coindexed associate name ("is not a coarray")
+opencoarrays_unsupported+=" coarrays_140"  # bounds that do not fit in 4 bytes
+opencoarrays_unsupported+=" coarrays_146"  # same reason as coarrays_49 (gfortran 13.4 and 16.2 ICE on a pointer initialized with a coarray)
+opencoarrays_unsupported+=" coarrays_150"  # gfortran does not support NOTIFY= in an image selector
 
 # loop over $tests
+test_i=0
 while IFS=';' read -r -u 3 testfile num_images extra_args extrafiles || [[ -n "$testfile" ]]; do
 
 if [ -z "$num_images" ]; then
@@ -213,13 +228,34 @@ base=$(basename "$testfile" .f90)
 # ----------------------------------------
 # Compile with LFortran + caffeine
 # ----------------------------------------
+compile_args=("$@" $extrafiles $testfile $extra_args -o "${base}_lf.out")
 
-lfortran "$@" $extrafiles $testfile \
-    $extra_args \
-    -o "${base}_lf.out" \
-    -L$PWD/caffeine/inst/lib \
-    -lcaffeine \
-    "${gasnet_libs[@]}"
+# Exercise four different equivalent ways to specify the Caffeine location:
+((test_i += 1))
+case $((test_i % 4)) in
+
+  0) ## Fully manual libraries (not recommended)
+     caffeine_libs=(-lcaffeine-smp-seq -lgasnet-smp-seq)
+     if [[ $(uname -s) == Linux ]] ; then
+        # GASNet calls shm_open, which glibc < 2.34 keeps in librt.
+        caffeine_libs+=(-lrt)
+     fi
+     lfortran "${compile_args[@]}" -L$PWD/caffeine/inst/lib "${caffeine_libs[@]}"
+     ;; 
+
+  1) ## --coarray-lib-dir option
+     lfortran --coarray-lib-dir=$PWD/caffeine/inst/lib  "${compile_args[@]}"
+     ;;
+
+  2) ## LFORTRAN_COARRAY_LIB_DIR envvar
+     env LFORTRAN_COARRAY_LIB_DIR=$PWD/caffeine/inst/lib lfortran "${compile_args[@]}"
+     ;;
+
+  3) ## Caffeine compiler wrapper caf
+     $PWD/caffeine/inst/bin/caf "${compile_args[@]}"
+     ;;
+
+esac
 
 # ----------------------------------------
 # Run LFortran executable

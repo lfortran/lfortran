@@ -96,6 +96,7 @@ set(SRC
     pass/pass_list_expr.cpp
     pass/pass_compare.cpp
     pass/unique_symbols.cpp
+    pass/value_array_copy.cpp
     pass/intent_out_deallocate.cpp
     pass/promote_allocatable_to_nonallocatable.cpp
     pass/conditional_expr.cpp
@@ -173,8 +174,10 @@ if (WITH_LLVM)
         codegen/asr_to_llvm.cpp
         codegen/llvm_array_utils.cpp
         codegen/llvm_utils.cpp
+        codegen/llvm_startup_constants.cpp
         codegen/llvm_rsqrt.cpp
         codegen/llvm_reductions.cpp
+        codegen/llvm_execution_scopes.cpp
     )
     if (WITH_MLIR)
         set(SRC ${SRC} codegen/asr_to_mlir.cpp)
@@ -192,6 +195,8 @@ if (WITH_LLVM)
         set_source_files_properties(codegen/llvm_rsqrt.cpp PROPERTIES
             COMPILE_FLAGS -Wno-deprecated-declarations)
         set_source_files_properties(codegen/llvm_reductions.cpp PROPERTIES
+            COMPILE_FLAGS -Wno-deprecated-declarations)
+        set_source_files_properties(codegen/llvm_execution_scopes.cpp PROPERTIES
             COMPILE_FLAGS -Wno-deprecated-declarations)
         set_source_files_properties(stacktrace.cpp PROPERTIES
             COMPILE_FLAGS -Wno-deprecated-declarations)
@@ -211,6 +216,7 @@ set(LFORTRAN_UTILS
   string_utils.cpp
   utils.h
   utils2.cpp
+  warning_controls.h
 )
 add_library(lfortran_utils OBJECT ${LFORTRAN_UTILS})
 target_include_directories(lfortran_utils BEFORE PUBLIC ${libasr_SOURCE_DIR}/..)

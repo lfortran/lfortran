@@ -131,6 +131,39 @@ contains
         call c_dtio_list_directed_skip_blanks(unit, iostat, report_flags)
     end subroutine dtio_list_directed_skip_blanks
 
+    ! Enters child I/O mode on `unit` before a defined READ(formatted)
+    ! procedure so child formatted READs are processed as nonadvancing
+    ! (F2018 12.6.4.8.3).
+    subroutine dtio_formatted_read_begin(unit)
+        use iso_c_binding, only: c_int32_t
+        integer(4), intent(in) :: unit
+        interface
+            subroutine c_dtio_formatted_read_begin(unit) &
+                    bind(c, name="_lfortran_dtio_formatted_read_begin")
+                import :: c_int32_t
+                integer(c_int32_t), intent(in) :: unit
+            end subroutine
+        end interface
+        call c_dtio_formatted_read_begin(unit)
+    end subroutine dtio_formatted_read_begin
+
+    ! Leaves child I/O mode on `unit` after a defined READ(formatted)
+    ! procedure and finishes the parent record when advancing.
+    subroutine dtio_formatted_read_end(unit, advance_no)
+        use iso_c_binding, only: c_int32_t
+        integer(4), intent(in) :: unit
+        integer(4), intent(in) :: advance_no
+        interface
+            subroutine c_dtio_formatted_read_end(unit, advance_no) &
+                    bind(c, name="_lfortran_dtio_formatted_read_end")
+                import :: c_int32_t
+                integer(c_int32_t), intent(in) :: unit
+                integer(c_int32_t), intent(in) :: advance_no
+            end subroutine
+        end interface
+        call c_dtio_formatted_read_end(unit, advance_no)
+    end subroutine dtio_formatted_read_end
+
     ! Enters child I/O mode on `unit` before a defined READ(unformatted)
     ! procedure so child READs share the parent's sequential unformatted record.
     subroutine dtio_unformatted_read_begin(unit)

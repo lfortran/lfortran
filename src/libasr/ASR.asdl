@@ -35,7 +35,7 @@ symbol
                expr? symbolic_value, expr? value, storage_type storage, ttype type, symbol? type_declaration,
                abi abi, access access, presence presence, bool value_attr, bool target_attr, bool contiguous_attr,
                string? bindc_name, bool is_volatile, bool is_asynchronous, bool is_protected, pass_attr pass_attr,
-               identifier? self_argument, codimension* codims, symbol? common_block)
+               identifier? self_argument, codimension* codims, symbol? common_block, ignore_tkr? ignore_tkr)
     -- A scoped redeclaration of a host/use-associated variable. This is a
     -- declaration reference, not a runtime access rewritten by expression
     -- lowering; the canonical entity's declaration is not modified.
@@ -45,7 +45,7 @@ symbol
     | Block(symbol_table symtab, identifier name, stmt* body)
     | Requirement(symbol_table symtab, identifier name, identifier* args, require_instantiation* requires)
     | Template(symbol_table symtab, identifier name, identifier* args, require_instantiation* requires)
-    | Namelist(symbol_table parent_symtab, identifier group_name, symbol* var_list)
+    | Namelist(symbol_table parent_symtab, identifier group_name, symbol* var_list, access access)
     -- A BLOCK DATA program unit. It has no executable statements: the DATA
     -- values it gives are the initializers of its own variables.
     -- block_data_name is absent for the unnamed BLOCK DATA.
@@ -107,7 +107,18 @@ stmt
     | Print(expr text)
     | FileOpen(int label, expr? newunit, expr? filename, expr? status, expr? form, expr? access, expr? iostat, expr? iomsg, expr? action, expr? delim, expr? recl, expr? position, expr? blank, expr? encoding, expr? sign, expr? decimal, expr? round, expr? pad, expr? asynchronous, expr? convert)
     | FileClose(int label, expr? unit, expr? iostat, expr? iomsg, expr? err, expr? status)
-    | FileRead(int label, expr? unit, expr? fmt, expr? iomsg, expr? iostat, expr? advance, expr? size, expr? id, expr? pos, expr* values, stmt? overloaded, bool is_formatted, symbol? nml, expr? rec, expr? pad, expr? decimal)
+    -- The frontend gives the input items in `values`. The implied_do_loops
+    -- pass turns the items of an unformatted or a list-directed READ into
+    -- `body`, ordinary statements that are executed between the start and the
+    -- end of the data transfer and in which each FileReadItem transfers one
+    -- item. So what an item needs is evaluated after the items before it
+    -- are defined (F2023 12.6.3). One of `values` and `body` is empty.
+    | FileRead(int label, expr? unit, expr? fmt, expr? iomsg, expr? iostat, expr? advance, expr? size, expr? id, expr? pos, expr* values, stmt? overloaded, bool is_formatted, symbol? nml, expr? rec, expr? pad, expr? decimal, stmt* body)
+    -- Transfers `value`, a scalar or an array, in the FileRead whose body it
+    -- is in. With `count` > 0, which is an implied DO loop over one subscript,
+    -- transfers the `count` equally spaced elements of an array from the
+    -- element `value` to the element `last`.
+    | FileReadItem(expr value, expr? last, expr? count)
     | FileBackspace(int label, expr? unit, expr? iostat, expr? iomsg, expr? err)
     | FileRewind(int label, expr? unit, expr? iostat, expr? err, expr? iomsg)
     | FileEndfile(int label, expr? unit, expr? iostat, expr? iomsg, expr? err)
@@ -122,12 +133,19 @@ stmt
     | Where(expr test, stmt* body, stmt* orelse)
     | WhileLoop(identifier? name, expr test, stmt* body, stmt* orelse)
     | Nullify(expr* vars)
-    | Flush(int label, expr unit, expr? err, expr? iomsg, expr? iostat)
+    | Flush(int label, expr unit, expr? err, expr? iomsg, expr? iostat, bool ignore_unconnected)
     | SyncAll(expr? stat, expr? errmsg)
     | SyncImages(expr? image_set, expr? stat, expr? errmsg)
     | SyncMemory(expr? stat, expr? errmsg)
     | SyncTeam(expr team, expr? stat, expr? errmsg)
     | FormTeam(expr team_number, expr team, expr? new_index, expr? stat, expr? errmsg)
+    -- EVENT POST and EVENT WAIT. The event variable is a scalar of type
+    -- event_type from iso_fortran_env; it is coindexed only in EventPost.
+    | EventPost(expr event_var, expr? stat, expr? errmsg)
+    | EventWait(expr event_var, expr? until_count, expr? stat, expr? errmsg)
+    -- NOTIFY WAIT. The notify variable is a scalar of type notify_type from
+    -- iso_fortran_env and is not coindexed.
+    | NotifyWait(expr notify_var, expr? until_count, expr? stat, expr? errmsg)
     -- A CHANGE TEAM construct. Each of its coarray associations names an
     -- associate name and the coarray it is associated with while the
     -- construct runs. The associate names are construct entities: they are
@@ -136,7 +154,7 @@ stmt
     | ChangeTeam(identifier? name, expr team, coarray_association* coarray_associations, expr? stat, expr? errmsg, stmt* body, expr? end_stat, expr? end_errmsg)
     | ListAppend(expr a, expr ele)
     | AssociateBlockCall(symbol m)
-    | SelectType(expr selector, identifier? assoc_name, type_stmt* body, stmt* default)
+    | SelectType(identifier? name, expr selector, identifier? assoc_name, type_stmt* body, stmt* default)
     | SelectRank(identifier? name, expr selector, rank_stmt* body, stmt* default)
     | CPtrToPointer(expr cptr, expr ptr, expr? shape, expr? lower_bounds)
     | BlockCall(int label, symbol m)
@@ -291,7 +309,7 @@ expr
     | ArrayConstant(int n_data, void data, ttype type, arraystorage storage_format)
     | ArrayItem(expr v, array_index* args, ttype type, arraystorage storage_format, expr? value, bool in_bounds)
     | ArraySection(expr v, array_index* args, ttype type, expr? value)
-    | CoarrayRef(expr var, coarray_index* coindices, ttype type, expr? value)
+    | CoarrayRef(expr var, coarray_index* coindices, expr? notify, ttype type, expr? value)
     | ArraySize(expr v, expr? dim, ttype type, expr? value)
     | ArrayRank(expr v, ttype type, expr? value)
     | ArrayBound(expr v, expr? dim, ttype type, arraybound bound, expr? value)
@@ -314,6 +332,7 @@ expr
     | OverloadedStringConcat(expr left, expr right, ttype type, expr? value, expr overloaded)
     | Cast(expr arg, cast_kind kind, ttype type, expr? value, expr? dest)
     | ArrayPhysicalCast(expr arg, array_physical_type old, array_physical_type new, ttype type, expr? value)
+    | BufferCast(expr arg, ttype type, expr? value)
     | ComplexRe(expr arg, ttype type, expr? value)
     | ComplexIm(expr arg, ttype type, expr? value)
     | DictItem(expr a, expr key, expr? default, ttype type, expr? value)
@@ -463,6 +482,9 @@ gpu_kernel_layout = (gpu_kernel_argument* buffers, gpu_kernel_argument* scalars,
 -- dummy procedures and deferred bindings, has no link name and is never a
 -- call target. Absent means the body names an existing procedure.
 interface_body = (bool abstract)
+-- Argument checking exclusions for a dummy argument, from compiler directives
+-- such as `!GCC$ attributes no_arg_check` and `!DIR$/!DEC$ ignore_tkr`.
+ignore_tkr = (bool type, bool kind, bool rank, bool device, bool contiguous)
 reduction_expr = (reduction_op op, expr arg)
 tbind = Bind(string lang, string name)
 -- A comparison, by DebugCheckArrayBounds, of the extents of two of its
@@ -494,7 +516,7 @@ arraybound = LBound | UBound
 arraystorage = RowMajor | ColMajor
 string_format_kind = FormatFortran | FormatFortranLeadingBlank | FormatC | FormatPythonPercent | FormatPythonFString | FormatPythonFormat
 
-omp_region_type = Parallel | Do | ParallelDo | Sections | Section | ParallelSections | Critical | Atomic | Barrier | Single | Master | Task | Taskwait | Taskloop | Simd | Teams | Distribute | TeamsDistribute | DistributeParallelDo | Target | TargetData | OMPFlush
+omp_region_type = Parallel | Do | ParallelDo | Sections | Section | ParallelSections | Critical | Atomic | Barrier | Single | Master | Task | Taskwait | Taskloop | Simd | Teams | Distribute | TeamsDistribute | DistributeParallelDo | Target | TargetData | OMPFlush | Ordered
 omp_clause
   = OMPPrivate(expr* vars)
   | OMPShared(expr* vars)
@@ -506,6 +528,7 @@ omp_clause
   | OMPNumThreads(expr num_threads)
   | OMPSchedule(schedule_type kind, expr? chunk_size)
   | OMPNowait()
+  | OMPOrdered()
   | OMPNumTeams(expr num_teams)
   | OMPThreadLimit(expr thread_limit)
   | OMPDevice(expr device)
