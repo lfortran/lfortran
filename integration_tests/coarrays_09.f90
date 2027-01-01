@@ -5,5 +5,5 @@ program coarrays_09
 
     call co_max(x)
 
-    if (x /= num_images()) error stop ! run with 2 images
+    if (x /= num_images()) error stop
 end program coarrays_09

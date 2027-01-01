@@ -14,8 +14,8 @@ if (.not. allocated(x)) error stop
     sync all
     
     if (this_image() == 1) then
-        print *, x[2]
-        if (x[2] /= 2) error stop
+        print *, x[num_images()]
+        if (x[num_images()] /= num_images()) error stop
     end if
 
     deallocate(x)

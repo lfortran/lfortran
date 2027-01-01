@@ -418,7 +418,9 @@ platforms. Toolchain/runtime dependencies are not the application catalog.
 
 `ci/test_caffeine.sh` uses Caffeine and its generated `run-fpm.sh` wrapper,
 which selects LFortran and the GASNet runner. Unit tests use four images;
-the PRIF smoke test and integration tests keep their existing image settings.
+the PRIF smoke test keeps its own image setting. Integration tests run on
+`$CAF_IMAGES` images (default 4) unless they register `NUM_IMAGES`, which only
+tests that need a particular image count do.
 The missing-tool installer uses the same `fpm=0.12.0` pin as the application
 harness. A failed installed tool or unit test is an error, not a reason to
 skip coverage or reinstall speculatively.

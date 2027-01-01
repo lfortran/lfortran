@@ -6,6 +6,6 @@ program coarrays_15
     call co_min(x, result_image=1)
 
     if (this_image() == 1) then
-        if (x /= 1) error stop ! run with 2 images
+        if (x /= 1) error stop
     end if
 end program coarrays_15

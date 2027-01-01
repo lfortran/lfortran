@@ -70,11 +70,11 @@ program abstract_type_co_broadcast
   call co_broadcast(ext_array, source_image=1)
 
   ! Validate that all images received the correct values
-  ! Debug print on image 2
-  if (this_image() == 2) then
+  ! Debug print on the last image
+  if (this_image() == num_images()) then
     do i = 1, num_elements
-      print *, "Image 2, element", i, "base_array:", ext_array(i)%base_array
-      print *, "Image 2, element", i, "scalar_comp:", ext_array(i)%scalar_comp
+      print *, "Image", this_image(), "element", i, "base_array:", ext_array(i)%base_array
+      print *, "Image", this_image(), "element", i, "scalar_comp:", ext_array(i)%scalar_comp
       
       ! Validate inherited array component using array expressions and ANY intrinsic
       if (any(abs(ext_array(i)%base_array - [(real(i * 10 + j, kind=real64), j=1, array_len)]) > 1.0e-8_real64)) then

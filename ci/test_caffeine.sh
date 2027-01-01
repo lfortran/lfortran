@@ -154,7 +154,8 @@ make -C caffeine/app prif
  echo "##[group] Test setup"
 )
 
-# Number of coarray images
+# Number of coarray images for tests that do not register NUM_IMAGES.
+# Collectives and teams show more behavior on more than two images.
 
 CAF_IMAGES=${CAF_IMAGES:-4}
 
