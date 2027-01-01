@@ -4,6 +4,7 @@
 #include <libasr/asr_utils.h>
 #include <libasr/asr_verify.h>
 #include <libasr/asr_builder.h>
+#include <libasr/pass/array_struct_temporary.h>
 #include <libasr/pass/replace_implied_do_loops.h>
 #include <libasr/pass/pass_utils.h>
 #include <libasr/pass/intrinsic_function_registry.h>
@@ -1046,7 +1047,8 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
         }
         ASR::Variable_t* target_var = ASR::down_cast<ASR::Variable_t>(target_sym);
         if (target_var->m_storage != ASR::storage_typeType::Default ||
-                target_var->m_is_volatile) {
+                target_var->m_is_volatile ||
+                may_be_storage_associated(target_var)) {
             return false;
         }
         ASR::ttype_t* target_type = ASRUtils::expr_type(target);
@@ -1277,7 +1279,7 @@ class ReplaceArrayConstant: public ASR::BaseExprReplacer<ReplaceArrayConstant> {
 
                 else_body.push_back(al, ASRUtils::STMT(ASRUtils::make_Assignment_t_util(
                     al, loc, dup.duplicate_expr(target), temp_var, nullptr,
-                    assignment_realloc_lhs, false)));
+                    realloc_lhs || assignment_realloc_lhs, false)));
 
                 pass_result.push_back(al, ASRUtils::STMT(ASR::make_If_t(
                     al, loc, nullptr, in_place_ok,

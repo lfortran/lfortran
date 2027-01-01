@@ -5,6 +5,7 @@ program array_constructor_assign_02
     call test_grow_and_shrink()
     call test_unallocated_target()
     call test_same_size_shift_realloc()
+    call test_non_default_lbound_realloc()
     print *, "ok"
 
 contains
@@ -45,6 +46,20 @@ contains
         do i = 1, m
             if (abs(a(i) - real(n - m + i, real64)) > 1.0e-12_real64) error stop 9
         end do
+    end subroutine
+
+    subroutine test_non_default_lbound_realloc()
+        integer, allocatable :: a(:)
+        allocate(a(5:8))
+        a = [5, 6, 7, 8]
+        a = [a(6:8), 9]
+        if (lbound(a, 1) /= 5 .or. ubound(a, 1) /= 8) error stop 10
+        if (any(a /= [6, 7, 8, 9])) error stop 11
+
+        a = [a, 10]
+        if (size(a) /= 5) error stop 12
+        if (lbound(a, 1) /= 1 .or. ubound(a, 1) /= 5) error stop 13
+        if (any(a /= [6, 7, 8, 9, 10])) error stop 14
     end subroutine
 
 end program array_constructor_assign_02

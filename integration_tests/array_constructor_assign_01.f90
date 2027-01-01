@@ -11,6 +11,8 @@ program array_constructor_assign_01
     call test_rotation()
     call test_non_aliasing()
     call test_where_and_associate()
+    call test_common_equivalence()
+    call test_empty_slice()
     print *, "ok"
 
 contains
@@ -123,6 +125,24 @@ contains
             a = [99, p(1:3)]
         end associate
         if (any(a /= [99, 1, 2, 3])) error stop 13
+    end subroutine
+
+    subroutine test_common_equivalence()
+        integer :: a(4), b(4)
+        common /blk_arr_ctor_01/ a
+        equivalence (a(1), b(1))
+        a = [1, 2, 3, 4]
+        a = [99, b(1:3)]
+        if (any(a /= [99, 1, 2, 3])) error stop 14
+    end subroutine
+
+    subroutine test_empty_slice()
+        integer, allocatable :: a(:), b(:)
+        allocate(a(3), b(3))
+        a = [1, 2, 3]
+        b = [10, 20, 30]
+        a = [a(4:3), b]
+        if (any(a /= [10, 20, 30])) error stop 15
     end subroutine
 
 end program array_constructor_assign_01
