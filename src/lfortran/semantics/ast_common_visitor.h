@@ -29893,18 +29893,25 @@ public:
                 } else if( ASR::is_a<ASR::String_t>(*src_type) ) {
                     // A scalar string takes kind * len(source) bytes
                     ASR::String_t* str_type = ASR::down_cast<ASR::String_t>(src_type);
+                    ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(
+                        al, x.base.base.loc, compiler_options.po.default_integer_kind));
                     if( str_type->m_len ) {
                         if( ASRUtils::expr_value(str_type->m_len) &&
                             ASRUtils::extract_int64_from_constant(ASRUtils::expr_value(str_type->m_len), src_bytes) ) {
                             src_bytes *= str_type->m_kind;
                         } else {
-                            // Runtime-sized string
+                            // Runtime-sized string. The length can have any
+                            // integer kind, the size is a default integer
                             src_len_expr = str_type->m_len;
+                            if( ASRUtils::extract_kind_from_ttype_t(
+                                    ASRUtils::expr_type(src_len_expr)) !=
+                                    compiler_options.po.default_integer_kind ) {
+                                ASRUtils::ASRBuilder builder(al, x.base.base.loc);
+                                src_len_expr = builder.i2i_t(src_len_expr, int_type);
+                            }
                             src_bytes = -1;
                         }
                     } else {
-                        ASR::ttype_t *int_type = ASRUtils::TYPE(ASR::make_Integer_t(
-                            al, x.base.base.loc, compiler_options.po.default_integer_kind));
                         src_len_expr = ASRUtils::EXPR(ASR::make_StringLen_t(
                             al, x.base.base.loc, source, int_type, nullptr));
                         src_bytes = -1;
