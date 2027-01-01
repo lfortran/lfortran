@@ -49,6 +49,8 @@ that image can proceed. It is a segment boundary of the executing image.
       )
     ]
     :notify nil
+    :stat nil
+    :team nil
     :type (StructType
       :data_member_types [
         (Integer

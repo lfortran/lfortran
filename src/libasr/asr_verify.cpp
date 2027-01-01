@@ -3572,6 +3572,10 @@ public:
             require(!ASR::is_a<ASR::CoarrayRef_t>(*x.m_notify),
                 "The NOTIFY= variable of a CoarrayRef must not be coindexed");
         }
+        if (x.m_stat) {
+            require(!ASR::is_a<ASR::CoarrayRef_t>(*x.m_stat),
+                "The STAT= variable of a CoarrayRef must not be coindexed");
+        }
         BaseWalkVisitor<VerifyVisitor>::visit_CoarrayRef(x);
     }
 
