@@ -5099,6 +5099,16 @@ public:
             } else {
                 overload_args.push_back(al, a_unit);
             }
+            // The integer dummies of a defined input/output procedure are of
+            // default kind, so the arguments built for its call must be too.
+            int default_int_kind = compiler_options.po.default_integer_kind;
+            ASR::ttype_t* default_int_type = ASRUtils::TYPE(ASR::make_Integer_t(
+                al, loc, default_int_kind));
+            if (overload_args[1] != nullptr &&
+                    ASRUtils::is_integer(*ASRUtils::expr_type(overload_args[1]))) {
+                overload_args.p[1] = CastingUtil::perform_casting(
+                    overload_args[1], default_int_type, al, loc);
+            }
             std::vector<int64_t> dt_v_list;
             if (formatted) {
                 if (a_fmt) {
@@ -5137,7 +5147,7 @@ public:
                     overload_args.push_back(al, list_directed);
                 }
                 const Location& loc = read_write_stmt.base.loc;
-                ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 4));
+                ASR::ttype_t* int_type = default_int_type;
                 Vec<ASR::dimension_t> dims;
                 dims.reserve(al, 1);
                 ASR::dimension_t dim;
@@ -5157,7 +5167,6 @@ public:
                 overload_args.push_back(al, ASRUtils::EXPR(ASRUtils::make_ArrayConstructor_t_util(
                     al, loc, arr_args.p, arr_args.n, arr_type, ASR::arraystorageType::ColMajor)));
             }
-            int default_int_kind = compiler_options.po.default_integer_kind;
             ASR::expr_t *a_tmp_iostat = a_iostat;
             if (a_tmp_iostat == nullptr ||
                     !ASR::is_a<ASR::Var_t>(*a_tmp_iostat) ||
@@ -5165,14 +5174,11 @@ public:
                         ASRUtils::type_get_past_pointer(
                             ASRUtils::expr_type(a_tmp_iostat))) != default_int_kind) {
                 dtio_iostat_copyback = (a_iostat != nullptr);
-                ASR::ttype_t* int_type =
-                    ASRUtils::TYPE(ASR::make_Integer_t(al, loc, default_int_kind));
-
                 tmp_iostat_name =
                     current_scope->get_unique_name("lfortran_tmp_iostat");
 
                 ASR::symbol_t* iostat_sym =
-                    declare_status_variable(tmp_iostat_name, int_type);
+                    declare_status_variable(tmp_iostat_name, default_int_type);
 
                 a_tmp_iostat =
                     ASRUtils::EXPR(ASR::make_Var_t(al, loc, iostat_sym));

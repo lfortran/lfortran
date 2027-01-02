@@ -254,9 +254,31 @@ public:
                     ASR::array_physical_typeType::DescriptorArray) {
             v_list_actual = ASRUtils::cast_to_descriptor(al, v_list);
         }
+        // The integer dummies of the procedure are of default kind, which
+        // --default-integer-kind can make different from that of the callback.
+        auto to_dummy_kind = [&](ASR::expr_t* value, ASR::ttype_t* dummy_type) {
+            if (ASRUtils::extract_kind_from_ttype_t(dummy_type) == 4) {
+                return value;
+            }
+            ASR::ttype_t* type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc,
+                ASRUtils::extract_kind_from_ttype_t(dummy_type)));
+            if (ASRUtils::is_array(ASRUtils::expr_type(value))) {
+                type = ASRUtils::create_array_type_with_empty_dims(al, 1, type);
+            }
+            return b.i2i_t(value, type);
+        };
+        ASR::expr_t* unit_actual = to_dummy_kind(unit,
+            ASRUtils::expr_type(proc_fn->m_args[1]));
+        v_list_actual = to_dummy_kind(v_list_actual, v_list_dummy_type);
+        ASR::expr_t* iostat_actual = iostat;
+        ASR::ttype_t* iostat_dummy_type = ASRUtils::expr_type(proc_fn->m_args[4]);
+        if (ASRUtils::extract_kind_from_ttype_t(iostat_dummy_type) != 4) {
+            iostat_actual = b.Variable(fn_symtab, "iostat_actual", iostat_dummy_type,
+                ASR::intentType::Local);
+        }
         Vec<ASR::call_arg_t> call_args;
         call_args.reserve(al, 6);
-        for (ASR::expr_t* value : {dtv, unit, iotype, v_list_actual, iostat, iomsg}) {
+        for (ASR::expr_t* value : {dtv, unit_actual, iotype, v_list_actual, iostat_actual, iomsg}) {
             if (a_dt != nullptr && value == dtv) {
                 continue;
             }
@@ -269,9 +291,12 @@ public:
         size_t n_args = call_args.n;
         ASRUtils::insert_self_arg(al, a_name, m_args, n_args, a_dt);
         Vec<ASR::stmt_t*> body;
-        body.reserve(al, 1);
+        body.reserve(al, 2);
         body.push_back(al, ASRUtils::STMT(ASRUtils::make_SubroutineCall_t_util(al, loc,
             a_name, a_original_name, m_args, n_args, a_dt, nullptr, false)));
+        if (iostat_actual != iostat) {
+            body.push_back(al, b.Assignment(iostat, b.i2i_t(iostat_actual, i32)));
+        }
 
         SetChar dependencies;
         dependencies.reserve(al, 1);
