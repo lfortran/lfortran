@@ -7967,3 +7967,23 @@ subroutine cc1_transfer_empty_mold(n, x)
     print *, size(transfer([1, 2], e, 2))  ! {Error} array mold of `transfer` must not have a storage size of zero when the source has a storage size greater than zero
     print *, size(transfer(e, e)), size(transfer(x, e))
 end subroutine cc1_transfer_empty_mold
+
+subroutine cc1_mask_reduction_dim_out_of_range()
+    logical :: m(2,2), v(3)
+    logical, parameter :: p(2,2) = reshape([.true., .false., .true., .true.], [2,2])
+    integer, parameter :: d = 3
+    m = .true.
+    v = .true.
+    print *, count(m, dim=3)  ! {Error} `dim` argument of the `count` intrinsic is out of bounds
+    print *, count(m, dim=0)  ! {Error} `dim` argument of the `count` intrinsic is out of bounds
+    print *, count(m, -1)  ! {Error} `dim` argument of the `count` intrinsic is out of bounds
+    print *, count(v, dim=2)  ! {Error} `dim` argument of the `count` intrinsic is out of bounds
+    print *, count(p, dim=3)  ! {Error} `dim` argument of the `count` intrinsic is out of bounds
+    print *, count(m, dim=d)  ! {Error} `dim` argument of the `count` intrinsic is out of bounds
+    print *, count(m, dim=3, kind=8)  ! {Error} `dim` argument of the `count` intrinsic is out of bounds
+    print *, parity(m, dim=3)  ! {Error} `dim` argument of the `parity` intrinsic is out of bounds
+    print *, parity(v, dim=2)  ! {Error} `dim` argument of the `parity` intrinsic is out of bounds
+    print *, any(m, dim=3)  ! {Error} `dim` argument of the `any` intrinsic is out of bounds
+    print *, any(v, dim=2)  ! {Error} `dim` argument of the `any` intrinsic is out of bounds
+    print *, all(m, dim=3)  ! {Error} `dim` argument of the `all` intrinsic is out of bounds
+end subroutine cc1_mask_reduction_dim_out_of_range
