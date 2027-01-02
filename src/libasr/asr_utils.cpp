@@ -3567,6 +3567,8 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
                                            }
                                         }
                                        ASRUtils::set_function_result_lbounds_to_one(al, ret_dims, n_ret_dims);
+                                       ASRUtils::ProcedureTypeImporter(al, curr_scope, true)
+                                           .replace_ttype(return_type);
                                     }
                                     return_type = ASR::intern_ttype_tree(al, return_type);
                                 }
@@ -3696,6 +3698,8 @@ void process_overloaded_unary_function(ASR::symbol_t* proc, ASR::expr_t* operand
                             }
                         }
                        ASRUtils::set_function_result_lbounds_to_one(al, ret_dims, n_ret_dims);
+                       ASRUtils::ProcedureTypeImporter(al, curr_scope, true)
+                           .replace_ttype(return_type);
                     }
                     return_type = ASR::intern_ttype_tree(al, return_type);
                 }
@@ -5099,6 +5103,8 @@ bool use_overloaded(ASR::expr_t* left, ASR::expr_t* right,
                                          }
                                         }
                                         ASRUtils::set_function_result_lbounds_to_one(al, ret_dims, n_ret_dims);
+                                        ASRUtils::ProcedureTypeImporter(al, curr_scope, true)
+                                            .replace_ttype(return_type);
                                      }
                                     return_type = ASR::intern_ttype_tree(al, return_type);
                                 }

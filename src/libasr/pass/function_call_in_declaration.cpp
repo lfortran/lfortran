@@ -73,14 +73,19 @@ private :
     */ 
     class getFunctionCalls : public ASR::BaseWalkVisitor<getFunctionCalls>{
         std::vector<ASR::FunctionCall_t*> &collected_calls;
+        std::vector<ASR::StructInstanceMember_t*> &collected_struct_members;
         public :
 
-        getFunctionCalls(std::vector<ASR::FunctionCall_t*> &v)
-            : collected_calls(v) {}
+        getFunctionCalls(
+            std::vector<ASR::FunctionCall_t*> &v,
+            std::vector<ASR::StructInstanceMember_t*> &sm)
+            : collected_calls(v), collected_struct_members(sm) {}
 
         void visit_expr(const ASR::expr_t &x){
             if(x.type == ASR::FunctionCall){
                 collected_calls.push_back(ASR::down_cast<ASR::FunctionCall_t>(&x));
+            } else if(x.type == ASR::StructInstanceMember){
+                collected_struct_members.push_back(ASR::down_cast<ASR::StructInstanceMember_t>(&x));
             }
             ASR::BaseVisitor<getFunctionCalls>::visit_expr(x);
         }
@@ -144,7 +149,8 @@ private :
     void collect_and_create_new_externalSymbols(ASR::expr_t* expr){
         LCOMPILERS_ASSERT(new_function_scope && expr);
         std::vector<ASR::FunctionCall_t*> calls;
-        getFunctionCalls collector(calls);
+        std::vector<ASR::StructInstanceMember_t*> struct_members;
+        getFunctionCalls collector(calls, struct_members);
         collector.visit_expr(*expr);
         for(ASR::FunctionCall_t* func_call : calls){
             ASR::symbol_t* old_name = func_call->m_name;
@@ -155,6 +161,12 @@ private :
             } else if (func_call->m_original_name != nullptr) {
                 func_call->m_original_name =
                     import_symbol_into_helper(func_call->m_original_name);
+            }
+        }
+        for (ASR::StructInstanceMember_t* member : struct_members) {
+            if (member->m_m != nullptr && ASR::is_a<ASR::ExternalSymbol_t>(*member->m_m) &&
+                    !symbol_in_scope(new_function_scope, member->m_m)) {
+                member->m_m = import_symbol_into_helper(member->m_m);
             }
         }
     }

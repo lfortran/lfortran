@@ -2198,6 +2198,7 @@ RUN(NAME submodule_71a LABELS gfortran llvm_submodule EXTRAFILES submodule_71b.f
 RUN(NAME submodule_72 LABELS gfortran llvm) # injective submodule mangling avoids module/submodule and underscore collisions (#16554)
 RUN(NAME submodule_73 LABELS gfortran llvm c) # separate module procedure interfaces and submodule implementations under C backend (#21303)
 RUN(NAME submodule_74 LABELS gfortran llvm c EXTRAFILES submodule_74_mod.f90) # multi-file separate module procedure interface and submodule implementation under C backend (#21303)
+RUN(NAME submodule_75 LABELS gfortran llvm llvm_submodule EXTRAFILES submodule_75_mod.f90 submodule_75_submod.f90) # separate module procedure specification expressions referencing parent-module symbols and derived-type components
 RUN(NAME procedure_pointer_12 LABELS gfortran llvm)
 RUN(NAME procedure_pointer_13 LABELS gfortran llvm)
 RUN(NAME procedure_pointer_14 LABELS gfortran llvm)

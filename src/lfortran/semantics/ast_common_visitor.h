@@ -26876,6 +26876,8 @@ public:
             }
             ASRUtils::set_function_result_lbounds_to_one(al, new_dims.p, new_dims.size());
             return_type = ASRUtils::duplicate_type(al, return_type, &new_dims);
+            ASRUtils::ProcedureTypeImporter(al, current_scope, true)
+                .replace_ttype(return_type);
         }
         ASR::expr_t* dt = nullptr;
         Vec<ASR::call_arg_t> call_args;
