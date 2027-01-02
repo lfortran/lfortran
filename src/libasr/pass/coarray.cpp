@@ -5634,10 +5634,26 @@ class CoarrayPrifReplacer : public ASR::BaseExprReplacer<CoarrayPrifReplacer> {
             return true;
         }
 
-        // Whether an element of the INTENT(OUT) dummy of type `dummy` takes
-        // all of an element of the coindexed actual argument `actual`, and
-        // its old value is not used on entry.
-        static bool covers_element(ASR::ttype_t *dummy, ASR::CoarrayRef_t *actual) {
+        // Whether an INTENT(OUT) dummy of type `dummy` is associated with all
+        // of the coindexed actual argument `actual`, and the old value is not
+        // used on entry, so that nothing of it is needed.
+        static bool covers_actual(ASR::ttype_t *dummy, ASR::CoarrayRef_t *actual) {
+            // An explicit-shape or assumed-size dummy array may be associated
+            // with only the first elements. (A scalar dummy is associated
+            // with every element of an array by an elemental call.)
+            if (ASRUtils::is_array(dummy)) {
+                if (!ASRUtils::is_array(actual->m_type) ||
+                        ASRUtils::extract_physical_type(dummy)
+                            != ASR::array_physical_typeType::DescriptorArray) {
+                    return false;
+                }
+                ASR::dimension_t *dims = nullptr;
+                int rank = ASRUtils::extract_dimensions_from_ttype(dummy, dims);
+                for (int i = 0; i < rank; i++) {
+                    if (dims[i].m_length) return false;
+                }
+            }
+            // All the elements are covered; is all of each of them?
             ASR::ttype_t *a = ASRUtils::extract_type(actual->m_type);
             if (is_numeric_or_logical(a)) return true;
             if (ASR::is_a<ASR::String_t>(*a)) {
@@ -5654,26 +5670,6 @@ class CoarrayPrifReplacer : public ASR::BaseExprReplacer<CoarrayPrifReplacer> {
             }
             return ASR::is_a<ASR::StructType_t>(*a) && !ASRUtils::is_class_type(a) &&
                 is_plain_struct(ASRUtils::get_struct_sym_from_struct_expr(actual->m_var));
-        }
-
-        // Whether an INTENT(OUT) dummy of type `dummy` is associated with all
-        // of the coindexed actual argument `actual`, so that nothing of the
-        // old value is kept. An explicit-shape or assumed-size dummy array
-        // may be associated with only the first elements.
-        static bool covers_actual(ASR::ttype_t *dummy, ASR::CoarrayRef_t *actual) {
-            if (!covers_element(dummy, actual)) return false;
-            // An array is associated with a scalar dummy by an elemental call.
-            if (!ASRUtils::is_array(dummy)) return true;
-            if (!ASRUtils::is_array(actual->m_type) || ASRUtils::extract_physical_type(dummy)
-                    != ASR::array_physical_typeType::DescriptorArray) {
-                return false;
-            }
-            ASR::dimension_t *dims = nullptr;
-            int rank = ASRUtils::extract_dimensions_from_ttype(dummy, dims);
-            for (int i = 0; i < rank; i++) {
-                if (dims[i].m_length) return false;
-            }
-            return true;
         }
 
         // Records the coindexed objects among the actual arguments `args`
