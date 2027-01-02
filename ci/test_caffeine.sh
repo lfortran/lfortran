@@ -211,6 +211,7 @@ opencoarrays_unsupported+=" coarrays_150"  # gfortran does not support NOTIFY= i
 opencoarrays_unsupported+=" coarrays_151"  # gfortran with -fcoarray=lib rejects an event component ("the event component of derived type at (1) is not yet supported")
 opencoarrays_unsupported+=" coarrays_170"  # fails with gfortran and OpenCoarrays (ERROR STOP)
 opencoarrays_unsupported+=" coarrays_171"  # gfortran 13.4 does not accept `get_team()` without an argument
+opencoarrays_unsupported+=" coarrays_178"  # same reason as coarrays_106 (gfortran ICEs on a coindexed COUNT of EVENT_QUERY)
 
 # loop over $tests
 test_i=0
