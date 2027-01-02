@@ -270,6 +270,24 @@ namespace IntrinsicImpureSubroutineRegistry {
         }
     }
 
+    // Whether `x` always defines all of its argument `x.m_args[i]` without
+    // using its old value. Like `is_intent_in_argument`, this is
+    // conservative: false where it is not known.
+    static inline bool is_overwritten_argument(
+            const ASR::IntrinsicImpureSubroutine_t& x, size_t i) {
+        switch (static_cast<IntrinsicImpureSubroutines>(x.m_sub_intrinsic_id)) {
+            case IntrinsicImpureSubroutines::RandomNumber:
+            case IntrinsicImpureSubroutines::CpuTime:
+            case IntrinsicImpureSubroutines::SystemClock:
+                return true;
+            case IntrinsicImpureSubroutines::EventQuery:
+                // event, count, [stat]
+                return i >= 1;
+            default:
+                return false;
+        }
+    }
+
 } // namespace IntrinsicImpureSubroutineRegistry
 
 } // namespace ASRUtils
