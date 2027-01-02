@@ -1,0 +1,485 @@
+semantic error: `%val` is only allowed for an actual argument of a procedure with an implicit interface, or for a dummy argument with the VALUE attribute
+  --> tests/errors/percent_val_01.f90:21:23
+   |
+21 |     call by_reference(%val(3))  ! {Error}
+   |                       ^^^^^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:22:19
+   |
+22 |     call by_value(%val(3.0))  ! Ok, a warning
+   |                   ^^^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: `%val` is only allowed for an actual argument of a procedure with an implicit interface, or for a dummy argument with the VALUE attribute
+  --> tests/errors/percent_val_01.f90:23:18
+   |
+23 |     call generic(%val(3.0))  ! {Error}, not every specific has a VALUE dummy
+   |                  ^^^^^^^^^ 
+
+semantic error: `%val` is only allowed for an actual argument of a procedure with an implicit interface, or for a dummy argument with the VALUE attribute
+  --> tests/errors/percent_val_01.f90:28:18
+   |
+28 |     print *, abs(%val(i))  ! {Error}
+   |                  ^^^^^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:34:12
+   |
+34 |     call f(%val(a))  ! {Error}
+   |            ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: the argument of `%val` must be an integer, real or logical scalar
+  --> tests/errors/percent_val_01.f90:34:17
+   |
+34 |     call f(%val(a))  ! {Error}
+   |                 ^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:39:12
+   |
+39 |     call f(%val(c))  ! {Error}
+   |            ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: the argument of `%val` must be an integer, real or logical scalar
+  --> tests/errors/percent_val_01.f90:39:17
+   |
+39 |     call f(%val(c))  ! {Error}
+   |                 ^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:44:12
+   |
+44 |     call f(%val(z))  ! {Error}
+   |            ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: the argument of `%val` must be an integer, real or logical scalar
+  --> tests/errors/percent_val_01.f90:44:17
+   |
+44 |     call f(%val(z))  ! {Error}
+   |                 ^ 
+
+semantic error: `%val` is only allowed for an actual argument of a procedure with an implicit interface, or for a dummy argument with the VALUE attribute
+  --> tests/errors/percent_val_01.f90:54:11
+   |
+54 |     n = a(%val(2))  ! {Error}
+   |           ^^^^^^^ 
+
+semantic error: `%val` is only allowed for an actual argument of a procedure with an implicit interface, or for a dummy argument with the VALUE attribute
+  --> tests/errors/percent_val_01.f90:55:7
+   |
+55 |     a(%val(2)) = 1  ! {Error}
+   |       ^^^^^^^ 
+
+semantic error: `%val` is only allowed for an actual argument of a procedure with an implicit interface, or for a dummy argument with the VALUE attribute
+  --> tests/errors/percent_val_01.f90:56:11
+   |
+56 |     a = a(%val(2)) + 1  ! {Error}
+   |           ^^^^^^^ 
+
+semantic error: `%val` is only allowed for an actual argument of a procedure with an implicit interface, or for a dummy argument with the VALUE attribute
+  --> tests/errors/percent_val_01.f90:57:16
+   |
+57 |     n = size(a(%val(1)))  ! {Error}
+   |                ^^^^^^^ 
+
+semantic error: `%val` is only allowed for an actual argument of a procedure with an implicit interface, or for a dummy argument with the VALUE attribute
+  --> tests/errors/percent_val_01.f90:58:13
+   |
+58 |     n = x%c(%val(1))  ! {Error}
+   |             ^^^^^^^ 
+
+semantic error: `%val` is only allowed for an actual argument of a procedure with an implicit interface, or for a dummy argument with the VALUE attribute
+  --> tests/errors/percent_val_01.f90:59:14
+   |
+59 |     call f(a(%val(2)))  ! {Error}
+   |              ^^^^^^^ 
+
+semantic error: `%val` is only allowed for an actual argument of a procedure with an implicit interface, or for a dummy argument with the VALUE attribute
+  --> tests/errors/percent_val_01.f90:60:16
+   |
+60 |     print *, a(%val(2))  ! {Error}
+   |                ^^^^^^^ 
+
+semantic error: `%val` is only allowed for an actual argument of a procedure with an implicit interface, or for a dummy argument with the VALUE attribute
+  --> tests/errors/percent_val_01.f90:65:16
+   |
+65 |     allocate(b(%val(3)))  ! {Error}
+   |                ^^^^^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:70:30
+   |
+70 |     call external_subroutine(%val(p), 1.0)  ! {Error}, the type of the second one
+   |                              ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: Type mismatch in argument `n`: expected `integer(4)` but got `real(4)`
+  --> tests/errors/percent_val_01.f90:70:39
+   |
+70 |     call external_subroutine(%val(p), 1.0)  ! {Error}, the type of the second one
+   |                                       ^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:71:30
+   |
+71 |     call external_subroutine(%val(p))  ! {Error}, the number
+   |                              ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: Missing actual argument for argument 'n'
+  --> tests/errors/percent_val_01.f90:71:5
+   |
+71 |     call external_subroutine(%val(p))  ! {Error}, the number
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:86:25
+   |
+86 |     call optional_dummy(%val(p), 1)  ! {Error}
+   |                         ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: `%val` cannot be used in a reference to the external procedure 'optional_dummy': its dummy argument 'n' is optional, which requires an explicit interface
+  --> tests/errors/percent_val_01.f90:86:5
+   |
+86 |     call optional_dummy(%val(p), 1)  ! {Error}
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:87:22
+   |
+87 |     call shape_dummy(%val(p), a)  ! {Error}
+   |                      ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: `%val` cannot be used in a reference to the external procedure 'shape_dummy': its dummy argument 'b' has an assumed shape, which requires an explicit interface
+  --> tests/errors/percent_val_01.f90:87:5
+   |
+87 |     call shape_dummy(%val(p), a)  ! {Error}
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:88:22
+   |
+88 |     call value_dummy(%val(p), 1)  ! {Error}
+   |                      ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: `%val` cannot be used in a reference to the external procedure 'value_dummy': its dummy argument 'n' has the `value` attribute, which requires an explicit interface
+  --> tests/errors/percent_val_01.f90:88:5
+   |
+88 |     call value_dummy(%val(p), 1)  ! {Error}
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:89:22
+   |
+89 |     call value_dummy(%val(p), %val(1))  ! Ok
+   |                      ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:89:31
+   |
+89 |     call value_dummy(%val(p), %val(1))  ! Ok
+   |                               ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:90:22
+   |
+90 |     call value_dummy(%val(1.0), %val(1))  ! {Error}, a real address
+   |                      ^^^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:90:33
+   |
+90 |     call value_dummy(%val(1.0), %val(1))  ! {Error}, a real address
+   |                                 ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: the argument of `%val` must be an integer, because it is the address of the dummy argument 'a'
+  --> tests/errors/percent_val_01.f90:90:27
+   |
+90 |     call value_dummy(%val(1.0), %val(1))  ! {Error}, a real address
+   |                           ^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:91:32
+   |
+91 |     print *, external_function(%val(p), 1)  ! Ok
+   |                                ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: More actual than formal arguments in procedure call
+  --> tests/errors/percent_val_01.f90:92:37
+   |
+92 |     print *, external_function(%val(p), 1, 2)  ! {Error}, the number
+   |                                     ^^^^^^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_01.f90:93:32
+   |
+93 |     print *, external_function(%val(p), 1.0)  ! Ok, declared EXTERNAL, so the type is not checked
+   |                                ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: `%val` cannot be used in a reference to the external procedure 'name_of': its result is of character type and an address is passed to a character dummy argument
+  --> tests/errors/percent_val_01.f90:94:14
+   |
+94 |     print *, name_of(%val(p), 'ab')  ! {Error}, a character result
+   |              ^^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:128:25
+    |
+128 |     call two_characters(%val(p), %val(p), %val(3_8), %val(4_8))  ! Ok
+    |                         ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:128:34
+    |
+128 |     call two_characters(%val(p), %val(p), %val(3_8), %val(4_8))  ! Ok
+    |                                  ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:128:43
+    |
+128 |     call two_characters(%val(p), %val(p), %val(3_8), %val(4_8))  ! Ok
+    |                                           ^^^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:128:54
+    |
+128 |     call two_characters(%val(p), %val(p), %val(3_8), %val(4_8))  ! Ok
+    |                                                      ^^^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:129:25
+    |
+129 |     call two_characters(%val(p), %val(p), %val(3_8))  ! {Error}, one length is missing
+    |                         ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:129:34
+    |
+129 |     call two_characters(%val(p), %val(p), %val(3_8))  ! {Error}, one length is missing
+    |                                  ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:129:43
+    |
+129 |     call two_characters(%val(p), %val(p), %val(3_8))  ! {Error}, one length is missing
+    |                                           ^^^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: More actual than formal arguments in procedure call
+   --> tests/errors/percent_val_01.f90:129:30
+    |
+129 |     call two_characters(%val(p), %val(p), %val(3_8))  ! {Error}, one length is missing
+    |                              ^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:130:25
+    |
+130 |     call two_characters(%val(p), %val(p), %val(3_8), %val(4_8), %val(5_8))  ! {Error}, one too many
+    |                         ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:130:34
+    |
+130 |     call two_characters(%val(p), %val(p), %val(3_8), %val(4_8), %val(5_8))  ! {Error}, one too many
+    |                                  ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:130:43
+    |
+130 |     call two_characters(%val(p), %val(p), %val(3_8), %val(4_8), %val(5_8))  ! {Error}, one too many
+    |                                           ^^^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:130:54
+    |
+130 |     call two_characters(%val(p), %val(p), %val(3_8), %val(4_8), %val(5_8))  ! {Error}, one too many
+    |                                                      ^^^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:130:65
+    |
+130 |     call two_characters(%val(p), %val(p), %val(3_8), %val(4_8), %val(5_8))  ! {Error}, one too many
+    |                                                                 ^^^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: More actual than formal arguments in procedure call
+   --> tests/errors/percent_val_01.f90:130:30
+    |
+130 |     call two_characters(%val(p), %val(p), %val(3_8), %val(4_8), %val(5_8))  ! {Error}, one too many
+    |                              ^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:131:25
+    |
+131 |     call two_characters(%val(p), 'ab', %val(3_8), %val(4_8))  ! {Error}, only one address
+    |                         ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:131:40
+    |
+131 |     call two_characters(%val(p), 'ab', %val(3_8), %val(4_8))  ! {Error}, only one address
+    |                                        ^^^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:131:51
+    |
+131 |     call two_characters(%val(p), 'ab', %val(3_8), %val(4_8))  ! {Error}, only one address
+    |                                                   ^^^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: More actual than formal arguments in procedure call
+   --> tests/errors/percent_val_01.f90:131:30
+    |
+131 |     call two_characters(%val(p), 'ab', %val(3_8), %val(4_8))  ! {Error}, only one address
+    |                              ^^^^^^^^^^^^^^^^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:132:25
+    |
+132 |     call two_characters(%val(p), %val(p), 3_8, 4_8)  ! {Error}, not passed by value
+    |                         ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:132:34
+    |
+132 |     call two_characters(%val(p), %val(p), 3_8, 4_8)  ! {Error}, not passed by value
+    |                                  ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: More actual than formal arguments in procedure call
+   --> tests/errors/percent_val_01.f90:132:30
+    |
+132 |     call two_characters(%val(p), %val(p), 3_8, 4_8)  ! {Error}, not passed by value
+    |                              ^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:133:25
+    |
+133 |     call two_characters(%val(p), %val(p))  ! {Error}, no length
+    |                         ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:133:34
+    |
+133 |     call two_characters(%val(p), %val(p))  ! {Error}, no length
+    |                                  ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: the length of the character dummy argument 'a' is missing
+   --> tests/errors/percent_val_01.f90:133:5
+    |
+133 |     call two_characters(%val(p), %val(p))  ! {Error}, no length
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: pass the length of each address with `%val(length)` after all the other arguments
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:134:25
+    |
+134 |     call two_characters(%val(p), 'ab', %val(3_8))  ! Ok
+    |                         ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:134:40
+    |
+134 |     call two_characters(%val(p), 'ab', %val(3_8))  ! Ok
+    |                                        ^^^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:135:31
+    |
+135 |     call two_characters('ab', %val(p), %val(3_8))  ! {Error}, an ordinary argument before the address
+    |                               ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:135:40
+    |
+135 |     call two_characters('ab', %val(p), %val(3_8))  ! {Error}, an ordinary argument before the address
+    |                                        ^^^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: the character dummy argument 'a' would get a wrong length
+   --> tests/errors/percent_val_01.f90:135:5
+    |
+135 |     call two_characters('ab', %val(p), %val(3_8))  ! {Error}, an ordinary argument before the address
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ an ordinary character argument must follow all addresses that are passed to character dummy arguments with `%val`, and correspond to a character dummy argument
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:136:25
+    |
+136 |     call two_characters(%val(p), 'ab', %val(3))  ! Ok, converted to integer(8)
+    |                         ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:136:40
+    |
+136 |     call two_characters(%val(p), 'ab', %val(3))  ! Ok, converted to integer(8)
+    |                                        ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:137:25
+    |
+137 |     call two_characters(%val(p), 'ab', %val(3.0))  ! {Error}, not an integer
+    |                         ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:137:40
+    |
+137 |     call two_characters(%val(p), 'ab', %val(3.0))  ! {Error}, not an integer
+    |                                        ^^^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: the length of a character dummy argument must be an integer
+   --> tests/errors/percent_val_01.f90:137:45
+    |
+137 |     call two_characters(%val(p), 'ab', %val(3.0))  ! {Error}, not an integer
+    |                                             ^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:138:25
+    |
+138 |     call two_characters(%val(p), 'ab', %val(.true.))  ! {Error}, not an integer
+    |                         ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:138:40
+    |
+138 |     call two_characters(%val(p), 'ab', %val(.true.))  ! {Error}, not an integer
+    |                                        ^^^^^^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: the length of a character dummy argument must be an integer
+   --> tests/errors/percent_val_01.f90:138:45
+    |
+138 |     call two_characters(%val(p), 'ab', %val(.true.))  ! {Error}, not an integer
+    |                                             ^^^^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:139:26
+    |
+139 |     call constant_length(%val(p), 1)  ! Ok, the length is not needed
+    |                          ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:140:32
+    |
+140 |     call constant_length_first(%val(p), 'ab')  ! {Error}, 'b' would get no length
+    |                                ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: the length of the character dummy argument 'b' is missing
+   --> tests/errors/percent_val_01.f90:140:5
+    |
+140 |     call constant_length_first(%val(p), 'ab')  ! {Error}, 'b' would get no length
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: pass the length of each address with `%val(length)` after all the other arguments
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:141:22
+    |
+141 |     print *, letters(%val(p), 1, %val(3_8))  ! Ok
+    |                      ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+   --> tests/errors/percent_val_01.f90:141:34
+    |
+141 |     print *, letters(%val(p), 1, %val(3_8))  ! Ok
+    |                                  ^^^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: the length of the character dummy argument 'a' is missing
+   --> tests/errors/percent_val_01.f90:142:14
+    |
+142 |     print *, letters(%val(p), 1)  ! {Error}, no length
+    |              ^^^^^^^^^^^^^^^^^^^ help: pass the length of each address with `%val(length)` after all the other arguments
+
+semantic error: More actual than formal arguments in procedure call
+   --> tests/errors/percent_val_01.f90:143:27
+    |
+143 |     print *, letters(%val(p), 1, %val(3_8), %val(3_8))  ! {Error}, one too many
+    |                           ^^^^^^^^^^^^^^^ 

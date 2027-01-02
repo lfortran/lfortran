@@ -1310,6 +1310,10 @@ ast_t* parenthesis(Allocator &al, Location &loc, expr_t *op) {
 // `.NIL.` (R1527), a consequent that means the dummy argument is not present
 #define NIL(l) make_Nil_t(p.m_a, l)
 
+// `%name(arg)` in an argument list
+#define ARGUMENT_LIST_FUNCTION(name, arg, l) \
+    make_ArgumentListFunction_t(p.m_a, l, name2char(name), EXPR(arg))
+
 #define STRCONCAT(x, y, l) make_StrOp_t(p.m_a, l, EXPR(x), stroperatorType::Concat, EXPR(y))
 
 #define EQ(x, y, l)  make_Compare_t(p.m_a, l, EXPR(x), cmpopType::Eq, EXPR(y))

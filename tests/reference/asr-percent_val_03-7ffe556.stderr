@@ -1,0 +1,149 @@
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_03.f90:10:27
+   |
+10 |     n = external_function(%val(p), 1.0)  ! Ok
+   |                           ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_03.f90:11:27
+   |
+11 |     n = external_function(%val(p), i)  ! Ok
+   |                           ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_03.f90:12:27
+   |
+12 |     n = external_function(%val(p), 'ab')  ! Ok
+   |                           ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_03.f90:13:30
+   |
+13 |     call external_subroutine(%val(p), 1.0)  ! Ok
+   |                              ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_03.f90:14:30
+   |
+14 |     call external_subroutine(%val(p), i)  ! Ok
+   |                              ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_03.f90:15:30
+   |
+15 |     call external_subroutine(%val(p), 'ab')  ! Ok
+   |                              ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: Missing actual argument for argument 'n'
+  --> tests/errors/percent_val_03.f90:16:9
+   |
+16 |     n = external_function(%val(p))  ! {Error}, the number
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_03.f90:17:30
+   |
+17 |     call external_subroutine(%val(p))  ! {Error}, the number
+   |                              ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: Missing actual argument for argument 'n'
+  --> tests/errors/percent_val_03.f90:17:5
+   |
+17 |     call external_subroutine(%val(p))  ! {Error}, the number
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_03.f90:18:30
+   |
+18 |     call external_subroutine(%val(1.0), 1)  ! {Error}, a real address
+   |                              ^^^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: the argument of `%val` must be an integer, because it is the address of the dummy argument 'a'
+  --> tests/errors/percent_val_03.f90:18:35
+   |
+18 |     call external_subroutine(%val(1.0), 1)  ! {Error}, a real address
+   |                                   ^^^ 
+
+semantic error: Type mismatch in argument `n`: expected `integer(4)` but got `real(4)`.
+  --> tests/errors/percent_val_03.f90:24:36
+   |
+24 |     n = implicit_function(%val(p), 1.0)  ! {Error}, the type of the second one
+   |                                    ^^^ 
+
+semantic error: rank mismatch in argument `n`: the dummy argument is a scalar but the actual argument is an array of rank 1
+  --> tests/errors/percent_val_03.f90:25:36
+   |
+25 |     n = implicit_function(%val(p), i)  ! {Error}, an array
+   |                                    ^ pass one element of the array instead
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_03.f90:26:32
+   |
+26 |     call external_subroutine_2(%val(p), 1.0)  ! {Error}, the type of the second one
+   |                                ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: Type mismatch in argument `n`: expected `integer(4)` but got `real(4)`
+  --> tests/errors/percent_val_03.f90:26:41
+   |
+26 |     call external_subroutine_2(%val(p), 1.0)  ! {Error}, the type of the second one
+   |                                         ^^^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_03.f90:27:32
+   |
+27 |     call external_subroutine_2(%val(p), i)  ! {Error}, an array
+   |                                ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: rank mismatch in argument `n`: the dummy argument is a scalar but the actual argument is an array of rank 1
+  --> tests/errors/percent_val_03.f90:27:41
+   |
+27 |     call external_subroutine_2(%val(p), i)  ! {Error}, an array
+   |                                         ^ pass one element of the array instead
+
+semantic error: Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+  --> tests/errors/percent_val_03.f90:28:27
+   |
+28 |     n = count_up(%val(p), 1)  ! {Error}, a constant for an intent(inout) argument
+   |                           ^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_03.f90:29:19
+   |
+29 |     call set_last(%val(p), (n))  ! {Error}, an expression for an intent(out) argument
+   |                   ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: Non-variable expression in variable definition context (actual argument to INTENT = OUT/INOUT)
+  --> tests/errors/percent_val_03.f90:29:29
+   |
+29 |     call set_last(%val(p), (n))  ! {Error}, an expression for an intent(out) argument
+   |                             ^ 
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_03.f90:37:26
+   |
+37 |     call integer_between(%val(p), 1, 'xyz', %val(3_8))  ! Ok
+   |                          ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_03.f90:37:45
+   |
+37 |     call integer_between(%val(p), 1, 'xyz', %val(3_8))  ! Ok
+   |                                             ^^^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_03.f90:38:26
+   |
+38 |     call integer_between(%val(p), 'ab', 'xyz', %val(3_8))  ! {Error}, 'b' would get the length of 'ab'
+   |                          ^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+warning: `%val` is a non-standard extension for legacy codes
+  --> tests/errors/percent_val_03.f90:38:48
+   |
+38 |     call integer_between(%val(p), 'ab', 'xyz', %val(3_8))  ! {Error}, 'b' would get the length of 'ab'
+   |                                                ^^^^^^^^^ Use an explicit interface with the `value` attribute, or `type(c_ptr)` and `c_f_pointer` for an address, instead
+
+semantic error: the character dummy argument 'b' would get a wrong length
+  --> tests/errors/percent_val_03.f90:38:5
+   |
+38 |     call integer_between(%val(p), 'ab', 'xyz', %val(3_8))  ! {Error}, 'b' would get the length of 'ab'
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ an ordinary character argument must follow all addresses that are passed to character dummy arguments with `%val`, and correspond to a character dummy argument
