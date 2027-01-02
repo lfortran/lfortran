@@ -7503,6 +7503,33 @@ public:
                 generate_MinMax(x.m_args, x.n_args, false);
                 break;
             }
+            case ASRUtils::IntrinsicElementalFunctions::Popcnt: {
+                if (x.m_value) {
+                    this->visit_expr(*x.m_value);
+                    break;
+                }
+                llvm::Value *item = get_math_intrinsic_arg_value(x.m_args[0]);
+#if LLVM_VERSION_MAJOR >= 12
+                llvm::Value *cnt = builder->CreateUnaryIntrinsic(llvm::Intrinsic::ctpop, item);
+#elif LLVM_VERSION_MAJOR >= 8
+                llvm::Value *cnt = builder->CreateIntrinsic(llvm::Intrinsic::ctpop, {item->getType()}, {item});
+#else
+                llvm::Function *fn = llvm::Intrinsic::getDeclaration(module.get(), llvm::Intrinsic::ctpop, {item->getType()});
+                llvm::Value *cnt = builder->CreateCall(fn, {item});
+#endif
+                llvm::Type *ret_type = llvm::Type::getIntNTy(
+                    context, ASRUtils::extract_kind_from_ttype_t(x.m_type) * 8);
+                unsigned src_bits = cnt->getType()->getIntegerBitWidth();
+                unsigned dst_bits = ret_type->getIntegerBitWidth();
+                if (src_bits < dst_bits) {
+                    tmp = builder->CreateZExt(cnt, ret_type);
+                } else if (src_bits > dst_bits) {
+                    tmp = builder->CreateTrunc(cnt, ret_type);
+                } else {
+                    tmp = cnt;
+                }
+                break;
+            }
             case ASRUtils::IntrinsicElementalFunctions::SameTypeAs:
             case ASRUtils::IntrinsicElementalFunctions::ExtendsTypeOf: {
                 if (x.m_value) {
@@ -18047,6 +18074,7 @@ public:
                     case ASRUtils::IntrinsicElementalFunctions::Max:
                     case ASRUtils::IntrinsicElementalFunctions::Min:
                     case ASRUtils::IntrinsicElementalFunctions::Isnan:
+                    case ASRUtils::IntrinsicElementalFunctions::Popcnt:
                         break;
                     default:
                         return false;
@@ -41943,6 +41971,8 @@ Result<std::unique_ptr<LLVMModule>> asr_to_llvm(ASR::TranslationUnit_t &asr,
                     ASRUtils::IntrinsicElementalFunctions::FMA));
     skip_optimization_func_instantiation.push_back(static_cast<int64_t>(
                     ASRUtils::IntrinsicElementalFunctions::SignFromValue));
+    skip_optimization_func_instantiation.push_back(static_cast<int64_t>(
+                    ASRUtils::IntrinsicElementalFunctions::Popcnt));
 
     co.po.run_fun = run_fn;
     co.po.always_run = false;
