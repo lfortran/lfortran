@@ -1744,23 +1744,25 @@ public:
         }
     };
 
-    void collect_arena_local_allocatables(const ASR::Function_t& fn) {
+    void collect_arena_local_allocatables(SymbolTable* symtab,
+            ASR::stmt_t* const* body, size_t n_body,
+            ASR::expr_t* return_var = nullptr) {
         arena_local_allocatables.clear();
         arena_loop_slots.clear();
         if (!small_arena_stack_fastpath_enabled() || !use_arena_for_local_arrays() ||
-                !fn.m_symtab) {
+                !symtab) {
             return;
         }
         const ASR::Variable_t* ret_var = nullptr;
-        if (fn.m_return_var && ASR::is_a<ASR::Var_t>(*fn.m_return_var)) {
+        if (return_var && ASR::is_a<ASR::Var_t>(*return_var)) {
             ASR::symbol_t* rs = ASRUtils::symbol_get_past_external(
-                ASR::down_cast<ASR::Var_t>(fn.m_return_var)->m_v);
+                ASR::down_cast<ASR::Var_t>(return_var)->m_v);
             if (rs && ASR::is_a<ASR::Variable_t>(*rs)) {
                 ret_var = ASR::down_cast<ASR::Variable_t>(rs);
             }
         }
         std::set<const ASR::Variable_t*> candidates;
-        for (const auto& kv : fn.m_symtab->get_scope()) {
+        for (const auto& kv : symtab->get_scope()) {
             if (!ASR::is_a<ASR::Variable_t>(*kv.second)) continue;
             const ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(kv.second);
             if (v == ret_var) continue;
@@ -1781,11 +1783,11 @@ public:
         }
         if (candidates.empty()) return;
 
-        LocalArenaAllocatableAnalyzer analyzer(fn.m_symtab, candidates);
+        LocalArenaAllocatableAnalyzer analyzer(symtab, candidates);
         // Any candidate referenced inside a nested Function_t is conservatively
         // disqualified, while unrelated candidates stay eligible.
         analyzer.in_disqualifying_scope = true;
-        for (const auto& kv : fn.m_symtab->get_scope()) {
+        for (const auto& kv : symtab->get_scope()) {
             if (ASR::is_a<ASR::Function_t>(*kv.second)) {
                 const ASR::Function_t* nested = ASR::down_cast<ASR::Function_t>(kv.second);
                 for (size_t i = 0; i < nested->n_body; i++) {
@@ -1794,13 +1796,13 @@ public:
             }
         }
         analyzer.in_disqualifying_scope = false;
-        for (size_t i = 0; i < fn.n_body; i++) {
-            analyzer.visit_stmt(*fn.m_body[i]);
+        for (size_t i = 0; i < n_body; i++) {
+            analyzer.visit_stmt(*body[i]);
         }
         // In the order of the names, so that the generated code does not depend
         // on addresses
         std::vector<const ASR::Variable_t*> loop_variables;
-        for (const auto& kv : fn.m_symtab->get_scope()) {
+        for (const auto& kv : symtab->get_scope()) {
             if (!ASR::is_a<ASR::Variable_t>(*kv.second)) continue;
             const ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(kv.second);
             if (candidates.count(v) == 0 || analyzer.disqualified.count(v) > 0 ||
@@ -1815,6 +1817,11 @@ public:
             arena_local_allocatables.insert(v);
         }
         create_arena_loop_slots(loop_variables);
+    }
+
+    void collect_arena_local_allocatables(const ASR::Function_t& fn) {
+        collect_arena_local_allocatables(fn.m_symtab, fn.m_body, fn.n_body,
+            fn.m_return_var);
     }
 
     bool small_arena_stack_fastpath_enabled() const {
@@ -12188,6 +12195,10 @@ public:
         predeclare_goto_targets(F, x.m_body, x.n_body);
         // A request that arrived during setup stops before the first statement.
         emit_interrupt_poll();
+        collect_arena_local_allocatables(x.m_symtab, x.m_body, x.n_body);
+        if (arena_local_allocatables.size() > arena_loop_slots.size()) {
+            ensure_function_arena_mark();
+        }
         for (size_t i=0; i<x.n_body; i++) {
             this->visit_stmt(*x.m_body[i]);
         }
@@ -12196,7 +12207,8 @@ public:
         // The variables of the main program, and those of modules, are not
         // finalized when the program terminates (F2018 7.5.6.4): their
         // memory is freed without calling final subroutines.
-        llvm_symtab_finalizer.finalize_symtab(x.m_symtab, false);
+        free_arena_loop_allocatables(x.m_symtab);
+        llvm_symtab_finalizer.finalize_symtab(x.m_symtab, false, &arena_local_allocatables);
         finalize_list_call_arg_allocas();
         // Free globals if detecting leaks is ON, to print clean report
         if(compiler_options.detect_leaks){
