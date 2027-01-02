@@ -3359,6 +3359,8 @@ RUN(NAME select_type_80 LABELS gfortran llvm)
 RUN(NAME select_type_81 LABELS gfortran llvm)
 RUN(NAME select_type_82 LABELS gfortran llvm)
 RUN(NAME select_type_exit_02 LABELS gfortran llvm)
+RUN(NAME select_type_83 LABELS gfortran llvm)
+RUN(NAME select_type_84 LABELS llvm)
 
 
 RUN(NAME where_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
