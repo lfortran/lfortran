@@ -16720,3 +16720,57 @@ end module
     std::string ir_ptr = compile_ir(ptr_selector);
     CHECK(ir_ptr.find("_lfortran_malloc") != std::string::npos);
 }
+
+TEST_CASE("Contiguous runtime-shape RESHAPE emits llvm.memcpy without reshape_copy loop") {
+    auto compile_ir = [](const std::string &source) -> std::string {
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.platform = LCompilers::get_platform();
+        LCompilers::FortranEvaluator e(co);
+        LCompilers::LocationManager lm;
+        {
+            LCompilers::LocationManager::FileLocations fl;
+            fl.in_filename = "input.f90";
+            lm.files.push_back(fl);
+            lm.file_ends.push_back(source.size());
+        }
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::diag::Diagnostics diagnostics;
+        auto llvm_res = e.get_llvm(source, lm, lpm, diagnostics);
+        REQUIRE(llvm_res.ok);
+        return llvm_res.result;
+    };
+
+    const std::string contiguous_src = R"(
+module reshape_contig_mod
+  implicit none
+contains
+  subroutine with_reshape(n, m, v, x)
+    integer, intent(in) :: n, m
+    real(8), intent(in) :: v(n*m)
+    real(8), intent(out) :: x(n,m)
+    x = reshape(v, [n,m])
+  end subroutine
+end module
+)";
+    std::string ir_contig = compile_ir(contiguous_src);
+    CHECK(ir_contig.find("llvm.memcpy") != std::string::npos);
+    CHECK(ir_contig.find("reshape_copy") == std::string::npos);
+
+    const std::string assumed_shape_src = R"(
+module reshape_assumed_mod
+  implicit none
+contains
+  subroutine with_reshape_assumed(n, m, v, x)
+    integer, intent(in) :: n, m
+    real(8), intent(in) :: v(:)
+    real(8), intent(out) :: x(n,m)
+    x = reshape(v, [n,m])
+  end subroutine
+end module
+)";
+    std::string ir_assumed = compile_ir(assumed_shape_src);
+    CHECK(ir_assumed.find("llvm.memcpy") != std::string::npos);
+    CHECK(ir_assumed.find("reshape_copy") != std::string::npos);
+}
