@@ -3656,6 +3656,9 @@ public:
     // e.g. a declaration like: 'intrinsic abs' for an intrinsic
     // elemental function 'abs'
     std::vector<std::string> explicit_intrinsic_procedures;
+    // For each BLOCK with IMPORT, NONE or IMPORT, ONLY: the names of its host
+    // that it accesses
+    std::map<SymbolTable*, std::set<std::string>> block_import_names;
     std::map<std::string, std::map<std::string, std::vector<AST::decl_stmt_t*>>> &entry_functions;
     std::map<std::string, std::vector<int>> &entry_function_arguments_mapping;
     Vec<char*> data_member_names;
@@ -4984,6 +4987,10 @@ public:
                             nullptr, false, false, false, false, false, nullptr, 0,
                             false, false, false);
                         parent_scope->add_symbol(var_name, ASR::down_cast<ASR::symbol_t>(tmp));
+                        // The program does not declare this function: the name
+                        // still refers to the intrinsic function in this scope
+                        explicit_intrinsic_procedures_mapping[get_hash(
+                            parent_scope->asr_owner)].push_back(var_name);
                         current_scope = parent_scope;
                         v = ASR::down_cast<ASR::symbol_t>(tmp);
                     } else {
@@ -13014,6 +13021,54 @@ public:
             }
         }
         return false;
+    }
+
+    // Whether `v`, to which the name `var_name` of the reference `x` resolves,
+    // is declared in a scope inside the one that has the INTRINSIC statement
+    // for this name. Then the statement does not apply (F2018 19.4, 19.5.1.4).
+    // Imported symbols do not count, because LFortran also imports symbols
+    // that the program does not name. So a name from a USE statement of the
+    // inner scope is still taken for the intrinsic function. Generic
+    // interfaces and derived types do not count either.
+    bool hides_intrinsic_statement(const AST::FuncCallOrArray_t &x,
+            const std::string &var_name, ASR::symbol_t *v) {
+        // The symbol table visitor also visits interface bodies. Without an
+        // IMPORT statement, they do not access the entities of their host
+        // (F2018 19.5.1.4), but `v` can be one.
+        if (!is_body_visitor) {
+            return false;
+        }
+        // `v` can also be an entity of the host that a BLOCK does not import
+        for (SymbolTable *s = current_scope;
+                s && s != ASRUtils::symbol_parent_symtab(v); s = s->parent) {
+            auto it = block_import_names.find(s);
+            if (it != block_import_names.end()
+                    && it->second.count(var_name) == 0) {
+                return false;
+            }
+        }
+        bool is_declared = ASR::is_a<ASR::Function_t>(*v);
+        if (ASR::is_a<ASR::Variable_t>(*v)) {
+            // The declaration `real :: sin` gives only a type: `sin(x)` is
+            // still a reference to the intrinsic function. But if `sin` is a
+            // dummy argument without INTENT, it is a dummy function.
+            is_declared = ASRUtils::is_array(ASRUtils::symbol_type(v))
+                || ASRUtils::is_symbol_procedure_variable(v)
+                || ASR::down_cast<ASR::Variable_t>(v)->m_intent
+                    == ASRUtils::intent_unspecified
+                || is_section_designator(x);
+        }
+        // `explicit_intrinsic_procedures` has the INTRINSIC statements of the
+        // current BLOCK and the BLOCKs around it. Those of program units are
+        // stored by scope. The scope of `v` counts too, because LFortran
+        // itself can add a function for an intrinsic function to it (see
+        // resolve_variable).
+        return is_declared
+            && std::find(explicit_intrinsic_procedures.begin(),
+                explicit_intrinsic_procedures.end(), var_name)
+                    == explicit_intrinsic_procedures.end()
+            && !has_explicit_intrinsic_before(var_name,
+                ASRUtils::symbol_parent_symtab(v)->parent);
     }
 
     void erase_from_external_mapping(std::string sym) {
@@ -35812,7 +35867,6 @@ public:
         ASR::symbol_t *v = nullptr;
         ASR::expr_t *v_expr = nullptr;
         bool is_external_procedure = check_is_external(var_name);
-        bool is_explicit_intrinsic = check_is_explicit_intrinsic(var_name);
         // If this is a type bound procedure (in a class) it won't be in the
         // main symbol table. Need to check n_member.
         if (x.n_member >= 1) {
@@ -35888,6 +35942,10 @@ public:
                 check_implicit_none_external(var_name, v, x.base.base.loc);
             }
         }
+        // A component or a type-bound procedure is never an intrinsic function.
+        bool is_explicit_intrinsic = x.n_member == 0
+            && check_is_explicit_intrinsic(var_name)
+            && !(v && hides_intrinsic_statement(x, var_name, v));
         if (compiler_options.implicit_interface && !is_external_procedure
                 && is_implicit_interface_decl(v)) {
             // `v` was declared `external` with no interface, so its argument
