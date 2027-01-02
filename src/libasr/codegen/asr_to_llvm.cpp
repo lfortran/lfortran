@@ -11678,6 +11678,18 @@ public:
             }
             return false;
         };
+        auto matches_initializer = [&](const ASR::expr_t *init) -> bool {
+            const ASR::expr_t *target = init;
+            while (target && ASR::is_a<ASR::FunctionPointerCast_t>(*target)) {
+                target = ASR::down_cast<ASR::FunctionPointerCast_t>(target)->m_arg;
+            }
+            if (!target || !ASR::is_a<ASR::Var_t>(*target)) return false;
+            ASR::symbol_t *sym = ASR::down_cast<ASR::Var_t>(target)->m_v;
+            if (target == init) return matches_proc(sym);
+            // A procedure cast changes the interface only. Match its exact
+            // target, not other procedures sharing the target's name prefix.
+            return ASRUtils::symbol_get_past_external(sym) == &x.base;
+        };
         for (const auto &item : mod.m_symtab->get_scope()) {
             ASR::symbol_t *s = item.second;
             if (ASR::is_a<ASR::GenericProcedure_t>(*s)) {
@@ -11696,12 +11708,7 @@ public:
                     if (matches_name(st->m_member_functions[i])) return true;
                 }
                 for (size_t i = 0; i < st->n_initializers; i++) {
-                    ASR::expr_t *val = st->m_initializers[i].m_value;
-                    if (val != nullptr && ASR::is_a<ASR::Var_t>(*val)) {
-                        if (matches_proc(ASR::down_cast<ASR::Var_t>(val)->m_v)) {
-                            return true;
-                        }
-                    }
+                    if (matches_initializer(st->m_initializers[i].m_value)) return true;
                 }
                 for (const auto &st_item : st->m_symtab->get_scope()) {
                     ASR::symbol_t *ms = st_item.second;
@@ -11717,13 +11724,8 @@ public:
                         }
                     } else if (ASR::is_a<ASR::Variable_t>(*ms)) {
                         const ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(ms);
-                        for (ASR::expr_t *init : {v->m_symbolic_value, v->m_value}) {
-                            if (init != nullptr && ASR::is_a<ASR::Var_t>(*init)) {
-                                if (matches_proc(ASR::down_cast<ASR::Var_t>(init)->m_v)) {
-                                    return true;
-                                }
-                            }
-                        }
+                        if (matches_initializer(v->m_symbolic_value)
+                                || matches_initializer(v->m_value)) return true;
                     }
                 }
             }

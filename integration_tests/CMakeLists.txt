@@ -8563,6 +8563,9 @@ RUN(NAME separate_compilation_procedure_pointer_02 LABELS gfortran llvm
 RUN(NAME separate_compilation_procedure_pointer_03 LABELS gfortran llvm
     EXTRAFILES separate_compilation_procedure_pointer_03a.f90
     EXTRA_ARGS --separate-compilation) # public derived type with procedure pointer component referencing private abstract interface
+RUN(NAME separate_compilation_procedure_pointer_04 LABELS gfortran llvm
+    EXTRAFILES separate_compilation_procedure_pointer_04a.f90
+    EXTRA_ARGS --implicit-interface --separate-compilation --fast) # private default target of a procedure() component (#22203)
 RUN(NAME class_star_array_arg_01 LABELS gfortran llvm)
 RUN(NAME class_star_array_assign_01 LABELS gfortran llvm EXTRA_ARGS --realloc-lhs-arrays)
 RUN(NAME class_star_array_func_01 LABELS gfortran llvm)
