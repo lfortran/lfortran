@@ -9088,6 +9088,7 @@ RUN(NAME coarrays_170 EXTRA_ARGS --coarray=true) # STAT= in an image selector
 RUN(NAME coarrays_171 EXTRA_ARGS --coarray=true) # TEAM= in an image selector
 RUN(NAME coarrays_175 EXTRA_ARGS --coarray=true) # a local coarray with an initializer is saved
 RUN(NAME coarrays_176 EXTRA_ARGS --coarray=true) # coindexed actual arguments of INTENT(OUT) dummies
+RUN(NAME coarrays_177 EXTRA_ARGS --coarray=true) # coindexed character and derived-type actual arguments of INTENT(OUT) dummies
 
 # A GPU backend offloads every `do concurrent` (see doc/src/gpu_offloading.md).
 # A loop that uses a construct on the unsupported list of the device -- a
