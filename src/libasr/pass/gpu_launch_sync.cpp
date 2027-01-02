@@ -166,6 +166,10 @@ struct State {
     // caller waits again for a launch it has already waited for.
     std::vector<Path> produced_written;
     std::vector<Path> produced_read;
+    // A launch this procedure made, or one a twin it called left pending,
+    // may be pending. `any` also holds for what a twin assumes pending on
+    // entry.
+    bool produced_any = false;
     // The pending launches that may have recorded a stop, in launch order.
     std::vector<ASR::GpuKernelLaunch_t*> stops;
 
@@ -182,6 +186,7 @@ struct State {
         read.clear();
         produced_written.clear();
         produced_read.clear();
+        produced_any = false;
         stops.clear();
     }
 
@@ -234,6 +239,7 @@ struct State {
             return;
         }
         any = any || o.any;
+        produced_any = produced_any || o.produced_any;
         saw_sync = saw_sync && o.saw_sync;
         for (const Path &p : o.written) add_written(p);
         for (const Path &p : o.read) add_read(p);
@@ -248,6 +254,7 @@ struct State {
             && written == o.written && read == o.read
             && produced_written == o.produced_written
             && produced_read == o.produced_read
+            && produced_any == o.produced_any
             && stops == o.stops;
     }
 };
@@ -271,6 +278,8 @@ struct Deferral {
         // Set once an exit has been placed, then AND-ed across exits.
         bool exit_seen = false;
         bool synced_on_every_path = false;
+        // Whether an exit leaves pending a launch the twin made.
+        bool leaves_pending = false;
         std::vector<std::pair<size_t, Path>> written;
         std::vector<std::pair<size_t, Path>> read;
         // Module or file variables a pending launch reads.
@@ -308,17 +317,24 @@ public:
     bool found = false;
     // Counts a call of a procedure with a deferring twin as a launch.
     const Deferral *deferral = nullptr;
-    void visit_GpuKernelLaunch(const ASR::GpuKernelLaunch_t &/*x*/) {
-        found = true;
+    // The launches and calls not to count.
+    const std::set<const ASR::asr_t*> *accounted = nullptr;
+    bool counts(const ASR::asr_t &x) const {
+        return accounted == nullptr || accounted->count(&x) == 0;
+    }
+    void visit_GpuKernelLaunch(const ASR::GpuKernelLaunch_t &x) {
+        if (counts(x.base.base)) found = true;
     }
     void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
-        if (deferral != nullptr && deferral->callee(x.m_name, x.m_dt)) {
+        if (deferral != nullptr && deferral->callee(x.m_name, x.m_dt)
+                && counts(x.base.base)) {
             found = true;
         }
         BaseWalkVisitor::visit_SubroutineCall(x);
     }
     void visit_FunctionCall(const ASR::FunctionCall_t &x) {
-        if (deferral != nullptr && deferral->callee(x.m_name, x.m_dt)) {
+        if (deferral != nullptr && deferral->callee(x.m_name, x.m_dt)
+                && counts(x.base.base)) {
             found = true;
         }
         BaseWalkVisitor::visit_FunctionCall(x);
@@ -340,9 +356,11 @@ public:
 };
 
 bool launches(ASR::stmt_t **body, size_t n_body,
-        const Deferral *deferral = nullptr) {
+        const Deferral *deferral = nullptr,
+        const std::set<const ASR::asr_t*> *accounted = nullptr) {
     LaunchFinder f;
     f.deferral = deferral;
+    f.accounted = accounted;
     for (size_t i = 0; i < n_body && !f.found; i++) f.visit_stmt(*body[i]);
     return f.found;
 }
@@ -1038,6 +1056,14 @@ public:
         State end = process_body(body, n_body, entry(), true, &out);
         if (end.reachable && end.any) leave(end, true, &out, loc);
         else if (end.reachable) note_exit(end, true);
+        // The walk does not see a statement it takes to be unreachable, such
+        // as one after a label that follows a `return`, nor the body of a
+        // construct it does not descend into, such as `select type`. A
+        // launch or a call of a twin there may leave a launch pending at an
+        // exit.
+        if (twin && launches(out.p, out.n, &deferral, &accounted)) {
+            deferral.pending[self].leaves_pending = true;
+        }
         place_keeps(out, loc);
         // Each status buffer is cleared once, before its first launch.
         Vec<ASR::stmt_t*> result;
@@ -1100,6 +1126,9 @@ private:
     std::vector<ASR::symbol_t*> status_symbols;
     // What the declarations of twins allow them to leave pending.
     std::map<ASR::Function_t*, Deferral::Pending> contracts;
+    // The launches and calls of twins the walk that emits the body has
+    // processed: what an exit of a twin leaves pending accounts for them.
+    std::set<const ASR::asr_t*> accounted;
     // How many GpuSync and GpuWait have been placed, in either mode.
     size_t n_syncs = 0;
     size_t n_waits = 0;
@@ -1265,6 +1294,7 @@ private:
     void note_exit(const State &s, bool emit) {
         if (!emit || !twin || self == nullptr) return;
         Deferral::Pending &pending = deferral.pending[self];
+        if (s.produced_any) pending.leaves_pending = true;
         if (!pending.exit_seen) {
             pending.synced_on_every_path = s.saw_sync;
             pending.exit_seen = true;
@@ -1532,7 +1562,14 @@ private:
             s.add_produced_read(p);
             added = true;
         }
-        if (added || !synced) s.any = true;
+        // A twin whose syncs are placed here and that leaves none of its
+        // launches pending at any exit adds nothing to wait for, also when
+        // an exit that launched nothing ran no GpuSync.
+        if (added || (!synced
+                && (!pending.known || pending.leaves_pending))) {
+            s.any = true;
+            s.produced_any = true;
+        }
         if (wait_written) {
             sync(s, emit, out, loc);
         } else if (wait_read) {
@@ -1542,6 +1579,7 @@ private:
 
     void call_twin(ASR::SubroutineCall_t &x, ASR::Function_t *t, State &s,
             bool emit, Vec<ASR::stmt_t*> *out) {
+        if (emit) accounted.insert(&x.base.base);
         call_twin(x.m_args, x.n_args, x.m_dt, x.base.base.loc, t, s, emit,
             out, [&]() {
                 if (emit) out->push_back(al, &x.base);
@@ -2195,8 +2233,12 @@ private:
                 }
             }
         }
-        if (emit) out->push_back(al, &x.base);
+        if (emit) {
+            out->push_back(al, &x.base);
+            accounted.insert(&x.base.base);
+        }
         s.any = true;
+        s.produced_any = true;
         for (const Path &p : writes) s.add_produced_written(p);
         for (const Path &p : reads) s.add_produced_read(p);
         if (x.m_stop_status != nullptr) s.add_stop(&x);
@@ -2555,6 +2597,7 @@ private:
                             call->m_dt)) {
                         redirect_symbol(call->m_name, call->base.base.loc, t);
                         call->m_original_name = nullptr;
+                        if (emit) accounted.insert(&call->base.base);
                         before(expression_accesses(a->m_target, routine,
                             pointers, outside, &summaries), s, emit, out,
                             loc, true);
