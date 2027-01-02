@@ -1,7 +1,10 @@
 program coarrays_35
     implicit none
 
+    ! Works with any number of images. Image 1 reads from image 2, or from
+    ! itself when there is only one image.
     integer, allocatable :: x[:,:,:]
+    integer :: src
 
     if (allocated(x)) error stop
 
@@ -18,8 +21,9 @@ program coarrays_35
     sync all
 
     if (this_image() == 1) then
-        print *, x[12,21,1]
-        if (x[12,21,1] /= 2) error stop
+        src = min(2, num_images())
+        print *, x[10 + src,21,1]
+        if (x[10 + src,21,1] /= src) error stop
     end if
 
     deallocate(x)

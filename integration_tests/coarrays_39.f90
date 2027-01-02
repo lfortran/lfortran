@@ -10,15 +10,15 @@ program coarrays_39
     logical, allocatable :: la[:]      ! allocatable scalar coarray, corank 1
     integer, allocatable :: la2(:)[:,:]! allocatable coarray, corank 2
 
-    integer :: n
+    integer :: n, m
     integer, parameter :: k4 = kind(0)
     integer, parameter :: k8 = selected_int_kind(15)
 
+    ! Works with any number of images: n is the extent of a lone `*`
+    ! codimension, and m = ceil(n/2) that of a `*` following a codimension of
+    ! extent 2.
     n = num_images()
-    if (n /= 6) then
-        print *, 'This test assumes num_images() == 6; got', n
-        error stop
-    end if
+    m = (n + 1) / 2
 
     !======================================================
     ! 1. COARRAY argument: scalar coarray, corank 1
@@ -27,7 +27,7 @@ program coarrays_39
         print *, 'FAIL 1a: size(coshape(s)) =', size(coshape(s))
         error stop
     end if
-    if (any(coshape(s) /= [6])) then      ! extent = ceil(6/1) = 6
+    if (any(coshape(s) /= [n])) then
         print *, 'FAIL 1b: coshape(s) =', coshape(s)
         error stop
     end if
@@ -37,7 +37,7 @@ program coarrays_39
     !    (coshape must ignore the normal array shape, size(v1)=5,
     !     and report only the codimension extents)
     !======================================================
-    if (any(coshape(v1) /= [6])) then
+    if (any(coshape(v1) /= [n])) then
         print *, 'FAIL 2: coshape(v1) =', coshape(v1)
         error stop
     end if
@@ -45,7 +45,7 @@ program coarrays_39
     !======================================================
     ! 3. COARRAY argument: corank 2, explicit + assumed-size codim
     !======================================================
-    if (any(coshape(v2) /= [2, 3])) then   ! ceil(6/2) = 3
+    if (any(coshape(v2) /= [2, m])) then
         print *, 'FAIL 3: coshape(v2) =', coshape(v2)
         error stop
     end if
@@ -53,7 +53,7 @@ program coarrays_39
     !======================================================
     ! 4. COARRAY argument: corank 3
     !======================================================
-    if (any(coshape(v3) /= [2, 1, 3])) then  ! ceil(6/(2*1)) = 3
+    if (any(coshape(v3) /= [2, 1, m])) then
         print *, 'FAIL 4: coshape(v3) =', coshape(v3)
         error stop
     end if
@@ -74,14 +74,14 @@ program coarrays_39
     !    (must be allocated before coshape is well-defined)
     !======================================================
     allocate(la[*])
-    if (any(coshape(la) /= [6])) then
+    if (any(coshape(la) /= [n])) then
         print *, 'FAIL 6a: coshape(la) =', coshape(la)
         error stop
     end if
     deallocate(la)
 
     allocate(la2(3)[2,*])
-    if (any(coshape(la2) /= [2, 3])) then   ! ceil(6/2)=3
+    if (any(coshape(la2) /= [2, m])) then
         print *, 'FAIL 6b: coshape(la2) =', coshape(la2)
         error stop
     end if
@@ -105,7 +105,7 @@ program coarrays_39
         error stop
     end if
     ! values must be unaffected by kind choice
-    if (any(coshape(v3, kind=k8) /= [2, 1, 3])) then
+    if (any(coshape(v3, kind=k8) /= [2, 1, m])) then
         print *, 'FAIL 8b: coshape(v3,kind=k8) =', coshape(v3, kind=k8)
         error stop
     end if

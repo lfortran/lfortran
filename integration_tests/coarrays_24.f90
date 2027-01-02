@@ -1,9 +1,11 @@
-! run with 2 images
+! Works with any number of images.
 program coarrays_24
     integer :: a(3)[*] = 2
-    if (this_image() == 2) then
-        if (a(1)[2] /= 2) error stop
-        if (a(2)[2] /= 2) error stop
-        if (a(3)[2] /= 2) error stop
+    integer :: n
+    n = num_images()
+    if (this_image() == n) then
+        if (a(1)[n] /= 2) error stop
+        if (a(2)[n] /= 2) error stop
+        if (a(3)[n] /= 2) error stop
     end if
 end program coarrays_24
