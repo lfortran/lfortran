@@ -7967,3 +7967,9 @@ subroutine cc1_transfer_empty_mold(n, x)
     print *, size(transfer([1, 2], e, 2))  ! {Error} array mold of `transfer` must not have a storage size of zero when the source has a storage size greater than zero
     print *, size(transfer(e, e)), size(transfer(x, e))
 end subroutine cc1_transfer_empty_mold
+
+! A data variable is not a procedure, also when the call uses keyword arguments.
+subroutine cc1_call_variable_keyword_arg()
+    integer :: i
+    call i(a=1)  ! {Error} Cannot call 'i' as a procedure; it is a variable. Use --implicit-interface to enable implicit procedure interfaces.
+end subroutine cc1_call_variable_keyword_arg

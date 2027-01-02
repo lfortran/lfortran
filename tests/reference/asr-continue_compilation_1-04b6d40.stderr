@@ -9540,6 +9540,12 @@ semantic error: array mold of `transfer` must not have a storage size of zero wh
 7967 |     print *, size(transfer([1, 2], e, 2))  ! {Error} array mold of `transfer` must not have a storage size of zero when the source has a storage size greater than zero
      |                                    ^ 
 
+semantic error: Cannot call 'i' as a procedure; it is a variable. Use --implicit-interface to enable implicit procedure interfaces.
+    --> tests/errors/continue_compilation_1.f90:7974:5
+     |
+7974 |     call i(a=1)  ! {Error} Cannot call 'i' as a procedure; it is a variable. Use --implicit-interface to enable implicit procedure interfaces.
+     |     ^^^^^^^^^^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
