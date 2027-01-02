@@ -18,7 +18,12 @@ device:
 
 * a real kind wider than the widest floating point type of the device
   (`real(8)` on Metal, `real(10)` and `real(16)` everywhere);
-* an input/output statement, internal-file I/O included (every device).
+* an input/output statement, internal-file I/O included (every device);
+* a procedure that calls itself through another procedure, such as two
+  procedures that call each other (every device): the device code declares
+  each device function once, after the ones it calls, and the procedures of
+  such a cycle have no such order. A procedure that calls itself directly is
+  offloaded like any other.
 
 `stop` and `error stop` are not on the list: every device runs them (see
 gpu_offload_stop.h).
@@ -41,6 +46,7 @@ enum class GpuUnsupportedKind {
     None,
     RealWidth,
     InputOutput,
+    Recursion,
 };
 
 struct GpuUnsupportedConstruct {
@@ -50,7 +56,8 @@ struct GpuUnsupportedConstruct {
     // For RealWidth: the real type the device has no type for.
     ASR::ttype_t *type = nullptr;
     // For RealWidth: the variable or component the type belongs to, when the
-    // construct is one; empty for any other expression.
+    // construct is one; empty for any other expression. For Recursion: the
+    // procedure that calls itself through `routine`.
     std::string name;
     // For RealWidth: the component of `name` that has the type, when a
     // derived-type value is used or declared as a whole.
@@ -58,7 +65,8 @@ struct GpuUnsupportedConstruct {
     // For RealWidth: whether `loc` is a declaration rather than a use.
     bool declaration = false;
     // The procedure the construct is in, when the loop reaches it through a
-    // call; empty for the loop itself.
+    // call; empty for the loop itself. For Recursion: the procedure whose
+    // call of `name` closes the cycle, at `loc`.
     std::string routine;
     // Whether that procedure was read from a module file, so that `loc` is
     // in a file this compilation cannot show.
