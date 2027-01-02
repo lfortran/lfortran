@@ -51,7 +51,6 @@ call __module_4_prif_prif_event_query(c_loc(foo(2)%evts(3)), __event_query_count
 c = int(__event_query_count1, kind=4)
 stat2 = int(__event_query_stat, kind=2)
 call __module_4_prif_prif_initial_team_index(__cac_c8s__coarray_handle, [int(2, kind=8)], __caf_image2)
-call __module_4_prif_prif_get(__caf_image2, __cac_c8s__coarray_handle, 0_8, c_loc(__caf_buffer), 8_8)
 call __module_4_prif_prif_event_query(c_loc(ev), __caf_buffer)
 call __module_4_prif_prif_put(__caf_image2, __cac_c8s__coarray_handle, 0_8, c_loc(__caf_buffer), 8_8)
 call __module_4_prif_prif_stop(.false.)
@@ -164,20 +163,6 @@ interface
         integer(4), intent(out), optional :: stat
         integer(8), intent(in), optional :: until_count
     end subroutine __module_4_prif_prif_event_wait
-end interface
-
-interface
-    subroutine __module_4_prif_prif_get(image_num, coarray_handle, offset, current_image_buffer, size_in_bytes, stat,&
-         errmsg, errmsg_alloc)
-        type(prif_coarray_handle), intent(in) :: coarray_handle
-        type(c_ptr), intent(in) :: current_image_buffer
-        character(len=*, kind=1), intent(inout), optional :: errmsg
-        character(len=:, kind=1), allocatable, intent(inout), optional :: errmsg_alloc
-        integer(4), intent(in) :: image_num
-        integer(8), intent(in) :: offset
-        integer(8), intent(in) :: size_in_bytes
-        integer(4), intent(out), optional :: stat
-    end subroutine __module_4_prif_prif_get
 end interface
 
 interface

@@ -4213,16 +4213,23 @@ class PRIFInterface {
         // The coindexed object `x` where the statement may define it, as an
         // input item or an actual argument whose dummy is not INTENT(IN): it
         // is read into a temporary by statements added to `before`, and the
-        // temporary is written back by statements added to `after`.
+        // temporary is written back by statements added to `after`. If
+        // `needs_old_value` is false, the temporary is only given the default
+        // initialization of its type instead of being read.
         ASR::expr_t* lower_coindexed_update(ASR::CoarrayRef_t *x, SymbolTable *scope,
-                Vec<ASR::stmt_t*> &before, Vec<ASR::stmt_t*> &after) {
+                Vec<ASR::stmt_t*> &before, Vec<ASR::stmt_t*> &after,
+                bool needs_old_value) {
             const Location &loc = x->base.base.loc;
             RemoteRef r = analyze_coindexed(loc, x->m_var, scope, before);
             r.stat = x->m_stat;
             ASR::expr_t *img = emit_image_num(loc, r.handle, x->m_coindices,
                 x->n_coindices, scope, before, x->m_team);
             ASR::expr_t *buffer = make_transfer_buffer(loc, r, scope, before);
-            before.push_back(al, make_transfer_call(loc, false, r, img, buffer));
+            if (needs_old_value) {
+                before.push_back(al, make_transfer_call(loc, false, r, img, buffer));
+            } else if (ASRUtils::is_struct(*r.elem_type)) {
+                default_initialize_entity(al, buffer, scope, before);
+            }
             ASRUtils::ExprStmtDuplicator dup(al);
             RemoteRef w = r;
             w.handle = dup.duplicate_expr(r.handle);
@@ -4400,6 +4407,12 @@ class PRIFInterface {
                     ASR::down_cast<ASR::Variable_t>(s)->m_type_declaration);
             }
             return ASR::is_a<ASR::Function_t>(*s) ? ASR::down_cast<ASR::Function_t>(s) : nullptr;
+        }
+
+        // The number of arguments of `fn` without the hidden handles.
+        size_t n_declared_args(ASR::Function_t *fn) const {
+            auto it = hidden_handle_args.find(fn);
+            return fn->n_args - (it == hidden_handle_args.end() ? 0 : it->second.size());
         }
 
         // The arguments of a call of `callee`, with the handles of the actual
@@ -5585,6 +5598,80 @@ class CoarrayPrifReplacer : public ASR::BaseExprReplacer<CoarrayPrifReplacer> {
         // The coindexed objects that the statement being lowered may define.
         std::map<ASR::CoarrayRef_t*, WriteBack> defined_refs;
 
+        // Those of `defined_refs` whose old value is not needed: the whole
+        // object is associated with an INTENT(OUT) dummy.
+        std::set<ASR::CoarrayRef_t*> overwritten_refs;
+
+        static bool is_numeric_or_logical(ASR::ttype_t *t) {
+            t = ASRUtils::extract_type(t);
+            return ASR::is_a<ASR::Integer_t>(*t) || ASR::is_a<ASR::Real_t>(*t) ||
+                ASR::is_a<ASR::Complex_t>(*t) || ASR::is_a<ASR::Logical_t>(*t);
+        }
+
+        // Whether the objects of the derived type `s` hold only numbers and
+        // logicals, in place, and are not finalized: nothing looks at the old
+        // value of an INTENT(OUT) dummy of this type on entry (a finalizer or
+        // the deallocation of a component would).
+        static bool is_plain_struct(ASR::symbol_t *s) {
+            s = ASRUtils::symbol_get_past_external(s);
+            if (s == nullptr || !ASR::is_a<ASR::Struct_t>(*s)) return false;
+            ASR::Struct_t *st = ASR::down_cast<ASR::Struct_t>(s);
+            if (st->n_member_functions > 0) return false;
+            if (st->m_parent && !is_plain_struct(st->m_parent)) return false;
+            for (size_t i = 0; i < st->n_members; i++) {
+                ASR::symbol_t *m = st->m_symtab->get_symbol(st->m_members[i]);
+                if (m == nullptr || !ASR::is_a<ASR::Variable_t>(*m)) return false;
+                ASR::Variable_t *v = ASR::down_cast<ASR::Variable_t>(m);
+                if (ASRUtils::is_allocatable(v->m_type) || ASRUtils::is_pointer(v->m_type)) {
+                    return false;
+                }
+                if (ASRUtils::is_array(v->m_type) &&
+                        !ASRUtils::is_fixed_size_array(v->m_type)) return false;
+                if (is_numeric_or_logical(v->m_type)) continue;
+                if (ASRUtils::is_class_type(ASRUtils::extract_type(v->m_type)) ||
+                        !is_plain_struct(v->m_type_declaration)) return false;
+            }
+            return true;
+        }
+
+        // Whether an INTENT(OUT) dummy of type `dummy` is associated with all
+        // of the coindexed actual argument `actual`, and the old value is not
+        // used on entry, so that nothing of it is needed.
+        static bool covers_actual(ASR::ttype_t *dummy, ASR::CoarrayRef_t *actual) {
+            // An explicit-shape or assumed-size dummy array may be associated
+            // with only the first elements. (A scalar dummy is associated
+            // with every element of an array by an elemental call.)
+            if (ASRUtils::is_array(dummy)) {
+                if (!ASRUtils::is_array(actual->m_type) ||
+                        ASRUtils::extract_physical_type(dummy)
+                            != ASR::array_physical_typeType::DescriptorArray) {
+                    return false;
+                }
+                ASR::dimension_t *dims = nullptr;
+                int rank = ASRUtils::extract_dimensions_from_ttype(dummy, dims);
+                for (int i = 0; i < rank; i++) {
+                    if (dims[i].m_length) return false;
+                }
+            }
+            // All the elements are covered; is all of each of them?
+            ASR::ttype_t *a = ASRUtils::extract_type(actual->m_type);
+            if (is_numeric_or_logical(a)) return true;
+            if (ASR::is_a<ASR::String_t>(*a)) {
+                // The dummy may be shorter than the actual argument.
+                ASR::ttype_t *d = ASRUtils::extract_type(dummy);
+                if (!ASR::is_a<ASR::String_t>(*d)) return false;
+                ASR::String_t *ds = ASR::down_cast<ASR::String_t>(d);
+                if (ds->m_len_kind == ASR::string_length_kindType::AssumedLength) return true;
+                ASR::String_t *as = ASR::down_cast<ASR::String_t>(a);
+                int64_t d_len = 0, a_len = 0;
+                return ds->m_len && as->m_len &&
+                    ASRUtils::extract_value(ds->m_len, d_len) &&
+                    ASRUtils::extract_value(as->m_len, a_len) && d_len == a_len;
+            }
+            return ASR::is_a<ASR::StructType_t>(*a) && !ASRUtils::is_class_type(a) &&
+                is_plain_struct(ASRUtils::get_struct_sym_from_struct_expr(actual->m_var));
+        }
+
         // Records the coindexed objects among the actual arguments `args`
         // of a call of `callee` that the procedure may define: those whose
         // dummy is neither INTENT(IN) nor VALUE, or all of them when the
@@ -5605,6 +5692,13 @@ class CoarrayPrifReplacer : public ASR::BaseExprReplacer<CoarrayPrifReplacer> {
                         if (dv->m_intent == ASR::intentType::In || dv->m_value_attr) continue;
                         explicit_intent = dv->m_intent == ASR::intentType::Out ||
                             dv->m_intent == ASR::intentType::InOut;
+                        // With fewer actual arguments than dummies, their
+                        // positions may differ (a passed object is left out).
+                        if (dv->m_intent == ASR::intentType::Out &&
+                                n_args == prif.n_declared_args(fn) &&
+                                covers_actual(dv->m_type, ASR::down_cast<ASR::CoarrayRef_t>(e))) {
+                            overwritten_refs.insert(ASR::down_cast<ASR::CoarrayRef_t>(e));
+                        }
                     }
                 }
                 defined_refs[ASR::down_cast<ASR::CoarrayRef_t>(e)] = !is_function
@@ -5656,6 +5750,9 @@ class CoarrayPrifReplacer : public ASR::BaseExprReplacer<CoarrayPrifReplacer> {
             std::vector<ASR::CoarrayRef_t*> refs = defined_args_of(x);
             if (refs.empty() || pending == nullptr || short_circuit_operands > 0 ||
                     !is_movable_result(x->m_type)) {
+                // The reference may not be evaluated, and then the old value
+                // is what is written back.
+                for (ASR::CoarrayRef_t *r : refs) overwritten_refs.erase(r);
                 if (post != nullptr && short_circuit_operands == 0) {
                     // In a statement with no nested body, writing back after
                     // the statement is as good.
@@ -5725,7 +5822,7 @@ class CoarrayPrifReplacer : public ASR::BaseExprReplacer<CoarrayPrifReplacer> {
                 if (defined->second == WriteBack::AfterStatement &&
                         pending != nullptr && post != nullptr) {
                     *current_expr = prif.lower_coindexed_update(x, current_scope,
-                        *pending, *post);
+                        *pending, *post, overwritten_refs.count(x) == 0);
                     return;
                 }
                 if (defined->second != WriteBack::AfterCallIfMovable) {
@@ -6847,8 +6944,12 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
             for (size_t i = 0; i < x.n_args; i++) {
                 if (x.m_args[i] && ASR::is_a<ASR::CoarrayRef_t>(*x.m_args[i]) &&
                         !ASRUtils::IntrinsicImpureSubroutineRegistry::is_intent_in_argument(x, i)) {
-                    replacer.defined_refs[ASR::down_cast<ASR::CoarrayRef_t>(x.m_args[i])] =
-                        CoarrayPrifReplacer::WriteBack::AfterStatement;
+                    ASR::CoarrayRef_t *ref = ASR::down_cast<ASR::CoarrayRef_t>(x.m_args[i]);
+                    replacer.defined_refs[ref] = CoarrayPrifReplacer::WriteBack::AfterStatement;
+                    if (ASRUtils::IntrinsicImpureSubroutineRegistry::is_overwritten_argument(x, i) &&
+                            CoarrayPrifReplacer::is_numeric_or_logical(ref->m_type)) {
+                        replacer.overwritten_refs.insert(ref);
+                    }
                 }
             }
             ASR::CallReplacerOnExpressionsVisitor<CoarrayPrifVisitor>::visit_IntrinsicImpureSubroutine(x);
