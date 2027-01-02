@@ -3,7 +3,7 @@
 Normal Types : Integers, Floats, Complex, Compound-Types (C Structs)
 
 These are arrays of types that doesn't require further care beyond allocating the consecutive memory,
-No special handling required, No additional information maintainted.
+No special handling required, No additional information maintained.
 
 ### Example #1  : (DescriptorArray (integer 4))
 `{ i32*, i32, %dimension_descriptor*, i1, i32 }`
@@ -35,9 +35,9 @@ store it into array's class `underlying_struct*`.
 
 `descriptorString => {i8*, i64}`
 
-**Allocation:** We just allocate single **descriptorString** once the array variable (llvm SSA) is initiated and just insert there to hold the string acutal memory and length later.
+**Allocation:** We just allocate single **descriptorString** once the array variable (llvm SSA) is initiated and just insert there to hold the string actual memory and length later.
 If length is fixed we set it once variable initiated, otherwise we just set length on allocation.
-Once allocation happens, We allocate consectuive memory for the strings (array_size * length), and
+Once allocation happens, We allocate consecutive memory for the strings (array_size * length), and
 insert it into array's descriptorString `i8*` + Set length.
 
 **Fetching An Element:** Fetch the string by indexing on array's-descriptorString-1st-member, and create a string view (SSA) to hold the string along with the length.
