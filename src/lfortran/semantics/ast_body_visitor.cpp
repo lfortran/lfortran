@@ -9615,6 +9615,7 @@ public:
                         nullptr, nullptr, ASR::storage_typeType::Default, target_type, type_decl,
                         ASR::abiType::Source, ASR::accessType::Public, ASR::presenceType::Required, false));
                     current_scope->add_symbol(assoc_name, assoc_sym);
+                    select_rank_associate_names.insert(assoc_sym);
                     ASR::expr_t* assoc_var = ASRUtils::EXPR(ASR::make_Var_t(al, x.base.base.loc, assoc_sym));
                     ASR::expr_t* cast_expr = nullptr;
                     if (ASRUtils::is_class_type(variable_type) && rank == 0) {
@@ -14889,6 +14890,7 @@ public:
         }
         check_passed_object_definable(final_sym, v_expr);
         ASRUtils::insert_self_arg(al, final_sym, call_args, n_call_args, v_expr);
+        check_call_allocatable_pointer_polymorphism(final_sym, call_args, n_call_args);
         tmp = ASRUtils::make_SubroutineCall_t_util(al, x.base.base.loc,
                 final_sym, original_sym, call_args, n_call_args, v_expr, &cast_stmt, compiler_options.implicit_argument_casting, current_scope, current_function_dependencies);
         if (component_procedure != nullptr) {

@@ -9540,6 +9540,54 @@ semantic error: array mold of `transfer` must not have a storage size of zero wh
 7967 |     print *, size(transfer([1, 2], e, 2))  ! {Error} array mold of `transfer` must not have a storage size of zero when the source has a storage size greater than zero
      |                                    ^ 
 
+semantic error: the actual argument for pointer dummy argument `w` of type `class(papm_s)` must be polymorphic, but it is `type(papm_s)`
+    --> tests/errors/continue_compilation_1.f90:8021:25
+     |
+8021 |     call papm_class_ptr(tp)  ! {Error} the actual argument for pointer dummy argument `w` of type `class(papm_s)` must be polymorphic, but it is `type(papm_s)`
+     |                         ^^ 
+
+semantic error: the actual argument for pointer dummy argument `w` of type `type(papm_s)` must not be polymorphic, but it is `class(papm_s)`
+    --> tests/errors/continue_compilation_1.f90:8022:24
+     |
+8022 |     call papm_type_ptr(cp)  ! {Error} the actual argument for pointer dummy argument `w` of type `type(papm_s)` must not be polymorphic, but it is `class(papm_s)`
+     |                        ^^ 
+
+semantic error: the actual argument for allocatable dummy argument `w` of type `class(papm_s)` must be polymorphic, but it is `type(papm_s)`
+    --> tests/errors/continue_compilation_1.f90:8023:27
+     |
+8023 |     call papm_class_alloc(ta)  ! {Error} the actual argument for allocatable dummy argument `w` of type `class(papm_s)` must be polymorphic, but it is `type(papm_s)`
+     |                           ^^ 
+
+semantic error: the actual argument for allocatable dummy argument `w` of type `type(papm_s)` must not be polymorphic, but it is `class(papm_s)`
+    --> tests/errors/continue_compilation_1.f90:8024:26
+     |
+8024 |     call papm_type_alloc(ca)  ! {Error} the actual argument for allocatable dummy argument `w` of type `type(papm_s)` must not be polymorphic, but it is `class(papm_s)`
+     |                          ^^ 
+
+semantic error: the actual argument for pointer dummy argument `w` of type `class(papm_s)` must have the same declared type, but it is `class(papm_t)`
+    --> tests/errors/continue_compilation_1.f90:8025:25
+     |
+8025 |     call papm_class_ptr(ctp)  ! {Error} the actual argument for pointer dummy argument `w` of type `class(papm_s)` must have the same declared type, but it is `class(papm_t)`
+     |                         ^^^ 
+
+semantic error: the actual argument for pointer dummy argument `w` of type `class(*)` must be polymorphic, but it is `type(papm_s)`
+    --> tests/errors/continue_compilation_1.f90:8026:24
+     |
+8026 |     call papm_star_ptr(tp)  ! {Error} the actual argument for pointer dummy argument `w` of type `class(*)` must be polymorphic, but it is `type(papm_s)`
+     |                        ^^ 
+
+semantic error: the actual argument for allocatable dummy argument `w` of type `class(papm_s)` must be polymorphic, but it is `type(papm_s)`
+    --> tests/errors/continue_compilation_1.f90:8027:28
+     |
+8027 |     k = papm_class_alloc_f(ta)  ! {Error} the actual argument for allocatable dummy argument `w` of type `class(papm_s)` must be polymorphic, but it is `type(papm_s)`
+     |                            ^^ 
+
+semantic error: the actual argument for pointer dummy argument `w` of type `class(papm_s)` must be polymorphic, but it is `type(papm_s)`
+    --> tests/errors/continue_compilation_1.f90:8028:22
+     |
+8028 |     k = y%papm_bound(tp)  ! {Error} the actual argument for pointer dummy argument `w` of type `class(papm_s)` must be polymorphic, but it is `type(papm_s)`
+     |                      ^^ 
+
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
      |
