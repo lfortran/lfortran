@@ -1645,6 +1645,13 @@ RUN(NAME global_init_11 LABELS gfortran llvm EXTRAFILES global_init_11_m2.f90 gl
 RUN(NAME global_init_12 LABELS gfortran llvm EXTRAFILES global_init_12_s.f90 global_init_12_m.f90 EXTRA_ARGS --separate-compilation --all-mangling --mangle-underscore)
 RUN(NAME global_init_13 LABELS gfortran llvm EXTRAFILES global_init_13_m2.f90 EXTRA_ARGS --separate-compilation)
 RUN(NAME global_init_14 LABELS gfortran llvm)
+RUN(NAME global_init_20 LABELS gfortran llvm EXTRAFILES global_init_20_m.f90 global_init_20_t.f90 EXTRA_ARGS --separate-compilation) # initial targets in a module that is linked last
+RUN(NAME global_init_22 LABELS gfortran llvm EXTRAFILES global_init_22_m.f90)
+if (LFORTRAN_BACKEND STREQUAL "llvm")
+    # Only this file: the program is compiled in the selected mode.
+    set_source_files_properties(global_init_22_m.f90 PROPERTIES
+        COMPILE_OPTIONS "--separate-compilation")
+endif()
 RUN(NAME pointer_01 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME pointer_02 LABELS gfortran llvm llvm_wasm llvm_wasm_emcc fortran)
 RUN(NAME pointer_03 LABELS gfortran llvm fortran)
