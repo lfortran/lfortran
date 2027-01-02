@@ -620,8 +620,8 @@ static bool read_item_needs_sequential(ASR::expr_t* item,
 
 // A formatted READ normally evaluates every target address before reading, so
 // when a later item's subscript or implied-DO bound depends on a value read by
-// an earlier item in the same statement, we stream items through a formatted
-// read session instead.
+// an earlier item in the same statement, the runtime is given the items one by
+// one instead.
 static bool formatted_read_needs_sequential_items(ASR::expr_t** values,
         size_t n_values) {
     std::set<ASR::symbol_t*> earlier;
@@ -32726,7 +32726,28 @@ public:
         }
     }
 
-    void emit_formatted_read_session_item(ASR::expr_t* item, llvm::Value* session,
+    // The address of the item `item` of a formatted READ. For an allocatable
+    // or pointer scalar, it is the address of its target. A string is given by
+    // its descriptor.
+    llvm::Value* get_formatted_read_address(ASR::expr_t* item) {
+        int64_t ptr_loads_copy = ptr_loads;
+        ptr_loads = 0;
+        bool is_assignment_target_copy = is_assignment_target;
+        is_assignment_target = true;
+        this->visit_expr(*item);
+        is_assignment_target = is_assignment_target_copy;
+        ptr_loads = ptr_loads_copy;
+        ASR::ttype_t* type = ASRUtils::expr_type(item);
+        ASR::ttype_t* val_type = ASRUtils::type_get_past_allocatable_pointer(type);
+        if (ASRUtils::is_allocatable_or_pointer(type) && !ASRUtils::is_array(type)
+                && !ASR::is_a<ASR::String_t>(*val_type)) {
+            return llvm_utils->CreateLoad2(llvm_utils->get_type_from_ttype_t_util(
+                item, val_type, module.get())->getPointerTo(), tmp);
+        }
+        return tmp;
+    }
+
+    void emit_formatted_read_item(ASR::expr_t* item, llvm::Value* state,
             llvm::Value* iostat_ptr, llvm::BasicBlock* stop_bb) {
         auto check_stop = [&]() {
             if (!stop_bb || !iostat_ptr) return;
@@ -32765,7 +32786,7 @@ public:
                     builder->CreateICmpSLE(cur, end), builder->CreateICmpSGE(cur, end));
             }, [&]() {
                 for (size_t j = 0; j < idl->n_values; j++) {
-                    emit_formatted_read_session_item(idl->m_values[j], session,
+                    emit_formatted_read_item(idl->m_values[j], state,
                         iostat_ptr, stop_bb);
                 }
                 builder->CreateStore(builder->CreateAdd(
@@ -32778,68 +32799,23 @@ public:
         ASR::ttype_t* val_type = ASRUtils::type_get_past_array(
             ASRUtils::type_get_past_allocatable_pointer(expr_type_full));
 
-        int64_t ptr_loads_copy = ptr_loads;
-        ptr_loads = 0;
-        bool is_assignment_target_copy = is_assignment_target;
-        is_assignment_target = true;
-        this->visit_expr(*item);
-        is_assignment_target = is_assignment_target_copy;
-        llvm::Value* var_ptr = tmp;
-        ptr_loads = ptr_loads_copy;
+        llvm::Value* var_ptr = get_formatted_read_address(item);
 
-        if (ASR::is_a<ASR::Var_t>(*item) &&
-            ASR::is_a<ASR::Pointer_t>(*ASRUtils::type_get_past_array(expr_type_full)) &&
-            !ASRUtils::is_array(expr_type_full) &&
-            !ASR::is_a<ASR::String_t>(*val_type)) {
-            llvm::Type* llvm_val_type = llvm_utils->get_type_from_ttype_t_util(
-                item, val_type, module.get());
-            var_ptr = llvm_utils->CreateLoad2(llvm_val_type->getPointerTo(), var_ptr);
-        }
-
+        // The items are given as in the call that reads all of them
+        std::vector<llvm::Value*> args = {state, nullptr};
+        int64_t n_args = 1;
         if (ASRUtils::is_array(expr_type_full)) {
-            std::vector<llvm::Value*> desc;
-            push_input_array_args(item, val_type, var_ptr, desc);
-            LCOMPILERS_ASSERT(desc.size() >= 7);
-            llvm::Value* elem_len = llvm::ConstantInt::get(llvm_utils->i64, 0);
-            llvm::Value* char_kind = llvm::ConstantInt::get(llvm_utils->i32, 1);
-            if (desc.size() > 7) {
-                elem_len = desc[7];
-                if (elem_len->getType() != llvm_utils->i64) {
-                    elem_len = builder->CreateIntCast(elem_len, llvm_utils->i64, true);
-                }
-            }
-            if (desc.size() > 8) {
-                char_kind = desc[8];
-                if (char_kind->getType() != llvm_utils->i32) {
-                    char_kind = builder->CreateIntCast(char_kind, llvm_utils->i32, false);
-                }
-            }
-            llvm::Function* fn = LLVM::get_or_declare_function(*module,
-                "_lfortran_formatted_read_session_array", llvm_utils->void_type,
-                {character_type, llvm_utils->i32, character_type,
-                 llvm_utils->i32, llvm_utils->i32,
-                 llvm_utils->i32->getPointerTo(), llvm_utils->i32->getPointerTo(),
-                 llvm_utils->i64, llvm_utils->i32});
-            builder->CreateCall(fn, {session, desc[1], desc[2], desc[3],
-                desc[4], desc[5], desc[6], elem_len, char_kind});
-            check_stop();
-            return;
+            push_input_array_args(item, val_type, var_ptr, args);
+        } else {
+            n_args = get_formatted_read_arg_count(val_type);
+            add_formatted_read_arg(args, item, val_type, var_ptr);
         }
-
-        llvm::Function* scalar_fn = LLVM::get_or_declare_function(*module,
-            "_lfortran_formatted_read_session_scalar", llvm_utils->void_type,
-            {character_type, llvm_utils->i32, character_type,
-             llvm_utils->i64, llvm_utils->i32});
-        for (const FormattedReadScalar &t :
-                get_formatted_read_scalars(item, expr_type_full, var_ptr)) {
-            llvm::Value* ptr = t.len ? llvm_utils->CreateLoad2(character_type, t.ptr)
-                : builder->CreateBitCast(t.ptr, character_type);
-            llvm::Value* len = t.len ? t.len : llvm::ConstantInt::get(llvm_utils->i64, 0);
-            builder->CreateCall(scalar_fn, {session,
-                llvm::ConstantInt::get(llvm_utils->i32, t.type_code), ptr, len,
-                llvm::ConstantInt::get(llvm_utils->i32, t.len ? t.char_kind : 1)});
-            check_stop();
-        }
+        args[1] = llvm::ConstantInt::get(llvm_utils->i32, n_args);
+        llvm::Function* fn = LLVM::get_or_declare_function(*module,
+            "_lfortran_formatted_read_items", llvm_utils->void_type,
+            {character_type, llvm_utils->i32}, true);
+        builder->CreateCall(fn, args);
+        check_stop();
     }
 
     void emit_formatted_read_sequential(const ASR::FileRead_t &x, ASR::expr_t** values,
@@ -32888,7 +32864,7 @@ public:
         });
         llvm::Function* begin_fn = LLVM::get_or_declare_function(*module,
             begin_name, character_type, begin_types);
-        llvm::Value* session = builder->CreateCall(begin_fn, begin_args);
+        llvm::Value* state = builder->CreateCall(begin_fn, begin_args);
 
         llvm::Value* iostat_ptr = llvm::isa<llvm::ConstantPointerNull>(iostat) ? nullptr : iostat;
         llvm::BasicBlock* stop_bb = iostat_ptr
@@ -32903,7 +32879,7 @@ public:
         }
 
         for (size_t i = 0; i < n_values; i++) {
-            emit_formatted_read_session_item(values[i], session, iostat_ptr, stop_bb);
+            emit_formatted_read_item(values[i], state, iostat_ptr, stop_bb);
         }
 
         if (stop_bb) {
@@ -32912,7 +32888,7 @@ public:
 
         llvm::Function* end_fn = LLVM::get_or_declare_function(*module,
             "_lfortran_formatted_read_end", llvm_utils->void_type, {character_type});
-        builder->CreateCall(end_fn, {session});
+        builder->CreateCall(end_fn, {state});
     }
 
     // Lowers an implied-do loop of a formatted READ to a loop nest that
@@ -32954,22 +32930,16 @@ public:
                         ASR::down_cast<ASR::ImpliedDoLoop_t>(item), list);
                     continue;
                 }
-                int64_t ptr_loads_copy = ptr_loads;
-                ptr_loads = 0;
-                bool is_assignment_target_copy = is_assignment_target;
-                is_assignment_target = true;
-                this->visit_expr(*item);
-                is_assignment_target = is_assignment_target_copy;
-                ptr_loads = ptr_loads_copy;
+                llvm::Value* item_ptr = get_formatted_read_address(item);
                 ASR::ttype_t* item_type = ASRUtils::expr_type(item);
+                ASR::ttype_t* val_type = ASRUtils::type_get_past_array(
+                    ASRUtils::type_get_past_allocatable_pointer(item_type));
                 if (ASRUtils::is_array(item_type)) {
                     // One scalar target per element, in the same order as a
                     // descriptor array read. The record is then finished by
                     // the single formatted read of this list.
-                    ASR::ttype_t* val_type = ASRUtils::type_get_past_array(
-                        ASRUtils::type_get_past_allocatable_pointer(item_type));
                     std::vector<llvm::Value*> desc;
-                    push_input_array_args(item, val_type, tmp, desc);
+                    push_input_array_args(item, val_type, item_ptr, desc);
                     LCOMPILERS_ASSERT(desc.size() >= 7);
                     llvm::Value* elem_len = llvm::ConstantInt::get(llvm_utils->i64, 0);
                     llvm::Value* char_kind = llvm::ConstantInt::get(llvm_utils->i32, 1);
@@ -32996,7 +32966,7 @@ public:
                     continue;
                 }
                 for (const FormattedReadScalar &t :
-                        get_formatted_read_scalars(item, item_type, tmp)) {
+                        get_formatted_read_scalars(item, val_type, item_ptr)) {
                     // The data pointer of a string may be a temporary: push
                     // the data itself
                     llvm::Value* ptr = t.len ? llvm_utils->CreateLoad2(character_type, t.ptr)
@@ -33035,8 +33005,8 @@ public:
 
         // One data transfer: the runtime reads the items, then positions the
         // file. When a later item's subscript or implied-DO bound depends on a
-        // value this statement itself reads, stream items through a formatted
-        // read session so each item is read before later subscripts/bounds are
+        // value this statement itself reads, the runtime is given the items one
+        // by one, so each item is read before later subscripts/bounds are
         // evaluated.
         if (formatted_read_needs_sequential_items(values, n_values)) {
             emit_formatted_read_sequential(x, values, n_values, unit_val,
@@ -33116,28 +33086,7 @@ public:
             ASR::ttype_t* val_type = ASRUtils::type_get_past_array(
                 ASRUtils::type_get_past_allocatable_pointer(expr_type_full));
 
-            int64_t ptr_loads_copy = ptr_loads;
-            ptr_loads = 0;
-            bool is_assignment_target_copy = is_assignment_target;
-            is_assignment_target = true;
-            this->visit_expr(*val_expr);
-            is_assignment_target = is_assignment_target_copy;
-            llvm::Value* var_ptr = tmp;
-            ptr_loads = ptr_loads_copy;
-
-            // For a scalar pointer Var (an equivalenced one, for example),
-            // var_ptr is a pointer to the pointer. Load it to get the actual
-            // data address. A pointer string is its own string descriptor,
-            // like a non-pointer string.
-            if (ASR::is_a<ASR::Var_t>(*val_expr) &&
-                ASR::is_a<ASR::Pointer_t>(*ASRUtils::type_get_past_array(expr_type_full)) &&
-                !ASRUtils::is_array(expr_type_full) &&
-                !ASR::is_a<ASR::String_t>(*val_type)) {
-                llvm::Type* llvm_val_type = llvm_utils->get_type_from_ttype_t_util(
-                    val_expr, val_type, module.get());
-                var_ptr = llvm_utils->CreateLoad2(llvm_val_type->getPointerTo(), var_ptr);
-            }
-
+            llvm::Value* var_ptr = get_formatted_read_address(val_expr);
             if (ASRUtils::is_array(expr_type_full)) {
                 push_input_array_args(val_expr, val_type, var_ptr, args);
             } else {
