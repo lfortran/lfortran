@@ -6736,6 +6736,113 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         x_m_args_vec.push_back(al, call_arg);
     }
 
+    // A polymorphic array passed to a non-polymorphic array dummy of its
+    // declared type, as in `call sub(cw)` with `class(t) :: cw(:)` and
+    // `type(t) :: x(:)`. Its dynamic type may be an extension of `t`, whose
+    // elements are farther apart than those of `t`, so only the `t` part of
+    // each element is copied into a temporary of the dummy's type.
+    bool is_class_array_for_type_array_dummy(ASR::expr_t* value,
+        ASR::Variable_t* dummy) {
+        if( value == nullptr || dummy == nullptr ) {
+            return false;
+        }
+        ASR::ttype_t* value_type = ASRUtils::expr_type(value);
+        ASR::ttype_t* dummy_type = dummy->m_type;
+        if( !ASRUtils::is_array(value_type) || !ASRUtils::is_array(dummy_type) ||
+            ASRUtils::is_allocatable(dummy_type) || ASRUtils::is_pointer(dummy_type) ) {
+            return false;
+        }
+        ASR::ttype_t* value_element_type = ASRUtils::extract_type(value_type);
+        ASR::ttype_t* dummy_element_type = ASRUtils::extract_type(dummy_type);
+        return ASR::is_a<ASR::StructType_t>(*value_element_type) &&
+            ASR::is_a<ASR::StructType_t>(*dummy_element_type) &&
+            ASRUtils::is_class_type(value_element_type) &&
+            !ASRUtils::is_unlimited_polymorphic_type(value) &&
+            !ASRUtils::is_class_type(dummy_element_type);
+    }
+
+    void copy_in_copy_out_class_array_argument(Vec<ASR::call_arg_t>& x_m_args_vec,
+        ASR::call_arg_t& arg, ASR::Variable_t* dummy, const std::string& name_hint) {
+        ASR::expr_t* value = ASRUtils::get_past_array_physical_cast(arg.m_value);
+        const Location& loc = value->base.loc;
+        ASR::ttype_t* temporary_type = ASRUtils::create_array_type_with_empty_dims(al,
+            ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(value)), dummy->m_type);
+        temporary_type = ASRUtils::TYPE(ASR::make_Allocatable_t(al, loc, temporary_type));
+        ASR::expr_t* array_var_temporary = create_temporary_variable_for_array(
+            al, loc, current_scope, name_hint, temporary_type, nullptr,
+            dummy->m_type_declaration);
+        ASRUtils::ASRBuilder b(al, loc);
+        // An actual that is absent or has no target or allocation makes an
+        // optional dummy absent. The temporary then stays unallocated.
+        std::vector<ASR::expr_t*> conditions;
+        if( dummy->m_presence == ASR::presenceType::Optional ) {
+            Vec<ASR::expr_t*> inquiry_args; inquiry_args.reserve(al, 1);
+            inquiry_args.push_back(al, value);
+            ASR::ttype_t* logical_type = ASRUtils::TYPE(ASR::make_Logical_t(al, loc, 4));
+            if( is_maybe_absent_actual_of_optional_dummy(value, dummy) ) {
+                conditions.push_back(ASRUtils::EXPR(ASR::make_IntrinsicElementalFunction_t(
+                    al, loc, static_cast<int64_t>(ASRUtils::IntrinsicElementalFunctions::Present),
+                    inquiry_args.p, inquiry_args.n, 0, logical_type, nullptr)));
+            }
+            if( ASRUtils::is_allocatable(ASRUtils::expr_type(value)) ) {
+                conditions.push_back(ASRUtils::EXPR(ASR::make_IntrinsicImpureFunction_t(
+                    al, loc, static_cast<int64_t>(ASRUtils::IntrinsicImpureFunctions::Allocated),
+                    inquiry_args.p, inquiry_args.n, 0, logical_type, nullptr)));
+            } else if( ASRUtils::is_pointer(ASRUtils::expr_type(value)) ) {
+                conditions.push_back(ASRUtils::EXPR(ASR::make_PointerAssociated_t(
+                    al, loc, value, nullptr, logical_type, nullptr)));
+            }
+        }
+        auto push_guarded = [&](Vec<ASR::stmt_t*>* body, std::vector<ASR::stmt_t*> stmts) {
+            for( auto it = conditions.rbegin(); it != conditions.rend(); ++it ) {
+                stmts = {b.If(*it, stmts, {})};
+            }
+            for( ASR::stmt_t* stmt: stmts ) {
+                body->push_back(al, stmt);
+            }
+        };
+        if( !conditions.empty() ) {
+            Vec<ASR::expr_t*> deallocate_args; deallocate_args.reserve(al, 1);
+            deallocate_args.push_back(al, array_var_temporary);
+            current_body->push_back(al, ASRUtils::STMT(ASR::make_ExplicitDeallocate_t(
+                al, loc, deallocate_args.p, deallocate_args.n, nullptr, nullptr)));
+        }
+        Vec<ASR::stmt_t*> copy_in; copy_in.reserve(al, 3);
+        insert_allocate_stmt_for_array(al, array_var_temporary, value, &copy_in);
+        copy_in.push_back(al, ASRUtils::STMT(make_Assignment_t_util(
+            al, loc, array_var_temporary, value, nullptr, exprs_with_target)));
+        push_guarded(current_body, std::vector<ASR::stmt_t*>(copy_in.p, copy_in.p + copy_in.n));
+        if( may_define_actual(dummy) ) {
+            // Copying back into the whole allocatable actual would, with
+            // reallocation on assignment, give it the dynamic type of the
+            // temporary. Its full section keeps the allocation and the
+            // dynamic type, and only the `t` part of each element is stored.
+            ASR::expr_t* copy_out_target = value;
+            if( ASRUtils::is_allocatable(ASRUtils::expr_type(value)) ) {
+                size_t n_dims = ASRUtils::extract_n_dims_from_ttype(ASRUtils::expr_type(value));
+                Vec<ASR::array_index_t> section_indices; section_indices.reserve(al, n_dims);
+                for( size_t i = 0; i < n_dims; i++ ) {
+                    ASR::array_index_t index;
+                    index.loc = loc;
+                    index.m_left = b.ArrayLBound(value, i + 1);
+                    index.m_right = b.ArrayUBound(value, i + 1);
+                    index.m_step = b.i32(1);
+                    section_indices.push_back(al, index);
+                }
+                ASR::ttype_t* section_type = ASRUtils::create_array_type_with_empty_dims(
+                    al, n_dims, ASRUtils::expr_type(value));
+                copy_out_target = ASRUtils::EXPR(ASR::make_ArraySection_t(al, loc, value,
+                    section_indices.p, section_indices.size(), section_type, nullptr));
+            }
+            push_guarded(body_after_curr_stmt, {ASRUtils::STMT(make_Assignment_t_util(
+                al, loc, copy_out_target, array_var_temporary, nullptr, exprs_with_target))});
+        }
+        ASR::call_arg_t call_arg;
+        call_arg.loc = loc;
+        call_arg.m_value = array_var_temporary;
+        x_m_args_vec.push_back(al, call_arg);
+    }
+
     // `is_call` tells whether the arguments are those of a procedure call,
     // whose callee may define them, rather than of a constructor.
     void traverse_call_args(Vec<ASR::call_arg_t>& x_m_args_vec, ASR::call_arg_t* x_m_args,
@@ -6806,6 +6913,13 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
                 call_arg.loc = call_arg.m_value->base.loc;
                 replaced_call_arg = true;
                 push_arg(call_arg);
+                continue;
+            }
+            if( is_call && buf_cast == nullptr && body_after_curr_stmt != nullptr &&
+                !inside_where &&
+                is_class_array_for_type_array_dummy(arg_item.m_value, dummy) ) {
+                copy_in_copy_out_class_array_argument(x_m_args_vec, arg_item, dummy, name_hint);
+                replaced_call_arg = true;
                 continue;
             }
             if (orig_args &&
