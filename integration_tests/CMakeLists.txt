@@ -610,6 +610,12 @@ RUN(NAME default_kind_options_01 LABELS gfortran llvm
 RUN(NAME default_kind_options_02 FILE default_kind_options_01 LABELS gfortran llvm
     EXTRA_ARGS -fdefault-integer-8 -fdefault-real-8 -fdefault-double-8
     GFORTRAN_ARGS -fdefault-integer-8 -fdefault-real-8 -fdefault-double-8)
+# Windows uses MSVC link.exe and Linux LLVM 7/8 uses GCC, neither of which
+# links LLVM bitcode objects.
+if (NOT WIN32 AND NOT "$ENV{LFORTRAN_LINKER}" STREQUAL "gcc")
+    RUN(NAME flto_01 LABELS gfortran llvm EXTRA_ARGS -flto GFORTRAN_ARGS -flto
+        EXTRAFILES flto_01_mod.f90)
+endif()
 RUN(NAME default_real_8_01 LABELS gfortran llvm
     EXTRA_ARGS --implicit-typing --default-real-kind=8
     GFORTRAN_ARGS -fdefault-real-8 -fdefault-double-8)

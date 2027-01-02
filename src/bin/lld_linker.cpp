@@ -24,6 +24,7 @@
 #include <llvm/Support/FileSystem.h>
 #include <llvm/Support/MemoryBuffer.h>
 #include <llvm/Support/Path.h>
+#include <llvm/Support/TargetSelect.h>
 #include <llvm/Support/raw_ostream.h>
 
 // Included at global scope so LLD_HAS_DRIVER declares ::lld::elf::link outside
@@ -1335,7 +1336,8 @@ int link_elf(
         const std::string &openmp_lib_dir, bool openmp,
         const std::string &triple,
         const std::string &linker_crt_arg,
-        const std::string &explicit_sysroot) {
+        const std::string &explicit_sysroot,
+        bool lto_o3) {
     // Clang, the previous default driver, links a normal executable as
     // non-PIE. A PIE link rejects objects compiled without -fPIC, which is
     // how C files beside the Fortran are usually built. --linker-arg=-pie still
@@ -1438,6 +1440,9 @@ int link_elf(
             args.add("-rpath-link");
             args.add(dir);
         }
+    }
+    if (lto_o3) {
+        args.add("--lto-O3");
     }
     // Mirror LLD's -L=/dir expansion for both archive and DSO probes.
     std::vector<std::string> dirs = link_opts.library_dirs;
@@ -1706,7 +1711,7 @@ int link_macho(
         bool static_executable, bool shared_executable, bool verbose,
         const std::vector<std::string> &extra_libs,
         const std::string &openmp_lib_dir, bool openmp,
-        const std::string &triple) {
+        const std::string &triple, bool lto_o3) {
     std::string sdk = find_macos_sdk();
     if (sdk.empty()) {
         std::cerr << "could not find the macOS SDK. Set SDKROOT or install "
@@ -1763,6 +1768,9 @@ int link_macho(
     }
     args.add("-rpath");
     args.add(runtime_library_dir);
+    if (lto_o3) {
+        args.add("--lto-O3");
+    }
     // The directories above (such as a discovered OpenMP directory or
     // /usr/local/lib) can hold another LFortran's runtime. Link this
     // compiler's own runtime by path so that a library search cannot pick
@@ -1832,7 +1840,14 @@ int link_with_lld(
         const std::string &openmp_lib_dir, bool openmp,
         const std::string &triple,
         const std::string &linker_crt,
-        const std::string &sysroot) {
+        const std::string &sysroot,
+        bool lto_o3) {
+    // Link-only invocations (e.g. `lfortran -flto a.o b.o -o prog`) do not
+    // construct an LLVMEvaluator, so initialize the native target before LLD
+    // runs LTO code generation on LLVM bitcode inputs.
+    llvm::InitializeNativeTarget();
+    llvm::InitializeNativeTargetAsmPrinter();
+    llvm::InitializeNativeTargetAsmParser();
 #ifdef __APPLE__
     if (!linker_crt.empty()) {
         std::cerr << "error: --linker-crt=" << linker_crt
@@ -1849,12 +1864,12 @@ int link_with_lld(
     return link_macho(inputs, extra_objects, outfile,
         runtime_library_dir, runtime_lib, static_executable,
         shared_executable, verbose, extra_libs, openmp_lib_dir, openmp,
-        triple);
+        triple, lto_o3);
 #else
     return link_elf(inputs, extra_objects, outfile,
         runtime_library_dir, runtime_lib, static_executable,
         shared_executable, verbose, extra_libs, openmp_lib_dir, openmp,
-        triple, linker_crt, sysroot);
+        triple, linker_crt, sysroot, lto_o3);
 #endif
 }
 

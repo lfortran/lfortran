@@ -11,10 +11,13 @@
 
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/ADT/STLExtras.h>
+#include <llvm/Analysis/ModuleSummaryAnalysis.h>
 #include <llvm/Analysis/ScalarEvolution.h>
 #include <llvm/Analysis/Passes.h>
+#include <llvm/Analysis/ProfileSummaryInfo.h>
 #include <llvm/Analysis/TargetTransformInfo.h>
 #include <llvm/Analysis/TargetLibraryInfo.h>
+#include <llvm/Bitcode/BitcodeWriter.h>
 #include <llvm/ExecutionEngine/ExecutionEngine.h>
 #include <llvm/ExecutionEngine/GenericValue.h>
 #include <llvm/ExecutionEngine/MCJIT.h>
@@ -51,6 +54,7 @@
 #include <llvm/Transforms/IPO.h>
 #include <llvm/Transforms/IPO/AlwaysInliner.h>
 #include <llvm/Transforms/Utils/ModuleUtils.h>
+#include <llvm/Transforms/Utils/NameAnonGlobals.h>
 #if LLVM_VERSION_MAJOR >= 9
 #include <llvm/Transforms/Instrumentation/AddressSanitizer.h>
 #include <llvm/Transforms/Instrumentation/ThreadSanitizer.h>
@@ -183,6 +187,15 @@ const llvm::Target *get_llvm_target(const std::string &triple)
         throw LCompilersException(error);
     }
     return target;
+}
+
+void set_module_target_triple(llvm::Module &module, const llvm::Triple &triple)
+{
+#if LLVM_VERSION_MAJOR >= 21
+    module.setTargetTriple(triple);
+#else
+    module.setTargetTriple(triple.str());
+#endif
 }
 
 bool is_host_target(const llvm::Triple &target)
@@ -892,6 +905,20 @@ bool macos_version_numbers(const llvm::Triple &triple, unsigned &major,
     micro = version.getSubminor() ? *version.getSubminor() : 0;
     return true;
 #else
+#if LLVM_VERSION_MAJOR < 12
+    if (triple.getOS() == llvm::Triple::Darwin) {
+        unsigned darwin_major = 0, darwin_minor = 0, darwin_micro = 0;
+        triple.getOSVersion(darwin_major, darwin_minor, darwin_micro);
+        if (darwin_major >= 20) {
+            // LLVM 11 and earlier predate macOS 11+ numbering and map
+            // darwin20+ to 10.(darwin-4).0; darwin20 is macOS 11.0.
+            major = darwin_major - 9;
+            minor = 0;
+            micro = 0;
+            return true;
+        }
+    }
+#endif
     return triple.getMacOSXVersion(major, minor, micro);
 #endif
 }
@@ -941,6 +968,7 @@ LLVMTargetConfig resolve_llvm_target_config(
         && !compiler_options.po.no_fast_math;
     config.code_model = compiler_options.code_model;
     config.relocation = compiler_options.relocation_model;
+    config.lto = compiler_options.lto;
     config.triple = compiler_options.target.empty()
         ? apply_macos_deployment_target(llvm::sys::getDefaultTargetTriple())
         : llvm::Triple::normalize(compiler_options.target);
@@ -1214,11 +1242,7 @@ void LLVMEvaluator::clear_interrupt() {
 
 void LLVMEvaluator::configure_module(llvm::Module &module) const
 {
-#if LLVM_VERSION_MAJOR >= 21
-    module.setTargetTriple(llvm::Triple(target_config.triple));
-#else
-    module.setTargetTriple(target_config.triple);
-#endif
+    set_module_target_triple(module, llvm::Triple(target_config.triple));
     module.setDataLayout(target_config.data_layout);
     target_config.apply_target_attributes(module);
 }
@@ -1508,10 +1532,57 @@ void LLVMEvaluator::save_object_file(llvm::Module &m, const std::string &filenam
     dest.flush();
 }
 
+void LLVMEvaluator::save_bitcode_file(llvm::Module &m, const std::string &filename) {
+    configure_module(m);
+    // Apple's ld64 rejects raw darwinXX.Y.Z triples in bitcode; normalize
+    // them to macosxMAJOR.MINOR.MICRO just as clang does.
+    llvm::Triple triple(target_config.triple);
+    if (triple.getOS() == llvm::Triple::Darwin) {
+        std::string ver = macos_platform_version(target_config.triple);
+        if (!ver.empty()) {
+            triple.setOSName("macosx" + ver);
+            set_module_target_triple(m, triple);
+        }
+    }
+    std::error_code EC;
+    llvm::raw_fd_ostream dest(filename, EC, llvm::sys::fs::OF_None);
+    if (EC) {
+        throw std::runtime_error("raw_fd_ostream failed");
+    }
+    if (target_config.lto == LtoMode::Thin) {
+        // ThinLTO uses source_filename to distinguish local symbols across
+        // modules and requires every global to have a name before building
+        // the module summary index (unnamed globals otherwise collide on a
+        // single GUID and crash ThinLTO linkers such as Apple ld64).
+        if (m.getSourceFileName().empty()
+                || m.getSourceFileName() == m.getModuleIdentifier()) {
+            m.setSourceFileName(filename);
+        }
+        llvm::ModuleAnalysisManager mam;
+        llvm::NameAnonGlobalPass().run(m, mam);
+        llvm::ProfileSummaryInfo psi(m);
+        llvm::ModuleSummaryIndex index = llvm::buildModuleSummaryIndex(
+            m,
+            [](const llvm::Function &) -> llvm::BlockFrequencyInfo * {
+                return nullptr;
+            },
+            &psi);
+        llvm::WriteBitcodeToFile(m, dest, /*ShouldPreserveUseListOrder=*/false,
+            &index, /*GenerateHash=*/true);
+    } else {
+        llvm::WriteBitcodeToFile(m, dest);
+    }
+    dest.flush();
+}
+
 void LLVMEvaluator::create_empty_object_file(const std::string &filename) {
     std::string source;
     std::unique_ptr<llvm::Module> module = parse_module(source);
-    save_object_file(*module, filename);
+    if (target_config.lto != LtoMode::None) {
+        save_bitcode_file(*module, filename);
+    } else {
+        save_object_file(*module, filename);
+    }
 }
 
 void LLVMEvaluator::create_asr_object_file(const std::string &filename,

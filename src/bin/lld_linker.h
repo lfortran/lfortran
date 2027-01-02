@@ -29,7 +29,8 @@ int link_with_lld(
         const std::string &openmp_lib_dir, bool openmp,
         const std::string &triple,
         const std::string &linker_crt = "",
-        const std::string &sysroot = "");
+        const std::string &sysroot = "",
+        bool lto_o3 = false);
 
 #else
 
