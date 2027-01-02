@@ -7967,3 +7967,17 @@ subroutine cc1_transfer_empty_mold(n, x)
     print *, size(transfer([1, 2], e, 2))  ! {Error} array mold of `transfer` must not have a storage size of zero when the source has a storage size greater than zero
     print *, size(transfer(e, e)), size(transfer(x, e))
 end subroutine cc1_transfer_empty_mold
+! A target in DATA for a pointer that LFortran cannot associate with it
+subroutine cc1_data_pointer_target()
+    integer, target, save :: cc1_row(3) = 1
+    integer, pointer :: cc1_array_ptr(:), cc1_scalar_ptr
+    data cc1_array_ptr /cc1_row/  ! {Error} a DATA statement can only give the array pointer 'cc1_array_ptr' the value null() so far
+    data cc1_scalar_ptr /cc1_row/  ! {Error} the target of the scalar pointer 'cc1_scalar_ptr' in a DATA statement must be a scalar
+end subroutine
+
+block data cc1_data_pointer_block
+    integer, target, save :: cc1_block_target = 1
+    integer, pointer :: cc1_block_ptr
+    common /cc1_pointer_common/ cc1_block_ptr
+    data cc1_block_ptr /cc1_block_target/  ! {Error} a DATA statement of a module or BLOCK DATA can only give the pointer 'cc1_block_ptr' in a common block the value null() so far
+end block data

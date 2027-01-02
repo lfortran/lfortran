@@ -7409,6 +7409,67 @@ public:
         }
     }
 
+    // The pointer that a DATA object names as a whole, or nullptr. A variable
+    // that EQUIVALENCE lowers to a pointer is not one.
+    ASR::Variable_t* data_pointer_variable(ASR::expr_t* object) {
+        if (!ASR::is_a<ASR::Var_t>(*object)) return nullptr;
+        ASR::Variable_t* v = ASRUtils::expr_to_variable_or_null(object);
+        return v && ASRUtils::is_pointer(v->m_type)
+            && equivalence_aliases.count(v) == 0 ? v : nullptr;
+    }
+
+    // Gives a pointer of a procedure, BLOCK or module its initial association
+    // `value`, null() or a target, as `=> value` in its declaration does: it
+    // is made once, not at each call. Returns false for any other object, and
+    // for null() in a module, where a pointer is disassociated without it.
+    bool set_data_pointer_value(ASR::expr_t* object, ASR::expr_t* value) {
+        ASR::Variable_t* v = data_pointer_variable(object);
+        if (!v || v->m_common_block != nullptr) return false;
+        ASR::symbol_t* owner = ASRUtils::get_asr_owner(&v->base);
+        bool is_target = ASRUtils::is_pointer_association_initializer(value);
+        if (is_target && owner && ASR::is_a<ASR::Module_t>(*owner)) {
+            set_data_initial_value(v, value);
+            return true;
+        }
+        if (v->m_intent != ASR::intentType::Local
+                || !is_data_saved_local_owner(owner)
+                || !(is_target || ASR::is_a<ASR::PointerNullConstant_t>(*value))) {
+            return false;
+        }
+        set_data_initial_value(v, value);
+        return data_object_has_initial_value(object);
+    }
+
+    // Reports the initial associations of a pointer that DATA cannot give.
+    void check_data_pointer_value(ASR::expr_t* object, ASR::expr_t* value,
+            const Location& loc) {
+        ASR::Variable_t* v = data_pointer_variable(object);
+        if (!v || ASR::is_a<ASR::PointerNullConstant_t>(*value)) return;
+        std::string name = "'" + std::string(v->m_name) + "'";
+        if (ASRUtils::is_array(v->m_type)) {
+            diag.semantic_error_label("a DATA statement can only give the array "
+                "pointer " + name + " the value null() so far",
+                {loc}, "not supported yet");
+            throw SemanticAbort();
+        }
+        if (ASRUtils::is_array(ASRUtils::expr_type(value))) {
+            diag.semantic_error_label("the target of the scalar pointer " + name
+                + " in a DATA statement must be a scalar", {loc}, "rank mismatch");
+            throw SemanticAbort();
+        }
+        // No statement of a module or BLOCK DATA is executed that could
+        // associate a pointer in a common block with its target.
+        ASR::symbol_t* owner = ASRUtils::get_asr_owner(&v->base);
+        if (v->m_common_block != nullptr && (in_block_data
+                || (owner && ASR::is_a<ASR::Module_t>(*owner)))
+                && ASRUtils::is_pointer_association_initializer(value)) {
+            diag.semantic_error_label("a DATA statement of a module or BLOCK "
+                "DATA can only give the pointer " + name + " in a common block "
+                "the value null() so far", {loc}, "not supported yet");
+            throw SemanticAbort();
+        }
+    }
+
     void handle_array_data_stmt(const AST::DataStmt_t &x, const DataValueList& values, ASR::ttype_t* obj_type, ASR::expr_t* object, size_t &curr_value) {
         ASR::ttype_t* array_ttype = ASRUtils::type_get_past_allocatable(
             ASRUtils::type_get_past_pointer(obj_type));
@@ -9418,6 +9479,7 @@ public:
         this->visit_data_stmt_value(*values.at(j++), obj_type);
         current_variable_type_ = temp_current_variable_type_;
         ASR::expr_t* value = ASRUtils::EXPR(tmp);
+        check_data_pointer_value(object, value, x.base.base.loc);
         // The parser ensures object is a TK_NAME
         // The `visit_expr` ensures it resolves as an expression
         // which must be a `Var_t` pointing to a `Variable_t`,
@@ -9566,7 +9628,8 @@ public:
                 ? ASRUtils::expr_to_variable_or_null(ASR::down_cast<ASR::ArrayItem_t>(object)->m_v)
                 : ASRUtils::expr_to_variable_or_null(object);
             push_data_runtime_stmts(target_var, {assign_stmt}, x.base.base.loc);
-        } else if (!is_common_null_pointer(object, expression_value)) {
+        } else if (!is_common_null_pointer(object, expression_value)
+                && !set_data_pointer_value(object, expression_value)) {
             ASR::stmt_t* assoc_stmt = ASRUtils::STMT(ASRUtils::make_Associate_t_util(al, x.base.base.loc, object, expression_value)); 
             current_body->push_back(al, assoc_stmt);
         }
@@ -9832,6 +9895,14 @@ public:
         }
     }
 
+    // Whether a DATA object takes one value for each of its elements. A whole
+    // pointer takes one value, its initial association, also when it is an
+    // array pointer.
+    bool is_data_array(ASR::expr_t* object) {
+        return ASRUtils::is_array(ASRUtils::expr_type(object))
+            && data_pointer_variable(object) == nullptr;
+    }
+
     void initialize_data_objects(const AST::DataStmt_t &x) {
         // The DataStmt is a statement, so it occurs in the BodyVisitor.
         // We add its contents into the symbol table here. This visitor
@@ -9891,7 +9962,7 @@ public:
                         break;
                     }
                     total_lhs_elements += section_bounds.size;
-                } else if (ASRUtils::is_array(obj_type)) {
+                } else if (is_data_array(object)) {
                     // Get array size from ASR
                     int64_t array_size = ASRUtils::get_fixed_size_of_array(obj_type);
                     if (array_size > 0) {
@@ -9934,7 +10005,7 @@ public:
                     ASR::expr_t* object = ASRUtils::EXPR(tmp);
                     ASR::ttype_t* obj_type = ASRUtils::expr_type(object);
                     size_t curr_value = 0;
-                    if (ASRUtils::is_array(obj_type)) { // it is an array
+                    if (is_data_array(object)) { // it is an array
                         handle_array_data_stmt(x, values, obj_type, object, curr_value);
                     } else if (ASR::is_a<ASR::ImpliedDoLoop_t>(*object)) {
                         /*
@@ -9960,7 +10031,7 @@ public:
                         this->visit_expr(*a->m_object[j]);
                         ASR::expr_t* object = ASRUtils::EXPR(tmp);
                         ASR::ttype_t* obj_type = ASRUtils::expr_type(object);
-                        if (ASRUtils::is_array(obj_type)) { // it is an array
+                        if (is_data_array(object)) { // it is an array
                             handle_array_data_stmt(x, values, obj_type, object, curr_value);
                         } else if (ASR::is_a<ASR::ImpliedDoLoop_t>(*object)) {
                             handle_implied_do_loop_data_stmt(x, values, object, curr_value);
@@ -9991,7 +10062,7 @@ public:
                     this->visit_expr(*a->m_object[i]);
                     ASR::expr_t* object = ASRUtils::EXPR(tmp);
                     ASR::ttype_t* obj_type = ASRUtils::expr_type(object);
-                    if (ASRUtils::is_array(obj_type)) {
+                    if (is_data_array(object)) {
                         handle_array_data_stmt(x, values, obj_type, object, j);
                     } else if (ASR::is_a<ASR::ImpliedDoLoop_t>(*object)) {
                         handle_implied_do_loop_data_stmt(x, values, object, j);

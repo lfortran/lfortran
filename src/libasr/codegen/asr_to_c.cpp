@@ -98,7 +98,8 @@ public:
                              bool is_simd_array,
                              bool inline_pointer_member = false,
                              const std::string &data_init = "",
-                             bool static_data = false) {
+                             bool static_data = false,
+                             bool is_static = false) {
         std::string indent(indentation_level*indentation_spaces, ' ');
         std::string type_name_copy = type_name;
         std::string original_type_name = type_name;
@@ -115,8 +116,9 @@ public:
             sub = type_name_without_ptr + " " + v_m_name;
         } else if( declare_value ) {
             std::string variable_name = std::string(v_m_name) + "_value";
-            sub = format_type_c("", type_name_without_ptr, variable_name, use_ref, dummy) + " = {0};\n";
-            sub += indent + format_type_c("", type_name, v_m_name, use_ref, dummy);
+            std::string storage = is_static ? "static " : "";
+            sub = storage + format_type_c("", type_name_without_ptr, variable_name, use_ref, dummy) + " = {0};\n";
+            sub += indent + storage + format_type_c("", type_name, v_m_name, use_ref, dummy);
             sub += " = &" + variable_name;
             if( !is_pointer ) {
                 sub += ";\n";
@@ -603,6 +605,13 @@ public:
             bool is_struct_member = ASR::is_a<ASR::Struct_t>(
                 *ASR::down_cast<ASR::symbol_t>(
                     v.m_parent_symtab->asr_owner));
+            // A saved pointer of a procedure, a block or a program keeps its
+            // association between calls. Zero storage is a disassociated
+            // pointer.
+            bool is_saved_local = use_static && !do_not_initialize &&
+                v.m_storage == ASR::storage_typeType::Save &&
+                v.m_intent == ASRUtils::intent_local &&
+                !is_struct_member && !ASRUtils::is_module_variable(v);
             ASR::ttype_t *t2 = ASR::down_cast<ASR::Pointer_t>(v_m_type)->m_type;
             t2 = ASRUtils::type_get_past_array(t2);
             if (ASRUtils::is_integer(*t2)) {
@@ -623,7 +632,8 @@ public:
                                         v.m_intent != ASRUtils::intent_out &&
                                         v.m_intent != ASRUtils::intent_unspecified &&
                                         !is_struct_member, is_fixed_size, true,
-                                        ASR::abiType::Source, false, is_struct_member);
+                                        ASR::abiType::Source, false, is_struct_member, "", false,
+                                        is_saved_local);
                 } else {
                     bool is_fixed_size = true;
                     std::string dims = convert_dims_c(n_dims, m_dims, v_m_type, is_fixed_size);
@@ -648,7 +658,8 @@ public:
                                         v.m_intent != ASRUtils::intent_unspecified &&
                                         !is_struct_member,
                                         is_fixed_size, true, ASR::abiType::Source, false,
-                                        is_struct_member);
+                                        is_struct_member, "", false,
+                                        is_saved_local);
                 } else {
                     bool is_fixed_size = true;
                     std::string dims = convert_dims_c(n_dims, m_dims, v_m_type, is_fixed_size);
@@ -686,7 +697,8 @@ public:
                                         v.m_intent != ASRUtils::intent_unspecified &&
                                         !is_struct_member,
                                         is_fixed_size, true, ASR::abiType::Source, is_simd_array,
-                                        is_struct_member);
+                                        is_struct_member, "", false,
+                                        is_saved_local);
                 } else {
                     bool is_fixed_size = true;
                     std::string dims = convert_dims_c(n_dims, m_dims, v_m_type, is_fixed_size);
@@ -708,8 +720,9 @@ public:
                                         v.m_intent != ASRUtils::intent_out &&
                                         v.m_intent != ASRUtils::intent_unspecified &&
                                         !is_struct_member,
-                                        is_fixed_size, false, ASR::abiType::Source, false,
-                                        is_struct_member);
+                                        is_fixed_size, is_saved_local, ASR::abiType::Source, false,
+                                        is_struct_member, "", false,
+                                        is_saved_local);
                  } else {
                     std::string ptr_char = "*";
                     if( !use_ptr_for_derived_type ) {
@@ -733,7 +746,8 @@ public:
                                         v.m_intent != ASRUtils::intent_unspecified &&
                                         !is_struct_member,
                                         is_fixed_size, true, ASR::abiType::Source, false,
-                                        is_struct_member);
+                                        is_struct_member, "", false,
+                                        is_saved_local);
                 } else {
                     sub = format_type_c("", "void**", v.m_name, false, false);
                 }
@@ -742,6 +756,15 @@ public:
                     + ASRUtils::type_to_str_python_symbol(t2, v.m_type_declaration)
                     + "' not supported", {v.base.base.loc}, "");
                 throw Abort();
+            }
+            if (!is_array && is_saved_local) {
+                sub = "static " + sub;
+            }
+            if (!is_array && !do_not_initialize && !is_struct_member &&
+                    v.m_intent == ASRUtils::intent_local &&
+                    v.m_symbolic_value &&
+                    ASR::is_a<ASR::PointerNullConstant_t>(*v.m_symbolic_value)) {
+                sub += " = NULL";
             }
             if (ASRUtils::is_static_pointer_association(v) && !do_not_initialize) {
                 // `p => tgt` in a declaration associates the pointer with the

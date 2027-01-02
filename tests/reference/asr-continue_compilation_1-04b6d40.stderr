@@ -2934,6 +2934,12 @@ semantic error: Passed object dummy argument f type does not match function argu
 7948 |         procedure, pass(f) :: go => cc1_pass_go  ! {Error} Passed object dummy argument f type does not match function argument
      |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
 
+semantic error: a DATA statement of a module or BLOCK DATA can only give the pointer 'cc1_block_ptr' in a common block the value null() so far
+    --> tests/errors/continue_compilation_1.f90:7982:5
+     |
+7982 |     data cc1_block_ptr /cc1_block_target/  ! {Error} a DATA statement of a module or BLOCK DATA can only give the pointer 'cc1_block_ptr' in a common block the value null() so far
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not supported yet
+
 semantic error: Restriction type mismatch with provided function argument
     --> tests/errors/continue_compilation_1.f90:1832:33
      |
@@ -9539,6 +9545,18 @@ semantic error: array mold of `transfer` must not have a storage size of zero wh
      |
 7967 |     print *, size(transfer([1, 2], e, 2))  ! {Error} array mold of `transfer` must not have a storage size of zero when the source has a storage size greater than zero
      |                                    ^ 
+
+semantic error: a DATA statement can only give the array pointer 'cc1_array_ptr' the value null() so far
+    --> tests/errors/continue_compilation_1.f90:7974:5
+     |
+7974 |     data cc1_array_ptr /cc1_row/  ! {Error} a DATA statement can only give the array pointer 'cc1_array_ptr' the value null() so far
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not supported yet
+
+semantic error: the target of the scalar pointer 'cc1_scalar_ptr' in a DATA statement must be a scalar
+    --> tests/errors/continue_compilation_1.f90:7975:5
+     |
+7975 |     data cc1_scalar_ptr /cc1_row/  ! {Error} the target of the scalar pointer 'cc1_scalar_ptr' in a DATA statement must be a scalar
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ rank mismatch
 
 semantic error: branch to label 20 enters a DO loop from outside it
     --> tests/errors/continue_compilation_1.f90:4024:9
