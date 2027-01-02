@@ -16720,3 +16720,85 @@ end module
     std::string ir_ptr = compile_ir(ptr_selector);
     CHECK(ir_ptr.find("_lfortran_malloc") != std::string::npos);
 }
+
+TEST_CASE("WHERE identical array section avoids temporary allocation") {
+    auto compile_ir = [](const std::string &source, bool realloc_lhs) {
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.po.realloc_lhs_arrays = realloc_lhs;
+        co.platform = LCompilers::get_platform();
+        LCompilers::FortranEvaluator e(co);
+        LCompilers::LocationManager lm;
+        {
+            LCompilers::LocationManager::FileLocations fl;
+            fl.in_filename = "input.f90";
+            lm.files.push_back(fl);
+            lm.file_ends.push_back(source.size());
+        }
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::diag::Diagnostics diagnostics;
+        auto llvm_res = e.get_llvm(source, lm, lpm, diagnostics);
+        REQUIRE(llvm_res.ok);
+        return llvm_res.result;
+    };
+
+    // Identical section on LHS and RHS inside WHERE must NOT allocate a temporary.
+    const std::string identical_section = R"(
+module where_identical_section_no_temp
+  implicit none
+contains
+  subroutine with_where(n, m, a, c, r)
+    integer, intent(in) :: n, m
+    real(8), intent(in) :: a, c(n,m)
+    real(8), intent(inout) :: r(n,m)
+    integer :: j
+    do j = 1, m
+      where (c(:,j) > 0) r(:,j) = r(:,j) + a*c(:,j)
+    end do
+  end subroutine
+end module
+)";
+    std::string ir_default = compile_ir(identical_section, false);
+    CHECK(ir_default.find("_lfortran_malloc") == std::string::npos);
+    CHECK(ir_default.find("_lfortran_arena_alloc") == std::string::npos);
+
+    std::string ir_realloc = compile_ir(identical_section, true);
+    CHECK(ir_realloc.find("_lfortran_malloc") == std::string::npos);
+    CHECK(ir_realloc.find("_lfortran_arena_alloc") == std::string::npos);
+
+    // Overlapping shifted section MUST still allocate a temporary.
+    const std::string shifted_section = R"(
+module where_shifted_section_temp
+  implicit none
+contains
+  subroutine shift_where(n, mask, r)
+    integer, intent(in) :: n
+    logical, intent(in) :: mask(n-1)
+    real(8), intent(inout) :: r(n)
+    where (mask) r(2:n) = r(1:n-1)
+  end subroutine
+end module
+)";
+    std::string ir_shifted = compile_ir(shifted_section, false);
+    CHECK(ir_shifted.find("_lfortran_malloc") != std::string::npos);
+
+    // Non-elemental reduction reading target on RHS MUST still allocate a temporary.
+    const std::string reduction_rhs = R"(
+module where_reduction_rhs_temp
+  implicit none
+contains
+  subroutine red_where(n, m, c, r)
+    integer, intent(in) :: n, m
+    real(8), intent(in) :: c(n,m)
+    real(8), intent(inout) :: r(n,m)
+    integer :: j
+    do j = 1, m
+      where (c(:,j) > 0) r(:,j) = r(:,j) + sum(r(:,j))
+    end do
+  end subroutine
+end module
+)";
+    std::string ir_red = compile_ir(reduction_rhs, false);
+    CHECK(ir_red.find("_lfortran_malloc") != std::string::npos);
+}

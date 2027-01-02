@@ -5581,6 +5581,11 @@ ASR::Variable_t* get_reevaluable_pointer_root(ASR::expr_t* x) {
         if( ASRUtils::is_array(ASRUtils::expr_type(member->m_v)) ) {
             return nullptr;
         }
+        bool is_ptr = false, is_target = false;
+        get_pointer_target_flags(x, is_ptr, is_target);
+        if( !is_ptr && !is_target ) {
+            return nullptr;
+        }
         return get_reevaluable_base_root(member->m_v);
     }
     return nullptr;
@@ -7382,6 +7387,12 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         if( inside_where && where_assignments_in_place != nullptr &&
                 where_assignments_in_place->count(&xx.base) > 0 ) {
             add_elementwise_operations(xx.m_value, operations_read_in_place);
+            if( lhs_array_var && x.m_overloaded == nullptr &&
+                    !x.m_move_allocation ) {
+                reads_target_only_in_place(al, xx.m_target, lhs_array_var,
+                    xx.m_value, target_operands_read_in_place,
+                    dummies_sharing_actual);
+            }
         }
         visit_expr(*xx.m_value);
         // Handle case where LHS is StructInstanceMember over an array
@@ -9967,7 +9978,8 @@ class ReplaceExprWithTemporary: public ASR::BaseExprReplacer<ReplaceExprWithTemp
         if( exprs_with_target.find(*current_expr) != exprs_with_target.end() ) {
             // For self-referential section assignments, aliasing RHS as a pointer can
             // violate Fortran assignment semantics for overlapping slices.
-            if (is_common_symbol_present_in_lhs_and_rhs(al, lhs_var, x->m_v, dummies_sharing_actual)) {
+            if (!(inside_where && reading_target_in_place) &&
+                is_common_symbol_present_in_lhs_and_rhs(al, lhs_var, x->m_v, dummies_sharing_actual)) {
                 *current_expr = create_and_allocate_temporary_variable_for_array(
                     *current_expr, "_array_section_", al, current_body,
                     current_scope, exprs_with_target);
@@ -11805,17 +11817,39 @@ private:
         return ASR::is_a<ASR::Var_t>(*expr);
     }
 
+    // Whether `x` designates the same elements as `target` and is read
+    // element by element in the WHERE loop: either a whole array designator
+    // or a non-vector-subscripted array section of elementwise type whose
+    // root is unaliased (and not shared via aliased dummy arguments).
+    bool is_same_elementwise_designator(ASR::expr_t* x,
+            ASR::expr_t* target) const {
+        if( !is_same_designator_as_target(x, target) ) {
+            return false;
+        }
+        if( is_whole_array_designator(x) ) {
+            return true;
+        }
+        if( ASR::is_a<ASR::ArraySection_t>(*x) &&
+                !ASRUtils::is_array_indexed_with_array_indices(
+                    ASR::down_cast<ASR::ArraySection_t>(x)) &&
+                ASRUtils::ElementwiseReduction::has_elementwise_element_type(x) ) {
+            ASR::symbol_t* component = nullptr;
+            ASR::symbol_t* root = get_unaliased_assignment_root(x, component);
+            return root != nullptr && dummies_sharing_actual.count(root) == 0;
+        }
+        return false;
+    }
+
     // Whether `expr`, evaluated for each element of a construct, may access
     // the storage of the array assignment target `target` other than at
     // the element being assigned. Only `target` itself, as a whole array
-    // designator read by elementwise operations, is accessed at that
-    // element.
-    static bool may_access_other_elements(ASR::expr_t* expr,
-            ASR::expr_t* target) {
+    // designator or identical array section read by elementwise operations,
+    // is accessed at that element.
+    bool may_access_other_elements(ASR::expr_t* expr,
+            ASR::expr_t* target) const {
         ASR::expr_t* x = get_past_defined_operation(
             ASRUtils::get_past_array_physical_cast(expr));
-        if( is_whole_array_designator(x) &&
-                is_same_designator_as_target(x, target) ) {
+        if( is_same_elementwise_designator(x, target) ) {
             return false;
         }
         if( ASRUtils::ElementwiseReduction::is_elemental_function_reference(x) &&
@@ -11861,7 +11895,7 @@ private:
     // operations of its value in the loop of the construct, rather than
     // before it. The value of an assignment to a vector subscript is
     // evaluated into a temporary before the construct.
-    static bool is_evaluated_in_place(const ASR::Assignment_t& x) {
+    bool is_evaluated_in_place(const ASR::Assignment_t& x) const {
         if( x.m_overloaded != nullptr || x.m_move_allocation ||
                 !ASRUtils::is_array(ASRUtils::expr_type(x.m_target)) ||
                 ASRUtils::is_simd_array(x.m_target) ||
@@ -11897,8 +11931,8 @@ private:
 
     // Whether `accesses` may access the storage of the array assignment
     // target `target` other than at the element being assigned.
-    static bool may_access_other_elements(const Accesses& accesses,
-            ASR::expr_t* target) {
+    bool may_access_other_elements(const Accesses& accesses,
+            ASR::expr_t* target) const {
         for( ASR::expr_t* expr: accesses.exprs ) {
             if( may_access_other_elements(expr, target) ) {
                 return true;
@@ -11917,8 +11951,8 @@ private:
     // that one of `earlier` assigns, or assign an element that one of
     // `earlier` accesses, other than the element of the same iteration:
     // the result would then depend on whether that iteration came before.
-    static bool accesses_conflict(const Accesses& earlier,
-            const Accesses& later) {
+    bool accesses_conflict(const Accesses& earlier,
+            const Accesses& later) const {
         for( ASR::expr_t* target: earlier.targets ) {
             if( may_access_other_elements(later, target) ) {
                 return true;
