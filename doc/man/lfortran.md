@@ -75,7 +75,7 @@ Boolean and warning flags accept `--no-<flag>` to negate. Run
 - `--default-integer-kind N`: Default integer kind: 4 or 8 (8 sets 64-bit idx)
 - `--default-real-kind N`: Default real kind: 4 or 8 (double stays 8)
 - `--descriptor-index-64`: Use 64-bit indices in array descriptors
-- `--coarray`: Enable Fortran coarrays
+- `--coarray`: Enable multi-image coarrays (needs PRIF/Caffeine)
 - `--coarray-lib-dir DIR`: Coarray runtime library directory (or 'none')
 
 ## Preprocessing Options
