@@ -379,6 +379,48 @@ public:
         }
     }
 
+    // A reference to an external procedure through its interface body in a used
+    // module. The object file of that module has no code for the interface, so
+    // it may be missing in the link and cannot be relied on to list the
+    // procedure.
+    void record_used_interface_ref(ASR::symbol_t *sym) {
+        if (sym == nullptr || !ASR::is_a<ASR::ExternalSymbol_t>(*sym)) return;
+        ASR::symbol_t *target = ASRUtils::symbol_get_past_external(sym);
+        if (target == nullptr || !ASR::is_a<ASR::Function_t>(*target)) return;
+        ASR::Function_t *f = ASR::down_cast<ASR::Function_t>(target);
+        ASR::FunctionType_t *ft = ASRUtils::get_FunctionType(f);
+        // The body of a separate module procedure is in a submodule
+        if (ft->m_deftype != ASR::deftypeType::Interface || ft->m_module) return;
+        // Only the label: another procedure may have the Fortran name
+        if (ft->m_abi == ASR::abiType::BindC && ft->m_bindc_name != nullptr
+                && ft->m_bindc_name[0] != '\0') {
+            needed_globals.insert(std::string(ft->m_bindc_name));
+        } else {
+            needed_globals.insert(to_lower(f->m_name));
+        }
+    }
+
+    void visit_SubroutineCall(const ASR::SubroutineCall_t &x) {
+        record_used_interface_ref(x.m_name);
+        ASR::BaseWalkVisitor<ManifestRefCollector>::visit_SubroutineCall(x);
+    }
+
+    void visit_FunctionCall(const ASR::FunctionCall_t &x) {
+        record_used_interface_ref(x.m_name);
+        ASR::BaseWalkVisitor<ManifestRefCollector>::visit_FunctionCall(x);
+    }
+
+    void visit_Var(const ASR::Var_t &x) {
+        record_used_interface_ref(x.m_v);
+        ASR::BaseWalkVisitor<ManifestRefCollector>::visit_Var(x);
+    }
+
+    void visit_StructMethodDeclaration(const ASR::StructMethodDeclaration_t &x) {
+        // The interface of a deferred binding is never called
+        if (!x.m_is_deferred) record_used_interface_ref(x.m_proc);
+        ASR::BaseWalkVisitor<ManifestRefCollector>::visit_StructMethodDeclaration(x);
+    }
+
     void visit_ExternalSymbol(const ASR::ExternalSymbol_t &x) {
         if (x.m_module_name != nullptr) {
             record_module_ref(std::string(x.m_module_name));
