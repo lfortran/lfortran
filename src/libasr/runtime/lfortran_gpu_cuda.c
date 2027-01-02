@@ -5,6 +5,38 @@
 #ifdef __GLIBC__
 #include <malloc.h>
 #endif
+#if (defined(__linux__) && defined(__GLIBC__)) \
+    || (defined(_WIN32) && defined(__GNUC__))
+#define LFORTRAN_GPU_HOST_TRACKING 1
+#ifdef _WIN32
+// The pages are protected with VirtualProtect and the faults are caught by a
+// vectored exception handler, the Windows counterparts of mprotect and a
+// SIGSEGV handler. The PROT_ values only name the access to grant.
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#define PROT_NONE 0
+#define PROT_READ 1
+#define PROT_WRITE 2
+#else
+#include <signal.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
+// The host is about to read or write [p, p + n) other than through a load or
+// store (fwrite() from it or read() into it): see "Host access tracking".
+static void track_host_write(const void *p, size_t n);
+static void track_host_read(const void *p, size_t n);
+#else
+// Unused without tracking (the entries are never tracked).
+#define PROT_NONE 0
+#define PROT_READ 1
+#define PROT_WRITE 2
+#endif
 
 // We implement the same C API as the Metal runtime
 // (lfortran_gpu_runtime.h), but using the CUDA runtime API: NVIDIA's own
@@ -132,6 +164,18 @@ typedef struct resident {
     int keep;
     // The wait period (n_waits) in which a launch last used the entry.
     uint64_t last_use;
+    // Host access tracking (copy model, LFORTRAN_GPU_TRACK, see
+    // "Host access tracking" below): TRACK_NONE, TRACK_READ (the device copy
+    // equals the host bytes; the pages [p0, p1) are read-only) or TRACK_LAZY
+    // (dirty, the device holds the newer bytes of [p0, p1), which are not
+    // accessible to the host; the edges are copied back).
+    volatile int track;
+    // A launch wrote the entry since the last sync.
+    int written;
+    char *p0, *p1;
+    // The bytes [host, p0) and [p1, host + size) as the device holds them.
+    unsigned char *edges;
+    size_t head, tail;
 } resident;
 
 // Ends the program with a message when `err` is an error.
@@ -353,6 +397,10 @@ extern "C"
 #endif
 int64_t lfortran_gpu_fill_managed(void *dst, int64_t length,
         lfortran_gpu_fill_t fill, void *context) {
+#ifdef LFORTRAN_GPU_HOST_TRACKING
+    // read() into protected pages fails (EFAULT) instead of faulting.
+    if (length > 0) track_host_write(dst, (size_t)length);
+#endif
     if (n_managed == 0 || length <= 0) return -1;
     stage_lock();
     int64_t result = -1, done = 0;
@@ -727,31 +775,486 @@ static int find_entry(void *host) {
     return -1;
 }
 
+/*
+Host access tracking (copy model; LFORTRAN_GPU_TRACK=1).
+
+In the copy model a wait makes every copy stale (the host may have changed
+any range) and a sync copies back everything the kernels wrote (the host may
+read any of it). For a program whose host touches little of what the kernels
+use -- the weights of a model, which the host writes once, and its state
+(KV cache, recurrent state), which the host never reads -- both are
+wasted: the whole working set crosses the bus at every wait.
+
+Tracking lets the MMU tell the runtime what the host touches, page by page,
+as the driver does for managed memory. For an entry of at least
+TRACK_MIN_BYTES, the whole pages inside its range, [p0, p1), are protected;
+the partial pages at its edges, [host, p0) and [p1, host + size), which may
+hold other data, are handled by copying (they are a few KiB at most):
+
+* TRACK_READ: the device copy equals the host bytes, and [p0, p1) is
+  read-only. A write by the host faults: the pages are made writable again
+  and the copy is stale (`fresh` = 0). The edges are compared with what the
+  device holds at the next wait. Otherwise the copy stays fresh across waits
+  (a read-only array is copied in once) and the entry is not forgotten.
+* TRACK_LAZY: a sync does not copy back [p0, p1) of a dirty entry, which
+  stays dirty, and makes it inaccessible; only its edges are copied back. An
+  access by the host faults, and the handler copies [p0, p1) back (on the
+  default stream, after the launches pending on it) and makes the entry
+  TRACK_READ, with the edges the host has since changed copied to the
+  device. Until then, launches use the device memory without a copy in.
+
+A sync that the runtime makes for itself (an overlap, an eviction, a free)
+copies everything back as before (sync_eager); only the GpuSync the compiler
+places (lfortran_gpu_sync) is lazy. Overlapping tracked ranges are not
+allowed: an entry whose pages overlap another tracked entry is not tracked.
+A freed allocation (the allocator hook) and a file read into an array (the
+fill hook) untrack what they cover first, since the kernel cannot write
+protected pages for read() (EFAULT, not a fault).
+*/
+enum { TRACK_NONE = 0, TRACK_READ = 1, TRACK_LAZY = 2 };
+static const size_t TRACK_MIN_BYTES = 256 * 1024;
+
+#ifdef LFORTRAN_GPU_HOST_TRACKING
+static int track_on = -1;
+static size_t track_page = 4096;
+// Handles a fault of the host at `a`: 1 when `a` is in a tracked range.
+static int track_handle_fault(char *a);
+
+#ifdef _WIN32
+static LONG CALLBACK track_exception(PEXCEPTION_POINTERS info) {
+    EXCEPTION_RECORD *r = info->ExceptionRecord;
+    // ExceptionInformation[1] is the address the access was to.
+    if (r->ExceptionCode == EXCEPTION_ACCESS_VIOLATION
+            && r->NumberParameters >= 2
+            && track_handle_fault((char *)r->ExceptionInformation[1])) {
+        return EXCEPTION_CONTINUE_EXECUTION;
+    }
+    // Not ours: the next handler, or the default action.
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+static int track_install(void) {
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    track_page = (size_t)si.dwPageSize;
+    // First in the chain, as a SIGSEGV handler runs before anything else.
+    return AddVectoredExceptionHandler(1, track_exception) != NULL;
+}
+
+static void track_protect(resident *e, int prot) {
+    DWORD access = prot == PROT_NONE ? PAGE_NOACCESS
+        : (prot & PROT_WRITE) ? PAGE_READWRITE : PAGE_READONLY;
+    DWORD previous;
+    if (!VirtualProtect(e->p0, (size_t)(e->p1 - e->p0), access, &previous)) {
+        fprintf(stderr, "lfortran_gpu: VirtualProtect failed (error %lu)\n",
+            (unsigned long)GetLastError());
+        abort();
+    }
+}
+#else
+static struct sigaction track_previous_segv;
+
+static void track_fault(int sig, siginfo_t *info, void *context) {
+    if (track_handle_fault((char *)info->si_addr)) return;
+    // Not ours: the previous handler, or the default action.
+    if (track_previous_segv.sa_flags & SA_SIGINFO) {
+        track_previous_segv.sa_sigaction(sig, info, context);
+    } else if (track_previous_segv.sa_handler != SIG_IGN
+            && track_previous_segv.sa_handler != SIG_DFL) {
+        track_previous_segv.sa_handler(sig);
+    } else {
+        signal(SIGSEGV, SIG_DFL);   // the access faults again and ends the program
+    }
+}
+
+static int track_install(void) {
+    long ps = sysconf(_SC_PAGESIZE);
+    if (ps <= 0 || ((size_t)ps & ((size_t)ps - 1)) != 0) return 0;
+    track_page = (size_t)ps;
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_sigaction = track_fault;
+    sa.sa_flags = SA_SIGINFO | SA_NODEFER;
+    sigemptyset(&sa.sa_mask);
+    return sigaction(SIGSEGV, &sa, &track_previous_segv) == 0;
+}
+
+static void track_protect(resident *e, int prot) {
+    if (mprotect(e->p0, (size_t)(e->p1 - e->p0), prot) != 0) {
+        perror("lfortran_gpu: mprotect");
+        abort();
+    }
+}
+#endif
+
+static int tracking(void) {
+    if (track_on < 0) {
+        const char *value = getenv("LFORTRAN_GPU_TRACK");
+        track_on = value && value[0] == '1' && !unified_memory;
+        if (track_on && !track_install()) track_on = 0;
+    }
+    return track_on;
+}
+
+// The live allocations of at least TRACK_MIN_BYTES the program made through
+// its allocator (the allocator hook): only their memory is tracked. Stack and
+// static storage is not: it is reused without a free the runtime sees, which
+// would leave stale protections behind (a local of the main program, still
+// protected while the process exits).
+enum { TRACK_MAX_ALLOCATIONS = 16384 };
+typedef struct track_allocation {
+    char *p;
+    size_t size;
+} track_allocation;
+static track_allocation track_allocations[TRACK_MAX_ALLOCATIONS];
+static int n_track_allocations = 0;
+
+#if defined(__GNUC__)
+static volatile int track_alloc_lock_word = 0;
+static void track_alloc_lock(void) {
+    while (__sync_lock_test_and_set(&track_alloc_lock_word, 1)) {}
+}
+static void track_alloc_unlock(void) {
+    __sync_lock_release(&track_alloc_lock_word);
+}
+#else
+static void track_alloc_lock(void) {}
+static void track_alloc_unlock(void) {}
+#endif
+
+static int track_wanted(void) {
+    static int wanted = -1;
+    if (wanted < 0) {
+        const char *value = getenv("LFORTRAN_GPU_TRACK");
+        wanted = value && value[0] == '1';
+    }
+    return wanted && !unified_memory;
+}
+
+static void track_record_allocation(void *p, size_t size) {
+    if (!p || size < TRACK_MIN_BYTES || !track_wanted()) return;
+    track_alloc_lock();
+    if (n_track_allocations < TRACK_MAX_ALLOCATIONS) {
+        track_allocations[n_track_allocations].p = (char *)p;
+        track_allocations[n_track_allocations].size = size;
+        n_track_allocations++;
+    }
+    track_alloc_unlock();
+}
+
+// Returns the recorded size of `p` without removing it (0 if not recorded).
+static size_t track_allocation_size(void *p) {
+    if (!p) return 0;
+    size_t size = 0;
+    track_alloc_lock();
+    for (int i = 0; i < n_track_allocations; i++) {
+        if (track_allocations[i].p == (char *)p) {
+            size = track_allocations[i].size;
+            break;
+        }
+    }
+    track_alloc_unlock();
+    return size;
+}
+
+// Forgets the recorded allocation at `p` and returns its size: 0 when `p` is
+// not recorded (too small, or allocated before tracking was asked for).
+static size_t track_drop_allocation(void *p) {
+    if (!p) return 0;
+    size_t size = 0;
+    track_alloc_lock();
+    for (int i = 0; i < n_track_allocations; i++) {
+        if (track_allocations[i].p == (char *)p) {
+            size = track_allocations[i].size;
+            track_allocations[i] = track_allocations[--n_track_allocations];
+            break;
+        }
+    }
+    track_alloc_unlock();
+    return size;
+}
+
+static int track_allocated(const void *host, size_t size) {
+    uintptr_t h = (uintptr_t)host;
+    int found = 0;
+    track_alloc_lock();
+    for (int i = 0; i < n_track_allocations; i++) {
+        const track_allocation *a = &track_allocations[i];
+        uintptr_t ap = (uintptr_t)a->p;
+        if (h >= ap && size <= a->size && h - ap <= a->size - size) {
+            found = 1;
+            break;
+        }
+    }
+    track_alloc_unlock();
+    return found;
+}
+
+// Sets p0, p1 and the edge sizes; 0 when the entry is too small to track, is
+// not inside an allocation of the program, or its pages overlap those of
+// another tracked entry.
+static int track_span(resident *e) {
+    if (!tracking() || e->in_place || e->size < TRACK_MIN_BYTES) return 0;
+    if (!track_allocated(e->host, e->size)) return 0;
+    uintptr_t lo = (uintptr_t)e->host, hi = lo + e->size;
+    uintptr_t p0 = (lo + track_page - 1) & ~(uintptr_t)(track_page - 1);
+    uintptr_t p1 = hi & ~(uintptr_t)(track_page - 1);
+    if (p1 <= p0 || p1 - p0 < TRACK_MIN_BYTES / 2) return 0;
+    for (int i = 0; i < n_entries; i++) {
+        resident *o = &entries[i];
+        if (o == e || !o->used || o->track == TRACK_NONE) continue;
+        if ((uintptr_t)o->p0 < p1 && p0 < (uintptr_t)o->p1) return 0;
+    }
+    size_t head = p0 - lo, tail = hi - p1;
+    if (!e->edges || e->head + e->tail < head + tail) {
+        free(e->edges);
+        e->edges = (unsigned char *)malloc(head + tail ? head + tail : 1);
+        if (!e->edges) return 0;
+    }
+    e->p0 = (char *)p0;
+    e->p1 = (char *)p1;
+    e->head = head;
+    e->tail = tail;
+    return 1;
+}
+
+static void edges_save(resident *e) {
+    memcpy(e->edges, e->host, e->head);
+    memcpy(e->edges + e->head, e->p1, e->tail);
+}
+
+static int edges_changed(resident *e) {
+    return memcmp(e->edges, e->host, e->head) != 0
+        || memcmp(e->edges + e->head, e->p1, e->tail) != 0;
+}
+
+// Copies the edges the host has changed to the device (the device held
+// `edges`), so that the device copy equals the host bytes again.
+static void edges_upload(resident *e) {
+    char *d = (char *)e->device;
+    if (memcmp(e->edges, e->host, e->head) != 0) {
+        replay_barrier();
+        check(cudaMemcpyAsync(d, e->host, e->head, cudaMemcpyHostToDevice, 0),
+            "cudaMemcpyAsync H2D");
+        device_busy = 1;
+    }
+    if (memcmp(e->edges + e->head, e->p1, e->tail) != 0) {
+        replay_barrier();
+        check(cudaMemcpyAsync(d + (e->p1 - (char *)e->host), e->p1, e->tail,
+            cudaMemcpyHostToDevice, 0), "cudaMemcpyAsync H2D");
+        device_busy = 1;
+    }
+    edges_save(e);
+}
+
+// Re-protects an entry whose span (p0, p1, head, tail, edges) is already set
+// as TRACK_READ, without calling track_span() or taking the allocation lock.
+static void track_read_reprotect(resident *e) {
+    edges_save(e);
+    track_protect(e, PROT_READ);
+    e->track = TRACK_READ;
+}
+
+// After a copy in: the device copy equals the host bytes.
+static void track_read(resident *e) {
+    if (e->track == TRACK_READ) return;
+    if (e->track == TRACK_NONE && !track_span(e)) return;
+    track_read_reprotect(e);
+}
+
+// The host may access the range freely again. A lazy entry's bytes are
+// copied back first when `copy_back`, and are dropped otherwise (the host is
+// freeing them).
+static void untrack(resident *e, int copy_back) {
+    if (e->track == TRACK_NONE) return;
+    track_protect(e, PROT_READ | PROT_WRITE);
+    if (e->track == TRACK_LAZY) {
+        if (copy_back) {
+            replay_barrier();
+            check(cudaMemcpy(e->p0, (char *)e->device
+                + (e->p0 - (char *)e->host), (size_t)(e->p1 - e->p0),
+                cudaMemcpyDeviceToHost), "cudaMemcpy D2H");
+            // The edges the host changed since the sync win.
+            edges_upload(e);
+            e->dirty = 0;
+            e->fresh = 1;
+        } else {
+            e->dirty = 0;
+            e->fresh = 0;
+        }
+    } else {
+        e->fresh = 0;
+    }
+    e->track = TRACK_NONE;
+}
+
+// Untracks every tracked entry but `except` whose range overlaps the range.
+static void untrack_overlapping(const void *host, size_t size,
+        resident *except, int copy_back) {
+    for (int i = 0; i < n_entries; i++) {
+        resident *e = &entries[i];
+        if (e == except || !e->used || e->track == TRACK_NONE) continue;
+        if (overlaps(e->host, e->size, host, size)) untrack(e, copy_back);
+    }
+}
+
+static int track_handle_fault(char *a) {
+    uintptr_t addr = (uintptr_t)a;
+    for (int i = 0; i < n_entries; i++) {
+        resident *e = &entries[i];
+        if (!e->used || e->track == TRACK_NONE
+                || addr < (uintptr_t)e->p0 || addr >= (uintptr_t)e->p1) {
+            continue;
+        }
+        if (e->track == TRACK_LAZY) {
+            // The host needs the bytes: copy them back and keep tracking
+            // writes (a write faults again, as TRACK_READ).
+            untrack(e, 1);
+            track_read_reprotect(e);
+        } else {
+            // A write: the device copy is stale.
+            untrack(e, 0);
+        }
+        return 1;
+    }
+    return 0;
+}
+
+static void track_host_write(const void *p, size_t n) {
+    if (track_on <= 0) return;
+    for (int i = 0; i < n_entries; i++) {
+        resident *e = &entries[i];
+        if (!e->used || e->track == TRACK_NONE) continue;
+        if (!overlaps(e->host, e->size, p, n)) continue;
+        untrack(e, 1);
+        e->fresh = 0;
+    }
+}
+
+static void track_host_read(const void *p, size_t n) {
+    if (track_on <= 0) return;
+    for (int i = 0; i < n_entries; i++) {
+        resident *e = &entries[i];
+        if (!e->used || e->track != TRACK_LAZY) continue;
+        if (!overlaps(e->host, e->size, p, n)) continue;
+        untrack(e, 1);
+        track_read_reprotect(e);
+    }
+}
+
+// Before realloc of `ptr`: copy back any dirty TRACK_LAZY data so the
+// reallocated buffer keeps the GPU-written bytes, without forgetting the
+// allocation record yet in case realloc fails.
+static void track_prepare_realloc(void *ptr) {
+    size_t size = track_allocation_size(ptr);
+    if (size == 0 || track_on <= 0) return;
+    for (int i = 0; i < n_entries; i++) {
+        resident *e = &entries[i];
+        if (e->used && overlaps(e->host, e->size, ptr, size)) {
+            untrack(e, 1);
+            e->fresh = 0;
+        }
+    }
+}
+
+// The allocator frees `ptr`: what launches left in it is dead.
+static void track_forget_allocation(void *ptr) {
+    // Called for every free: only a recorded (large) allocation has tracked
+    // entries.
+    if (!ptr) return;
+    size_t size = track_drop_allocation(ptr);
+    if (size == 0) return;
+    if (track_on <= 0) return;
+    for (int i = 0; i < n_entries; i++) {
+        resident *e = &entries[i];
+        if (e->used && overlaps(e->host, e->size, ptr, size)) {
+            untrack(e, 0);
+            e->dirty = 0;
+            e->fresh = 0;
+        }
+    }
+}
+#else
+static int tracking(void) { return 0; }
+static void track_read(resident *e) { (void)e; }
+static void untrack(resident *e, int copy_back) { (void)e; (void)copy_back; }
+static void untrack_overlapping(const void *host, size_t size,
+        resident *except, int copy_back) {
+    (void)host; (void)size; (void)except; (void)copy_back;
+}
+static int track_span(resident *e) { (void)e; return 0; }
+static void edges_save(resident *e) { (void)e; }
+static int edges_changed(resident *e) { (void)e; return 0; }
+static void edges_upload(resident *e) { (void)e; }
+static void track_protect(resident *e, int prot) { (void)e; (void)prot; }
+#endif
+
 static void remove_entry(int i) {
+    untrack(&entries[i], 0);
+    free(entries[i].edges);
     if (!entries[i].in_place) free_later(entries[i].device);
     memset(&entries[i], 0, sizeof(resident));
 }
 
 static void end_wait_period(void);
 
-static void sync_all(void) {
+// Waits for the device and makes the host bytes current. `lazy`: a dirty
+// entry that can be tracked stays on the device (TRACK_LAZY) instead.
+static void sync_mode(int lazy) {
     replay_barrier();
     n_syncs++;
     pending_in_place_reads = 0;
     device_synchronize();
     end_wait_period();
     for (int i = 0; i < n_entries; i++) {
-        if (!entries[i].used || !entries[i].dirty) continue;
-        if (!entries[i].in_place) {
-            check(cudaMemcpy(entries[i].host, entries[i].device,
-                entries[i].size, cudaMemcpyDeviceToHost), "cudaMemcpy D2H");
+        resident *e = &entries[i];
+        if (!e->used || !e->dirty) continue;
+        if (e->in_place) { e->dirty = 0; continue; }
+        if (lazy && tracking()
+                && (e->track == TRACK_LAZY || track_span(e))) {
+            // Nothing new since the last sync: the host has the edges.
+            if (e->track == TRACK_LAZY && !e->written) continue;
+            // The device wrote the edges: copy them back (they are not
+            // protected); the host may read them without a fault.
+            char *d = (char *)e->device;
+            if (e->head) check(cudaMemcpy(e->host, d, e->head,
+                cudaMemcpyDeviceToHost), "cudaMemcpy D2H");
+            if (e->tail) check(cudaMemcpy(e->p1, d + (e->p1 - (char *)e->host),
+                e->tail, cudaMemcpyDeviceToHost), "cudaMemcpy D2H");
+            edges_save(e);
+            if (e->track != TRACK_LAZY) track_protect(e, PROT_NONE);
+            e->track = TRACK_LAZY;
+            e->written = 0;
+            continue;   // stays dirty
         }
-        entries[i].dirty = 0;
+        if (e->track == TRACK_LAZY && !e->written) {
+            // The host may have modified the unprotected edge pages since the
+            // last sync. Preserve those edges by copying back only [p0, p1).
+            untrack_overlapping(e->host, e->size, e, 1);
+            untrack(e, 1);
+            e->fresh = 0;
+            continue;
+        }
+        e->written = 0;
+        // The device holds the newer bytes of the whole range (a launch that
+        // writes a lazy entry first gets the edges the host changed).
+        if (e->track != TRACK_NONE) {
+            track_protect(e, PROT_READ | PROT_WRITE);
+            e->track = TRACK_NONE;
+        }
+        untrack_overlapping(e->host, e->size, e, 1);
+        check(cudaMemcpy(e->host, e->device, e->size, cudaMemcpyDeviceToHost),
+            "cudaMemcpy D2H");
+        e->dirty = 0;
     }
     for (int i = 0; i < n_deferred; i++) {
         device_release(deferred_free[i]);
     }
     n_deferred = 0;
+}
+
+static void sync_all(void) {
+    sync_mode(0);
 }
 
 static int overlaps_dirty(void *host, size_t size) {
@@ -769,6 +1272,7 @@ static resident* entry_for(void *host, size_t size) {
     int i = find_entry(host);
     if (i >= 0 && entries[i].size != size) {
         if (entries[i].dirty) sync_all();
+        untrack(&entries[i], 0);
         entries[i].size = size;
         entries[i].fresh = 0;
     }
@@ -800,6 +1304,12 @@ static void end_wait_period(void) {
     for (int i = 0; i < n_entries; i++) {
         resident *e = &entries[i];
         if (!e->used) continue;
+        // A tracked copy stays fresh until the host writes its pages (a
+        // fault) or its edges (compared when a launch uses it next).
+        if (e->track != TRACK_NONE) {
+            e->keep = 0;
+            continue;
+        }
         if (!e->keep) e->fresh = 0;
         e->keep = 0;
         if (!e->dirty && e->last_use + 1 < n_waits) {
@@ -820,6 +1330,13 @@ static void* use_in_place(resident *e) {
     return e->device;
 }
 
+static void copy_in(void *device, const void *host, size_t size) {
+    replay_barrier();
+    check(cudaMemcpyAsync(device, host, size, cudaMemcpyHostToDevice, 0),
+        "cudaMemcpyAsync H2D");
+    device_busy = 1;
+}
+
 // `discard`: the kernel writes all of the range before it reads it, so the
 // host bytes are not copied in.
 static void* resident_for_write(void *host, size_t size, int discard) {
@@ -828,6 +1345,21 @@ static void* resident_for_write(void *host, size_t size, int discard) {
         e->dirty = 1;
         return use_in_place(e);
     }
+    untrack_overlapping(host, size, e, 1);
+    e->written = 1;
+    if (e->track == TRACK_LAZY) {
+        // Dirty: the device holds the range, but for the edges the host has
+        // changed since the sync.
+        if (edges_changed(e)) edges_upload(e);
+        return e->device;
+    }
+    if (e->track == TRACK_READ) {
+        // The device copy equals the host bytes (with the edges brought up to
+        // date); the kernel writes it, so the host bytes go stale.
+        if (e->fresh && edges_changed(e)) edges_upload(e);
+        track_protect(e, PROT_READ | PROT_WRITE);
+        e->track = TRACK_NONE;
+    }
     if (e->dirty) return e->device;
     if (!e->device || e->capacity < size) {
         free_later(e->device);
@@ -835,12 +1367,7 @@ static void* resident_for_write(void *host, size_t size, int discard) {
         e->capacity = size;
         e->fresh = 0;
     }
-    if (!discard && !e->fresh) {
-        replay_barrier();
-        check(cudaMemcpyAsync(e->device, host, size, cudaMemcpyHostToDevice,
-            0), "cudaMemcpyAsync H2D");
-        device_busy = 1;
-    }
+    if (!discard && !e->fresh) copy_in(e->device, host, size);
     e->dirty = 1;
     e->fresh = 0;
     return e->device;
@@ -857,12 +1384,15 @@ static void* kept_read(void *host, size_t size) {
         e->capacity = size;
         e->fresh = 0;
     }
+    if (e->track == TRACK_READ && e->fresh && edges_changed(e)) {
+        edges_upload(e);
+    }
     if (!e->fresh) {
-        replay_barrier();
-        check(cudaMemcpyAsync(e->device, host, size, cudaMemcpyHostToDevice,
-            0), "cudaMemcpyAsync H2D");
-        device_busy = 1;
+        copy_in(e->device, host, size);
         e->fresh = 1;
+        // From pageable memory the copy has taken the host bytes when it
+        // returns: from now on a host write makes the copy stale.
+        track_read(e);
     }
     return e->device;
 }
@@ -870,7 +1400,9 @@ static void* kept_read(void *host, size_t size) {
 static void* dirty_resident(void *host, size_t size) {
     int i = find_entry(host);
     if (i < 0 || !entries[i].dirty || entries[i].size != size) return NULL;
-    return entries[i].device;
+    resident *e = &entries[i];
+    if (e->track == TRACK_LAZY && edges_changed(e)) edges_upload(e);
+    return e->device;
 }
 
 // The memory argument `idx` of a kernel keeps for what it only reads, or
@@ -1179,10 +1711,17 @@ static void* managed_alloc(void *context, int64_t size) {
             (void)cudaFree(p);
         }
     }
-    return previous_allocator.alloc(context, size);
+    void *p = previous_allocator.alloc(context, size);
+#ifdef LFORTRAN_GPU_HOST_TRACKING
+    if (size > 0) track_record_allocation(p, (size_t)size);
+#endif
+    return p;
 }
 
 static void managed_dealloc(void *context, void *ptr) {
+#ifdef LFORTRAN_GPU_HOST_TRACKING
+    track_forget_allocation(ptr);
+#endif
     size_t block_size = managed_forget(ptr);
     if (block_size) {
         size_t unused = 0;
@@ -1215,7 +1754,19 @@ static void managed_dealloc(void *context, void *ptr) {
 
 static void* managed_realloc(void *context, void *ptr, int64_t size) {
     size_t old = managed_size(ptr);
-    if (!old) return previous_allocator.realloc_func(context, ptr, size);
+    if (!old) {
+#ifdef LFORTRAN_GPU_HOST_TRACKING
+        track_prepare_realloc(ptr);
+        void *p = previous_allocator.realloc_func(context, ptr, size);
+        if (p || size <= 0) {
+            track_drop_allocation(ptr);
+            if (p && size > 0) track_record_allocation(p, (size_t)size);
+        }
+        return p;
+#else
+        return previous_allocator.realloc_func(context, ptr, size);
+#endif
+    }
     void *p = managed_alloc(context, size);
     if (!p) return NULL;
     memcpy(p, ptr, old < (size_t)size ? old : (size_t)size);
@@ -1256,7 +1807,36 @@ void _lfortran_set_gpu_fill(int64_t (*function)(void *, int64_t,
     __attribute__((weak));
 #endif
 
+// With host access tracking the LFortran runtime tells the GPU runtime about
+// memory it is about to read a file into (track_host_write) or write to a file
+// from (track_host_read): a read() or write() syscall on a protected page fails
+// with EFAULT instead of faulting. As for the allocator, a unit test of this
+// file links no LFortran runtime.
+#if defined(LFORTRAN_GPU_HOST_TRACKING)
+#ifdef __cplusplus
+extern "C"
+#endif
+void _lfortran_set_gpu_host_write(void (*function)(const void *, size_t))
+    __attribute__((weak));
+#ifdef __cplusplus
+extern "C"
+#endif
+void _lfortran_set_gpu_host_read(void (*function)(const void *, size_t))
+    __attribute__((weak));
+static void install_host_io_hooks(void) {
+    if (_lfortran_set_gpu_host_write) {
+        _lfortran_set_gpu_host_write(track_host_write);
+    }
+    if (_lfortran_set_gpu_host_read) {
+        _lfortran_set_gpu_host_read(track_host_read);
+    }
+}
+#endif
+
 __attribute__((constructor)) static void install_managed_allocator(void) {
+#if defined(LFORTRAN_GPU_HOST_TRACKING)
+    install_host_io_hooks();
+#endif
     host_allocator *a = program_allocator();
     if (!a || a->alloc == managed_alloc) return;
 #if !defined(__APPLE__)
@@ -1315,6 +1895,12 @@ void lfortran_gpu_shutdown(lfortran_gpu_ctx* ctx) {
     // The reset frees all device memory, the kept buffers included.
     for (int i = 0; i < n_registered; i++) {
         memset(&kernel_registry[i]->cache, 0, sizeof(slot_cache));
+    }
+    for (int i = 0; i < n_entries; i++) {
+        if (entries[i].used) {
+            untrack(&entries[i], 0);
+            free(entries[i].edges);
+        }
     }
     memset(entries, 0, sizeof(entries));
     n_entries = 0;
@@ -2248,7 +2834,9 @@ void lfortran_gpu_launch(lfortran_gpu_ctx* ctx, lfortran_gpu_kernel* k,
 
 void lfortran_gpu_sync(lfortran_gpu_ctx* ctx) {
     if (!ctx) return;
-    sync_all();
+    // With host access tracking, what the host does not touch stays on the
+    // device (TRACK_LAZY).
+    sync_mode(1);
 }
 
 void lfortran_gpu_wait(lfortran_gpu_ctx* ctx) {

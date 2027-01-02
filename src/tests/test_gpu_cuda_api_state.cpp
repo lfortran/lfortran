@@ -792,6 +792,181 @@ static int no_device()
     return ctx == nullptr ? 1 : 0;
 }
 
+#ifdef LFORTRAN_GPU_HOST_TRACKING
+static void track_read_kernel(void **args)
+{
+    unit_launch();
+    const int32_t *src = arg<const int32_t *>(args, 0);
+    int32_t *out = arg<int32_t *>(args, 1);
+    int32_t n = arg<int32_t>(args, 2);
+    out[0] = src[0] + src[n / 2] + src[n - 1];
+}
+
+static void track_write_kernel(void **args)
+{
+    unit_launch();
+    int32_t *dst = arg<int32_t *>(args, 0);
+    int32_t n = arg<int32_t>(args, 1);
+    int32_t base = arg<int32_t>(args, 2);
+    dst[0] = base + 1;
+    dst[n / 2] = base + 2;
+    dst[n - 1] = base + 3;
+}
+
+// CTest runs this case with LFORTRAN_GPU_TRACK=1. Exercises TRACK_READ,
+// TRACK_LAZY, partial edge pages, eager sync_all edge preservation,
+// managed_realloc / managed_dealloc, and the file I/O hooks.
+static int host_tracking_model()
+{
+    previous_allocator = {host_alloc, host_realloc, host_dealloc, nullptr};
+    auto *ctx = lfortran_gpu_init();
+    require(ctx != nullptr, "runtime initialization");
+    require(memory_model == MEMORY_COPY, "copy model selected");
+    require(tracking() == 1, "LFORTRAN_GPU_TRACK=1 enables host tracking");
+
+    lfortran_gpu_register_kernel("track_read", entry(track_read_kernel));
+    lfortran_gpu_register_kernel("track_write", entry(track_write_kernel));
+    int grid[3] = {1, 1, 1}, block[3] = {1, 1, 1};
+
+    const int32_t n = 100000;
+    const size_t bytes = (size_t)n * sizeof(int32_t);
+    // Offset by 12 bytes inside a larger allocation so both leading and
+    // trailing partial edge pages are non-empty.
+    auto *src_raw = (char *)managed_alloc(nullptr, bytes + 64);
+    require(src_raw != nullptr, "src allocation");
+    auto *src = (int32_t *)(src_raw + 12);
+    for (int32_t i = 0; i < n; i++) src[i] = i + 1;
+    int32_t out = 0;
+
+    // 1. TRACK_READ: uploaded once, stays fresh across lfortran_gpu_wait().
+    auto launch_read = [&]() {
+        auto *k = lfortran_gpu_load_kernel(ctx, "track_read", 10);
+        lfortran_gpu_set_buffer_arg(k, 0, src, bytes, LFORTRAN_GPU_READ);
+        lfortran_gpu_set_buffer_arg(k, 1, &out, sizeof(out),
+            LFORTRAN_GPU_WRITE_DISCARD);
+        int32_t n_arg = n;
+        lfortran_gpu_set_scalar_arg(k, 2, &n_arg, sizeof(n_arg));
+        lfortran_gpu_launch(ctx, k, grid, block);
+        lfortran_gpu_release_kernel(k);
+    };
+
+    unsigned long long h2d_before = stats().async_copies[cudaMemcpyHostToDevice];
+    launch_read();
+    lfortran_gpu_sync(ctx);
+    require(out == 1 + (n / 2 + 1) + n, "first TRACK_READ result");
+    require(stats().async_copies[cudaMemcpyHostToDevice] == h2d_before + 1,
+        "first launch uploads src");
+
+    // Second launch after wait: must reuse fresh TRACK_READ copy without H2D.
+    lfortran_gpu_wait(ctx);
+    h2d_before = stats().async_copies[cudaMemcpyHostToDevice];
+    launch_read();
+    lfortran_gpu_sync(ctx);
+    require(stats().async_copies[cudaMemcpyHostToDevice] == h2d_before,
+        "TRACK_READ stays fresh across wait");
+    require(out == 1 + (n / 2 + 1) + n, "second TRACK_READ result");
+
+    // Host write to interior page faults and invalidates TRACK_READ.
+    src[n / 2] = 777;
+    h2d_before = stats().async_copies[cudaMemcpyHostToDevice];
+    launch_read();
+    lfortran_gpu_sync(ctx);
+    require(stats().async_copies[cudaMemcpyHostToDevice] == h2d_before + 1,
+        "interior host write triggers re-upload");
+    require(out == 1 + 777 + n, "interior host write visible on device");
+
+    // Host writes to leading and trailing partial edge pages (no fault).
+    src[0] = 555;
+    src[n - 1] = 666;
+    launch_read();
+    lfortran_gpu_sync(ctx);
+    require(out == 555 + 777 + 666, "edge host writes uploaded to device");
+
+    // 2. TRACK_LAZY: lazy sync + eager sync_all preserves host edge writes.
+    auto *dst_raw = (char *)managed_alloc(nullptr, bytes + 64);
+    require(dst_raw != nullptr, "dst allocation");
+    auto *dst = (int32_t *)(dst_raw + 12);
+    memset(dst, 0, bytes);
+    auto launch_write = [&](int32_t *buf, int32_t base) {
+        auto *k = lfortran_gpu_load_kernel(ctx, "track_write", 11);
+        lfortran_gpu_set_buffer_arg(k, 0, buf, bytes,
+            LFORTRAN_GPU_WRITE_DISCARD);
+        int32_t n_arg = n, b_arg = base;
+        lfortran_gpu_set_scalar_arg(k, 1, &n_arg, sizeof(n_arg));
+        lfortran_gpu_set_scalar_arg(k, 2, &b_arg, sizeof(b_arg));
+        lfortran_gpu_launch(ctx, k, grid, block);
+        lfortran_gpu_release_kernel(k);
+    };
+
+    launch_write(dst, 10);
+    lfortran_gpu_sync(ctx);
+    int dst_idx = find_entry(dst);
+    require(dst_idx >= 0 && entries[dst_idx].track == TRACK_LAZY,
+        "dirty buffer enters TRACK_LAZY on sync");
+    require(dst[0] == 11 && dst[n - 1] == 13,
+        "TRACK_LAZY copies edge pages back on sync");
+    // Modify edge byte on host, then force eager sync_all().
+    dst[0] = 111;
+    sync_all();
+    require(dst[0] == 111, "eager sync_all preserves host edge write");
+    require(dst[n / 2] == 12 && dst[n - 1] == 13,
+        "eager sync_all copies interior pages back");
+
+    // Host read of interior page faults and transitions TRACK_LAZY -> TRACK_READ.
+    launch_write(dst, 40);
+    lfortran_gpu_sync(ctx);
+    require(entries[find_entry(dst)].track == TRACK_LAZY,
+        "buffer re-enters TRACK_LAZY");
+    require(dst[n / 2] == 42, "interior read faults and copies back");
+    require(entries[find_entry(dst)].track == TRACK_READ,
+        "interior read transitions TRACK_LAZY to TRACK_READ");
+
+    // 3. managed_realloc preserves dirty TRACK_LAZY GPU data.
+    auto *rbuf = (int32_t *)managed_alloc(nullptr, bytes);
+    require(rbuf != nullptr, "realloc buffer allocation");
+    memset(rbuf, 0, bytes);
+    launch_write(rbuf, 900);
+    lfortran_gpu_sync(ctx);
+    require(entries[find_entry(rbuf)].track == TRACK_LAZY,
+        "realloc buffer is TRACK_LAZY");
+    rbuf = (int32_t *)managed_realloc(nullptr, rbuf,
+        (int64_t)(bytes + 4096));
+    require(rbuf != nullptr, "managed_realloc succeeded");
+    require(rbuf[0] == 901 && rbuf[n / 2] == 902 && rbuf[n - 1] == 903,
+        "managed_realloc preserves TRACK_LAZY GPU data");
+
+    // 4. File I/O hooks: track_host_read (fwrite) and track_host_write (read).
+    launch_write(rbuf, 300);
+    lfortran_gpu_sync(ctx);
+    require(entries[find_entry(rbuf)].track == TRACK_LAZY,
+        "buffer is TRACK_LAZY before file write hook");
+    track_host_read(rbuf, bytes);
+    require(entries[find_entry(rbuf)].track == TRACK_READ,
+        "track_host_read transitions TRACK_LAZY to TRACK_READ");
+    require(rbuf[n / 2] == 302, "track_host_read copies interior data back");
+    track_host_write(rbuf, bytes);
+    require(entries[find_entry(rbuf)].track == TRACK_NONE,
+        "track_host_write untracks buffer");
+    rbuf[n / 2] = 654;
+
+    // 5. managed_dealloc cleanly untracks a TRACK_LAZY buffer, and
+    // lfortran_gpu_shutdown untracks remaining TRACK_READ buffers so writing
+    // to them after shutdown does not fault.
+    launch_write(rbuf, 500);
+    lfortran_gpu_sync(ctx);
+    managed_dealloc(nullptr, rbuf);
+    managed_dealloc(nullptr, dst_raw);
+
+    lfortran_gpu_shutdown(ctx);
+    // src was still TRACK_READ at shutdown; writing to its interior must work.
+    src[n / 2] = 1234;
+    managed_dealloc(nullptr, src_raw);
+    check_api_use();
+    printf("host tracking passed on the CUDA runtime API %d\n", CUDART_VERSION);
+    return 0;
+}
+#endif
+
 int main(int argc, char **argv)
 {
     lfortran_cuda_cpu_set_synchronize_hook(on_synchronize);
@@ -858,6 +1033,11 @@ int main(int argc, char **argv)
     if (argc == 2 && strcmp(argv[1], "managed") == 0) {
         return managed_memory_model();
     }
+#ifdef LFORTRAN_GPU_HOST_TRACKING
+    if (argc == 2 && strcmp(argv[1], "host-track") == 0) {
+        return host_tracking_model();
+    }
+#endif
     if (argc == 2 && strcmp(argv[1], "resident") == 0) {
         return resident_table_order(output_access);
     }
