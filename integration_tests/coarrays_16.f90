@@ -12,14 +12,14 @@ program coarrays_16
     integer :: b1
     integer, save :: y[*]
 
-    if (this_image() == 2) then
+    if (this_image() == num_images()) then
       call coarrays_16_sub(a1)
       call coarrays_16_sub(b1)
     end if
 
     sync all
 
-    if (this_image() == 2) then
+    if (this_image() == num_images()) then
         write(*,'(*(I4))') a1, b1
         if (a1 /= 1 .or. b1 /= 2) error stop
     end if

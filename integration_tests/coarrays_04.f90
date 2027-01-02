@@ -1,5 +1,5 @@
 program coarrays_04
-    ! run with 2 images
+    ! Works with any number of images.
     implicit none
 
     integer :: me, n
@@ -7,7 +7,7 @@ program coarrays_04
     me = this_image()
     n = num_images()
 
-    if (n /= 2) error stop 1 ! can test with different images
+    if (n < 1) error stop 1
 
     if (me < 1 .or. me > n) error stop 2
 

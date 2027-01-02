@@ -5,5 +5,5 @@ program coarrays_18
 
     call co_broadcast(x, source_image=1)
 
-    if (x /= 1) error stop ! run with 2 or more images
+    if (x /= 1) error stop
 end program coarrays_18

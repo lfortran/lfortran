@@ -478,7 +478,8 @@ class PRIFInterface {
                     ASRUtils::TYPE(ASR::make_Pointer_t(al, loc, ASRUtils::expr_type(return_var))), nullptr)),
                 cptr_type, nullptr));
 
-            ASR::expr_t *size_in_bytes = get_size_in_bytes_expr(loc, return_type);
+            ASR::expr_t *size_in_bytes = get_size_in_bytes_expr(loc, return_type,
+                ASRUtils::get_struct_sym_from_struct_expr(base_expr));
 
             ASR::symbol_t *prif_get_sym = get_or_create_prif_transfer_subroutine(loc, false, false);
 
@@ -624,14 +625,21 @@ class PRIFInterface {
             return b.Mul(offset_elements, size_in_bytes);
         }
 
-        // Gets the size of a single element of the given type.
-        ASR::expr_t* get_size_in_bytes_expr(const Location &loc, ASR::ttype_t *ttype) {
+        // Gets the size of a single element of the given type. For a derived
+        // type, `type_decl` is its declaration: the type alone omits the
+        // components inherited from a parent type.
+        ASR::expr_t* get_size_in_bytes_expr(const Location &loc, ASR::ttype_t *ttype,
+                                            ASR::symbol_t *type_decl) {
             ASR::ttype_t *int64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
             ASR::ttype_t *base_type = ASRUtils::type_get_past_array(
                 ASRUtils::type_get_past_allocatable(
                     ASRUtils::type_get_past_pointer(ttype)));
-            auto [size_bytes, _align] = ASRUtils::compute_type_size_align(base_type);
-            (void)_align;
+            ASR::symbol_t *struct_sym = ASR::is_a<ASR::StructType_t>(*base_type)
+                ? ASRUtils::symbol_get_past_external(type_decl) : nullptr;
+            int64_t size_bytes = struct_sym && ASR::is_a<ASR::Struct_t>(*struct_sym)
+                ? ASRUtils::compute_struct_type_size_align(
+                    ASR::down_cast<ASR::Struct_t>(struct_sym)).first
+                : ASRUtils::compute_type_size_align(base_type).first;
             if (size_bytes < 0) {
                 throw LCompilersException(
                     "get_size_in_bytes_expr: runtime-sized types "
@@ -648,7 +656,8 @@ class PRIFInterface {
             ASRUtils::ASRBuilder b(al, loc);
             ASR::ttype_t *orig_type = original_types[&(var->base)];
             ASR::ttype_t *int64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
-            ASR::expr_t *elem_size = get_size_in_bytes_expr(loc, var->m_type);
+            ASR::expr_t *elem_size = get_size_in_bytes_expr(loc, var->m_type,
+                var->m_type_declaration);
             ASR::ttype_t *array_type =
                 ASRUtils::type_get_past_allocatable(ASRUtils::type_get_past_pointer(orig_type));
             if (!ASR::is_a<ASR::Array_t>(*array_type)) {
@@ -672,7 +681,8 @@ class PRIFInterface {
                                             ASR::expr_t *source = nullptr) {
             ASRUtils::ASRBuilder b(al, loc);
             ASR::ttype_t *int64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
-            ASR::expr_t *elem_size = get_size_in_bytes_expr(loc, var->m_type);
+            ASR::expr_t *elem_size = get_size_in_bytes_expr(loc, var->m_type,
+                var->m_type_declaration);
             ASR::expr_t *total = elem_size;
             if (n_dims > 0 && dims) {
                 for (size_t i = 0; i < n_dims; i++) {
@@ -1192,57 +1202,43 @@ class PRIFInterface {
             return ASR::down_cast<ASR::symbol_t>(fn);
         }
 
-        ASR::symbol_t* get_or_create_prif_num_images_sub(const Location &loc) {
-            SymbolTable *global_scope = unit.m_symtab;
-            std::string sym_name = get_mangled_name("prif", "prif_num_images");
-            if (ASR::symbol_t *existing = global_scope->get_symbol(sym_name)) {
-                return existing;
+        // How a PRIF procedure that computes an image index takes a team: no
+        // team, a `team`, or a `team_number`. It is used by IMAGE_INDEX, NUM_IMAGES
+        // and the image selector.
+        enum class PRIFTeamArg { None, Team, TeamNumber };
+
+        static std::string prif_num_images_name(PRIFTeamArg team_arg) {
+            switch (team_arg) {
+                case PRIFTeamArg::Team: return "prif_num_images_with_team";
+                case PRIFTeamArg::TeamNumber: return "prif_num_images_with_team_number";
+                default: return "prif_num_images";
             }
-            SymbolTable *fn_symtab = al.make_new<SymbolTable>(global_scope);
-            ASRUtils::ASRBuilder b(al, loc);
-            ASR::ttype_t *int32_type = int32;
-            
-            ASR::symbol_t *ni_sym = declare_variable(
-                fn_symtab, loc, "num_images", int32_type, ASR::intentType::Out, nullptr,
-                ASR::abiType::Source, ASR::accessType::Public,
-                ASR::presenceType::Required, false);
-            ASR::expr_t *ni_expr = ASRUtils::EXPR(ASR::make_Var_t(al, loc, ni_sym));
-            Vec<ASR::expr_t*> args; args.reserve(al, 1);
-            args.push_back(al, ni_expr);
-            ASR::asr_t *fn = ASRUtils::make_Function_t_util(
-                al, loc, fn_symtab, s2c(al, sym_name), nullptr, 0,
-                args.p, args.n, nullptr, 0, nullptr,
-                ASR::abiType::Source, ASR::accessType::Public,
-                ASR::deftypeType::Interface,
-                s2c(al, sym_name),
-                false, false, false, false, false, nullptr, 0,
-                false, false, false, nullptr);
-            global_scope->add_symbol(sym_name, ASR::down_cast<ASR::symbol_t>(fn));
-            return ASR::down_cast<ASR::symbol_t>(fn);
         }
 
-        // prif_num_images_with_team(team, num_images)
-        ASR::symbol_t* get_or_create_prif_num_images_with_team_sub(const Location &loc) {
+        // Represents one of:
+        //   subroutine prif_num_images(num_images)
+        //   subroutine prif_num_images_with_team(team, num_images)
+        //   subroutine prif_num_images_with_team_number(team_number, num_images)
+        //     type(prif_team_type), intent(in) :: team
+        //     integer(c_int64_t), intent(in) :: team_number
+        //     integer(c_int), intent(out) :: num_images
+        ASR::symbol_t* get_or_create_prif_num_images_sub(const Location &loc,
+                PRIFTeamArg team_arg = PRIFTeamArg::None) {
             SymbolTable *global_scope = unit.m_symtab;
-            std::string sym_name = get_mangled_name("prif", "prif_num_images_with_team");
+            std::string sym_name = get_mangled_name("prif", prif_num_images_name(team_arg));
             if (ASR::symbol_t *existing = global_scope->get_symbol(sym_name)) {
                 return existing;
             }
             SymbolTable *fn_symtab = al.make_new<SymbolTable>(global_scope);
 
-            ASR::symbol_t *team_type_sym = get_or_create_prif_team_type_struct(loc);
-            ASR::ttype_t *team_type = ASRUtils::make_StructType_t_util(al, loc, team_type_sym, true);
-            ASR::symbol_t *team_sym = declare_variable(
-                fn_symtab, loc, "team", team_type, ASR::intentType::In, team_type_sym,
-                ASR::abiType::Source, ASR::accessType::Public,
-                ASR::presenceType::Required, false);
+            Vec<ASR::expr_t*> args; args.reserve(al, 2);
+            if (ASR::expr_t *team = make_prif_team_arg(fn_symtab, loc, team_arg)) {
+                args.push_back(al, team);
+            }
             ASR::symbol_t *ni_sym = declare_variable(
                 fn_symtab, loc, "num_images", int32, ASR::intentType::Out, nullptr,
                 ASR::abiType::Source, ASR::accessType::Public,
                 ASR::presenceType::Required, false);
-
-            Vec<ASR::expr_t*> args; args.reserve(al, 2);
-            args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, team_sym)));
             args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, ni_sym)));
             ASR::asr_t *fn = ASRUtils::make_Function_t_util(
                 al, loc, fn_symtab, s2c(al, sym_name), nullptr, 0,
@@ -1250,41 +1246,7 @@ class PRIFInterface {
                 ASR::abiType::Source, ASR::accessType::Public,
                 ASR::deftypeType::Interface,
                 s2c(al, sym_name),
-                false, false, true, false, false, nullptr, 0,
-                false, false, false, nullptr);
-            global_scope->add_symbol(sym_name, ASR::down_cast<ASR::symbol_t>(fn));
-            return ASR::down_cast<ASR::symbol_t>(fn);
-        }
-
-        // prif_num_images_with_team_number(team_number, num_images)
-        ASR::symbol_t* get_or_create_prif_num_images_with_team_number_sub(const Location &loc) {
-            SymbolTable *global_scope = unit.m_symtab;
-            std::string sym_name = get_mangled_name("prif", "prif_num_images_with_team_number");
-            if (ASR::symbol_t *existing = global_scope->get_symbol(sym_name)) {
-                return existing;
-            }
-            SymbolTable *fn_symtab = al.make_new<SymbolTable>(global_scope);
-            ASR::ttype_t *int64_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc, 8));
-
-            ASR::symbol_t *tn_sym = declare_variable(
-                fn_symtab, loc, "team_number", int64_type, ASR::intentType::In, nullptr,
-                ASR::abiType::Source, ASR::accessType::Public,
-                ASR::presenceType::Required, false);
-            ASR::symbol_t *ni_sym = declare_variable(
-                fn_symtab, loc, "num_images", int32, ASR::intentType::Out, nullptr,
-                ASR::abiType::Source, ASR::accessType::Public,
-                ASR::presenceType::Required, false);
-
-            Vec<ASR::expr_t*> args; args.reserve(al, 2);
-            args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, tn_sym)));
-            args.push_back(al, ASRUtils::EXPR(ASR::make_Var_t(al, loc, ni_sym)));
-            ASR::asr_t *fn = ASRUtils::make_Function_t_util(
-                al, loc, fn_symtab, s2c(al, sym_name), nullptr, 0,
-                args.p, args.n, nullptr, 0, nullptr,
-                ASR::abiType::Source, ASR::accessType::Public,
-                ASR::deftypeType::Interface,
-                s2c(al, sym_name),
-                false, false, false, false, false, nullptr, 0,
+                false, false, team_arg == PRIFTeamArg::Team, false, false, nullptr, 0,
                 false, false, false, nullptr);
             global_scope->add_symbol(sym_name, ASR::down_cast<ASR::symbol_t>(fn));
             return ASR::down_cast<ASR::symbol_t>(fn);
@@ -3645,7 +3607,8 @@ class PRIFInterface {
             ASR::expr_t *coarray_handle = make_prif_handle_expr(loc, handle_base);
             ASR::symbol_t *wrapper = get_or_create_prif_get_wrapper(loc, return_type, base_expr);
 
-            ASR::expr_t *size_in_bytes = get_size_in_bytes_expr(loc, return_type);
+            ASR::expr_t *size_in_bytes = get_size_in_bytes_expr(loc, return_type,
+                ASRUtils::get_struct_sym_from_struct_expr(base_expr));
             ASR::expr_t *offset = compute_offset_bytes(loc, base_expr, size_in_bytes);
 
             Vec<ASR::call_arg_t> args;
@@ -3684,7 +3647,7 @@ class PRIFInterface {
 
             ASR::expr_t *handle_base = get_handle_base_expr(atom->m_var);
             ASR::expr_t *coarray_handle = make_prif_handle_expr(loc, handle_base);
-            ASR::expr_t *size_in_bytes = get_size_in_bytes_expr(loc, int64_type);
+            ASR::expr_t *size_in_bytes = get_size_in_bytes_expr(loc, int64_type, nullptr);
             ASR::expr_t *offset = compute_offset_bytes(loc, atom->m_var, size_in_bytes);
 
             if (is_define && ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(value)) != 8) {
@@ -3957,7 +3920,8 @@ class PRIFInterface {
                 }
                 return b.Mul(b.i2i_t(b.StringLen(base), i64_type(loc)), b.i64(st->m_kind));
             }
-            return get_size_in_bytes_expr(loc, t);
+            return get_size_in_bytes_expr(loc, t,
+                ASRUtils::get_struct_sym_from_struct_expr(base));
         }
 
         struct RemoteRef {
@@ -4739,14 +4703,14 @@ class PRIFInterface {
                 }
                 return make_prif_image_query_call(loc, type,
                     "lcompilers_prif_num_images_with_team_number",
-                    get_or_create_prif_num_images_with_team_number_sub(loc),
+                    get_or_create_prif_num_images_sub(loc, PRIFTeamArg::TeamNumber),
                     "prif_num_images_with_team_number",
                     true, int64_type, nullptr, true, arg);
             }
             ASR::symbol_t *team_type_sym = get_or_create_prif_team_type_struct(loc);
             return make_prif_image_query_call(loc, type,
                 "lcompilers_prif_num_images_with_team",
-                get_or_create_prif_num_images_with_team_sub(loc),
+                get_or_create_prif_num_images_sub(loc, PRIFTeamArg::Team),
                 "prif_num_images_with_team",
                 true, ASRUtils::make_StructType_t_util(al, loc, team_type_sym, true),
                 team_type_sym, false, arg);
@@ -5368,11 +5332,6 @@ class PRIFInterface {
 
             return ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, wrapper_sym, wrapper_sym, call_wrapper_args.p, call_wrapper_args.n, return_type, nullptr, nullptr));
         }
-
-        // How a PRIF procedure that computes an image index takes a team: no
-        // team, a `team`, or a `team_number`. It is used by IMAGE_INDEX and by
-        // the image selector.
-        enum class PRIFTeamArg { None, Team, TeamNumber };
 
         static std::string prif_image_index_name(PRIFTeamArg team_arg) {
             switch (team_arg) {

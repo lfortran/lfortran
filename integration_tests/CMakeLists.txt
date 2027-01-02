@@ -9010,19 +9010,19 @@ RUN(NAME coarrays_23 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_24 EXTRA_ARGS --coarray=true)
 
 RUN(NAME coarrays_26 EXTRA_ARGS --coarray=true)
-RUN(NAME coarrays_27 EXTRA_ARGS --coarray=true NUM_IMAGES=4)
+RUN(NAME coarrays_27 EXTRA_ARGS --coarray=true)
 
 RUN(NAME coarrays_29 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_30 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_31 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_32 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_33 EXTRA_ARGS --coarray=true)
-RUN(NAME coarrays_34 EXTRA_ARGS --coarray=true NUM_IMAGES=4)
+RUN(NAME coarrays_34 EXTRA_ARGS --coarray=true NUM_IMAGES=4) # checks a fixed layout of two teams of two images
 RUN(NAME coarrays_35 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_36 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_37 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_38 EXTRA_ARGS --coarray=true)
-RUN(NAME coarrays_39 EXTRA_ARGS --coarray=true NUM_IMAGES=6)
+RUN(NAME coarrays_39 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_40 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_41 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_42 EXTRA_ARGS --coarray=true)
@@ -9033,18 +9033,18 @@ RUN(NAME coarrays_46 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_47 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_48 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_49 EXTRA_ARGS --coarray=true)
-RUN(NAME coarrays_50 EXTRA_ARGS --coarray=true NUM_IMAGES=4)
-RUN(NAME coarrays_51 EXTRA_ARGS --coarray=true --separate-compilation EXTRAFILES coarrays_51_m.f90 NUM_IMAGES=4)
+RUN(NAME coarrays_50 EXTRA_ARGS --coarray=true)
+RUN(NAME coarrays_51 EXTRA_ARGS --coarray=true --separate-compilation EXTRAFILES coarrays_51_m.f90)
 RUN(NAME coarrays_52 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_53 EXTRA_ARGS --coarray=true EXTRAFILES coarrays_53_sub.f90)
-RUN(NAME coarrays_54 EXTRA_ARGS --coarray=true NUM_IMAGES=4)
-RUN(NAME coarrays_55 EXTRA_ARGS --coarray=true NUM_IMAGES=4)
+RUN(NAME coarrays_54 EXTRA_ARGS --coarray=true NUM_IMAGES=4) # checks fixed team sizes of three and one
+RUN(NAME coarrays_55 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_56 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_57 EXTRA_ARGS --coarray=true)
-RUN(NAME coarrays_58 EXTRA_ARGS --coarray=true NUM_IMAGES=4)
-RUN(NAME coarrays_59 EXTRA_ARGS --coarray=true NUM_IMAGES=4)
-RUN(NAME coarrays_60 EXTRA_ARGS --coarray=true NUM_IMAGES=4)
-RUN(NAME coarrays_61 EXTRA_ARGS --coarray=true NUM_IMAGES=4)
+RUN(NAME coarrays_58 EXTRA_ARGS --coarray=true)
+RUN(NAME coarrays_59 EXTRA_ARGS --coarray=true NUM_IMAGES=4) # checks image indices in a fixed layout of two teams of two images
+RUN(NAME coarrays_60 EXTRA_ARGS --coarray=true)
+RUN(NAME coarrays_61 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_62 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_63 EXTRA_ARGS --coarray=true) # scalar source=/mold= for an array coarray (#20596)
 RUN(NAME coarrays_65 EXTRA_ARGS --coarray=true)
@@ -9052,25 +9052,25 @@ RUN(NAME coarrays_70 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_75 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_76 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_78 EXTRA_ARGS --coarray=true)
-RUN(NAME coarrays_64 EXTRA_ARGS --coarray=true NUM_IMAGES=4) # change team coarray association list (#20649)
+RUN(NAME coarrays_64 EXTRA_ARGS --coarray=true NUM_IMAGES=4) # change team coarray association list (#20649); checks a fixed layout of two teams of two images
 RUN(NAME coarrays_80 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_90 EXTRA_ARGS --coarray=true)
-RUN(NAME coarrays_91 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # coindexed array sections
-RUN(NAME coarrays_92 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # coarray dummy arguments
-RUN(NAME coarrays_93 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # allocatable coarray components
-RUN(NAME coarrays_94 EXTRA_ARGS --coarray=true NUM_IMAGES=2) # saved array coarray to non-coarray array dummies
-RUN(NAME coarrays_95 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # coarray dummies: cobounds, subobjects, procedure pointers
-RUN(NAME coarrays_96 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # coindexed reads in conditions and target subscripts
-RUN(NAME coarrays_97 EXTRA_ARGS --coarray=true NUM_IMAGES=2) # coindexed scalars in specification expressions
-RUN(NAME coarrays_98 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # coindexed objects defined by procedures
-RUN(NAME coarrays_99 EXTRA_ARGS --coarray=true NUM_IMAGES=2) # padded character puts; coarray components deallocated on return
-RUN(NAME coarrays_100 EXTRA_ARGS --coarray=true NUM_IMAGES=3) # write-back of coindexed arguments of functions in IF, SELECT CASE, DO and DO WHILE heads
+RUN(NAME coarrays_91 EXTRA_ARGS --coarray=true) # coindexed array sections
+RUN(NAME coarrays_92 EXTRA_ARGS --coarray=true) # coarray dummy arguments
+RUN(NAME coarrays_93 EXTRA_ARGS --coarray=true) # allocatable coarray components
+RUN(NAME coarrays_94 EXTRA_ARGS --coarray=true) # saved array coarray to non-coarray array dummies
+RUN(NAME coarrays_95 EXTRA_ARGS --coarray=true) # coarray dummies: cobounds, subobjects, procedure pointers
+RUN(NAME coarrays_96 EXTRA_ARGS --coarray=true) # coindexed reads in conditions and target subscripts
+RUN(NAME coarrays_97 EXTRA_ARGS --coarray=true NUM_IMAGES=2) # coindexed scalars in specification expressions; reads from image 2
+RUN(NAME coarrays_98 EXTRA_ARGS --coarray=true) # coindexed objects defined by procedures
+RUN(NAME coarrays_99 EXTRA_ARGS --coarray=true) # padded character puts; coarray components deallocated on return
+RUN(NAME coarrays_100 EXTRA_ARGS --coarray=true) # write-back of coindexed arguments of functions in IF, SELECT CASE, DO and DO WHILE heads
 RUN(NAME coarrays_102 EXTRA_ARGS --coarray=true)
 RUN(NAME coarrays_103 EXTRA_ARGS --coarray=true) # event post and event wait
 RUN(NAME coarrays_104 EXTRA_ARGS --coarray=true) # default initialization of derived-type coarrays
 RUN(NAME coarrays_105 EXTRA_ARGS --coarray=true) # event_query
 RUN(NAME coarrays_106 EXTRA_ARGS --coarray=true) # event_query on event components of a derived-type coarray and with a coindexed count
-RUN(NAME coarrays_110 EXTRA_ARGS --coarray=true NUM_IMAGES=4) # co_sum, co_max and co_min of non-contiguous sections
+RUN(NAME coarrays_110 EXTRA_ARGS --coarray=true NUM_IMAGES=4) # co_sum, co_max and co_min of non-contiguous sections; checks fixed sums over four images
 RUN(NAME coarrays_116 EXTRA_ARGS --coarray=true) # associate names of coarrays
 RUN(NAME coarrays_117 EXTRA_ARGS --coarray=true NUM_IMAGES=6) # deliberately more images than cores to provoke a race
 RUN(NAME coarrays_122 EXTRA_ARGS --coarray=true) # coindexed reference to an associate name of a coarray
@@ -9078,13 +9078,14 @@ RUN(NAME coarrays_126 EXTRA_ARGS --coarray=true) # coindexed reference to an ass
 RUN(NAME coarrays_130 EXTRA_ARGS --coarray=true) # coindexed reference to an associate name of a coarray component
 RUN(NAME coarrays_140 EXTRA_ARGS --coarray=true) # the bounds of an array coarray that do not fit in 4 bytes
 RUN(NAME coarrays_145 EXTRA_ARGS --coarray=true) # a coindexed reference to a saved coarray declared in a BLOCK
-RUN(NAME coarrays_146 EXTRA_ARGS --coarray=true --separate-compilation EXTRAFILES coarrays_146_m.f90 coarrays_146_ext.f90 NUM_IMAGES=2) # coarrays and data of modules that the program does not use
-RUN(NAME coarrays_147 EXTRA_ARGS --coarray=true NUM_IMAGES=2) # a large DATA array that is a saved coarray of a procedure
-RUN(NAME coarrays_148 EXTRA_ARGS --coarray=true --separate-compilation EXTRAFILES coarrays_148_a.f90 coarrays_148_b.f90 coarrays_148_ext.f90 NUM_IMAGES=2) # separately compiled modules with private and procedure-local saved coarrays
-RUN(NAME coarrays_150 EXTRA_ARGS --coarray=true NUM_IMAGES=4) # NOTIFY= in the image selector of an assignment
+RUN(NAME coarrays_146 EXTRA_ARGS --coarray=true --separate-compilation EXTRAFILES coarrays_146_m.f90 coarrays_146_ext.f90) # coarrays and data of modules that the program does not use
+RUN(NAME coarrays_147 EXTRA_ARGS --coarray=true) # a large DATA array that is a saved coarray of a procedure
+RUN(NAME coarrays_148 EXTRA_ARGS --coarray=true --separate-compilation EXTRAFILES coarrays_148_a.f90 coarrays_148_b.f90 coarrays_148_ext.f90) # separately compiled modules with private and procedure-local saved coarrays
+RUN(NAME coarrays_150 EXTRA_ARGS --coarray=true) # NOTIFY= in the image selector of an assignment
 RUN(NAME coarrays_151 EXTRA_ARGS --coarray=true) # event post on an event component of a derived-type coarray
-RUN(NAME coarrays_170 EXTRA_ARGS --coarray=true NUM_IMAGES=4) # STAT= in an image selector
-RUN(NAME coarrays_171 EXTRA_ARGS --coarray=true NUM_IMAGES=4) # TEAM= in an image selector
+RUN(NAME coarrays_152 EXTRA_ARGS --coarray=true) # the size of a coarray whose type has inherited components
+RUN(NAME coarrays_170 EXTRA_ARGS --coarray=true) # STAT= in an image selector
+RUN(NAME coarrays_171 EXTRA_ARGS --coarray=true) # TEAM= in an image selector
 RUN(NAME coarrays_175 EXTRA_ARGS --coarray=true) # a local coarray with an initializer is saved
 
 # A GPU backend offloads every `do concurrent` (see doc/src/gpu_offloading.md).

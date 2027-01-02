@@ -2,7 +2,7 @@ module coarrays_06_m
     integer :: x[*]
 contains
     subroutine show()
-        print *, x[2]
+        print *, x[num_images()]
     end subroutine
 end module coarrays_06_m
 

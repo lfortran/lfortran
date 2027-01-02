@@ -154,9 +154,10 @@ make -C caffeine/app prif
  echo "##[group] Test setup"
 )
 
-# Number of coarray images
+# Number of coarray images for tests that do not register NUM_IMAGES.
+# Collectives and teams show more behavior on more than two images.
 
-CAF_IMAGES=${CAF_IMAGES:-2}
+CAF_IMAGES=${CAF_IMAGES:-4}
 
 echo "Using CAF_IMAGES=$CAF_IMAGES"
 
@@ -197,6 +198,7 @@ opencoarrays_unsupported+=" coarrays_97"  # gfortran 13.4 rejects a coindexed sc
 opencoarrays_unsupported+=" coarrays_98"  # gfortran 13.4 rejects a coindexed actual argument of an INTENT(OUT) dummy ("Non-variable expression in variable definition context"); gfortran 16.2 compiles it
 opencoarrays_unsupported+=" coarrays_99"  # gfortran 13.4 + OpenCoarrays put garbage into a character(len=*) coarray dummy section, d(1:2)[n] = ["p", "q"] (error stop 3)
 opencoarrays_unsupported+=" coarrays_100"  # gfortran 13.4 rejects a coindexed actual argument of an INTENT(INOUT) dummy ("Non-variable expression in variable definition context"); gfortran 16.2 compiles it
+opencoarrays_unsupported+=" coarrays_103"  # OpenCoarrays deadlocks on all-to-one event post, with increasing frequency at higher image counts (also with gfortran 16.2)
 opencoarrays_unsupported+=" coarrays_106"  # gfortran does not support event components ("the event component of derived type at (1) is not yet supported") and ICEs in conv_intrinsic_event_query on a coindexed COUNT (15.3)
 opencoarrays_unsupported+=" coarrays_116"  # gfortran 13.4 fails to link this with OpenCoarrays (undefined caf_token)
 opencoarrays_unsupported+=" coarrays_117"  # OpenCoarrays re-initializes a main-program coarray after other images have already put to it
