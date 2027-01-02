@@ -12691,9 +12691,32 @@ llvm::Value* LLVMUtils::handle_global_nonallocatable_stringArray(
                                     mem_elem_llvm_type, src_member), dest_data);
                                 return;
                             }
+                            // F2018 7.5.6.2: a nonallocatable array component is
+                            // finalized as an array, by the final subroutine of
+                            // its rank or else an elemental one, and not by a
+                            // nonelemental scalar one for each element.
+                            llvm::Value* finalize_elements = finalize_dest;
+                            if (ASRUtils::is_fixed_size_array(member_type)
+                                    && ASR::is_a<ASR::StructType_t>(*mem_elem_type)
+                                    && !ASRUtils::is_class_type(mem_elem_type)
+                                    && !is_false_i1(finalize_dest)) {
+                                ASR::Struct_t* elem_struct = ASR::down_cast<ASR::Struct_t>(
+                                    ASRUtils::symbol_get_past_external(
+                                        ASR::down_cast<ASR::Variable_t>(mem_sym)->m_type_declaration));
+                                if (finalizer_instnace.array_final_differs_from_scalar(
+                                        elem_struct, ASRUtils::extract_n_dims_from_ttype(member_type))) {
+                                    llvm_utils->create_if_else(finalize_dest, [&]() {
+                                        finalizer_instnace.call_array_final_of_intent_out(
+                                            dest_member, member_type, elem_struct);
+                                    }, []() {});
+                                    if (finalizer_instnace.chain_has_scalar_final(elem_struct)) {
+                                        finalize_elements = llvm::ConstantInt::getFalse(context);
+                                    }
+                                }
+                            }
                             llvm_utils->deepcopy(ASRUtils::EXPR(ASR::make_Var_t(al, mem_sym->base.loc, mem_sym)), src_member, dest_member,
                             member_type, member_type,
-                            module, use_defined_assignment, finalize_dest);
+                            module, use_defined_assignment, finalize_elements);
                         }, [&]() {
                             if (is_alloc_scalar_intrinsic) {
                                 // The source component is unallocated, so the
