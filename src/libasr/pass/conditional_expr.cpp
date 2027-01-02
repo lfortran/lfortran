@@ -1,4 +1,5 @@
 #include <libasr/asr.h>
+#include <libasr/asr_builder.h>
 #include <libasr/asr_utils.h>
 #include <libasr/containers.h>
 #include <libasr/exception.h>
@@ -26,25 +27,56 @@ these results cannot be joined by the backends: there is no single descriptor
 they could write into before knowing which arm runs. Assigning into an
 allocatable temporary inside the branch gets all three right.
 
-Scalars of intrinsic type without finalizable result references are left as
-IfExp. The backends lower those directly: the standard requires that the
-arm which is not chosen is never evaluated (10.1.4 NOTE 3), which the
-generated If statement preserves here and a real branch preserves there.
+Scalars of intrinsic type whose arms have no finalizable result references and
+no array operations are left as IfExp. The backends lower those directly: the
+standard requires that the arm which is not chosen is never evaluated (10.1.4
+NOTE 3), which the generated If statement preserves here and a real branch
+preserves there.
 */
 
 namespace LCompilers {
 
+// Whether an expression reads an array other than by passing a whole variable,
+// such as `sum(x(2:3))` or `f(x + 1)`. Later passes evaluate those in statements
+// of their own, which have to be in the branch of the arm rather than in front
+// of the statement.
+class ArrayOperationFinder: public ASR::BaseWalkVisitor<ArrayOperationFinder> {
+public:
+    bool found = false;
+
+    void visit_expr(const ASR::expr_t& x) {
+        if (ASR::is_a<ASR::IntrinsicArrayFunction_t>(x)
+                || (!ASR::is_a<ASR::Var_t>(x) && !ASR::is_a<ASR::ArrayPhysicalCast_t>(x)
+                    && ASRUtils::is_array(ASRUtils::expr_type(&x)))) {
+            found = true;
+            return;
+        }
+        ASR::BaseWalkVisitor<ArrayOperationFinder>::visit_expr(x);
+    }
+
+    void visit_ttype(const ASR::ttype_t& /*x*/) {}
+};
+
+static bool contains_array_operation(ASR::expr_t* x) {
+    ArrayOperationFinder finder;
+    finder.visit_expr(*x);
+    return finder.found;
+}
+
 // The backends can join a result that is a plain scalar of intrinsic type by
 // value. Everything else is described by a descriptor whose contents are only
-// known once an arm has been chosen. Result-bearing scalar arms also need a
-// branch before call lowering can split them into statements.
+// known once an arm has been chosen. Result-bearing scalar arms and arms with
+// array operations also need a branch before later passes split them into
+// statements.
 static bool requires_temporary(const ASR::IfExp_t& expression) {
     ASR::ttype_t* type = expression.m_type;
     return ASRUtils::is_array(type)
         || ASRUtils::is_struct(*type)
         || ASRUtils::is_class_type(ASRUtils::extract_type(type))
         || references_function_results(expression.m_body)
-        || references_function_results(expression.m_orelse);
+        || references_function_results(expression.m_orelse)
+        || contains_array_operation(expression.m_body)
+        || contains_array_operation(expression.m_orelse);
 }
 
 class ConditionalExprCollector:
@@ -197,6 +229,42 @@ public:
         m_body = current_body_vec.p;
         n_body = current_body_vec.size();
         current_body = current_body_copy;
+    }
+
+    // The condition is evaluated before every iteration, so the statements
+    // hoisted out of it go to the start of the loop body, followed by the exit.
+    void visit_WhileLoop(const ASR::WhileLoop_t& x) {
+        ASR::WhileLoop_t& xx = const_cast<ASR::WhileLoop_t&>(x);
+        Vec<ASR::stmt_t*>* current_body_copy = current_body;
+        Vec<ASR::stmt_t*> body; body.reserve(al, x.n_body + 2);
+        ASR::expr_t** current_expr_copy = current_expr;
+        current_body = &body;
+        current_expr = &xx.m_test;
+        call_replacer();
+        current_expr = current_expr_copy;
+        current_body = current_body_copy;
+        transform_stmts(xx.m_body, xx.n_body);
+        transform_stmts(xx.m_orelse, xx.n_orelse);
+        if (body.empty()) {
+            return;
+        }
+        const Location& loc = x.base.base.loc;
+        ASRUtils::ASRBuilder builder(al, loc);
+        Vec<ASR::stmt_t*> exit_body; exit_body.reserve(al, x.n_orelse + 1);
+        for (size_t i = 0; i < x.n_orelse; i++) {
+            exit_body.push_back(al, x.m_orelse[i]);
+        }
+        exit_body.push_back(al, ASRUtils::STMT(ASR::make_Exit_t(al, loc, x.m_name)));
+        body.push_back(al, ASRUtils::STMT(ASR::make_If_t(al, loc, nullptr,
+            builder.Not(x.m_test), exit_body.p, exit_body.size(), nullptr, 0)));
+        for (size_t i = 0; i < x.n_body; i++) {
+            body.push_back(al, x.m_body[i]);
+        }
+        xx.m_test = builder.logical_true();
+        xx.m_body = body.p;
+        xx.n_body = body.size();
+        xx.m_orelse = nullptr;
+        xx.n_orelse = 0;
     }
 };
 

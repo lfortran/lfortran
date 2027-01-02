@@ -7628,6 +7628,14 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         CallReplacerOnExpressionsVisitor::visit_FileWrite(x);
     }
 
+    // Such a section is read through a pointer to it, so that its subscripts
+    // are evaluated before the pointer is associated.
+    bool is_section_without_vector_subscript(ASR::expr_t* x) {
+        return ASR::is_a<ASR::ArraySection_t>(*x) &&
+            !ASRUtils::is_array_indexed_with_array_indices(
+                ASR::down_cast<ASR::ArraySection_t>(x));
+    }
+
     void visit_FileReadItem(const ASR::FileReadItem_t& x) {
         ASR::expr_t*& value = const_cast<ASR::FileReadItem_t&>(x).m_value;
         if ((ASR::is_a<ASR::ComplexRe_t>(*value) || ASR::is_a<ASR::ComplexIm_t>(*value)) &&
@@ -7636,9 +7644,10 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
         } else if (body_after_curr_stmt != nullptr && !inside_where &&
                 is_definable_array_substring(value)) {
             value = copy_in_copy_out_expr(value, true, "_file_read_");
+        } else if (is_section_without_vector_subscript(value)) {
+            visit_expr(*value);
+            value = bind_section_to_pointer(value, "_file_read_");
         } else {
-            // A section becomes a pointer to it, which the next visitor
-            // puts in its place
             ASR::expr_t** values = &value;
             size_t n_values = 1;
             visit_IO(values, n_values, "file_read");
@@ -7663,6 +7672,9 @@ class ArgSimplifier: public ASR::CallReplacerOnExpressionsVisitor<ArgSimplifier>
             } else if (body_after_curr_stmt != nullptr && !inside_where &&
                     is_definable_array_substring(x.m_values[i])) {
                 x.m_values[i] = copy_in_copy_out_expr(x.m_values[i], true, "_file_read_");
+            } else if (is_section_without_vector_subscript(x.m_values[i])) {
+                visit_expr(*x.m_values[i]);
+                x.m_values[i] = bind_section_to_pointer(x.m_values[i], "_file_read_");
             } else if (!ASR::is_a<ASR::ImpliedDoLoop_t>(*x.m_values[i])) {
                 non_idl_values.push_back(al, x.m_values[i]);
             }

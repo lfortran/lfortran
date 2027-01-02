@@ -443,11 +443,11 @@ namespace LCompilers {
                 // an argument of its own wherever device code uses it.
                 {"gpu_struct_component_args", RunGpu},
                 {"gpu_device_allocatable", RunGpu},
-                {"conditional_expr"},
                 // A FORALL becomes a DO CONCURRENT loop before temporaries
                 // are created, so that temporaries depending on its indices
                 // are evaluated inside each iteration.
                 {"forall"},
+                {"conditional_expr"},
                 {"array_struct_temporary"},
                 {"coarray", RunCoarray},
                 // Every pass that can create a startup initializer has run,
