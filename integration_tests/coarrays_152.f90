@@ -80,7 +80,7 @@ program coarrays_152
 
     ! A whole object is copied to image 1.
     sync all
-    if (me == 2) then
+    if (me == num_images()) then
         tmp%p = 7
         tmp%k = 8
         x[1] = tmp
