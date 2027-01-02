@@ -10,6 +10,7 @@
 #include <vector>
 #include <stdexcept>
 #include <system_error>
+#include <utility>
 
 namespace fs = std::filesystem;
 
@@ -188,6 +189,35 @@ TEST_CASE("Metadata-free archives ignore unrelated member sidecars") {
     std::set<std::string> seen_sidecars;
     std::vector<std::string> cuda_sources;
     REQUIRE(append_cuda_source_from_library("plain", {workdir.path.string()},
+        LCompilers::Platform::Linux, false, seen_sidecars, cuda_sources));
+    CHECK(cuda_sources.empty());
+}
+
+TEST_CASE("Archives skip LLVM bitcode members") {
+    OwnedDirectory workdir(fs::path(cuda_link_helpers_fixture::plain_archive).parent_path(),
+        "cuda_link_helper_bitcode_archive");
+
+    // An archive as LTO builds produce: its member is LLVM bitcode, not an
+    // object file. Only the member's magic number matters here.
+    const std::string member("BC\xC0\xDE", 4);
+    // The fields of a member's header: name, date, owner, group, mode, size.
+    std::string header;
+    const std::vector<std::pair<std::string, size_t>> fields = {
+        {"plain.o/", 16}, {"0", 12}, {"0", 6}, {"0", 6}, {"644", 8},
+        {std::to_string(member.size()), 10}};
+    for (const auto &field : fields) {
+        header += field.first;
+        header.append(field.second - field.first.size(), ' ');
+    }
+    header += "`\n";
+    {
+        std::ofstream out(workdir.path / "libbitcode.a", std::ios::binary);
+        out << "!<arch>\n" << header << member;
+    }
+
+    std::set<std::string> seen_sidecars;
+    std::vector<std::string> cuda_sources;
+    REQUIRE(append_cuda_source_from_library("bitcode", {workdir.path.string()},
         LCompilers::Platform::Linux, false, seen_sidecars, cuda_sources));
     CHECK(cuda_sources.empty());
 }
