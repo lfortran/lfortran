@@ -31,6 +31,7 @@ program coarrays_103
         event post(ev[1])
     end if
     if (me == 1 .and. n > 1) then
+        print *, "waiting for all-to-one"
         event wait(ev, until_count=n - 1)
     end if
 
