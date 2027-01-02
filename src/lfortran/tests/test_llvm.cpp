@@ -16720,3 +16720,76 @@ end module
     std::string ir_ptr = compile_ir(ptr_selector);
     CHECK(ir_ptr.find("_lfortran_malloc") != std::string::npos);
 }
+
+TEST_CASE("Array constructor left-shift assignment avoids heap temporary in loop") {
+    auto compile_ir = [](const std::string &source, bool fast) -> std::string {
+        CompilerOptions co;
+        co.po.runtime_library_dir = LFORTRAN_BUILD_RUNTIME_DIR;
+        co.po.fast = fast;
+        co.po.bounds_checking = false;
+        co.po.strict_bounds_checking = false;
+        co.platform = LCompilers::get_platform();
+        LCompilers::FortranEvaluator e(co);
+        LCompilers::LocationManager lm;
+        {
+            LCompilers::LocationManager::FileLocations fl;
+            fl.in_filename = "input.f90";
+            lm.files.push_back(fl);
+            lm.file_ends.push_back(source.size());
+        }
+        LCompilers::PassManager lpm;
+        lpm.use_default_passes();
+        LCompilers::diag::Diagnostics diagnostics;
+        auto llvm_res = e.get_llvm(source, lm, lpm, diagnostics);
+        REQUIRE(llvm_res.ok);
+        return llvm_res.result;
+    };
+
+    // Left-shift `a = [a(2:m), real(i, real64)]` inside a loop must be lowered
+    // directly in-place without allocating/freeing a temporary per iteration.
+    const std::string left_shift = R"(
+module arr_ctor_shift_no_temp
+  use iso_fortran_env, only: real64
+  implicit none
+contains
+  subroutine shift_left(a, m, n, ck)
+    real(real64), allocatable, intent(inout) :: a(:)
+    integer, intent(in) :: m, n
+    real(real64), intent(out) :: ck
+    integer :: i
+    ck = 0.0_real64
+    do i = 1, n
+      a = [a(2:m), real(i, real64)]
+      ck = ck + a(1)
+    end do
+  end subroutine
+end module
+)";
+    std::string ir_default = compile_ir(left_shift, false);
+    CHECK(ir_default.find("_lfortran_malloc") == std::string::npos);
+    CHECK(ir_default.find("_lfortran_free") == std::string::npos);
+
+    std::string ir_fast = compile_ir(left_shift, true);
+    CHECK(ir_fast.find("_lfortran_malloc") == std::string::npos);
+    CHECK(ir_fast.find("_lfortran_free") == std::string::npos);
+
+    // Right-shift `a = [real(i, real64), a(1:m-1)]` aliases in reverse order
+    // and MUST still materialize a temporary so elements are not overwritten.
+    const std::string right_shift = R"(
+module arr_ctor_right_shift_temp
+  use iso_fortran_env, only: real64
+  implicit none
+contains
+  subroutine shift_right(a, m, n)
+    real(real64), allocatable, intent(inout) :: a(:)
+    integer, intent(in) :: m, n
+    integer :: i
+    do i = 1, n
+      a = [real(i, real64), a(1:m-1)]
+    end do
+  end subroutine
+end module
+)";
+    std::string ir_right = compile_ir(right_shift, false);
+    CHECK(ir_right.find("_lfortran_malloc") != std::string::npos);
+}
