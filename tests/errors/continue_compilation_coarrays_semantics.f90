@@ -115,3 +115,22 @@ subroutine notify_component_errors(nc)
     ! an element of an array component
     v[1, notify=c%nva(3)] = 1
 end subroutine notify_component_errors
+
+subroutine image_selector_errors(c)
+    use iso_fortran_env, only: team_type
+    implicit none
+    integer, intent(inout) :: c[*]
+    integer(8) :: s8
+    real :: sr
+    integer :: sa(2)
+    ! STAT= of another kind
+    c[1, stat=s8] = 1
+    ! STAT= of another type
+    c[1, stat=sr] = 1
+    ! STAT= that is an array
+    c[1, stat=sa] = 1
+    ! STAT= that is not a variable
+    c[1, stat=0] = 1
+    ! TEAM= that is not a team
+    c[1, team=1] = 1
+end subroutine image_selector_errors

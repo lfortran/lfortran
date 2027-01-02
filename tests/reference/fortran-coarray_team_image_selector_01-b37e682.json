@@ -1,0 +1,13 @@
+{
+    "basename": "fortran-coarray_team_image_selector_01-b37e682",
+    "cmd": "lfortran --pass=coarray --show-fortran --no-color {infile} -o {outfile} --no-error-banner  --line=-1 --column=-1 --coarray=true",
+    "infile": "tests/coarray_team_image_selector_01.f90",
+    "infile_hash": "fb732df9c187bf9b2c967648e7948dd64de9de711e1d9aea6a2bb6c3",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "fortran-coarray_team_image_selector_01-b37e682.f90",
+    "stdout_hash": "5c5be2884a79ebb0d6c8516844877e0ca937f267cb5b018f7b4bea85",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}

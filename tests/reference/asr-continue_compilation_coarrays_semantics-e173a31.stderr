@@ -219,3 +219,33 @@ semantic error: NOTIFY= with a component is not supported yet
     |
 116 |     v[1, notify=c%nva(3)] = 1
     |                 ^^^^^^^^ 
+
+semantic error: STAT= of an image selector with a non-default integer kind is not supported yet
+   --> tests/errors/continue_compilation_coarrays_semantics.f90:127:15
+    |
+127 |     c[1, stat=s8] = 1
+    |               ^^ 
+
+semantic error: STAT= of an image selector must be a scalar integer variable
+   --> tests/errors/continue_compilation_coarrays_semantics.f90:129:15
+    |
+129 |     c[1, stat=sr] = 1
+    |               ^^ 
+
+semantic error: STAT= of an image selector must be a scalar integer variable
+   --> tests/errors/continue_compilation_coarrays_semantics.f90:131:15
+    |
+131 |     c[1, stat=sa] = 1
+    |               ^^ 
+
+semantic error: STAT= of an image selector must be a scalar integer variable
+   --> tests/errors/continue_compilation_coarrays_semantics.f90:133:15
+    |
+133 |     c[1, stat=0] = 1
+    |               ^ 
+
+semantic error: TEAM= of an image selector must be a scalar of type `team_type` from `iso_fortran_env`
+   --> tests/errors/continue_compilation_coarrays_semantics.f90:135:15
+    |
+135 |     c[1, team=1] = 1
+    |               ^ 

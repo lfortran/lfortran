@@ -13,8 +13,8 @@
 !
 ! Image 2 never calls the procedures that declare these coarrays. Allocating
 ! one is collective, so an implementation that waited until first entry to the
-! procedure would have three images allocating while the fourth never does,
-! and would hang or mismatch here rather than pass.
+! procedure would have every image but image 2 allocating while image 2 never
+! does, and would hang or mismatch here rather than pass.
 !
 ! Reported as a coverage gap, and this test strengthened, by @bonachea in
 ! review of #13221.

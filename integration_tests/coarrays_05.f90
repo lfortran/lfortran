@@ -1,21 +1,20 @@
 program coarrays_05
     implicit none
-    ! run with 2 images
+    ! Works with any number of images: image 1 writes to the last image, then
+    ! the last image writes to image 1.
     integer :: x[*]
-    integer :: i = 1
+    integer :: n
     integer :: y(2) = [20, 42]
+    n = num_images()
     if (this_image() == 1) then
-        x[2] = 42
-    end if
-    if (this_image() == 2) then
-        x[1] = 20
+        x[n] = y(2)
     end if
     sync all
-    do i = 1, 2
-        if (this_image() == i .and. x /= y(i)) then 
-            error stop
-        end if
-    end do
-    
-
+    if (this_image() == n .and. x /= 42) error stop
+    sync all
+    if (this_image() == n) then
+        x[1] = y(1)
+    end if
+    sync all
+    if (this_image() == 1 .and. x /= 20) error stop
 end program coarrays_05
