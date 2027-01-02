@@ -1214,8 +1214,8 @@ lfortran --sysroot=/opt/sysroot --linker-crt=gcc main.f90 -o main
 **Generate code for target triple.**
 
 Generate code for the given LLVM target triple (default: host target triple).
-Automatically updates `c_long_double_kind` and `c_pointer_kind` for
-`ISO_C_BINDING` and suppresses `--fast`'s implicit `--cpu=native`. Supports
+Automatically updates `c_long_double_kind`, `c_pointer_kind`, and `c_long_kind`
+for `ISO_C_BINDING` and suppresses `--fast`'s implicit `--cpu=native`. Supports
 cross-linking targets such as `wasm32-unknown-emscripten` (`EMSDK_PATH`) and
 `wasm32-wasi` (`WASI_SDK_PATH`).
 
