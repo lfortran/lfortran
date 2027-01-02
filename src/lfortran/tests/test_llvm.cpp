@@ -272,6 +272,21 @@ TEST_CASE("JIT object code stays in one reservation") {
 }
 #endif
 
+TEST_CASE("LLVM host CPU model") {
+    using LCompilers::get_known_cpu_model;
+
+    // LLVM 11 guesses "goldmont" for newer Intel CPUs, which have AVX2.
+    CHECK(get_known_cpu_model("goldmont", true, false) == "haswell");
+    // A real Goldmont has no AVX2.
+    CHECK(get_known_cpu_model("goldmont", false, false) == "goldmont");
+
+    CHECK(get_known_cpu_model("generic", true, false) == "haswell");
+    CHECK(get_known_cpu_model("generic", true, true) == "skylake-avx512");
+    CHECK(get_known_cpu_model("generic", false, false) == "generic");
+
+    CHECK(get_known_cpu_model("skylake", true, false) == "skylake");
+}
+
 TEST_CASE("LLVM target configuration") {
     CompilerOptions default_options;
     LCompilers::LLVMTargetConfig default_config
