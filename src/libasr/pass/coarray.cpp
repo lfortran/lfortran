@@ -6303,6 +6303,27 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
             }
         }
 
+        // The COUNT argument of EVENT_QUERY. PRIF returns an integer(8), which
+        // is converted to another kind by an assignment after the call. A
+        // coindexed `count` of another kind is therefore replaced with a local
+        // buffer that the statements added to `after` write to the selected
+        // image. The image and the subscripts are evaluated before the call,
+        // which may define a variable that they use, as STAT.
+        ASR::expr_t* lower_event_query_count(ASR::expr_t *count,
+                Vec<ASR::stmt_t*> &before, Vec<ASR::stmt_t*> &after) {
+            if (!ASR::is_a<ASR::CoarrayRef_t>(*count) ||
+                    ASRUtils::extract_kind_from_ttype_t(ASRUtils::expr_type(count)) == 8) {
+                return count;
+            }
+            ASR::CoarrayRef_t *ref = ASR::down_cast<ASR::CoarrayRef_t>(count);
+            Vec<ASR::stmt_t*> *pending_copy = replacer.pending;
+            replacer.current_scope = current_scope;
+            replacer.pending = &before;
+            replacer.replace_coarray_ref_subscripts(ref);
+            replacer.pending = pending_copy;
+            return replacer.prif.lower_coindexed_update(ref, current_scope, before, after);
+        }
+
         void transform_stmts(ASR::stmt_t **&m_body, size_t &n_body) {
             Vec<ASR::stmt_t*> body;
             body.reserve(replacer.al, n_body);
@@ -6399,9 +6420,15 @@ class CoarrayPrifVisitor : public ASR::CallReplacerOnExpressionsVisitor<CoarrayP
                     ASR::IntrinsicImpureSubroutine_t *x = ASR::down_cast<ASR::IntrinsicImpureSubroutine_t>(m_body[i]);
                     std::string intrinsic_name = ASRUtils::get_intrinsic_subroutine_name(x->m_sub_intrinsic_id);
                     if (intrinsic_name == "EventQuery") {
+                        Vec<ASR::stmt_t*> write_back; write_back.reserve(replacer.al, 1);
+                        ASR::expr_t *count = lower_event_query_count(
+                            x->m_args[1], body, write_back);
                         replacer.prif.make_prif_event_query_stmts(x->base.base.loc,
-                            x->m_args[0], x->m_args[1], x->n_args >= 3 ? x->m_args[2] : nullptr,
+                            x->m_args[0], count, x->n_args >= 3 ? x->m_args[2] : nullptr,
                             current_scope, body);
+                        for (size_t j = 0; j < write_back.size(); j++) {
+                            body.push_back(replacer.al, write_back[j]);
+                        }
                     } else if (intrinsic_name == "AtomicDefine" || intrinsic_name == "AtomicRef") {
                         bool is_define = intrinsic_name == "AtomicDefine";
                         ASR::expr_t *atom = x->m_args[is_define ? 0 : 1];

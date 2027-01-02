@@ -9087,6 +9087,7 @@ RUN(NAME coarrays_152 EXTRA_ARGS --coarray=true) # the size of a coarray whose t
 RUN(NAME coarrays_170 EXTRA_ARGS --coarray=true) # STAT= in an image selector
 RUN(NAME coarrays_171 EXTRA_ARGS --coarray=true) # TEAM= in an image selector
 RUN(NAME coarrays_175 EXTRA_ARGS --coarray=true) # a local coarray with an initializer is saved
+RUN(NAME coarrays_178 EXTRA_ARGS --coarray=true) # coindexed COUNT of EVENT_QUERY that is not integer(8)
 
 # A GPU backend offloads every `do concurrent` (see doc/src/gpu_offloading.md).
 # A loop that uses a construct on the unsupported list of the device -- a
