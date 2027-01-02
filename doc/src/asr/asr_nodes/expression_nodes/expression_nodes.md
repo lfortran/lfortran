@@ -91,6 +91,7 @@ OverloadedBoolOp
 OverloadedCompare
 OverloadedStringConcat
 OverloadedUnaryMinus
+Parenthesis
 PointerAssociated
 PointerNullConstant
 PointerToCPtr

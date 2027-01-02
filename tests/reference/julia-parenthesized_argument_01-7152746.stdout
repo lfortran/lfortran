@@ -1,0 +1,11 @@
+function show(x::Int32)
+    println(x)
+end
+
+function main()
+    local n::Int32
+    n = 1
+    show(Int32(n))
+end
+
+main()

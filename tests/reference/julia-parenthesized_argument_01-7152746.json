@@ -1,0 +1,13 @@
+{
+    "basename": "julia-parenthesized_argument_01-7152746",
+    "cmd": "lfortran --no-color --show-julia {infile}",
+    "infile": "tests/parenthesized_argument_01.f90",
+    "infile_hash": "f89e3c90674fa14ab87f6dfb91e862ec224910e7947817b907edf057",
+    "outfile": null,
+    "outfile_hash": null,
+    "stdout": "julia-parenthesized_argument_01-7152746.stdout",
+    "stdout_hash": "aa239fb79673f893ef9464898ebf11651fe2dbcfa602285e63e501e5",
+    "stderr": null,
+    "stderr_hash": null,
+    "returncode": 0
+}
