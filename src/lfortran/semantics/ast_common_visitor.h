@@ -3656,6 +3656,9 @@ public:
     // e.g. a declaration like: 'intrinsic abs' for an intrinsic
     // elemental function 'abs'
     std::vector<std::string> explicit_intrinsic_procedures;
+    // For each BLOCK with IMPORT, NONE or IMPORT, ONLY: the names of its host
+    // that it accesses
+    std::map<SymbolTable*, std::set<std::string>> block_import_names;
     std::map<std::string, std::map<std::string, std::vector<AST::decl_stmt_t*>>> &entry_functions;
     std::map<std::string, std::vector<int>> &entry_function_arguments_mapping;
     Vec<char*> data_member_names;
@@ -13034,6 +13037,15 @@ public:
         // (F2018 19.5.1.4), but `v` can be one.
         if (!is_body_visitor) {
             return false;
+        }
+        // `v` can also be an entity of the host that a BLOCK does not import
+        for (SymbolTable *s = current_scope;
+                s && s != ASRUtils::symbol_parent_symtab(v); s = s->parent) {
+            auto it = block_import_names.find(s);
+            if (it != block_import_names.end()
+                    && it->second.count(var_name) == 0) {
+                return false;
+            }
         }
         bool is_declared = ASR::is_a<ASR::Function_t>(*v);
         if (ASR::is_a<ASR::Variable_t>(*v)) {

@@ -818,6 +818,18 @@ public:
         block_interfaces->visit_Interface(x);
     }
 
+    // Records the names that a BLOCK imports, for hides_intrinsic_statement.
+    // The lookup of names itself ignores IMPORT statements.
+    void visit_Import(const AST::Import_t &x) {
+        if (x.m_mod == AST::import_modifierType::ImportNone
+                || x.m_mod == AST::import_modifierType::ImportOnly) {
+            std::set<std::string> &names = block_import_names[current_scope];
+            for (size_t i=0; i<x.n_symbols; i++) {
+                names.insert(to_lower(x.m_symbols[i]));
+            }
+        }
+    }
+
     void visit_Block(const AST::Block_t &x) {
         ImplicitNoneExternalScope implicit_none_external_scope(*this,
             x.m_items, x.n_items, true);
@@ -887,7 +899,9 @@ public:
         }
 
         for (size_t i=0; i<x.n_items; i++) {
-            if (!AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Use)) continue;
+            if (!AST::is_kind(*x.m_items[i], AST::DeclStmtKind::Use)
+                    && !AST::is_kind(*x.m_items[i],
+                        AST::DeclStmtKind::Import)) continue;
             try {
                 visit_decl_stmt(*x.m_items[i]);
             } catch (const SemanticAbort &a) {
