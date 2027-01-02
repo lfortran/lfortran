@@ -371,9 +371,11 @@ class PRIFInterface {
             return ASR::down_cast<ASR::symbol_t>(fn);
         }
 
-        ASR::symbol_t* get_or_create_prif_initial_team_index_subroutine(const Location &loc) {
+        ASR::symbol_t* get_or_create_prif_initial_team_index_subroutine(const Location &loc,
+                bool with_team = false) {
             SymbolTable *global_scope = unit.m_symtab;
-            std::string sym_name = get_mangled_name("prif", "prif_initial_team_index");
+            std::string sym_name = get_mangled_name("prif", with_team
+                ? "prif_initial_team_index_with_team" : "prif_initial_team_index");
             if (ASR::symbol_t *existing = global_scope->get_symbol(sym_name)) {
                 return existing;
             }
@@ -409,6 +411,10 @@ class PRIFInterface {
             Vec<ASR::expr_t*> args; args.reserve(al, 4);
             args.push_back(al, coarray_handle);
             args.push_back(al, sub);
+            if (with_team) {
+                args.push_back(al, make_prif_team_arg(fn_symtab, loc,
+                    PRIFTeamArg::Team));
+            }
             args.push_back(al, initial_team_index);
             args.push_back(al, stat);
 
@@ -3962,6 +3968,8 @@ class PRIFInterface {
             ASR::ttype_t *elem_type = nullptr; // scalar type of an element
             std::vector<ASR::expr_t*> extents; // integer(8), one per transferred dim
             std::vector<ASR::expr_t*> strides; // integer(8) bytes
+            // The STAT= of the image selector.
+            ASR::expr_t *stat = nullptr;
             // The NOTIFY= of a put: the handle of the notify coarray and the
             // offset, in bytes, of the element in it.
             ASR::expr_t *notify_handle = nullptr;
@@ -4053,7 +4061,8 @@ class PRIFInterface {
         // select, computed into a new local of `scope`.
         ASR::expr_t* emit_image_num(const Location &loc, ASR::expr_t *handle,
                 ASR::coarray_index_t *coindices, size_t n_coindices,
-                SymbolTable *scope, Vec<ASR::stmt_t*> &out) {
+                SymbolTable *scope, Vec<ASR::stmt_t*> &out,
+                ASR::expr_t *team = nullptr) {
             ASRUtils::ASRBuilder b(al, loc);
             std::vector<ASR::expr_t*> sub;
             for (size_t i = 0; i < n_coindices; i++) {
@@ -4064,14 +4073,15 @@ class PRIFInterface {
                 ASR::intentType::Local, nullptr, ASR::abiType::Source,
                 ASR::accessType::Public, ASR::presenceType::Required, false);
             ASR::expr_t *img = ASRUtils::EXPR(ASR::make_Var_t(al, loc, img_sym));
-            Vec<ASR::call_arg_t> args; args.reserve(al, 4);
+            Vec<ASR::call_arg_t> args; args.reserve(al, 5);
             ASR::call_arg_t a; a.loc = loc;
             a.m_value = handle; args.push_back(al, a);
             a.m_value = i64_array_arg(loc, sub); args.push_back(al, a);
+            if (team) { a.m_value = team; args.push_back(al, a); }
             a.m_value = img; args.push_back(al, a);
             a.m_value = nullptr; args.push_back(al, a);
             out.push_back(al, ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
-                get_or_create_prif_initial_team_index_subroutine(loc), nullptr,
+                get_or_create_prif_initial_team_index_subroutine(loc, team != nullptr), nullptr,
                 args.p, args.n, nullptr, false)));
             return img;
         }
@@ -4186,7 +4196,8 @@ class PRIFInterface {
                     a.m_value = r.notify_handle; args.push_back(al, a);
                     a.m_value = r.notify_offset; args.push_back(al, a);
                 }
-                for (int k = 0; k < 3; k++) { a.m_value = nullptr; args.push_back(al, a); }
+                a.m_value = r.stat; args.push_back(al, a);
+                for (int k = 0; k < 2; k++) { a.m_value = nullptr; args.push_back(al, a); }
                 return ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc, sub, nullptr,
                     args.p, args.n, nullptr, false));
             }
@@ -4206,7 +4217,8 @@ class PRIFInterface {
             a.m_value = i64_array_arg(loc, local_strides); args.push_back(al, a);
             a.m_value = r.elem_size; args.push_back(al, a);
             a.m_value = i64_array_arg(loc, r.extents); args.push_back(al, a);
-            for (int k = 0; k < 3; k++) { a.m_value = nullptr; args.push_back(al, a); }
+            a.m_value = r.stat; args.push_back(al, a);
+            for (int k = 0; k < 2; k++) { a.m_value = nullptr; args.push_back(al, a); }
             ASR::stmt_t *call = ASRUtils::STMT(ASR::make_SubroutineCall_t(al, loc,
                 get_or_create_prif_strided_sub(loc, is_put), nullptr,
                 args.p, args.n, nullptr, false));
@@ -4226,8 +4238,9 @@ class PRIFInterface {
                 Vec<ASR::stmt_t*> &out) {
             const Location &loc = x->base.base.loc;
             RemoteRef r = analyze_coindexed(loc, x->m_var, scope, out);
+            r.stat = x->m_stat;
             ASR::expr_t *img = emit_image_num(loc, r.handle, x->m_coindices,
-                x->n_coindices, scope, out);
+                x->n_coindices, scope, out, x->m_team);
             ASR::expr_t *buffer = make_transfer_buffer(loc, r, scope, out);
             out.push_back(al, make_transfer_call(loc, false, r, img, buffer));
             return buffer;
@@ -4241,8 +4254,9 @@ class PRIFInterface {
                 Vec<ASR::stmt_t*> &before, Vec<ASR::stmt_t*> &after) {
             const Location &loc = x->base.base.loc;
             RemoteRef r = analyze_coindexed(loc, x->m_var, scope, before);
+            r.stat = x->m_stat;
             ASR::expr_t *img = emit_image_num(loc, r.handle, x->m_coindices,
-                x->n_coindices, scope, before);
+                x->n_coindices, scope, before, x->m_team);
             ASR::expr_t *buffer = make_transfer_buffer(loc, r, scope, before);
             before.push_back(al, make_transfer_call(loc, false, r, img, buffer));
             ASRUtils::ExprStmtDuplicator dup(al);
@@ -4252,6 +4266,7 @@ class PRIFInterface {
             w.elem_size = dup.duplicate_expr(r.elem_size);
             for (ASR::expr_t *&e : w.extents) e = dup.duplicate_expr(e);
             for (ASR::expr_t *&e : w.strides) e = dup.duplicate_expr(e);
+            if (w.stat) w.stat = dup.duplicate_expr(r.stat);
             after.push_back(al, make_transfer_call(loc, true, w,
                 dup.duplicate_expr(img), dup.duplicate_expr(buffer)));
             return buffer;
@@ -4261,6 +4276,7 @@ class PRIFInterface {
         void lower_coindexed_write(const Location &loc, ASR::CoarrayRef_t *x,
                 ASR::expr_t *value, SymbolTable *scope, Vec<ASR::stmt_t*> &out) {
             RemoteRef r = analyze_coindexed(loc, x->m_var, scope, out);
+            r.stat = x->m_stat;
             if (x->m_notify) {
                 // The notify coarray is on the image the cosubscripts select.
                 RemoteRef n = analyze_coindexed(loc, x->m_notify, scope, out);
@@ -4268,7 +4284,7 @@ class PRIFInterface {
                 r.notify_offset = n.offset;
             }
             ASR::expr_t *img = emit_image_num(loc, r.handle, x->m_coindices,
-                x->n_coindices, scope, out);
+                x->n_coindices, scope, out, x->m_team);
             ASR::expr_t *buffer = make_transfer_buffer(loc, r, scope, out);
             out.push_back(al, ASRUtils::STMT(ASRUtils::make_Assignment_t_util(al, loc,
                 buffer, value, nullptr, false, false)));
@@ -4278,8 +4294,10 @@ class PRIFInterface {
         // Whether the coindexed object `x` can also be read by an expression,
         // a call of a generated function, for a context where the statements
         // of the general lowering cannot be placed: a scalar element of a
-        // coarray variable that is not a nonallocatable coarray dummy.
+        // coarray variable that is not a nonallocatable coarray dummy. STAT=
+        // and TEAM= are not supported by the generated function yet.
         bool is_simple_coindexed(ASR::CoarrayRef_t *x) {
+            if (x->m_stat || x->m_team) return false;
             if (ASRUtils::is_array(x->m_type)) return false;
             ASR::ttype_t *t = ASRUtils::type_get_past_allocatable_pointer(x->m_type);
             if (ASR::is_a<ASR::String_t>(*t) || ASR::is_a<ASR::StructType_t>(*t)) return false;
@@ -5351,14 +5369,15 @@ class PRIFInterface {
             return ASRUtils::EXPR(ASR::make_FunctionCall_t(al, loc, wrapper_sym, wrapper_sym, call_wrapper_args.p, call_wrapper_args.n, return_type, nullptr, nullptr));
         }
 
-        // The optional third argument of IMAGE_INDEX, which selects the PRIF
-        // procedure.
-        enum class ImageIndexTeamArg { None, Team, TeamNumber };
+        // How a PRIF procedure that computes an image index takes a team: no
+        // team, a `team`, or a `team_number`. It is used by IMAGE_INDEX and by
+        // the image selector.
+        enum class PRIFTeamArg { None, Team, TeamNumber };
 
-        static std::string prif_image_index_name(ImageIndexTeamArg team_arg) {
+        static std::string prif_image_index_name(PRIFTeamArg team_arg) {
             switch (team_arg) {
-                case ImageIndexTeamArg::Team: return "prif_image_index_with_team";
-                case ImageIndexTeamArg::TeamNumber: return "prif_image_index_with_team_number";
+                case PRIFTeamArg::Team: return "prif_image_index_with_team";
+                case PRIFTeamArg::TeamNumber: return "prif_image_index_with_team_number";
                 default: return "prif_image_index";
             }
         }
@@ -5373,7 +5392,7 @@ class PRIFInterface {
         //     integer(c_int64_t), intent(in) :: team_number
         //     integer(c_int), intent(out) :: image_index
         ASR::symbol_t* get_or_create_prif_image_index_sub(const Location &loc,
-                ImageIndexTeamArg team_arg) {
+                PRIFTeamArg team_arg) {
             SymbolTable *global_scope = unit.m_symtab;
             std::string sym_name = get_mangled_name("prif", prif_image_index_name(team_arg));
             if (ASR::symbol_t *existing = global_scope->get_symbol(sym_name)) {
@@ -5395,7 +5414,7 @@ class PRIFInterface {
             ASR::expr_t *sub = b.Variable(fn_symtab, "sub", i64_arr,
                 ASR::intentType::In, nullptr, ASR::abiType::Source, false);
 
-            ASR::expr_t *team = make_image_index_team_arg(fn_symtab, loc, team_arg);
+            ASR::expr_t *team = make_prif_team_arg(fn_symtab, loc, team_arg);
 
             ASR::expr_t *image_index = b.Variable(fn_symtab, "image_index", int32,
                 ASR::intentType::Out, nullptr, ASR::abiType::Source, false);
@@ -5421,10 +5440,11 @@ class PRIFInterface {
         }
 
         // Declares the `team` (prif_team_type) or `team_number`
-        // (integer(c_int64_t)) dummy of an image_index procedure in `fn_symtab`.
-        ASR::expr_t* make_image_index_team_arg(SymbolTable *fn_symtab, const Location &loc,
-                ImageIndexTeamArg team_arg) {
-            if (team_arg == ImageIndexTeamArg::Team) {
+        // (integer(c_int64_t)) dummy of a PRIF image index procedure
+        // (image_index or initial_team_index) in `fn_symtab`.
+        ASR::expr_t* make_prif_team_arg(SymbolTable *fn_symtab, const Location &loc,
+                PRIFTeamArg team_arg) {
+            if (team_arg == PRIFTeamArg::Team) {
                 ASR::symbol_t *team_type_sym = get_or_create_prif_team_type_struct(loc);
                 ASR::ttype_t *team_type = ASRUtils::make_StructType_t_util(al, loc, team_type_sym, true);
                 ASR::symbol_t *team_sym = declare_variable(
@@ -5433,7 +5453,7 @@ class PRIFInterface {
                     ASR::presenceType::Required, false);
                 return ASRUtils::EXPR(ASR::make_Var_t(al, loc, team_sym));
             }
-            if (team_arg == ImageIndexTeamArg::TeamNumber) {
+            if (team_arg == PRIFTeamArg::TeamNumber) {
                 ASRUtils::ASRBuilder b(al, loc);
                 return b.Variable(fn_symtab, "team_number", int64,
                     ASR::intentType::In, nullptr, ASR::abiType::Source, false);
@@ -5449,10 +5469,10 @@ class PRIFInterface {
         ASR::expr_t* make_prif_image_index_call(const Location &loc, ASR::ttype_t *return_type,
                 ASR::expr_t *coarray, ASR::expr_t *sub, ASR::expr_t *team_or_number) {
             SymbolTable *global_scope = unit.m_symtab;
-            ImageIndexTeamArg team_arg = ImageIndexTeamArg::None;
+            PRIFTeamArg team_arg = PRIFTeamArg::None;
             if (team_or_number) {
                 team_arg = ASRUtils::is_integer(*ASRUtils::expr_type(team_or_number))
-                    ? ImageIndexTeamArg::TeamNumber : ImageIndexTeamArg::Team;
+                    ? PRIFTeamArg::TeamNumber : PRIFTeamArg::Team;
             }
             std::string prif_name = prif_image_index_name(team_arg);
             std::string symbol_name = "lcompilers_" + prif_name;
@@ -5475,7 +5495,7 @@ class PRIFInterface {
                 ASR::expr_t *sub_arg = b.Variable(fn_symtab, "sub", i64_arr,
                     ASR::intentType::In, nullptr, ASR::abiType::Source, false);
 
-                ASR::expr_t *team_dummy = make_image_index_team_arg(fn_symtab, loc, team_arg);
+                ASR::expr_t *team_dummy = make_prif_team_arg(fn_symtab, loc, team_arg);
 
                 Vec<ASR::expr_t*> args; args.reserve(al, 3);
                 args.push_back(al, coarray_handle);

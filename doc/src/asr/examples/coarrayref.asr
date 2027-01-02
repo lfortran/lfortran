@@ -98,6 +98,8 @@
                 )
               ]
               :notify nil
+              :stat nil
+              :team nil
               :type (Integer
                 :kind 4
               )
