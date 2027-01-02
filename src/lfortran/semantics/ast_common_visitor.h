@@ -3540,6 +3540,12 @@ public:
     // allocated exclusively by DATA statements in this visitor and safe to
     // update in place in O(1) per element.
     std::unordered_set<ASR::Variable_t*> data_owned_array_constants;
+    // The same for the values of array components
+    std::unordered_set<ASR::expr_t*> data_owned_component_constants;
+    // Statements that initialize structure components without a constant
+    // value, owned by the current Module/Submodule, wired into
+    // `m_global_init` in `visit_SubmoduleModuleCommon`.
+    std::vector<ASR::stmt_t*> module_data_runtime_stmts;
 
     struct DataStmtValueScope {
         CommonVisitor &v;
@@ -7418,6 +7424,34 @@ public:
         if (ASR::is_a<ASR::Real_t>(*array_type->m_type)){
             is_real = 1;
         }
+        bool component = check_data_component(object);
+        if (component && is_data_component_of_array(object)) {
+            // Case: data a%x / 1, 2 /, a(2:3)%b%y / 2*1 /
+            // The object is the component of several structures, so it is
+            // not a part of one initial value.
+            std::vector<ASR::expr_t*> objects;
+            if (!data_object_elements(object, objects)
+                    || curr_value + objects.size() > values.size()) {
+                data_component_value_error(object->base.loc);
+            }
+            DataComponentElements elements;
+            for (ASR::expr_t* element : objects) {
+                DataComponent element_component;
+                if (!data_component(element, element_component)) {
+                    data_component_value_error(object->base.loc);
+                }
+                AST::expr_t* value = values.at(curr_value++);
+                if (is_real && AST::is_a<AST::BOZ_t>(*value)) {
+                    current_variable_type_ = array_type->m_type;
+                }
+                this->visit_data_stmt_value(*value, array_type->m_type);
+                current_variable_type_ = temp_current_variable_type_;
+                add_data_component_value(element_component, element,
+                    ASRUtils::EXPR(tmp), elements);
+            }
+            set_data_component_elements_value(elements, x.base.base.loc);
+            return;
+        }
         // An array section must go through the general path below, which
         // merges its values into the variable's full-size initializer;
         // the equal-value broadcast here would initialize the whole array.
@@ -7495,7 +7529,7 @@ public:
                         }
                         ASR::expr_t* arr_const = data_array_constant(body,
                             array_ttype, x.base.base.loc);
-                        if (try_set_data_component_element_value(
+                        if (try_set_data_component_value(
                                 object, arr_const, x.base.base.loc)) {
                             return;
                         }
@@ -7507,10 +7541,7 @@ public:
                 // This must be done before make_ArrayBroadcast_t_util
                 // which modifies expression_value in place.
                 ASR::Variable_t* v2 = nullptr;
-                if (ASR::is_a<ASR::StructInstanceMember_t>(*object)) {
-                    ASR::StructInstanceMember_t *mem = ASR::down_cast<ASR::StructInstanceMember_t>(object);
-                    v2 = ASR::down_cast<ASR::Variable_t>(ASRUtils::symbol_get_past_external(mem->m_m));
-                } else if (ASR::is_a<ASR::Var_t>(*object)) {
+                if (ASR::is_a<ASR::Var_t>(*object)) {
                     ASR::Var_t *v = ASR::down_cast<ASR::Var_t>(object);
                     v2 = ASR::down_cast<ASR::Variable_t>(v->m_v);
                 }
@@ -7551,6 +7582,10 @@ public:
                         set_data_initial_value(v2, arr_const);
                         if (data_object_has_initial_value(object)) return;
                     }
+                }
+                if (component) {
+                    push_data_component_stmt(object, expression_value);
+                    return;
                 }
                 ASRUtils::make_ArrayBroadcast_t_util(al, x.base.base.loc, object, expression_value);
                 ASR::stmt_t* assignment_stmt = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(al, x.base.base.loc,
@@ -7775,7 +7810,11 @@ public:
 
             }
             current_variable_type_ = temp_current_variable_type_;
-            if (ASR::is_a<ASR::StructInstanceMember_t>(*object)) {
+            if (component && body.size() == 0) {
+                // A section of size zero takes no value
+                return;
+            }
+            if (component) {
                 ASR::expr_t* target_expr = subscripted ? subscripted : object;
                 ASR::ttype_t* val_type = nullptr;
                 if (subscripted != nullptr) {
@@ -7796,10 +7835,17 @@ public:
                 }
                 ASR::expr_t* val_const = data_array_constant(body, val_type,
                     x.base.base.loc);
-                if (try_set_data_component_element_value(
+                if (try_set_data_component_value(
                         target_expr, val_const, x.base.base.loc)) {
                     return;
                 }
+                if (val_const == nullptr || ASRUtils::extract_n_dims_from_ttype(
+                            ASRUtils::expr_type(target_expr))
+                        != ASRUtils::extract_n_dims_from_ttype(val_type)) {
+                    data_component_value_error(target_expr->base.loc);
+                }
+                push_data_component_stmt(target_expr, val_const);
+                return;
             }
             Vec<ASR::dimension_t> dims;
             dims.reserve(al, 1);
@@ -7817,10 +7863,7 @@ public:
                 body.size(), obj_type, ASR::arraystorageType::ColMajor);
             
             ASR::Variable_t* v2 = nullptr;
-            if (ASR::is_a<ASR::StructInstanceMember_t>(*object)) {
-                ASR::StructInstanceMember_t *mem = ASR::down_cast<ASR::StructInstanceMember_t>(object);
-                v2 = ASR::down_cast<ASR::Variable_t>(ASRUtils::symbol_get_past_external(mem->m_m));
-            } else if (ASR::is_a<ASR::Var_t>(*object)) {
+            if (ASR::is_a<ASR::Var_t>(*object)) {
                 ASR::Var_t *v = ASR::down_cast<ASR::Var_t>(object);
                 v2 = ASR::down_cast<ASR::Variable_t>(v->m_v);
             } else {
@@ -8168,21 +8211,35 @@ public:
         ASR::expr_t* value;
     };
 
-    // The constant `value` that a DATA statement of a module gives the
-    // structure component `object` of an element of an array of derived
-    // type, which `parts` select in the element.
+    // A structure component, or an element or a section of one, of the
+    // variable `variable` of derived type, such as `v%b%c(k)`, or of an
+    // element of it, such as `a(i, j)%b%c(k)`. `parts` are the parts of the
+    // object that select it in the variable or element, outermost structure
+    // first. `flat` is the column-major position of the element, 0 for a
+    // scalar variable.
+    struct DataComponent {
+        ASR::Variable_t* variable = nullptr;
+        int64_t flat = 0;
+        std::vector<ASR::expr_t*> parts;
+    };
+
+    // The constant `value` that a DATA statement gives the structure
+    // component `object`, which `parts` select in its variable or element.
+    // If `update` is set, it returns the value from the earlier value of
+    // `object`, nullptr if it had none.
     struct DataComponentValue {
         ASR::expr_t* object;
         std::vector<ASR::expr_t*> parts;
         ASR::expr_t* value;
+        std::function<ASR::expr_t*(ASR::expr_t*)> update = nullptr;
     };
 
-    // The values that a DATA statement of a module gives structure
-    // components of elements of arrays of derived type, by array and
-    // column-major position of the element, in the order of the statement.
-    // Each element is built once from all of its values.
+    // The values that a DATA statement gives structure components, by
+    // variable and column-major position of the element of an array (0 for a
+    // scalar variable), in the order of the statement. Each variable or
+    // element is built once from all of its values.
     struct DataComponentElements {
-        std::vector<ASR::Variable_t*> arrays;
+        std::vector<ASR::Variable_t*> variables;
         std::map<ASR::Variable_t*,
             std::map<int64_t, std::vector<DataComponentValue>>> elements;
     };
@@ -8293,6 +8350,9 @@ public:
         DataComponentElements statement_component_elements;
         if (top_level_module_scope) {
             module_elements = &statement_module_elements;
+        }
+        bool outermost_loop = component_elements == nullptr;
+        if (outermost_loop) {
             component_elements = &statement_component_elements;
         }
         // Outside of modules, the elements of local arrays are collected
@@ -8327,26 +8387,17 @@ public:
                         array_item_expr = ASR::down_cast<ASR::ArrayItem_t>(duplicatedExpr);
                         evaluate_data_object_subscripts(duplicatedExpr, iteration);
                     }
-                    // In a module, a component of an element of an array of
-                    // derived type is set in the initial value of the array.
-                    std::vector<ASR::expr_t*> component_parts;
-                    ASR::ArrayItem_t* component_element = module_elements
-                        ? data_component_array_element(duplicatedExpr, component_parts)
-                        : nullptr;
-                    if (module_elements && !array_item_expr && !component_element) {
-                        diag.add(Diagnostic(
-                            "a structure component of an array element in a "
-                            "DATA implied do loop is only supported in a "
-                            "program or procedure so far",
-                            Level::Error, Stage::Semantic, {
-                                Label("", {duplicatedExpr->base.loc})
-                            }));
-                        throw SemanticAbort();
-                    }
+                    // A structure component is set in the initial value of
+                    // its variable.
+                    DataComponent component;
+                    bool is_component = check_data_component(duplicatedExpr);
+                    bool is_static_component = data_component(duplicatedExpr, component);
                     ASR::ttype_t* temp_current_variable_type_ = current_variable_type_;
                     AST::expr_t* val_expr = values.at(value_index++);
                     if ((ASR::is_a<ASR::Real_t>(*ASRUtils::expr_type(duplicatedExpr)))
                         && (AST::is_a<AST::BOZ_t>(*val_expr))) {
+                        current_variable_type_ = ASRUtils::expr_type(duplicatedExpr);
+                    } else if (ASRUtils::is_pointer(ASRUtils::expr_type(duplicatedExpr))) {
                         current_variable_type_ = ASRUtils::expr_type(duplicatedExpr);
                     }
                     this->visit_data_stmt_value(*val_expr,
@@ -8377,10 +8428,13 @@ public:
                             }));
                         throw SemanticAbort();
                     }
-                    if (component_element) {
-                        set_data_component_value(component_element,
-                            component_parts, duplicatedExpr, value,
-                            *component_elements);
+                    if (is_static_component && ASRUtils::expr_value(value)
+                            && (!ASRUtils::is_pointer(object_type)
+                                || ASR::is_a<ASR::PointerNullConstant_t>(*value))) {
+                        add_data_component_value(component, duplicatedExpr,
+                            value, *component_elements);
+                    } else if (is_component) {
+                        push_data_component_stmt(duplicatedExpr, value);
                     } else if (module_elements) {
                         ASR::expr_t* expression_value = ASRUtils::expr_value(value);
                         if (!expression_value) expression_value = value;
@@ -8391,9 +8445,6 @@ public:
                             if (ASR::is_a<ASR::Var_t>(*array_item_expr->m_v)) {
                                 sym = ASRUtils::symbol_get_past_external(
                                     ASR::down_cast<ASR::Var_t>(array_item_expr->m_v)->m_v);
-                            } else if (ASR::is_a<ASR::StructInstanceMember_t>(*array_item_expr->m_v)) {
-                                sym = ASRUtils::symbol_get_past_external(
-                                    ASR::down_cast<ASR::StructInstanceMember_t>(array_item_expr->m_v)->m_m);
                             }
                             if (sym && ASR::is_a<ASR::Variable_t>(*sym)) {
                                 target_var = ASR::down_cast<ASR::Variable_t>(sym);
@@ -8443,9 +8494,11 @@ public:
         if (outermost_local_loop) {
             set_data_local_elements_value(data_stmt, statement_local_elements);
         }
-        if (top_level_module_scope) {
+        if (outermost_loop) {
             set_data_component_elements_value(statement_component_elements,
                 data_stmt.base.base.loc);
+        }
+        if (top_level_module_scope) {
             // Set the collected values on each target array variable as a
             // full-size ArrayConstructor, preserving any values from prior DATA
             // statements and placing new values at their correct flat (ColMajor)
@@ -8509,8 +8562,8 @@ public:
         }
     }
 
-    // The array of the element `arr_item` and the column-major position of
-    // the element in it. Returns false when the array or the position cannot
+    // The named array of the element `arr_item` and the column-major position
+    // of the element in it. Returns false when the array or the position cannot
     // be determined at compile time.
     bool data_array_element_position(ASR::ArrayItem_t* arr_item,
             ASR::Variable_t*& arr_var, int64_t& flat) {
@@ -8519,9 +8572,6 @@ public:
         if (ASR::is_a<ASR::Var_t>(*arr_item->m_v)) {
             sym = ASRUtils::symbol_get_past_external(
                 ASR::down_cast<ASR::Var_t>(arr_item->m_v)->m_v);
-        } else if (ASR::is_a<ASR::StructInstanceMember_t>(*arr_item->m_v)) {
-            ASR::StructInstanceMember_t* mem = ASR::down_cast<ASR::StructInstanceMember_t>(arr_item->m_v);
-            sym = ASRUtils::symbol_get_past_external(mem->m_m);
         }
         if (sym && ASR::is_a<ASR::Variable_t>(*sym)) {
             arr_var = ASR::down_cast<ASR::Variable_t>(sym);
@@ -8614,54 +8664,40 @@ public:
         return ASRUtils::get_constant_zero_with_given_type(al, elem_type);
     }
 
-    // When the array `arr_var` already has a full-size constant initial
-    // value from an earlier DATA statement and `elements` are constants of
-    // its element type, updates the elements (in place in O(1) when the
-    // ArrayConstant is exclusively owned by DATA statements on `arr_var`,
-    // or in a copy otherwise) and returns true.
-    bool update_data_array_constant(ASR::Variable_t* arr_var,
-            int64_t total_size, ASR::ttype_t* elem_type,
+    // The array constant `prev` of `total_size` elements after its elements
+    // at the positions in `elements` get the constant values there: `prev`
+    // itself, changed in O(1) per element, if `in_place` is set, or a copy.
+    // Returns nullptr if the values or the type are not supported.
+    ASR::expr_t* updated_array_constant(ASR::ArrayConstant_t* prev,
+            bool in_place, int64_t total_size, ASR::ttype_t* elem_type,
             const std::vector<std::pair<int64_t, ASR::expr_t*>> &elements,
             const Location &loc) {
-        if (!arr_var->m_value || !ASR::is_a<ASR::ArrayConstant_t>(*arr_var->m_value)) {
-            return false;
-        }
-        ASR::ArrayConstant_t* prev = ASR::down_cast<ASR::ArrayConstant_t>(arr_var->m_value);
         if (ASRUtils::get_fixed_size_of_array(prev->m_type) != total_size
                 || !ASRUtils::types_equal(ASRUtils::type_get_past_array(prev->m_type),
                     elem_type, nullptr, nullptr)) {
-            return false;
+            return nullptr;
         }
-        bool in_place = data_owned_array_constants.count(arr_var) > 0;
         if (ASR::is_a<ASR::StructType_t>(*elem_type)) {
             for (const auto &element : elements) {
                 ASR::expr_t* value = element.second;
                 if (!ASR::is_a<ASR::StructConstant_t>(*value)
                         || !ASRUtils::types_equal(ASRUtils::expr_type(value),
                             elem_type, nullptr, nullptr)) {
-                    return false;
+                    return nullptr;
                 }
             }
-            if (in_place) {
-                ASR::expr_t** slots = static_cast<ASR::expr_t**>(prev->m_data);
-                for (const auto &element : elements) {
-                    LCOMPILERS_ASSERT(element.first >= 0 && element.first < total_size);
-                    slots[element.first] = element.second;
-                }
-                append_data_element_dependencies(arr_var, elements);
-                return true;
+            ASR::expr_t** data = static_cast<ASR::expr_t**>(prev->m_data);
+            if (!in_place) {
+                data = al.allocate<ASR::expr_t*>(total_size);
+                std::memcpy(data, prev->m_data, total_size * sizeof(ASR::expr_t*));
             }
-            ASR::expr_t** data = al.allocate<ASR::expr_t*>(total_size);
-            std::memcpy(data, prev->m_data, total_size * sizeof(ASR::expr_t*));
             for (const auto &element : elements) {
                 LCOMPILERS_ASSERT(element.first >= 0 && element.first < total_size);
                 data[element.first] = element.second;
             }
-            set_data_initial_value(arr_var, ASRUtils::EXPR(
+            return in_place ? &prev->base : ASRUtils::EXPR(
                 ASRUtils::make_ArrayConstant_t_util(al, loc, data, prev->m_type,
-                    prev->m_storage_format)));
-            data_owned_array_constants.insert(arr_var);
-            return true;
+                    prev->m_storage_format));
         }
         // The layout of the data of an ArrayConstant (set_ArrayConstant_data)
         int kind = ASRUtils::extract_kind_from_ttype_t(elem_type);
@@ -8676,7 +8712,7 @@ public:
         } else if (ASR::is_a<ASR::Logical_t>(*elem_type)) {
             elem_bytes = sizeof(bool);
         } else {
-            return false;
+            return nullptr;
         }
         for (const auto &element : elements) {
             ASR::expr_t* value = element.second;
@@ -8686,7 +8722,7 @@ public:
                         || ASR::is_a<ASR::RealConstant_t>(*value)
                         || ASR::is_a<ASR::ComplexConstant_t>(*value)
                         || ASR::is_a<ASR::LogicalConstant_t>(*value))) {
-                return false;
+                return nullptr;
             }
         }
         char* data = in_place ? static_cast<char*>(prev->m_data)
@@ -8730,11 +8766,35 @@ public:
                 put((bool) ASR::down_cast<ASR::LogicalConstant_t>(value)->m_value, 0);
             }
         }
+        return in_place ? &prev->base : ASRUtils::EXPR(
+            ASRUtils::make_ArrayConstant_t_util(al, loc, data, prev->m_type,
+                prev->m_storage_format));
+    }
+
+    // When the array `arr_var` already has a full-size constant initial
+    // value from an earlier DATA statement and `elements` are constants of
+    // its element type, updates the elements (in place in O(1) when the
+    // ArrayConstant is exclusively owned by DATA statements on `arr_var`,
+    // or in a copy otherwise) and returns true.
+    bool update_data_array_constant(ASR::Variable_t* arr_var,
+            int64_t total_size, ASR::ttype_t* elem_type,
+            const std::vector<std::pair<int64_t, ASR::expr_t*>> &elements,
+            const Location &loc) {
+        if (!arr_var->m_value || !ASR::is_a<ASR::ArrayConstant_t>(*arr_var->m_value)) {
+            return false;
+        }
+        bool in_place = data_owned_array_constants.count(arr_var) > 0;
+        ASR::expr_t* value = updated_array_constant(
+            ASR::down_cast<ASR::ArrayConstant_t>(arr_var->m_value), in_place,
+            total_size, elem_type, elements, loc);
+        if (value == nullptr) {
+            return false;
+        }
         if (!in_place) {
-            set_data_initial_value(arr_var, ASRUtils::EXPR(
-                ASRUtils::make_ArrayConstant_t_util(al, loc, data, prev->m_type,
-                    prev->m_storage_format)));
+            set_data_initial_value(arr_var, value);
             data_owned_array_constants.insert(arr_var);
+        } else if (ASR::is_a<ASR::StructType_t>(*elem_type)) {
+            append_data_element_dependencies(arr_var, elements);
         }
         return true;
     }
@@ -8832,34 +8892,196 @@ public:
         return set_data_array_elements_value(arr_var, {{flat, value}}, loc);
     }
 
-    // The element `a(i, j)` of a named array of derived type that the DATA
-    // object `object`, a structure component of it such as `a(i, j)%b%c(k)`,
-    // is a subobject of. `parts` gets the parts of `object` that select the
-    // component in the element, innermost first. Returns nullptr when
-    // `object` is not a component of an element of a named array.
-    ASR::ArrayItem_t* data_component_array_element(ASR::expr_t* object,
+    // The object that the DATA object `object` is a part of: the innermost
+    // object of its component selections, subscripts and substring ranges.
+    // `parts` gets these, innermost first.
+    static ASR::expr_t* data_object_base(ASR::expr_t* object,
             std::vector<ASR::expr_t*>& parts) {
         parts.clear();
-        ASR::expr_t* e = object;
         while (true) {
-            if (ASR::is_a<ASR::StructInstanceMember_t>(*e)) {
-                parts.push_back(e);
-                e = ASR::down_cast<ASR::StructInstanceMember_t>(e)->m_v;
-            } else if (ASR::is_a<ASR::ArrayItem_t>(*e)) {
-                ASR::ArrayItem_t* item = ASR::down_cast<ASR::ArrayItem_t>(e);
-                if (!parts.empty() && ASR::is_a<ASR::Var_t>(*item->m_v)) {
-                    std::reverse(parts.begin(), parts.end());
-                    return item;
-                }
-                parts.push_back(e);
-                e = item->m_v;
-            } else if (ASR::is_a<ASR::ArraySection_t>(*e)) {
-                parts.push_back(e);
-                e = ASR::down_cast<ASR::ArraySection_t>(e)->m_v;
+            ASR::expr_t* base = nullptr;
+            if (ASR::is_a<ASR::StructInstanceMember_t>(*object)) {
+                base = ASR::down_cast<ASR::StructInstanceMember_t>(object)->m_v;
+            } else if (ASR::is_a<ASR::ArrayItem_t>(*object)) {
+                base = ASR::down_cast<ASR::ArrayItem_t>(object)->m_v;
+            } else if (ASR::is_a<ASR::ArraySection_t>(*object)) {
+                base = ASR::down_cast<ASR::ArraySection_t>(object)->m_v;
+            } else if (ASR::is_a<ASR::StringSection_t>(*object)) {
+                base = ASR::down_cast<ASR::StringSection_t>(object)->m_arg;
             } else {
-                return nullptr;
+                return object;
+            }
+            parts.push_back(object);
+            object = base;
+        }
+    }
+
+    // Whether the DATA object `object` is a structure component or an
+    // element, a section or a substring of one. Reports components that
+    // DATA cannot initialize: allocatable ones, parts of a pointer, and those
+    // of a dummy argument or of a function result.
+    bool check_data_component(ASR::expr_t* object) {
+        std::vector<ASR::expr_t*> parts;
+        ASR::Variable_t* variable = ASRUtils::expr_to_variable_or_null(
+            data_object_base(object, parts));
+        bool component = false;
+        for (ASR::expr_t* part : parts) {
+            if (!ASR::is_a<ASR::StructInstanceMember_t>(*part)) {
+                continue;
+            }
+            component = true;
+            ASR::ttype_t* type = ASRUtils::symbol_type(
+                ASRUtils::symbol_get_past_external(
+                    ASR::down_cast<ASR::StructInstanceMember_t>(part)->m_m));
+            if (ASRUtils::is_allocatable(type)
+                    || (ASRUtils::is_pointer(type) && part != object)) {
+                diag.add(Diagnostic(
+                    ASRUtils::is_allocatable(type)
+                        ? "an allocatable component cannot be initialized by "
+                            "a DATA statement"
+                        : "a part of a pointer component cannot be "
+                            "initialized by a DATA statement",
+                    Level::Error, Stage::Semantic, {
+                        Label("", {object->base.loc})
+                    }));
+                throw SemanticAbort();
             }
         }
+        if (component && variable && variable->m_intent != ASR::intentType::Local) {
+            diag.add(Diagnostic(
+                variable->m_intent == ASR::intentType::ReturnVar
+                    ? "a component of a function result cannot be initialized "
+                        "by a DATA statement"
+                    : "a component of a dummy argument cannot be initialized "
+                        "by a DATA statement",
+                Level::Error, Stage::Semantic, {
+                    Label("", {object->base.loc})
+                }));
+            throw SemanticAbort();
+        }
+        return component;
+    }
+
+    // Whether the DATA object `object`, of array type, is a component of each
+    // of several structures, such as `a%x` or `v%b(1:2)%y`.
+    static bool is_data_component_of_array(ASR::expr_t* object) {
+        return ASR::is_a<ASR::StructInstanceMember_t>(*object)
+            && ASRUtils::is_array(ASRUtils::expr_type(
+                ASR::down_cast<ASR::StructInstanceMember_t>(object)->m_v));
+    }
+
+    // Determines the structure component `component` that the DATA object
+    // `object` is. Returns false when `object` is not a component of a named
+    // variable of derived type or of one element of it, or cannot be
+    // determined at compile time.
+    bool data_component(ASR::expr_t* object, DataComponent& component) {
+        component = DataComponent();
+        component.variable = ASRUtils::expr_to_variable_or_null(
+            data_object_base(object, component.parts));
+        if (!check_data_component(object) || component.variable == nullptr
+                || !ASR::is_a<ASR::StructType_t>(
+                    *ASRUtils::type_get_past_array(component.variable->m_type))) {
+            return false;
+        }
+        if (ASRUtils::is_array(component.variable->m_type)) {
+            ASR::expr_t* element = component.parts.back();
+            ASR::Variable_t* array = nullptr;
+            if (!ASR::is_a<ASR::ArrayItem_t>(*element)
+                    || !data_array_element_position(
+                        ASR::down_cast<ASR::ArrayItem_t>(element), array,
+                        component.flat)) {
+                return false;
+            }
+            component.parts.pop_back();
+        }
+        std::reverse(component.parts.begin(), component.parts.end());
+        return true;
+    }
+
+    // Appends the elements of the DATA object `object` of array type to
+    // `elements`, in array element order. Returns false when they cannot be
+    // determined at compile time.
+    bool data_object_elements(ASR::expr_t* object,
+            std::vector<ASR::expr_t*>& elements) {
+        const Location& loc = object->base.loc;
+        ASR::ttype_t* element_type = ASRUtils::type_get_past_array(
+            ASRUtils::expr_type(object));
+        ASR::expr_t* array = object;
+        DataSectionBounds b;
+        if (ASR::is_a<ASR::ArraySection_t>(*object)) {
+            array = ASR::down_cast<ASR::ArraySection_t>(object)->m_v;
+            if (!resolve_data_section(object, b)) {
+                return false;
+            }
+        } else {
+            if (ASR::is_a<ASR::StructInstanceMember_t>(*object)) {
+                ASR::StructInstanceMember_t* member =
+                    ASR::down_cast<ASR::StructInstanceMember_t>(object);
+                if (ASRUtils::is_array(ASRUtils::expr_type(member->m_v))) {
+                    // The component of each element of an array
+                    std::vector<ASR::expr_t*> structs;
+                    if (ASRUtils::is_array(ASRUtils::symbol_type(
+                                ASRUtils::symbol_get_past_external(member->m_m)))
+                            || !data_object_elements(member->m_v, structs)) {
+                        return false;
+                    }
+                    for (ASR::expr_t* e : structs) {
+                        elements.push_back(ASRUtils::EXPR(
+                            ASR::make_StructInstanceMember_t(al, loc, e,
+                                member->m_m, element_type, nullptr)));
+                    }
+                    return true;
+                }
+            } else if (!ASR::is_a<ASR::Var_t>(*object)) {
+                return false;
+            }
+            ASR::ttype_t* type = ASRUtils::expr_type(object);
+            if (!ASR::is_a<ASR::Array_t>(*type)) {
+                return false;
+            }
+            ASR::Array_t* array_type = ASR::down_cast<ASR::Array_t>(type);
+            b.size = 1;
+            for (size_t d = 0; d < array_type->n_dims; d++) {
+                int64_t start = 1, length = 0;
+                const ASR::dimension_t& dim = array_type->m_dims[d];
+                if ((dim.m_start && !extract_data_bound(dim.m_start, start))
+                        || !dim.m_length
+                        || !extract_data_bound(dim.m_length, length)) {
+                    return false;
+                }
+                b.lb.push_back(start);
+                b.extent.push_back(length);
+                b.subscripts.push_back({});
+                for (int64_t k = 0; k < length; k++) {
+                    b.subscripts.back().push_back(start + k);
+                }
+                b.size *= length;
+            }
+        }
+        ASR::ttype_t* int_type = ASRUtils::TYPE(ASR::make_Integer_t(al, loc,
+            compiler_options.po.default_integer_kind));
+        std::vector<size_t> pos(b.subscripts.size(), 0);
+        for (int64_t k = 0; k < b.size; k++) {
+            Vec<ASR::array_index_t> args;
+            args.reserve(al, pos.size());
+            for (size_t d = 0; d < pos.size(); d++) {
+                ASR::array_index_t arg;
+                arg.loc = loc;
+                arg.m_left = nullptr;
+                arg.m_right = ASRUtils::EXPR(ASR::make_IntegerConstant_t(al,
+                    loc, b.subscripts[d][pos[d]], int_type));
+                arg.m_step = nullptr;
+                args.push_back(al, arg);
+            }
+            elements.push_back(ASRUtils::EXPR(ASR::make_ArrayItem_t(al, loc,
+                array, args.p, args.size(), element_type,
+                ASR::arraystorageType::ColMajor, nullptr, false)));
+            for (size_t d = 0; d < pos.size(); d++) {
+                if (++pos[d] < b.subscripts[d].size()) break;
+                pos[d] = 0;
+            }
+        }
+        return true;
     }
 
     // The array constant of the fixed size type `array_type` with `elements`
@@ -8877,6 +9099,58 @@ public:
         ASR::down_cast<ASR::ArrayConstant_t>(result)->m_type =
             ASRUtils::duplicate_type(al, array_type);
         return result;
+    }
+
+    // The constant `value` of a structure component of type `type`. That of a
+    // character component is padded with blanks or truncated to its length.
+    ASR::expr_t* data_component_characters(ASR::expr_t* value,
+            ASR::ttype_t* type, const Location& loc) {
+        int64_t length = 0;
+        if (value == nullptr || !ASRUtils::is_character(*type)
+                || !ASRUtils::is_character(*ASRUtils::expr_type(value))
+                || !ASRUtils::extract_value(
+                    ASRUtils::get_string_type(type)->m_len, length)) {
+            return value;
+        }
+        ASR::expr_t* conformed = ASRUtils::conform_character_constant_length(
+            value, length, loc, al);
+        return conformed ? conformed : value;
+    }
+
+    // The default initial value that the declaration of the component `member`
+    // gives, as a constant of the type of the component, or nullptr when it
+    // is not a constant.
+    ASR::expr_t* data_component_default_value(const ASR::Variable_t& member,
+            const Location& loc) {
+        ASR::expr_t* value = member.m_value ? member.m_value
+            : ASRUtils::expr_value(member.m_symbolic_value);
+        if (value != nullptr && ASR::is_a<ASR::PointerNullConstant_t>(*value)) {
+            // `var_expr` names the component, which is not a dependency of
+            // the variable
+            return ASRUtils::EXPR(ASR::make_PointerNullConstant_t(al, loc,
+                member.m_type, nullptr));
+        }
+        if (ASR::is_a<ASR::Array_t>(*member.m_type)) {
+            // One value for all elements
+            ASR::expr_t* element = value ? value : member.m_symbolic_value;
+            if (ASR::is_a<ASR::ArrayBroadcast_t>(*element)) {
+                element = ASR::down_cast<ASR::ArrayBroadcast_t>(element)->m_array;
+                if (ASR::expr_t* element_value = ASRUtils::expr_value(element)) {
+                    element = element_value;
+                }
+            }
+            if (!ASRUtils::is_array(ASRUtils::expr_type(element))) {
+                int64_t total_size = ASRUtils::get_fixed_size_of_array(member.m_type);
+                if (total_size <= 0 || !ASRUtils::is_value_constant(element)) {
+                    return nullptr;
+                }
+                return ASRUtils::broadcast_scalar_constant_to_array(al, loc,
+                    data_component_characters(element, member.m_type, loc),
+                    member.m_type);
+            }
+        }
+        return ASRUtils::is_value_constant(value)
+            ? data_component_characters(value, member.m_type, loc) : nullptr;
     }
 
     // The default initial value of an object of the derived type `dt_sym`
@@ -8897,11 +9171,13 @@ public:
             arg.m_value = nullptr;
             if (member && ASR::is_a<ASR::Variable_t>(*member)) {
                 ASR::Variable_t* v = ASR::down_cast<ASR::Variable_t>(member);
-                if (v->m_symbolic_value) {
-                    if (!ASRUtils::is_value_constant(v->m_value)) {
+                if (ASRUtils::has_static_default_target(*v)) {
+                    // The omitted argument stands for the target
+                } else if (v->m_symbolic_value) {
+                    arg.m_value = data_component_default_value(*v, loc);
+                    if (arg.m_value == nullptr) {
                         return nullptr;
                     }
-                    arg.m_value = v->m_value;
                 } else if (!ASRUtils::is_allocatable_or_pointer(v->m_type)) {
                     if (ASR::is_a<ASR::String_t>(*v->m_type)) {
                         ASR::String_t* str_t = ASR::down_cast<ASR::String_t>(v->m_type);
@@ -8942,13 +9218,8 @@ public:
                                 }
                             }
                             if (elem_val != nullptr) {
-                                Vec<ASR::expr_t*> elems;
-                                elems.reserve(al, total_size);
-                                for (int64_t i = 0; i < total_size; i++) {
-                                    elems.push_back(al, elem_val);
-                                }
-                                arg.m_value = data_array_constant(elems,
-                                    v->m_type, loc);
+                                arg.m_value = ASRUtils::broadcast_scalar_constant_to_array(
+                                    al, loc, elem_val, v->m_type);
                                 if (arg.m_value == nullptr) {
                                     return nullptr;
                                 }
@@ -8974,7 +9245,11 @@ public:
         size_t first = 0;
         for (size_t v = 0; v < values.size(); v++) {
             if (values[v]->parts.size() == k) {
-                previous = values[v]->value;
+                previous = values[v]->update ? values[v]->update(previous)
+                    : values[v]->value;
+                if (previous == nullptr) {
+                    return nullptr;
+                }
                 first = v + 1;
             }
         }
@@ -9050,21 +9325,17 @@ public:
             return nullptr;
         }
         ASR::ttype_t* elem_type = ASRUtils::type_get_past_array(array_type);
-        Vec<ASR::expr_t*> elements;
-        elements.reserve(al, total_size);
+        ASR::ArrayConstant_t* ac = nullptr;
+        ASR::expr_t* zero = nullptr;
         if (previous) {
             if (!ASR::is_a<ASR::ArrayConstant_t>(*previous)) {
                 return nullptr;
             }
-            ASR::ArrayConstant_t* ac = ASR::down_cast<ASR::ArrayConstant_t>(previous);
+            ac = ASR::down_cast<ASR::ArrayConstant_t>(previous);
             if (ASRUtils::get_fixed_size_of_array(ac->m_type) != total_size) {
                 return nullptr;
             }
-            for (int64_t i = 0; i < total_size; i++) {
-                elements.push_back(al, ASRUtils::fetch_ArrayConstant_value(al, ac, i));
-            }
         } else {
-            ASR::expr_t* zero = nullptr;
             if (ASR::is_a<ASR::StructType_t>(*elem_type)) {
                 zero = data_default_struct_value(
                     ASRUtils::get_struct_sym_from_struct_expr(arr_expr),
@@ -9085,10 +9356,32 @@ public:
             if (zero == nullptr) {
                 return nullptr;
             }
-            for (int64_t i = 0; i < total_size; i++) {
-                elements.push_back(al, zero);
-            }
         }
+        auto previous_element = [&](int64_t i) {
+            return ac ? ASRUtils::fetch_ArrayConstant_value(al, ac, i) : zero;
+        };
+        // The new values by their column-major position
+        std::vector<std::pair<int64_t, ASR::expr_t*>> updates;
+        auto updated_array = [&]() -> ASR::expr_t* {
+            if (ac) {
+                ASR::expr_t* updated = updated_array_constant(ac,
+                    data_owned_component_constants.count(previous) > 0,
+                    total_size, elem_type, updates, loc);
+                if (updated != nullptr) {
+                    data_owned_component_constants.insert(updated);
+                    return updated;
+                }
+            }
+            Vec<ASR::expr_t*> elements;
+            elements.reserve(al, total_size);
+            for (int64_t i = 0; i < total_size; i++) {
+                elements.push_back(al, previous_element(i));
+            }
+            for (const auto &update : updates) {
+                elements.p[update.first] = update.second;
+            }
+            return data_array_constant(elements, array_type, loc);
+        };
         if (is_section) {
             for (size_t v = first; v < values.size(); v++) {
                 ASR::expr_t* p = values[v]->parts[k];
@@ -9134,16 +9427,16 @@ public:
                     if (linear < 0 || linear >= total_size) {
                         return nullptr;
                     }
-                    elements.p[linear] = val_ac
+                    updates.push_back({linear, val_ac
                         ? ASRUtils::fetch_ArrayConstant_value(al, val_ac, idx)
-                        : val_ctor->m_args[idx];
+                        : val_ctor->m_args[idx]});
                     for (size_t d = 0; d < ndims; d++) {
                         if (++pos[d] < b.subscripts[d].size()) break;
                         pos[d] = 0;
                     }
                 }
             }
-            return data_array_constant(elements, array_type, loc);
+            return updated_array();
         }
         // The values of each element, by its column-major position
         std::map<int64_t, std::vector<const DataComponentValue*>> array_elements;
@@ -9170,22 +9463,21 @@ public:
         }
         for (const auto &array_element : array_elements) {
             ASR::expr_t* element = data_component_updated_value(
-                elements[array_element.first], array_element.second, k + 1, loc);
+                previous_element(array_element.first), array_element.second,
+                k + 1, loc);
             if (element == nullptr) {
                 return nullptr;
             }
-            elements.p[array_element.first] = element;
+            updates.push_back({array_element.first, element});
         }
-        return data_array_constant(elements, array_type, loc);
+        return updated_array();
     }
 
-    // Gives the structure component `object` of the element `element` of an
-    // array of a module, which `parts` select in the element, the initial
-    // value `value` that a DATA statement specifies: adds it to the values
-    // of the element in `component_elements`.
-    void set_data_component_value(ASR::ArrayItem_t* element,
-            const std::vector<ASR::expr_t*>& parts, ASR::expr_t* object,
-            ASR::expr_t* value, DataComponentElements& component_elements) {
+    // Adds to `elements` that a DATA statement gives the structure component
+    // `component`, the object `object`, the initial value `value`.
+    void add_data_component_value(const DataComponent& component,
+            ASR::expr_t* object, ASR::expr_t* value,
+            DataComponentElements& elements) {
         const Location& loc = object->base.loc;
         ASR::ttype_t* object_type = ASRUtils::expr_type(object);
         ImplicitCastRules::set_converted_value(al, loc, &value,
@@ -9200,130 +9492,168 @@ public:
             throw SemanticAbort();
         }
         ASR::expr_t* constant = ASRUtils::expr_value(value);
-        // A character constant is padded with blanks or truncated to the
-        // length of the component
-        if (constant && ASR::is_a<ASR::StringConstant_t>(*constant)
-                && ASR::is_a<ASR::String_t>(*object_type)) {
-            ASR::String_t* object_str = ASR::down_cast<ASR::String_t>(object_type);
-            ASR::String_t* value_str = ASR::down_cast<ASR::String_t>(
-                ASRUtils::expr_type(constant));
-            int64_t object_len = 0, value_len = 0;
-            if (object_str->m_len && value_str->m_len
-                    && ASRUtils::extract_value(object_str->m_len, object_len)
-                    && ASRUtils::extract_value(value_str->m_len, value_len)
-                    && object_len != value_len) {
-                constant = ASRUtils::adjust_character_length(constant,
-                    object_len, value_len, loc, al);
-            }
-        }
-        ASR::Variable_t* arr_var = nullptr;
-        int64_t flat = 0;
-        if (constant == nullptr
-                || !data_array_element_position(element, arr_var, flat)) {
+        constant = data_component_characters(constant, object_type, loc);
+        if (constant == nullptr) {
             data_component_value_error(loc);
         }
-        auto &elements = component_elements.elements[arr_var];
-        if (elements.empty()) {
-            component_elements.arrays.push_back(arr_var);
+        auto &variable_elements = elements.elements[component.variable];
+        if (variable_elements.empty()) {
+            elements.variables.push_back(component.variable);
         }
-        elements[flat].push_back({object, parts, constant});
+        variable_elements[component.flat].push_back(
+            {object, component.parts, constant});
     }
 
-    // Reports a structure component of an array element of a module that
-    // a DATA implied-do cannot initialize at compile time yet.
+    // Reports a structure component that DATA cannot initialize at compile
+    // time yet.
     [[noreturn]] void data_component_value_error(const Location& loc) {
         diag.add(Diagnostic(
-            "this structure component of an array element cannot be "
-            "initialized by a DATA implied do loop in a module yet",
+            "the initialization of this structure component by a DATA "
+            "statement is not supported yet",
             Level::Error, Stage::Semantic, {
                 Label("", {loc})
             }));
         throw SemanticAbort();
     }
 
-    // Sets the elements in `component_elements` in the initial values of
-    // their arrays. The other elements of an array without an initial value
-    // get their default initial values.
-    bool set_data_component_elements_value_impl(
-            DataComponentElements& component_elements, const Location& loc,
-            bool report_error) {
-        for (ASR::Variable_t* arr_var : component_elements.arrays) {
-            const auto &elements = component_elements.elements[arr_var];
-            std::vector<std::pair<int64_t, ASR::expr_t*>> values;
-            if (data_array_initial_element(arr_var, 0) == nullptr) {
-                ASR::ttype_t* elem_type = ASRUtils::type_get_past_array(
-                    ASRUtils::type_get_past_allocatable_pointer(arr_var->m_type));
-                ASR::expr_t* default_value = data_default_struct_value(
-                    arr_var->m_type_declaration, elem_type, loc);
-                int64_t total_size = ASRUtils::get_fixed_size_of_array(
-                    ASRUtils::type_get_past_allocatable_pointer(arr_var->m_type));
-                for (int64_t k = 0; k < total_size; k++) {
-                    if (elements.find(k) == elements.end()) {
-                        if (default_value == nullptr) {
-                            if (report_error) data_component_value_error(loc);
-                            return false;
-                        }
-                        values.push_back({k, default_value});
-                    }
+    // Sets `elements`, the values of components of the variable `v` by the
+    // position of the element, in the initial value of `v`. What has no
+    // initial value yet gets its default initial value. Returns false when
+    // the value of `v` cannot be a constant; `v` is not changed then.
+    bool set_data_variable_components(ASR::Variable_t* v,
+            const std::map<int64_t, std::vector<DataComponentValue>>& elements,
+            const Location& loc) {
+        auto updated_value = [&](ASR::expr_t* previous,
+                const std::vector<DataComponentValue>& values) {
+            std::vector<const DataComponentValue*> pointers;
+            for (const DataComponentValue &value : values) {
+                pointers.push_back(&value);
+            }
+            return data_component_updated_value(previous, pointers, 0, loc);
+        };
+        if (!ASRUtils::is_array(v->m_type)) {
+            LCOMPILERS_ASSERT(elements.size() == 1);
+            ASR::expr_t* value = updated_value(v->m_value,
+                elements.begin()->second);
+            if (value == nullptr) {
+                return false;
+            }
+            ensure_data_save_storage(v);
+            set_data_initial_value(v, value);
+            return true;
+        }
+        std::vector<std::pair<int64_t, ASR::expr_t*>> values;
+        if (data_array_initial_element(v, 0) == nullptr) {
+            ASR::ttype_t* elem_type = ASRUtils::type_get_past_array(v->m_type);
+            ASR::expr_t* default_value = data_default_struct_value(
+                v->m_type_declaration, elem_type, loc);
+            int64_t total_size = ASRUtils::get_fixed_size_of_array(v->m_type);
+            if (default_value == nullptr) {
+                return false;
+            }
+            for (int64_t k = 0; k < total_size; k++) {
+                if (elements.find(k) == elements.end()) {
+                    values.push_back({k, default_value});
                 }
             }
-            for (const auto &element : elements) {
-                std::vector<const DataComponentValue*> element_values;
-                for (const DataComponentValue &value : element.second) {
-                    element_values.push_back(&value);
-                }
-                ASR::expr_t* element_value = data_component_updated_value(
-                    data_array_initial_element(arr_var, element.first),
-                    element_values, 0, loc);
-                if (element_value == nullptr) {
-                    if (report_error) {
-                        data_component_value_error(element.second[0].object->base.loc);
-                    }
-                    return false;
-                }
-                values.push_back({element.first, element_value});
+        }
+        for (const auto &element : elements) {
+            ASR::expr_t* value = updated_value(
+                data_array_initial_element(v, element.first), element.second);
+            if (value == nullptr) {
+                return false;
             }
-            set_data_array_elements_value(arr_var, values, loc);
+            values.push_back({element.first, value});
         }
-        return true;
+        return set_data_array_elements_value(v, values, loc);
     }
 
-    void set_data_component_elements_value(
-            DataComponentElements& component_elements, const Location& loc) {
-        set_data_component_elements_value_impl(component_elements, loc, true);
-    }
-
-    // Updates the initial value of an array of derived type when `object` is
-    // a component (or element/section of a component) of a constant-indexed
-    // element of that array, such as `a(1)%name`, `a(1)%ids`, `a(1)%ids(1:6)`,
-    // or `a(1)%ids(3)`. Returns true if the array's initial value was updated.
-    bool try_set_data_component_element_value(ASR::expr_t* object,
-            ASR::expr_t* value, const Location& loc) {
-        if (value == nullptr || ASRUtils::is_pointer(ASRUtils::expr_type(object))) {
-            return false;
-        }
+    // Gives the DATA object `object`, a structure component, the value
+    // `value` on the first execution of its scoping unit, or at startup in a
+    // module, because its variable cannot be initialized at compile time.
+    // A BLOCK DATA program unit has nothing to run, and a module sets only
+    // the initial thread's copy of a threadprivate variable at startup.
+    void push_data_component_stmt(ASR::expr_t* object, ASR::expr_t* value) {
+        const Location& loc = object->base.loc;
         std::vector<ASR::expr_t*> parts;
-        ASR::ArrayItem_t* element = data_component_array_element(object, parts);
-        if (element == nullptr) {
-            return false;
+        ASR::Variable_t* v = ASRUtils::expr_to_variable_or_null(
+            data_object_base(object, parts));
+        bool in_module = v != nullptr && ASR::is_a<ASR::Module_t>(
+            *ASRUtils::get_asr_owner(&v->base));
+        if (in_block_data || v == nullptr || (in_module
+                && (v->m_common_block != nullptr
+                    || v->m_storage == ASR::storage_typeType::Threadprivate))) {
+            data_component_value_error(loc);
         }
-        ASR::Variable_t* arr_var = nullptr;
-        int64_t flat = 0;
-        if (!data_array_element_position(element, arr_var, flat)) {
-            return false;
+        ASR::stmt_t* stmt = nullptr;
+        if (ASRUtils::is_pointer(ASRUtils::expr_type(object))) {
+            if (!ASR::is_a<ASR::PointerNullConstant_t>(*value)
+                    && ASRUtils::expr_value(value) != nullptr) {
+                diag.add(Diagnostic(
+                    "a pointer component can only be initialized by null() "
+                    "or a target in a DATA statement",
+                    Level::Error, Stage::Semantic, {
+                        Label("", {loc})
+                    }));
+                throw SemanticAbort();
+            }
+            stmt = ASRUtils::STMT(ASRUtils::make_Associate_t_util(al, loc,
+                object, value));
+        } else {
+            ASRUtils::make_ArrayBroadcast_t_util(al, loc, object, value);
+            stmt = ASRUtils::STMT(ASRUtils::make_Assignment_t_util(al, loc,
+                object, value, nullptr,
+                compiler_options.po.realloc_lhs_arrays, false));
         }
-        DataComponentElements component_elements;
-        component_elements.arrays.push_back(arr_var);
-        component_elements.elements[arr_var][flat].push_back({object, parts, value});
-        return set_data_component_elements_value_impl(component_elements, loc, false);
+        if (in_module) {
+            module_data_runtime_stmts.push_back(stmt);
+            return;
+        }
+        ensure_data_save_storage(v);
+        push_data_runtime_stmts(v, {stmt}, loc);
     }
 
-    // Sets the characters `section` of a scalar variable or of an array
-    // element of default character kind to `value` in the initial value of
-    // the whole variable or element, whose other characters keep the values
-    // earlier DATA statements gave them or are blanks. Returns whether they
-    // are set: they are not when the substring cannot be determined at
-    // compile time.
+    // Gives the components in `elements` their values in the initial values
+    // of their variables or, if a value cannot be a constant, at run time.
+    void set_data_component_elements_value(
+            DataComponentElements& elements, const Location& loc) {
+        for (ASR::Variable_t* v : elements.variables) {
+            if (set_data_variable_components(v, elements.elements[v], loc)) {
+                continue;
+            }
+            for (const auto &element : elements.elements[v]) {
+                for (const DataComponentValue &value : element.second) {
+                    push_data_component_stmt(value.object, value.value);
+                }
+            }
+        }
+    }
+
+    // Sets the initial value of the DATA object `object`, a structure
+    // component such as `v%x`, `a(1)%ids(1:6)` or `a(1)%b%ids(3)`, to `value`,
+    // or, if `update` is set, to what it returns for the earlier value.
+    // Returns false when it cannot be set at compile time.
+    bool try_set_data_component_value(ASR::expr_t* object,
+            ASR::expr_t* value, const Location& loc,
+            const std::function<ASR::expr_t*(ASR::expr_t*)>& update = nullptr) {
+        if (value == nullptr || (ASRUtils::is_pointer(ASRUtils::expr_type(object))
+                && !ASR::is_a<ASR::PointerNullConstant_t>(*value))) {
+            return false;
+        }
+        DataComponent component;
+        if (!data_component(object, component)) {
+            return false;
+        }
+        return set_data_variable_components(component.variable,
+            {{component.flat, {{object, component.parts, value, update}}}}, loc);
+    }
+
+    // Sets the characters `section` of a scalar variable, of an array
+    // element or of a structure component, of default character kind, to
+    // `value` in the initial value of the whole variable or element, whose
+    // other characters keep the values earlier DATA statements gave them or
+    // are blanks. Returns whether they are set: they are not when the
+    // substring cannot be determined at compile time.
     bool set_data_substring_value(ASR::StringSection_t* section,
             ASR::expr_t* value, const Location &loc) {
         if (value == nullptr || !ASR::is_a<ASR::StringConstant_t>(*value)) {
@@ -9380,6 +9710,9 @@ public:
             return ASRUtils::EXPR(ASR::make_StringConstant_t(al, loc,
                 s2c(al, whole), base_type));
         };
+        if (check_data_component(section->m_arg)) {
+            return try_set_data_component_value(section->m_arg, value, loc, merged);
+        }
         if (ASR::is_a<ASR::ArrayItem_t>(*section->m_arg)) {
             return set_data_array_element_value(
                 ASR::down_cast<ASR::ArrayItem_t>(section->m_arg), merged, loc);
@@ -9482,15 +9815,14 @@ public:
                 }));
             throw SemanticAbort();
         }
-        if (ASR::is_a<ASR::StructInstanceMember_t>(*object)) {
-            if (try_set_data_component_element_value(
+        bool component = check_data_component(object);
+        if (component && !ASR::is_a<ASR::StringSection_t>(*object)) {
+            // This is the following case:
+            // v%x / 2 /
+            // or an element of an array component such as v%ids(3) / 42 /
+            if (try_set_data_component_value(
                     object, symbolic_expr, x.base.base.loc)) {
                 return;
-            }
-            ASR::StructInstanceMember_t *mem = ASR::down_cast<ASR::StructInstanceMember_t>(object);
-            ASR::Variable_t* v2 = ASR::down_cast<ASR::Variable_t>(ASRUtils::symbol_get_past_external(mem->m_m));
-            if (!ASR::is_a<ASR::Pointer_t>(*v2->m_type)) {
-                set_data_initial_value(v2, symbolic_expr);
             }
         } else if (ASR::is_a<ASR::Var_t>(*object)) {
             // This is the following case:
@@ -9506,11 +9838,6 @@ public:
         } else if (ASR::is_a<ASR::ArrayItem_t>(*object)) {
             // This is the following case:
             // x(2) / 2 /
-            // or a component array element such as dft_full(1)%IDs(3) / 42 /
-            if (try_set_data_component_element_value(
-                    object, symbolic_expr, x.base.base.loc)) {
-                return;
-            }
             // We create an assignment node and insert into the current body.
             // i.e., x(2) = 2.
             // Additionally, update the variable's m_value so that compile-time
@@ -9528,7 +9855,7 @@ public:
             if (set_data_substring_value(
                     ASR::down_cast<ASR::StringSection_t>(object),
                     symbolic_expr, x.base.base.loc)) {
-                if (data_object_has_initial_value(object)) return;
+                if (component || data_object_has_initial_value(object)) return;
             } else if (in_block_data) {
                 diag.add(Diagnostic(
                     "a DATA statement of a BLOCK DATA program unit can only "
@@ -9549,6 +9876,10 @@ public:
             throw SemanticAbort();
         }
 
+        if (component) {
+            push_data_component_stmt(object, expression_value);
+            return;
+        }
         LCOMPILERS_ASSERT(current_body != nullptr);
         // Only emit pointer association (Associate) when initializing a Fortran
         // pointer with null() or a target designator. EQUIVALENCE aliases are

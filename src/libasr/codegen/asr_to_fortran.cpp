@@ -3449,6 +3449,12 @@ public:
             ASR::ttype_t *type = ASRUtils::symbol_type(members[i]);
             if (x.m_args[i].m_value != nullptr) {
                 visit_expr(*x.m_args[i].m_value);
+            } else if (ASR::is_a<ASR::Variable_t>(*members[i])
+                    && ASRUtils::has_static_default_target(
+                        *ASR::down_cast<ASR::Variable_t>(members[i]))) {
+                // The component keeps its default target
+                named = true;
+                continue;
             } else if (ASRUtils::is_allocatable_or_pointer(type)) {
                 src = "null()";
             } else if (ASRUtils::is_logical(*type)) {

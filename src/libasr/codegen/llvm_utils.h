@@ -1128,6 +1128,12 @@ class ASRToLLVMVisitor;
 
             void set_set_api(ASR::Set_t* set_type);
 
+            // Stores the constant `value` in `dest`. LLVM splits the store of a
+            // structure or array into one for each of its elements, which takes
+            // very long or crashes for many, so large parts are copied.
+            void store_constant(llvm::Constant* value, llvm::Value* dest,
+                llvm::Module& module);
+
             // `finalize_dest` is an i1 that says whether `dest` is finalized
             // before it is defined; nullptr means that it is. It is false when
             // `dest` has just been allocated, so the copy defines it rather

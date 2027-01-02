@@ -6535,6 +6535,22 @@ static inline bool has_static_pointer_target(const ASR::Variable_t &v) {
     return has_link_time_address(v.m_symbolic_value);
 }
 
+// Whether the default initial value of the component `v` is a target that is
+// static data: one that `has_static_pointer_target` accepts or a procedure. A
+// structure constant that omits the argument of such a component stands for
+// this target, which is not a constant expression that it could hold.
+static inline bool has_static_default_target(const ASR::Variable_t &v) {
+    if (has_static_pointer_target(v)) {
+        return true;
+    }
+    return is_pointer(v.m_type)
+        && ASR::is_a<ASR::FunctionType_t>(*type_get_past_pointer(v.m_type))
+        && v.m_symbolic_value != nullptr
+        && ASR::is_a<ASR::Var_t>(*v.m_symbolic_value)
+        && ASR::is_a<ASR::Function_t>(*symbol_get_past_external(
+            ASR::down_cast<ASR::Var_t>(v.m_symbolic_value)->m_v));
+}
+
 // `p => tgt` in a declaration that a backend lays out as the variable's own
 // static initializer instead of assigning it with a statement (see
 // `has_static_pointer_target`), so the association needs no executable code

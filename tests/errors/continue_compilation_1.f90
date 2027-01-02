@@ -7967,3 +7967,47 @@ subroutine cc1_transfer_empty_mold(n, x)
     print *, size(transfer([1, 2], e, 2))  ! {Error} array mold of `transfer` must not have a storage size of zero when the source has a storage size greater than zero
     print *, size(transfer(e, e)), size(transfer(x, e))
 end subroutine cc1_transfer_empty_mold
+
+! Structure components that DATA cannot initialize
+subroutine cc1_data_component()
+    type :: cc1_dcp_inner_t
+        integer :: k
+    end type
+    type :: cc1_dcp_t
+        type(cc1_dcp_inner_t), pointer :: p
+        integer, pointer :: q
+        real, allocatable :: r(:)
+    end type
+    type(cc1_dcp_t) :: v
+    data v%p%k /3/  ! {Error} a part of a pointer component cannot be initialized by a DATA statement
+    data v%r(1) /3.0/  ! {Error} an allocatable component cannot be initialized by a DATA statement
+    data v%q /3/  ! {Error} a pointer component can only be initialized by null() or a target in a DATA statement
+end subroutine
+
+subroutine cc1_data_component_dummy(v)
+    type :: cc1_dcd_t
+        integer :: k
+    end type
+    type(cc1_dcd_t) :: v
+    data v%k /3/  ! {Error} a component of a dummy argument cannot be initialized by a DATA statement
+end subroutine
+
+function cc1_data_component_result() result(r)
+    type :: cc1_dcr_t
+        integer :: k
+    end type
+    type(cc1_dcr_t) :: r
+    data r%k /3/  ! {Error} a component of a function result cannot be initialized by a DATA statement
+    r%k = 1
+end function
+
+block data cc1_data_component_target
+    type :: cc1_dct_t
+        sequence
+        integer, pointer :: q
+    end type
+    integer, target, save :: cc1_dct_x = 7
+    type(cc1_dct_t) :: cc1_dct_v
+    common /cc1_dct_c/ cc1_dct_v
+    data cc1_dct_v%q /cc1_dct_x/  ! {Error} the initialization of this structure component by a DATA statement is not supported yet
+end block data

@@ -233,10 +233,16 @@ public:
         for (auto type = types.rbegin(); type != types.rend(); ++type) {
             for (size_t j = 0; j < (*type)->n_members; j++, i++) {
                 ASR::expr_t* arg = value.m_args[i].m_value;
+                ASR::symbol_t* member = (*type)->m_symtab->get_symbol((*type)->m_members[j]);
+                if (arg == nullptr && ASR::is_a<ASR::Variable_t>(*member)
+                        && ASRUtils::has_static_default_target(
+                            *ASR::down_cast<ASR::Variable_t>(member))) {
+                    throw CodeGenError("the default target of a pointer component "
+                        "is not supported here yet", loc);
+                }
                 if (arg == nullptr || ASR::is_a<ASR::PointerNullConstant_t>(*arg)) {
                     continue;
                 }
-                ASR::symbol_t* member = (*type)->m_symtab->get_symbol((*type)->m_members[j]);
                 ASR::ttype_t* member_type = ASRUtils::symbol_type(member);
                 ASR::expr_t* component = ASRUtils::EXPR(ASR::make_StructInstanceMember_t(
                     al, loc, target, member, member_type, nullptr));
